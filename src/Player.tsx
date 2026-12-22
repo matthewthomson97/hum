@@ -1,0 +1,239 @@
+// The bar along the bottom, and the panels that open from it.
+import { useEffect, useState, type ReactNode } from "react";
+import { Cover, IconButton, Popup, Slider } from "./bits";
+import { Icon } from "./Icon";
+import { qualityName, queueLength, roughly, sourceText, time, volumeText, words } from "./logic";
+import { ask, control, pick, save, say, seek, set, setting, transport, use, useSetting } from "./store";
+import type { Output, SignalPath, Zone } from "./types";
+
+const LOOPS = { disabled: "loop", loop: "loop_one", loop_one: "disabled" } as const;
+const change = (z: Zone, s: object) => transport("change_settings", { zone_or_output_id: z.zone_id, ...s });
+
+export function Buttons({ big }: { big?: boolean }) {
+  const z = use((s) => s.zone);
+  const on = z?.state === "playing" || z?.state === "loading";
+  return (
+    <span className={`buttons ${big ? "big" : ""}`}>
+      <IconButton icon="prev" label="Previous" disabled={!z?.is_previous_allowed} onClick={() => control("previous")} />
+      <button className="play" aria-label={on ? "Pause" : "Play"} title={on ? "Pause" : "Play"} disabled={!z?.now_playing} onClick={() => control("playpause")}><Icon name={on ? "pause" : "play"} size={22} /></button>
+      <IconButton icon="next" label="Next" disabled={!z?.is_next_allowed} onClick={() => control("next")} />
+    </span>
+  );
+}
+
+export function Seek() {
+  const n = use((s) => s.zone?.now_playing);
+  return (
+    <span className="seek">
+      <time>{time(n?.seek_position)}</time>
+      <Slider label="Position" value={n?.seek_position ?? 0} max={n?.length || 1} disabled={!n?.length} text={time} onDone={(v) => seek(v)} />
+      <time>{n && !n.length ? "Live" : time(n?.length)}</time>
+    </span>
+  );
+}
+
+export function Footer() {
+  const z = use((s) => s.zone), popup = use((s) => s.popup), queueOpen = use((s) => s.queueOpen), sleep = use((s) => s.sleep);
+  const s = z?.settings, one = z?.outputs[0];
+  const toggle = (p: typeof popup) => set({ popup: popup === p ? null : p });
+  return (
+    <footer className="panel player">
+      <Buttons />
+      <Seek />
+      <span className="modes">
+        <IconButton icon="shuffle" label={`Shuffle: ${s?.shuffle ? "on" : "off"}`} on={s?.shuffle} disabled={!z} onClick={() => change(z!, { shuffle: !s!.shuffle })} />
+        <span className={s?.loop === "loop_one" ? "one" : ""}><IconButton icon="loop" label={`Repeat: ${s?.loop === "loop_one" ? "this song" : s?.loop === "loop" ? "on" : "off"}`} on={!!s && s.loop !== "disabled"} disabled={!z} onClick={() => change(z!, { loop: LOOPS[s!.loop] })} /></span>
+        <IconButton icon="radio" label={`Keep playing similar music when the queue ends (Roon Radio): ${s?.auto_radio ? "on" : "off"}`} on={s?.auto_radio} disabled={!z} onClick={() => change(z!, { auto_radio: !s!.auto_radio })} />
+      </span>
+      <Badge />
+      <button className={`btn room ${popup === "rooms" ? "on" : ""}`} aria-expanded={popup === "rooms"} title="Rooms" onClick={() => toggle("rooms")}><Icon name="room" size={18} /><span>{z?.display_name ?? "No room"}</span></button>
+      {one?.volume && <span className="vol"><Volume o={one} z={z!} /></span>}
+      <IconButton icon="moon" label={sleep ? "Sleep timer is on" : "Sleep timer"} on={!!sleep} onClick={() => toggle("sleep")} />
+      <IconButton icon="queue" label="Queue" on={queueOpen} onClick={() => set({ queueOpen: !queueOpen })} />
+    </footer>
+  );
+}
+
+/** One output's volume; with `z`, every output of that room moves together. */
+export function Volume({ o, z }: { o: Output; z?: Zone }) {
+  const v = o.volume;
+  if (!v) return <small className="fixed">Fixed volume</small>;
+  const many = z && z.outputs.length > 1;
+  const step = (by: number) => (many ? z.outputs : [o]).forEach((x) => x.volume && transport("change_volume", { output_id: x.output_id, how: x.volume.type === "incremental" ? "relative" : "relative_step", value: by }));
+  const mute = <IconButton icon={v.is_muted ? "muted" : "volume"} label={v.is_muted ? "Unmute" : "Mute"} on={v.is_muted} size={18} onClick={() => (many ? z.outputs : [o]).forEach((x) => transport("mute", { output_id: x.output_id, how: v.is_muted ? "unmute" : "mute" }))} />;
+  if (v.type === "incremental" || v.value == null || many)
+    return <>{v.is_muted != null && mute}<span className="steps"><button aria-label="Quieter" title="Quieter" onClick={() => step(-1)}>−</button><button aria-label="Louder" title="Louder" onClick={() => step(1)}>+</button></span></>;
+  return (
+    <>
+      {mute}
+      <Slider label={`Volume of ${o.display_name}`} value={v.value} min={v.min ?? 0} max={v.max ?? 100} step={v.step || 1} text={(n) => volumeText({ type: v.type, value: n })} onChange={(n) => transport("change_volume", { output_id: o.output_id, how: "absolute", value: n })} onDone={(n) => transport("change_volume", { output_id: o.output_id, how: "absolute", value: n })} />
+      <small className="level">{volumeText(v)}</small>
+    </>
+  );
+}
+
+// ---- Rooms ----
+
+export function Rooms() {
+  const zones = use((s) => s.zones), zone = use((s) => s.zone);
+  const [picked, setPicked] = useState<string[] | null>(null);
+  const outs = zones.flatMap((z) => z.outputs);
+  const main = zone?.outputs[0], can = new Set(main?.can_group_with_output_ids ?? []);
+  const apply = async () => {
+    if (!zone || !picked || !main) return;
+    const keep = [main.output_id, ...picked.filter((id) => id !== main.output_id)];
+    const now = zone.outputs.map((o) => o.output_id), gone = now.filter((id) => !keep.includes(id)), fresh = keep.some((id) => !now.includes(id));
+    // Roon takes the whole new group at once, or the outputs to let go of.
+    if (gone.length) await transport("ungroup_outputs", { output_ids: gone });
+    if (fresh) await transport("group_outputs", { output_ids: keep });
+    setPicked(null);
+  };
+  return (
+    <Popup title={picked ? `Play together with ${main?.display_name}` : "Rooms"} className="rooms" onClose={() => set({ popup: null })}>
+      {!zones.length && <p className="note">Roon has no rooms to play in right now. Turn on a speaker, or set up this PC in Settings.</p>}
+      {picked ? (
+        <>
+          {outs.map((o) => (
+            <label key={o.output_id} className={`check ${can.has(o.output_id) ? "" : "off"}`}>
+              <input type="checkbox" disabled={o === main || !can.has(o.output_id)} checked={picked.includes(o.output_id)} onChange={(e) => setPicked(e.target.checked ? [...picked, o.output_id] : picked.filter((x) => x !== o.output_id))} />
+              <span>{o.display_name}</span>
+              {!can.has(o.output_id) && <small>a different kind of device</small>}
+            </label>
+          ))}
+          <p className="acts"><button className="btn main" onClick={apply}>Done</button><button className="btn" onClick={() => setPicked(null)}>Cancel</button></p>
+        </>
+      ) : (
+        zones.map((z) => {
+          const here = z.zone_id === zone?.zone_id, n = z.now_playing;
+          return (
+            <section key={z.zone_id} className={`zone ${here ? "here" : ""}`}>
+              <button className="who" aria-pressed={here} onClick={() => pick(z)}>
+                <Cover k={n?.image_key} size={44} />
+                <span><b>{z.display_name}</b><small>{n && z.state !== "stopped" ? `${z.state === "playing" ? "" : "Paused: "}${n.two_line.line1}` : "Nothing playing"}</small></span>
+                {here && <Icon name="check" size={18} />}
+              </button>
+              {z.outputs.map((o) => <div key={o.output_id} className="out">{z.outputs.length > 1 && <small>{o.display_name}</small>}<Volume o={o} /></div>)}
+              <div className="acts">
+                {here && (main?.can_group_with_output_ids?.length ?? 0) > 1 && <button className="btn small" onClick={() => setPicked(z.outputs.map((o) => o.output_id))}>{z.outputs.length > 1 ? "Change group" : "Group"}</button>}
+                {!here && zone?.now_playing && <button className="btn small" onClick={() => transport("transfer_zone", { from_zone_or_output_id: zone.zone_id, to_zone_or_output_id: z.zone_id }).then((r) => r !== undefined && pick(z))}>Move the music here</button>}
+                {z.outputs.some((o) => o.source_controls?.some((c) => c.supports_standby)) && <button className="btn small" onClick={() => z.outputs.forEach((o) => o.source_controls?.filter((c) => c.supports_standby).forEach((c) => transport("standby", { output_id: o.output_id, control_key: c.control_key })))}>Standby</button>}
+              </div>
+            </section>
+          );
+        })
+      )}
+      {!picked && zones.filter((z) => z.state === "playing").length > 1 && <button className="btn" onClick={() => transport("pause_all", {})}>Pause everywhere</button>}
+    </Popup>
+  );
+}
+
+// ---- Stream quality ----
+
+function usePath(): SignalPath | undefined {
+  const paths = use((s) => s.quality.paths), z = use((s) => s.zone);
+  return z?.outputs.map((o) => paths[o.display_name]).find(Boolean);
+}
+
+export function Badge() {
+  const on = useSetting("quality", false), path = usePath(), playing = use((s) => s.zone?.state === "playing");
+  const src = path && sourceText(path);
+  return (
+    <button className={`badge q-${on && path ? path.quality : "off"}`} title="Stream quality" onClick={() => set({ popup: "quality" })}>
+      <i />{!on ? <span>Stream quality</span> : path ? <span><b>{src || qualityName(path.quality)}</b>{src && <small>{qualityName(path.quality)}</small>}</span> : <span>{playing ? "Reading quality…" : "Stream quality"}</span>}
+    </button>
+  );
+}
+
+const RISK = "Roon has no official way to share this, so Hum listens in on the connection Roon's own apps use. It only reads. A Roon update can break it, and Roon Labs warn that a badly behaved listener could slow their server down, so it's off until you turn it on, and it disconnects two minutes after the music stops.";
+export function Quality() {
+  const on = useSetting("quality", false), path = usePath(), note = use((s) => s.quality.note), z = use((s) => s.zone);
+  const line = (d: Record<string, unknown>): [string, string][] =>
+    Object.entries(d).flatMap(([k, v]) => (v && typeof v === "object" ? line(v as Record<string, unknown>) : v == null || v === "" ? [] : [[words(k), k === "SampleRate" && typeof v === "number" ? `${v / 1000} kHz` : String(v)]]));
+  return (
+    <Popup title="Stream quality" className="quality" onClose={() => set({ popup: null })}>
+      {!on ? (
+        <><p className="note">{RISK}</p><button className="btn main" onClick={() => save("quality", true)}>Show stream quality</button></>
+      ) : path ? (
+        <>
+          <p className={`verdict q-${path.quality}`}><i /><b>{qualityName(path.quality)}</b> to {z?.display_name}</p>
+          <ol className="path">
+            {path.steps.map((s, n) => (
+              <li key={n} className={`q-${s.quality}`}>
+                <i /><b>{words(s.kind)}</b>
+                {line(s.details).map(([k, v]) => <small key={k}>{k}: <span>{v}</span></small>)}
+              </li>
+            ))}
+          </ol>
+          <div className="acts">
+            <button className="btn small" onClick={() => navigator.clipboard.writeText(JSON.stringify(path, null, 2)).then(() => say("Copied"), () => say("Couldn't copy that.", true))}>Copy details</button>
+            <button className="btn small" onClick={() => save("quality", false)}>Turn off</button>
+          </div>
+        </>
+      ) : (
+        <><p className="note">{note ?? (z?.state === "playing" ? "Waiting for Roon to say what it's sending…" : "Play something and its path from file to speaker shows up here.")}</p><button className="btn small" onClick={() => save("quality", false)}>Turn off</button></>
+      )}
+    </Popup>
+  );
+}
+
+// ---- Sleep timer ----
+
+export function Sleep() {
+  const z = use((s) => s.zone), sleep = use((s) => s.sleep), n = z?.now_playing;
+  const [, tick] = useState(0);
+  useEffect(() => {
+    const t = setInterval(() => tick((x) => x + 1), 5000);
+    return () => clearInterval(t);
+  }, []);
+  const start = (minutes: number) => z && ask("sleep", { zone: z.zone_id, minutes }).then(() => set({ popup: null }));
+  return (
+    <Popup title="Sleep timer" className="sleep" onClose={() => set({ popup: null })}>
+      {sleep ? (
+        <><p>Pauses in {Math.max(1, Math.round((sleep.until - Date.now() / 1000) / 60))} min.</p><button className="btn main" onClick={() => start(0)}>Cancel it</button></>
+      ) : (
+        <>
+          <p className="note">Pauses {z?.display_name ?? "the music"} after</p>
+          <p className="acts wrap">
+            {[15, 30, 45, 60, 90].map((m) => <button key={m} className="btn" disabled={!z} onClick={() => start(m)}>{m} min</button>)}
+            {n?.length ? <button className="btn" onClick={() => start(Math.max(1, Math.ceil((n.length! - (n.seek_position ?? 0)) / 60)))}>About when this song ends</button> : null}
+          </p>
+        </>
+      )}
+    </Popup>
+  );
+}
+
+// ---- The queue ----
+
+export function QueueList({ limit }: { limit?: number }) {
+  const q = use((s) => s.queue), z = use((s) => s.zone);
+  const here = (id: number) => z && transport("play_from_here", { zone_or_output_id: z.zone_id, queue_item_id: id });
+  // What's playing is the first in the queue.
+  return (
+    <ol className="queue">
+      {q.slice(0, limit ?? 500).map((i, n) => (
+        <li key={i.queue_item_id} className={n === 0 && z?.now_playing ? "playing" : ""}>
+          <button onClick={() => here(i.queue_item_id)} title={`Play from ${i.two_line.line1}`}>
+            <Cover k={i.image_key} size={36} />
+            <span><b>{i.two_line.line1}</b><small>{i.two_line.line2}</small></span>
+            <time>{time(i.length || undefined)}</time>
+          </button>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+export function Queue() {
+  const q = use((s) => s.queue), z = use((s) => s.zone);
+  const [wait, setWait] = useState(false);
+  let body: ReactNode = <QueueList />;
+  if (!q.length) body = <p className="note">Nothing's queued. Right-click anything to add it.</p>;
+  return (
+    <aside className="panel queuebox" aria-label="Queue">
+      <header><h2>Queue</h2><small>{q.length ? `${q.length} song${q.length === 1 ? "" : "s"}, ${roughly(queueLength(q))}` : ""}</small><IconButton icon="close" label="Close the queue" size={16} onClick={() => set({ queueOpen: false })} /></header>
+      {body}
+      {q.length > 0 && z && setting("queuehint", true) && !wait && <p className="note hint">Click a song to jump to it. Roon only lets its own app reorder the queue. <button className="link" onClick={() => (setWait(true), save("queuehint", false))}>Got it</button></p>}
+    </aside>
+  );
+}

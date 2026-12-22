@@ -1,0 +1,51 @@
+const PATHS = {
+  play: "M7 4.5v15l12-7.5z",
+  pause: "M7 5h3.6v14H7zM13.4 5H17v14h-3.6z",
+  next: "M5 5v14l10-7zM16.5 5H19v14h-2.5z",
+  prev: "M19 5v14L9 12zM5 5h2.5v14H5z",
+};
+const LINES = {
+  search: "M10.5 4a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13M15.5 15.5 20.5 20.5",
+  back: "M14.5 5 7.5 12l7 7",
+  ahead: "M9.5 5l7 7-7 7",
+  queue: "M4 6h16M4 11h16M4 16h9M17 14v6M14 17h6",
+  shuffle: "M3 7h3.5c5 0 6 10 11 10H21M3 17h3.5c1.7 0 3-1 4-2.5M21 7h-3.5c-1.7 0-3 1-4 2.5M18.5 4.5 21 7l-2.5 2.5M18.5 14.5 21 17l-2.5 2.5",
+  loop: "M17 3.5 20 6.5l-3 3M20 6.5H7a3 3 0 0 0-3 3V11M7 20.5 4 17.5l3-3M4 17.5h13a3 3 0 0 0 3-3V13",
+  radio: "M12 12h.01M8.5 15.5a5 5 0 0 1 0-7M15.5 8.5a5 5 0 0 1 0 7M5.7 18.3a9 9 0 0 1 0-12.6M18.3 5.7a9 9 0 0 1 0 12.6",
+  volume: "M4 9.5v5h3.5L12 18.5v-13L7.5 9.5zM15.5 9a4 4 0 0 1 0 6M18 6.5a8 8 0 0 1 0 11",
+  muted: "M4 9.5v5h3.5L12 18.5v-13L7.5 9.5zM16 9.5l5 5M21 9.5l-5 5",
+  disc: "M12 3.5a8.5 8.5 0 1 0 0 17 8.5 8.5 0 0 0 0-17M12 9.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5",
+  person: "M12 4a4 4 0 1 0 0 8 4 4 0 0 0 0-8M4.5 20.5c.5-4 3.5-6 7.5-6s7 2 7.5 6",
+  note: "M9 17.5V5.5L19 3.5v12M6.5 15a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5M16.5 13a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5",
+  tag: "M4 4h8l8.5 8.5-8 8L4 12zM8.5 8.5h.01",
+  folder: "M3.5 6h6l2 2.5h9V19h-17z",
+  clock: "M12 3.5a8.5 8.5 0 1 0 0 17 8.5 8.5 0 0 0 0-17M12 7.5V12l3 2",
+  room: "M6 3.5h12v17H6zM12 12.2a2.8 2.8 0 1 0 0 5.6 2.8 2.8 0 0 0 0-5.6M12 7.5h.01",
+  more: "M5.5 12h.01M12 12h.01M18.5 12h.01",
+  moon: "M20 14.5A8.5 8.5 0 1 1 9.5 4a7 7 0 0 0 10.5 10.5",
+  mini: "M3.5 5h17v14h-17zM12 12h6v4.5h-6z",
+  settings: "M4 7h9M17 7h3M4 17h3M11 17h9M15 5v4M9 15v4",
+  close: "M6 6l12 12M18 6 6 18",
+  expand: "M5 14.5 12 8l7 6.5",
+  collapse: "M5 9.5 12 16l7-6.5",
+  grid: "M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z",
+  list: "M4 6h16M4 12h16M4 18h16",
+  shelf: "M5 4v16M9 4v16M13 4v16M16 4.5l4 15.3",
+  refresh: "M20 5v5h-5M4 19v-5h5M19 10a7.5 7.5 0 0 0-13-3M5 14a7.5 7.5 0 0 0 13 3",
+  dice: "M4 4h16v16H4zM8.5 8.5h.01M15.5 8.5h.01M12 12h.01M8.5 15.5h.01M15.5 15.5h.01",
+  up: "M12 19V5M6.5 10.5 12 5l5.5 5.5",
+  check: "M5 12.5 10 17.5 19 7",
+};
+export type IconName = keyof typeof PATHS | keyof typeof LINES;
+
+export function Icon({ name, size = 20 }: { name: IconName; size?: number }) {
+  return (
+    <svg className="icon" width={size} height={size} viewBox="0 0 24 24" aria-hidden="true">
+      {name in PATHS ? (
+        <path d={PATHS[name as keyof typeof PATHS]} fill="currentColor" />
+      ) : (
+        <path d={LINES[name as keyof typeof LINES]} fill="none" stroke="currentColor" strokeWidth={["more", "dice"].includes(name) ? 2.4 : 1.7} strokeLinecap="round" strokeLinejoin="round" />
+      )}
+    </svg>
+  );
+}

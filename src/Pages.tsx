@@ -1,0 +1,201 @@
+// Everything opened from a list: an album, an artist, a playlist, a genre, any folder in Roon.
+// Also Roon's own search, and what was played before.
+import { useEffect, useMemo, useState } from "react";
+import { call } from "./api";
+import { Cover, Field, IconButton, menuAt, Rows, Segments } from "./bits";
+import { Icon } from "./Icon";
+import { ago, filter, heard, heardKey, isPlayAll, plain, song, sort, SORTS, type Sort } from "./logic";
+import { ask, cached, open, openAlbum, openArtist, play, say, swap, use, useSetting } from "./store";
+import { openItem, playable, Row, step, Tile, under } from "./things";
+import type { Item, Page as PageT, Ref, Route } from "./types";
+
+export function Page({ route }: { route: Extract<Route, { at: "page" }> }) {
+  const [page, setPage] = useState<PageT | undefined>(() => cached(route.ref));
+  const [error, setError] = useState("");
+  const history = use((s) => s.history);
+  const connected = use((s) => s.status.status === "connected");
+  const tiles = useSetting("tiles", 170);
+  const [q, setQ] = useState("");
+  const [by, setBy] = useState<Sort>("roon");
+  const [back, setBack] = useState(false);
+  const [seed, setSeed] = useState(1);
+  const load = () => {
+    setError("");
+    open(route.ref).then(setPage, (e) => setError(String(e)));
+  };
+  // Shows what it had, and reads it again: playlists change.
+  useEffect(() => void (connected && load()), [connected]);
+
+  const all = page?.items ?? [];
+  const everything = all.find(isPlayAll);
+  const items = useMemo(() => all.filter((i) => !isPlayAll(i)), [page]);
+  const songs = items.length > 0 && items.every((i) => playable(i) || i.h === "header" || !i.h) && items.some(playable);
+  const plays = useMemo(() => heard(history, "songs"), [history]);
+  const shown = useMemo(() => sort(filter(items, q), by, back, { kind: "songs", heard: plays, seed }), [items, q, by, back, plays, seed]);
+  const own = by !== "roon" || back || q.trim() !== "";
+  const mine = shown.filter(playable);
+  const refs = () => mine.slice(0, 500).map((i) => under(page!.ref, i));
+  const at = route.ref, isPlaylist = at.h === "playlists";
+  const image = page?.image ?? route.image, sub = page?.subtitle ?? route.sub, title = page?.title || route.title;
+  const numbered = items.some((i) => song(i.t).n);
+  const start = (act: "now" | "shuffle" | "next" | "queue") => play(own && songs ? (act === "shuffle" ? refs().sort(() => Math.random() - 0.5) : refs()) : [everything ? under(page!.ref, everything) : at], act);
+  const covers = !songs && items.some((i) => i.k);
+
+  const head = (
+    <>
+      <div className="hero">
+        {(image || songs) && <Cover k={image} size={220} />}
+        <div>
+          <h1>{title}</h1>
+          {sub && (at.h === "albums" || numbered ? <button className="link big" onClick={() => openArtist(sub)}>{sub}</button> : <p>{sub}</p>)}
+          {(everything || songs) && (
+            <p className="acts">
+              <button className="btn main" disabled={own && !mine.length} onClick={() => start("now")}><Icon name="play" size={18} />{own && songs ? "Play in this order" : "Play"}</button>
+              <button className="btn" onClick={() => start("shuffle")}>Shuffle</button>
+              <button className="btn" onClick={() => start("queue")}>Add to queue</button>
+              <button className="btn" onClick={() => start("next")}>Play next</button>
+              {!own && <button className="btn" onClick={() => play([everything ? under(page!.ref, everything) : at], "radio")}>Start radio</button>}
+            </p>
+          )}
+          {own && songs && mine.length > 500 && <p className="note">Roon takes these one at a time, so the first 500 are played.</p>}
+        </div>
+      </div>
+      {(items.length > 8 || own) && (
+        <div className="tools sub">
+          <Field id="filter" value={q} onChange={setQ} label={isPlaylist ? "Filter this playlist" : "Filter this page"} />
+          <small className="count">{shown.length === items.length ? `${items.length.toLocaleString()} ${songs ? "tracks" : "items"}` : `${shown.length} of ${items.length}`}</small>
+          <span className="grow" />
+          <select aria-label="Sort by" title="Sort by" value={by} onChange={(e) => setBy(e.target.value as Sort)}>
+            {SORTS.songs.filter(([s]) => songs || !["last", "most"].includes(s)).map(([v, t]) => <option key={v} value={v}>{v === "roon" ? (isPlaylist ? "Playlist order" : numbered ? "Album order" : t) : t}</option>)}
+          </select>
+          {by === "random" ? <IconButton icon="dice" label="Shuffle the order again" onClick={() => setSeed(seed + 1)} /> : <IconButton icon="up" label="Reverse the order" on={back} className={back ? "down" : ""} onClick={() => setBack(!back)} />}
+        </div>
+      )}
+    </>
+  );
+  const empty = error ? (
+    <div className="empty"><p>{error}</p><button className="btn" onClick={load}>Try again</button></div>
+  ) : (
+    <div className="empty"><p>{!page ? "Opening…" : q ? "Nothing matches." : "There's nothing in here."}</p></div>
+  );
+  const id = JSON.stringify([route.ref, q, by, back]);
+  const albumArtist = plain(sub ?? "");
+  return covers ? (
+    <Rows key={id} id={id} n={shown.length} min={tiles} gap={8} height={(w) => w + 46} top={head} empty={empty}>
+      {(n, w) => <Tile item={shown[n]} at={under(page!.ref, shown[n])} w={w} />}
+    </Rows>
+  ) : (
+    <Rows key={id} id={id} n={shown.length} height={() => (isPlaylist || !numbered ? 56 : 48)} top={head} empty={empty}>
+      {(n) => {
+        const i = shown[n], h = plays.get(heardKey(i, "songs"));
+        if (!i.h || i.h === "header") return <h3 className="divider">{i.t}</h3>;
+        // On an album, the artist is only worth a line when it isn't the album's.
+        const line = numbered && plain(i.s ?? "") === albumArtist ? { ...i, s: undefined } : i;
+        const meta = by === "most" && h ? `${h.n} play${h.n === 1 ? "" : "s"}` : by === "last" && h ? ago(h.last) : undefined;
+        return (
+          <Row item={line} at={under(page!.ref, i)} cover={!!i.k && !numbered} n={song(i.t).n ?? String(n + 1)} meta={meta}
+            extra={songs && mine.length > 1 ? [{ label: "Play from here", run: () => play(mine.slice(mine.indexOf(i), mine.indexOf(i) + 500).map((x) => under(page!.ref, x))) }] : []} />
+        );
+      }}
+    </Rows>
+  );
+}
+
+type Found = { q: string; best?: Item | null; groups: { title: string; step: { i?: number; t: string; s?: string }; total: number; items: Item[] }[] };
+export function Search({ q }: { q: string }) {
+  const [text, setText] = useState(q);
+  const [got, setGot] = useState<Found>();
+  const [error, setError] = useState("");
+  const [only, setOnly] = useState("all");
+  useEffect(() => setText(q), [q]);
+  useEffect(() => {
+    const want = text.trim();
+    if (!want) return setGot(undefined);
+    let stop = false;
+    const t = setTimeout(() => {
+      if (want !== q) swap({ at: "search", q: want });
+      call<Found>("search", { q: want }).then((r) => !stop && (setGot(r), setError("")), (e) => !stop && setError(String(e)));
+    }, 280);
+    return () => (clearTimeout(t), void (stop = true));
+  }, [text]);
+  const root: Ref = { h: "search", input: got?.q, path: [] };
+  const groups = got?.groups.filter((g) => g.items.length) ?? [];
+  const some = only !== "all" && groups.some((g) => g.title === only) ? groups.filter((g) => g.title === only) : groups;
+  return (
+    <div className="rows">
+      <header className="tools">
+        <h1>Search</h1>
+        <Field id="search" value={text} onChange={setText} label="Albums, artists, tracks, anything in Roon" autoFocus />
+        <span className="grow" />
+        {groups.length > 1 && <Segments label="Show" value={some.length === 1 ? only : "all"} onChange={setOnly} options={[["all", "All"], ...groups.map((g) => [g.title, g.title] as [string, string])]} />}
+      </header>
+      {error && <div className="empty"><p>{error}</p></div>}
+      {!got && !error && <div className="empty"><p>{text.trim() ? "Searching…" : "Searches your library, and TIDAL or Qobuz if Roon is signed in to them."}</p></div>}
+      {got && !groups.length && !error && <div className="empty"><p>Roon found nothing for “{got.q}”.</p></div>}
+      {got?.best && only === "all" && (
+        <section className="group"><h3>Best match</h3><Row item={got.best} at={{ ...root, path: [step(got.best)] }} cover /></section>
+      )}
+      {some.map((g) => {
+        const tracks = g.items.some(playable), here = { ...root, path: [g.step] };
+        const n = some.length === 1 ? g.items.length : tracks ? 6 : 12;
+        return (
+          <section key={g.title} className="group">
+            <h3>{g.title}{g.total > n && <button className="link" onClick={() => openItem(here, { i: g.step.i ?? 0, t: g.title, s: g.step.s, h: "list" })}>See all {g.total.toLocaleString()}</button>}</h3>
+            {tracks ? g.items.slice(0, n).map((i) => <Row key={i.i} item={i} at={under(here, i)} cover />) : (
+              <div className="tiles">{g.items.slice(0, n).map((i) => <Tile key={i.i} item={i} at={under(here, i)} w={150} round={/artist|composer/i.test(g.title)} />)}</div>
+            )}
+          </section>
+        );
+      })}
+    </div>
+  );
+}
+
+export function History() {
+  const history = use((s) => s.history);
+  const [q, setQ] = useState("");
+  const [look, setLook] = useState<"recent" | "songs" | "albums" | "artists">("recent");
+  const rows = useMemo(() => {
+    const items = [...history].reverse().map((p) => ({ ...p, s: `${p.a} · ${p.al}`, n: 0 }));
+    if (look === "recent") return filter(items, q);
+    const top = new Map<string, (typeof items)[0]>();
+    for (const p of items) {
+      const key = look === "songs" ? p.t + p.a : look === "albums" ? p.al : p.a;
+      const o = top.get(key) ?? { ...p, t: look === "songs" ? p.t : look === "albums" ? p.al : p.a, s: look === "artists" ? "" : p.a, n: 0 };
+      o.n++;
+      top.set(key, o);
+    }
+    return filter([...top.values()].filter((o) => o.t).sort((a, b) => b.n - a.n), q);
+  }, [history, look, q]);
+  const again = async (p: { t: string; a: string }) => {
+    // Songs have no address of their own in Roon: find it again.
+    const r = await ask<Found>("search", { q: `${p.t} ${p.a}`, each: 10 }), g = r?.groups.find((x) => /^tracks$/i.test(x.title));
+    const i = g?.items.find((x) => plain(song(x.t).t) === plain(p.t)) ;
+    if (g && i) play([{ h: "search", input: r!.q, path: [g.step, step(i)] }]);
+    else if (r) say(`Couldn't find “${p.t}” in Roon any more.`, true);
+  };
+  return (
+    <Rows id={`history|${look}|${q}`} key={look} n={rows.length} height={() => 56}
+      top={
+        <header className="tools">
+          <h1>History</h1>
+          <Segments label="Show" value={look} onChange={setLook} options={[["recent", "Recent"], ["songs", "Top songs"], ["albums", "Top albums"], ["artists", "Top artists"]]} />
+          <span className="grow" />
+          <Field id="filter" value={q} onChange={setQ} label="Filter history" />
+          <IconButton icon="more" label="More" onClick={(e) => menuAt(e, [{ label: "Clear history on this PC", run: () => ask("clear_history").then(() => say("History cleared")) }])} />
+        </header>
+      }
+      empty={<div className="empty"><p>{history.length ? "Nothing matches." : "What you play from now on shows up here, in every room, while Hum is running."}</p></div>}>
+      {(n) => {
+        const p = rows[n], goto = () => (look === "artists" ? openArtist(p.a) : look === "albums" ? openAlbum(p.al, p.a) : again(p));
+        return (
+          <div className="row" onDoubleClick={goto} onContextMenu={(e) => menuAt(e, [{ label: "Play again", run: () => again(p) }, { label: `Go to ${p.al}`, run: () => openAlbum(p.al, p.a) }, { label: `Go to ${p.a}`, run: () => openArtist(p.a) }])}>
+            <button className="lead" aria-label={`${look === "recent" || look === "songs" ? "Play" : "Open"} ${p.t}`} onClick={goto}><Cover k={p.k} size={40} />{(look === "recent" || look === "songs") && <Icon name="play" size={16} />}</button>
+            <span className="name"><b>{p.t}</b><small>{p.s}</small></span>
+            <small className="meta">{look === "recent" ? `${ago(p.at)} · ${p.z}` : `${p.n} play${p.n === 1 ? "" : "s"}`}</small>
+          </div>
+        );
+      }}
+    </Rows>
+  );
+}

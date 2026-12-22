@@ -1,0 +1,136 @@
+name: Build Windows installer
+
+# Security notes:
+# - Every action is pinned to an exact commit, so a moved tag can't swap in new code.
+# - npm packages install without running their install scripts.
+# - The build job has no secrets. Only the small publish job, which runs no project
+#   code or npm packages besides the pinned Tauri CLI, sees the signing key and may write
+#   releases, and only for pushes to main. Pull requests never see them.
+
+on:
+  push:
+    branches: [main]
+  # Drafts aren't built. Marking one ready for review builds it.
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A newer push to a pull request replaces the build in progress. Releases always finish.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    runs-on: windows-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+
+      - uses: swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          workspaces: src-tauri -> target
+
+      - run: npm ci --ignore-scripts
+
+      - name: Tests for the screens
+        run: npm test
+
+      - name: Rust tests
+        run: cargo test --manifest-path src-tauri/Cargo.toml
+
+      # Every build on main gets a new version number, so the app's updater sees it as newer.
+      # The release (e.g. 0.3) comes from package.json; the last part is the build number.
+      - name: Set version
+        id: version
+        shell: bash
+        run: |
+          base=$(node -p "require('./package.json').version.split('.').slice(0,2).join('.')")
+          if [ "$GITHUB_REF" = "refs/heads/main" ]; then
+            npm version "$base.${{ github.run_number }}" --no-git-tag-version --allow-same-version
+          fi
+          echo "version=$(node -p "require('./package.json').version")" >> "$GITHUB_OUTPUT"
+
+      # The update signature is made later, in the publish job, so the build needs no key.
+      - name: Build installer
+        shell: bash
+        run: |
+          node -e "const f='src-tauri/tauri.conf.json';const c=require('./'+f);c.bundle.createUpdaterArtifacts=false;require('fs').writeFileSync(f,JSON.stringify(c,null,2))"
+          npx tauri build --bundles nsis
+
+      # Pull requests keep theirs too, to try before a release. It isn't signed or published.
+      - name: Keep the installer
+        if: github.ref == 'refs/heads/main' || github.event_name == 'pull_request'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: installer
+          path: src-tauri/target/release/bundle/nsis/*-setup.exe
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    needs: build
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: installer
+          path: out
+
+      # Only the Tauri CLI, at the exact version the app uses, with no install scripts.
+      - name: Get the signing tool
+        run: |
+          mkdir signer && cd signer
+          npm init -y >/dev/null
+          npm install --no-save --ignore-scripts --no-audit --no-fund @tauri-apps/cli@2.13.1
+
+      - name: Sign the update
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ""
+        run: |
+          exe=$(ls out/*-setup.exe)
+          signer/node_modules/.bin/tauri signer sign "$exe"
+          test -s "$exe.sig"
+
+      # Publish the installer, its signature and latest.json as a release here. The app's auto-updater reads latest.json
+      # from the newest one.
+      - name: Publish update
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          exe=$(ls out/*-setup.exe)
+          name=$(basename "$exe")
+          repo=$GITHUB_REPOSITORY
+          url="https://github.com/$repo/releases/download/v$VERSION/$name"
+          node -e '
+            const fs = require("fs");
+            const sig = fs.readFileSync(process.argv[1] + ".sig", "utf8").trim();
+            const p = { signature: sig, url: process.argv[2] };
+            fs.writeFileSync("out/latest.json", JSON.stringify({
+              version: process.env.VERSION,
+              notes: "Installs or updates Hum. The app updates itself, so you only need this for a first install.",
+              pub_date: new Date().toISOString(),
+              platforms: { "windows-x86_64": p, "windows-x86_64-nsis": p },
+            }, null, 2));
+          ' "$exe" "$url"
+          gh release create "v$VERSION" --repo "$repo" --target "$GITHUB_SHA" \
+            --title "Hum $VERSION" \
+            --notes "Installs or updates Hum. The app updates itself, so you only need this for a first install." \
+            "$exe" "$exe.sig" out/latest.json

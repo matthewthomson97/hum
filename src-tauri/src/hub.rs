@@ -1,0 +1,787 @@
+//! The heart of the app, with no window in sight: the connection to the Roon Server, what's
+//! playing, the library, and the one `call` the screens use. `lib.rs` puts it in a Tauri app;
+//! `examples/bridge.rs` serves it to a browser for development and tests.
+
+use std::collections::{HashMap, HashSet};
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
+use serde_json::{Map, Value, json};
+use tokio::sync::Notify;
+
+use crate::art::Art;
+use crate::browse::{Act, Browser, Item, Ref, Step};
+use crate::moo::{Conn, OFFLINE};
+use crate::{quality, sood, store};
+
+const TRANSPORT: &str = "com.roonlabs.transport:2";
+const QUEUE_MAX: u64 = 500;
+const HISTORY_MAX: usize = 5000;
+/// Playing a sorted or filtered list means adding its songs one by one; past this it takes too long.
+const MANY_MAX: usize = 500;
+
+#[derive(Default, Serialize, Deserialize)]
+struct Saved {
+    #[serde(default)]
+    tokens: HashMap<String, String>,
+    /// Where the server was last time, tried before searching the network.
+    #[serde(default)]
+    last: Option<(String, u16)>,
+    #[serde(default)]
+    settings: Map<String, Value>,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+struct Play {
+    t: String,
+    a: String,
+    al: String,
+    #[serde(default)]
+    k: Option<String>,
+    z: String,
+    /// Seconds since 1970.
+    at: u64,
+}
+
+/// One kind of thing in the library, as last read from the server.
+#[derive(Default, Clone, Serialize, Deserialize)]
+struct Index {
+    items: Vec<Item>,
+    total: u64,
+    at: u64,
+}
+
+#[derive(Default)]
+struct State {
+    status: &'static str,
+    note: Option<String>,
+    core: Option<Value>,
+    host: Option<(String, u16)>,
+    zones: Vec<Value>,
+    queue_zone: Option<String>,
+    queue: Vec<Value>,
+    quality: Value,
+    quality_note: Option<String>,
+    logged: HashMap<String, String>,
+    sleep: Option<(u64, String, u64)>,
+}
+
+pub type Emit = Box<dyn Fn(&str, Value) + Send + Sync>;
+
+pub struct Hub {
+    dir: PathBuf,
+    emit: Emit,
+    pub art: Art,
+    browser: Browser,
+    state: Mutex<State>,
+    saved: Mutex<Saved>,
+    history: Mutex<Vec<Play>>,
+    index: Mutex<HashMap<String, Index>>,
+    /// When each album was first seen in the library, for "Recently added".
+    seen: Mutex<HashMap<String, u64>>,
+    busy: Mutex<HashSet<String>>,
+    conn: Mutex<Option<Arc<Conn>>>,
+    /// The address or the server changed: drop what we have and connect again.
+    again: Notify,
+    follow: Notify,
+    wants_quality: Notify,
+    job: AtomicU64,
+    sleeping: AtomicU64,
+}
+
+fn now() -> u64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs())
+}
+
+fn arg<T: DeserializeOwned>(a: &Value, k: &str) -> Result<T, String> {
+    T::deserialize(&a[k]).map_err(|e| format!("{k}: {e}"))
+}
+
+fn root(kind: &str) -> Result<Ref, String> {
+    let of = |h: &str| Ref { h: h.into(), input: None, path: vec![] };
+    Ok(match kind {
+        "albums" | "artists" | "playlists" | "genres" | "composers" => of(kind),
+        "radio" => of("internet_radio"),
+        "tracks" => Ref {
+            path: ["Library", "Tracks"].iter().map(|t| Step { i: None, t: t.to_string(), s: None }).collect(),
+            ..of("browse")
+        },
+        _ => return Err(format!("unknown list: {kind}")),
+    })
+}
+
+fn album_key(t: &str, s: Option<&str>) -> String {
+    format!("{t}\u{1}{}", s.unwrap_or(""))
+}
+
+impl Hub {
+    pub fn new(dir: PathBuf, emit: Emit) -> Arc<Hub> {
+        let _ = std::fs::create_dir_all(&dir);
+        Arc::new(Hub {
+            emit,
+            art: Art::new(&dir),
+            browser: Browser::default(),
+            state: Mutex::new(State { status: "searching", quality: json!({}), ..State::default() }),
+            saved: Mutex::new(store::read(&dir.join("state.json"))),
+            history: Mutex::new(store::read(&dir.join("history.json"))),
+            index: Mutex::new(store::read(&dir.join("library.json"))),
+            seen: Mutex::new(store::read(&dir.join("seen.json"))),
+            busy: Mutex::default(),
+            conn: Mutex::default(),
+            again: Notify::new(),
+            follow: Notify::new(),
+            wants_quality: Notify::new(),
+            job: AtomicU64::new(0),
+            sleeping: AtomicU64::new(0),
+            dir,
+        })
+    }
+
+    fn tell(&self, name: &str, v: Value) {
+        (self.emit)(name, v)
+    }
+
+    fn save(&self) {
+        store::write(&self.dir.join("state.json"), &*self.saved.lock().unwrap());
+    }
+
+    pub fn setting(&self, k: &str) -> Value {
+        self.saved.lock().unwrap().settings.get(k).cloned().unwrap_or(Value::Null)
+    }
+
+    pub fn http(&self) -> Option<String> {
+        self.state.lock().unwrap().host.as_ref().map(|(h, p)| format!("http://{h}:{p}"))
+    }
+
+    fn conn(&self) -> Result<Arc<Conn>, String> {
+        self.conn.lock().unwrap().clone().filter(|c| !c.is_closed()).ok_or(OFFLINE.into())
+    }
+
+    fn status(&self, s: &'static str, note: Option<String>) {
+        {
+            let mut st = self.state.lock().unwrap();
+            st.status = s;
+            st.note = note;
+        }
+        self.tell("status", self.status_value());
+    }
+
+    fn status_value(&self) -> Value {
+        let st = self.state.lock().unwrap();
+        json!({ "status": st.status, "note": st.note, "core": st.core, "host": st.host.as_ref().map(|h| format!("{}:{}", h.0, h.1)) })
+    }
+
+    // ---- The connection ----
+
+    /// Runs for as long as the app does.
+    pub async fn run(self: Arc<Self>) {
+        tokio::spawn(self.clone().quality_loop());
+        let mut fails = 0u32;
+        loop {
+            let started = std::time::Instant::now();
+            let r = tokio::select! {
+                r = self.session() => r,
+                _ = self.again.notified() => { fails = 0; Ok(()) }
+            };
+            if let Some(c) = self.conn.lock().unwrap().take() {
+                c.close();
+            }
+            {
+                let mut st = self.state.lock().unwrap();
+                st.zones.clear();
+                st.queue.clear();
+                st.quality = json!({});
+                st.host = None;
+            }
+            self.tell("zones", json!([]));
+            self.tell("queue", json!({ "zone": null, "items": [] }));
+            match r {
+                Ok(()) => fails = 0,
+                Err(e) => {
+                    fails = if started.elapsed() > Duration::from_secs(60) { 0 } else { fails + 1 };
+                    self.status("searching", Some(e));
+                    let wait = Duration::from_secs(2u64.pow(fails.min(4)).min(15));
+                    tokio::select! { _ = tokio::time::sleep(wait) => {}, _ = self.again.notified() => { fails = 0 } }
+                }
+            }
+        }
+    }
+
+    async fn target(&self) -> Result<(String, u16), String> {
+        if let Some(h) = self.setting("host").as_str().map(str::trim).filter(|h| !h.is_empty()) {
+            let (h, p) = match h.rsplit_once(':') {
+                Some((a, p)) => (a, p.parse().map_err(|_| format!("\u{201c}{h}\u{201d} isn't an address."))?),
+                None => (h, 9330),
+            };
+            return Ok((h.to_string(), p));
+        }
+        let found = sood::find(Duration::from_secs(3)).await;
+        let last = self.saved.lock().unwrap().last.clone();
+        // With more than one server, stay with the one used last.
+        if let Some(l) = &last
+            && found.iter().any(|f| f.host == l.0 && f.port == l.1)
+        {
+            return Ok(l.clone());
+        }
+        if let Some(f) = found.first() {
+            return Ok((f.host.clone(), f.port));
+        }
+        // Some networks block the search but not the connection.
+        last.ok_or("No Roon Server answered on this network.".into())
+    }
+
+    async fn session(self: &Arc<Self>) -> Result<(), String> {
+        let (host, port) = self.target().await?;
+        let conn = Conn::open(&host, port).await.map_err(|e| format!("Couldn't connect to {host}:{port} ({e})."))?;
+        let info = conn.ask("com.roonlabs.registry:1/info", None, Some(Duration::from_secs(10))).await?.body;
+        let id = info["core_id"].as_str().ok_or("That isn't a Roon Server.")?.to_string();
+        let core = json!({ "id": id, "name": info["display_name"], "version": info["display_version"] });
+        {
+            let mut st = self.state.lock().unwrap();
+            st.core = Some(core);
+            st.host = Some((host.clone(), port));
+        }
+        let mut reg = json!({
+            "extension_id": "com.matt.hum",
+            "display_name": "Hum",
+            "display_version": env!("CARGO_PKG_VERSION"),
+            "publisher": "Matt",
+            "email": "none@example.com",
+            "required_services": ["com.roonlabs.browse:1", TRANSPORT, "com.roonlabs.image:1"],
+            "optional_services": [],
+            "provided_services": ["com.roonlabs.ping:1"],
+        });
+        let token = self.saved.lock().unwrap().tokens.get(&id).cloned();
+        if let Some(t) = &token {
+            reg["token"] = json!(t);
+        }
+        // Until Hum is enabled in Roon's settings, there's simply no answer.
+        self.status(if token.is_some() { "connecting" } else { "approve" }, None);
+        let ask = conn.ask("com.roonlabs.registry:1/register", Some(reg), None);
+        tokio::pin!(ask);
+        let r = match tokio::time::timeout(Duration::from_secs(4), &mut ask).await {
+            Ok(r) => r?,
+            Err(_) => {
+                self.status("approve", None);
+                ask.await?
+            }
+        };
+        if r.name != "Registered" {
+            return Err(format!("Roon didn't accept Hum ({}).", r.name));
+        }
+        {
+            let mut s = self.saved.lock().unwrap();
+            if let Some(t) = r.body["token"].as_str() {
+                s.tokens.insert(id, t.to_string());
+            }
+            s.last = Some((host, port));
+        }
+        self.save();
+        *self.conn.lock().unwrap() = Some(conn.clone());
+        self.status("connected", None);
+        self.wants_quality.notify_one();
+
+        let (_, mut zones) = conn.subscribe(&format!("{TRANSPORT}/subscribe_zones"), json!({ "subscription_key": 0 }))?;
+        let me = self.clone();
+        let c = conn.clone();
+        let queue = tokio::spawn(async move { me.queue_loop(&c).await });
+        let me = self.clone();
+        let index = tokio::spawn(async move {
+            for k in ["albums", "playlists", "artists", "genres", "radio"] {
+                let _ = me.refresh(k).await;
+            }
+        });
+        while let Some(m) = zones.recv().await {
+            self.zones_changed(&m.name, &m.body);
+        }
+        queue.abort();
+        index.abort();
+        self.busy.lock().unwrap().clear();
+        Err("Lost the connection to Roon.".into())
+    }
+
+    // ---- Zones ----
+
+    fn zones_changed(&self, name: &str, b: &Value) {
+        let list = |k: &str| b[k].as_array().cloned().unwrap_or_default();
+        let mut seeks = Vec::new();
+        let mut shape = false;
+        {
+            let mut st = self.state.lock().unwrap();
+            if name == "Subscribed" {
+                st.zones = list("zones");
+                shape = true;
+            }
+            for id in list("zones_removed") {
+                st.zones.retain(|z| z["zone_id"] != id);
+                shape = true;
+            }
+            for z in list("zones_added").into_iter().chain(list("zones_changed")) {
+                match st.zones.iter_mut().find(|o| o["zone_id"] == z["zone_id"]) {
+                    Some(o) => *o = z,
+                    None => st.zones.push(z),
+                }
+                shape = true;
+            }
+            for s in list("zones_seek_changed") {
+                if let Some(z) = st.zones.iter_mut().find(|z| z["zone_id"] == s["zone_id"]) {
+                    z["queue_time_remaining"] = s["queue_time_remaining"].clone();
+                    if z["now_playing"].is_object() {
+                        z["now_playing"]["seek_position"] = s["seek_position"].clone();
+                    }
+                    seeks.push(s);
+                }
+            }
+        }
+        if shape {
+            // Let go of the lock first: the tray and media keys ask for the zone as soon as they're told.
+            let zones = json!(self.state.lock().unwrap().zones);
+            self.tell("zones", zones);
+            self.wants_quality.notify_one();
+        }
+        if !seeks.is_empty() {
+            self.tell("seek", json!(seeks));
+        }
+        self.log_plays();
+    }
+
+    /// A song counts as played after 30 seconds, or half of a shorter one.
+    fn log_plays(&self) {
+        let mut add = Vec::new();
+        {
+            let mut st = self.state.lock().unwrap();
+            let zones = std::mem::take(&mut st.zones);
+            for z in zones.iter().filter(|z| z["state"] == "playing") {
+                let n = &z["now_playing"];
+                let line = |k: &str| crate::browse::clean(n["three_line"][k].as_str().unwrap_or(""));
+                let id = z["zone_id"].as_str().unwrap_or("").to_string();
+                let (t, a, al) = (line("line1"), line("line2"), line("line3"));
+                let pos = n["seek_position"].as_f64().unwrap_or(0.0);
+                // Radio has no length; its titles come and go, so it's left out.
+                let Some(len) = n["length"].as_f64().filter(|l| *l > 0.0) else { continue };
+                let key = album_key(&t, Some(&format!("{a}\u{1}{al}")));
+                if pos < 5.0 {
+                    st.logged.remove(&id);
+                } else if pos >= (len / 2.0).min(30.0) && st.logged.get(&id) != Some(&key) {
+                    st.logged.insert(id, key);
+                    let k = n["image_key"].as_str().map(str::to_string);
+                    add.push(Play { t, a, al, k, z: z["display_name"].as_str().unwrap_or("").into(), at: now() });
+                }
+            }
+            st.zones = zones;
+        }
+        if add.is_empty() {
+            return;
+        }
+        let mut h = self.history.lock().unwrap();
+        h.extend(add);
+        let extra = h.len().saturating_sub(HISTORY_MAX);
+        h.drain(..extra);
+        store::write(&self.dir.join("history.json"), &*h);
+        drop(h);
+        self.tell("history", Value::Null);
+    }
+
+    fn zone(&self, id: &str) -> Option<Value> {
+        self.state.lock().unwrap().zones.iter().find(|z| z["zone_id"] == id).cloned()
+    }
+
+    // ---- The queue of the zone on screen ----
+
+    async fn queue_loop(&self, conn: &Conn) {
+        let mut key = 100u64;
+        loop {
+            let Some(zone) = self.state.lock().unwrap().queue_zone.clone() else {
+                self.follow.notified().await;
+                continue;
+            };
+            key += 1;
+            let body = json!({ "zone_or_output_id": zone, "max_item_count": QUEUE_MAX, "subscription_key": key });
+            let Ok((id, mut rx)) = conn.subscribe(&format!("{TRANSPORT}/subscribe_queue"), body) else { return };
+            loop {
+                tokio::select! {
+                    m = rx.recv() => {
+                        let Some(m) = m else { return };
+                        let items = {
+                            let mut st = self.state.lock().unwrap();
+                            if m.name == "Subscribed" {
+                                st.queue = m.body["items"].as_array().cloned().unwrap_or_default();
+                            } else {
+                                apply_queue(&mut st.queue, &m.body);
+                            }
+                            json!(st.queue)
+                        };
+                        self.tell("queue", json!({ "zone": zone, "items": items }));
+                        if m.verb == "COMPLETE" {
+                            self.follow.notified().await;
+                            break;
+                        }
+                    }
+                    _ = self.follow.notified() => break,
+                }
+            }
+            conn.forget(id);
+            let _ = conn.ask(&format!("{TRANSPORT}/unsubscribe_queue"), Some(json!({ "subscription_key": key })), Some(Duration::from_secs(3))).await;
+            if conn.is_closed() {
+                return;
+            }
+        }
+    }
+
+    // ---- The library ----
+
+    async fn refresh(&self, kind: &str) -> Result<(), String> {
+        let at = root(kind)?;
+        if !self.busy.lock().unwrap().insert(kind.to_string()) {
+            return Ok(());
+        }
+        let r = async {
+            let conn = self.conn()?;
+            // Each kind walks in a session of its own, so nothing waits behind a long list.
+            let page = self
+                .browser
+                .open(&conn, &format!("hum-list-{kind}"), at, 200_000, |n, total| {
+                    self.tell("indexing", json!({ "kind": kind, "done": n, "total": total }));
+                })
+                .await?;
+            let fresh = Index { total: page.total, at: now(), items: page.items };
+            if kind == "albums" {
+                self.note_new(&fresh.items);
+            }
+            let mut ix = self.index.lock().unwrap();
+            let same = ix.get(kind).is_some_and(|o| o.items == fresh.items);
+            ix.insert(kind.to_string(), fresh);
+            // Songs can run to many megabytes; they're read again when asked for.
+            if !same && kind != "tracks" {
+                let keep: HashMap<_, _> = ix.iter().filter(|(k, _)| *k != "tracks").collect();
+                store::write(&self.dir.join("library.json"), &keep);
+            }
+            Ok(())
+        }
+        .await;
+        self.busy.lock().unwrap().remove(kind);
+        self.tell("library", json!({ "kind": kind, "error": r.as_ref().err() }));
+        r
+    }
+
+    /// Roon doesn't say when an album was added, so Hum remembers when it first saw each one.
+    /// Everything there on the first look counts as old.
+    fn note_new(&self, items: &[Item]) {
+        let mut seen = self.seen.lock().unwrap();
+        let first = seen.is_empty();
+        let t = if first { 0 } else { now() };
+        let before = seen.len();
+        for i in items {
+            seen.entry(album_key(&i.t, i.s.as_deref())).or_insert(t);
+        }
+        if seen.len() != before {
+            store::write(&self.dir.join("seen.json"), &*seen);
+        }
+    }
+
+    fn list(&self, kind: &str) -> Value {
+        let ix = self.index.lock().unwrap();
+        let Some(i) = ix.get(kind) else { return json!({ "items": [], "at": 0, "total": 0 }) };
+        let mut out = json!({ "items": i.items, "at": i.at, "total": i.total });
+        if kind == "albums" {
+            let seen = self.seen.lock().unwrap();
+            let when: Vec<u64> = i.items.iter().map(|x| seen.get(&album_key(&x.t, x.s.as_deref())).copied().unwrap_or(0)).collect();
+            out["seen"] = json!(when);
+        }
+        out
+    }
+
+    /// Plays several things in the order given: the first starts, the rest join the queue.
+    async fn many(&self, refs: Vec<Ref>, act: Act, zone: &str) -> Result<Value, String> {
+        let me = self.job.fetch_add(1, Ordering::SeqCst) + 1;
+        let conn = self.conn()?;
+        let total = refs.len().min(MANY_MAX);
+        let mut refs: Vec<Ref> = refs.into_iter().take(MANY_MAX).collect();
+        if act == Act::Next {
+            refs.reverse();
+        }
+        let mut missed = 0;
+        for (n, r) in refs.iter().enumerate() {
+            if self.job.load(Ordering::SeqCst) != me {
+                return Ok(json!({ "stopped": true }));
+            }
+            let a = match act {
+                Act::Now if n > 0 => Act::Queue,
+                Act::Shuffle | Act::Radio => Act::Now,
+                a => a,
+            };
+            match self.browser.act(&conn, r, a, zone).await {
+                Ok(()) => {}
+                // Without the first one there's nothing to queue behind.
+                Err(e) if n == 0 || conn.is_closed() => {
+                    self.tell("job", Value::Null);
+                    return Err(e);
+                }
+                Err(_) => missed += 1,
+            }
+            if total > 1 {
+                self.tell("job", if n + 1 < total { json!({ "done": n + 1, "total": total }) } else { Value::Null });
+            }
+        }
+        Ok(json!({ "played": total - missed, "missed": missed }))
+    }
+
+    // ---- Stream quality ----
+
+    async fn quality_loop(self: Arc<Self>) {
+        loop {
+            let ready = {
+                let st = self.state.lock().unwrap();
+                let on = st.status == "connected" && st.zones.iter().any(|z| z["state"] == "playing" || z["state"] == "loading");
+                on.then(|| (st.host.clone(), st.core.clone()))
+            };
+            let (Some((Some((host, _)), Some(core))), true) = (ready, self.setting("quality") == true) else {
+                self.wants_quality.notified().await;
+                continue;
+            };
+            let port = std::env::var("HUM_QUALITY_PORT").ok().and_then(|p| p.parse().ok()).unwrap_or(quality::PORT);
+            let me = self.clone();
+            let listen = quality::listen(&host, port, core["id"].as_str().unwrap_or(""), move |v| {
+                {
+                    let mut st = me.state.lock().unwrap();
+                    st.quality = v.clone();
+                    st.quality_note = None;
+                }
+                me.tell("quality", json!({ "paths": v, "note": null }));
+            });
+            // Roon Labs ask that these connections don't linger: it closes when switched off, and
+            // two minutes after the music stops.
+            let me = self.clone();
+            let idle = async move {
+                let mut quiet = 0;
+                let mut blank = 0;
+                loop {
+                    tokio::time::sleep(Duration::from_secs(2)).await;
+                    if me.setting("quality") != true || me.state.lock().unwrap().status != "connected" {
+                        return;
+                    }
+                    let playing = me.state.lock().unwrap().zones.iter().any(|z| z["state"] == "playing" || z["state"] == "loading");
+                    quiet = if playing { 0 } else { quiet + 2 };
+                    // Connected, but nothing in what arrives makes sense: say so rather than wait forever.
+                    let empty = me.state.lock().unwrap().quality == json!({});
+                    blank = if playing && empty { blank + 2 } else { 0 };
+                    if blank == 16 {
+                        let note = "Roon answered, but Hum can't read what it sends. It may be a newer version than Hum knows.";
+                        me.state.lock().unwrap().quality_note = Some(note.into());
+                        me.tell("quality", json!({ "paths": {}, "note": note }));
+                    }
+                    if quiet >= 120 {
+                        return;
+                    }
+                }
+            };
+            let r = tokio::select! { r = listen => r, _ = idle => Ok(()) };
+            let note = r.err();
+            {
+                let mut st = self.state.lock().unwrap();
+                st.quality = json!({});
+                st.quality_note = note.clone();
+            }
+            self.tell("quality", json!({ "paths": {}, "note": note }));
+            if note.is_some() {
+                tokio::time::sleep(Duration::from_secs(30)).await;
+            }
+        }
+    }
+
+    // ---- Sleep timer ----
+
+    fn sleep_in(self: &Arc<Self>, zone: String, minutes: u64) {
+        let me = self.sleeping.fetch_add(1, Ordering::SeqCst) + 1;
+        let until = (minutes > 0).then(|| now() + minutes * 60);
+        self.state.lock().unwrap().sleep = until.map(|u| (me, zone.clone(), u));
+        self.tell("sleep", self.sleep_value());
+        let Some(until) = until else { return };
+        let hub = self.clone();
+        tokio::spawn(async move {
+            // By the clock on the wall, so it's right even if the PC slept meanwhile.
+            while now() < until {
+                tokio::time::sleep(Duration::from_secs((until - now()).clamp(1, 5))).await;
+                if hub.sleeping.load(Ordering::SeqCst) != me {
+                    return;
+                }
+            }
+            hub.state.lock().unwrap().sleep = None;
+            hub.tell("sleep", Value::Null);
+            if let Ok(c) = hub.conn() {
+                let _ = c.call(&format!("{TRANSPORT}/control"), json!({ "zone_or_output_id": zone, "control": "pause" })).await;
+            }
+        });
+    }
+
+    fn sleep_value(&self) -> Value {
+        self.state.lock().unwrap().sleep.as_ref().map_or(Value::Null, |(_, z, u)| json!({ "zone": z, "until": u }))
+    }
+
+    /// Play/pause, next and so on for the zone in use, from media keys and the tray.
+    pub async fn control(&self, what: &str) -> Result<(), String> {
+        let zone = self.current().ok_or("No room picked.")?;
+        let body = json!({ "zone_or_output_id": zone["zone_id"], "control": what });
+        self.conn()?.call(&format!("{TRANSPORT}/control"), body).await.map(|_| ())
+    }
+
+    pub async fn seek_to(&self, seconds: f64) -> Result<(), String> {
+        let zone = self.current().ok_or("No room picked.")?;
+        let body = json!({ "zone_or_output_id": zone["zone_id"], "how": "absolute", "seconds": seconds as i64 });
+        self.conn()?.call(&format!("{TRANSPORT}/seek"), body).await.map(|_| ())
+    }
+
+    pub fn current(&self) -> Option<Value> {
+        let id = self.state.lock().unwrap().queue_zone.clone()?;
+        self.zone(&id)
+    }
+
+    // ---- What the screens can ask ----
+
+    pub async fn call(self: &Arc<Self>, cmd: &str, a: Value) -> Result<Value, String> {
+        match cmd {
+            "state" => {
+                let status = self.status_value();
+                let sleep = self.sleep_value();
+                let settings = self.saved.lock().unwrap().settings.clone();
+                let st = self.state.lock().unwrap();
+                Ok(json!({
+                    "status": status, "sleep": sleep, "settings": settings, "zones": st.zones,
+                    "queue": { "zone": st.queue_zone, "items": st.queue },
+                    "quality": { "paths": st.quality, "note": st.quality_note },
+                }))
+            }
+            "set" => {
+                let k: String = arg(&a, "key")?;
+                self.saved.lock().unwrap().settings.insert(k.clone(), a["value"].clone());
+                self.save();
+                if k == "host" {
+                    self.again.notify_one();
+                }
+                if k == "quality" {
+                    self.wants_quality.notify_one();
+                }
+                Ok(Value::Null)
+            }
+            "reconnect" => {
+                self.again.notify_one();
+                Ok(Value::Null)
+            }
+            "follow" => {
+                let z: Option<String> = arg(&a, "zone")?;
+                let changed = {
+                    let mut st = self.state.lock().unwrap();
+                    let c = st.queue_zone != z;
+                    st.queue_zone = z;
+                    if c {
+                        st.queue.clear();
+                    }
+                    c
+                };
+                if changed {
+                    self.follow.notify_one();
+                }
+                Ok(Value::Null)
+            }
+            "transport" => {
+                let m: String = arg(&a, "method")?;
+                const OK: [&str; 13] = [
+                    "control", "seek", "change_volume", "mute", "change_settings", "group_outputs", "ungroup_outputs", "transfer_zone",
+                    "standby", "toggle_standby", "convenience_switch", "play_from_here", "pause_all",
+                ];
+                if !OK.contains(&m.as_str()) {
+                    return Err(format!("unknown method: {m}"));
+                }
+                self.conn()?.call(&format!("{TRANSPORT}/{m}"), a["body"].clone()).await
+            }
+            "list" => Ok(self.list(&arg::<String>(&a, "kind")?)),
+            "refresh" => self.refresh(&arg::<String>(&a, "kind")?).await.map(|_| Value::Null),
+            "open" => {
+                let conn = self.conn()?;
+                let page = self.browser.open(&conn, "hum-view", arg(&a, "ref")?, a["cap"].as_u64().unwrap_or(5000), |_, _| {}).await?;
+                Ok(json!(page))
+            }
+            // A second session, for reading playlists in the background while someone browses.
+            "peek" => {
+                let conn = self.conn()?;
+                let page = self.browser.open(&conn, "hum-peek", arg(&a, "ref")?, 5000, |_, _| {}).await?;
+                Ok(json!(page))
+            }
+            "search" => {
+                let conn = self.conn()?;
+                self.browser.search(&conn, &arg::<String>(&a, "q")?, a["each"].as_u64().unwrap_or(24)).await
+            }
+            "play" => {
+                let zone: String = arg(&a, "zone")?;
+                let act: Act = arg(&a, "act")?;
+                let refs: Vec<Ref> = arg(&a, "refs")?;
+                if refs.is_empty() {
+                    return Err("There's nothing here to play.".into());
+                }
+                if refs.len() == 1 {
+                    // Anything still being queued up would land behind this.
+                    if act == Act::Now {
+                        self.job.fetch_add(1, Ordering::SeqCst);
+                        self.tell("job", Value::Null);
+                    }
+                    self.browser.act(&*self.conn()?, &refs[0], act, &zone).await?;
+                    return Ok(json!({ "played": 1, "missed": 0 }));
+                }
+                self.many(refs, act, &zone).await
+            }
+            "stop_job" => {
+                self.job.fetch_add(1, Ordering::SeqCst);
+                self.tell("job", Value::Null);
+                Ok(Value::Null)
+            }
+            "history" => Ok(json!(*self.history.lock().unwrap())),
+            "clear_history" => {
+                self.history.lock().unwrap().clear();
+                store::write(&self.dir.join("history.json"), &json!([]));
+                self.tell("history", Value::Null);
+                Ok(Value::Null)
+            }
+            "sleep" => {
+                self.sleep_in(arg(&a, "zone")?, arg(&a, "minutes")?);
+                Ok(Value::Null)
+            }
+            _ => Err(format!("unknown command: {cmd}")),
+        }
+    }
+}
+
+/// Roon sends changes to the queue as inserts and removes, in order.
+fn apply_queue(q: &mut Vec<Value>, body: &Value) {
+    for c in body["changes"].as_array().into_iter().flatten() {
+        let at = (c["index"].as_u64().unwrap_or(0) as usize).min(q.len());
+        match c["operation"].as_str() {
+            Some("remove") => {
+                let end = (at + c["count"].as_u64().unwrap_or(0) as usize).min(q.len());
+                q.drain(at..end);
+            }
+            Some("insert") => {
+                let new = c["items"].as_array().cloned().unwrap_or_default();
+                q.splice(at..at, new);
+            }
+            _ => {}
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn queue_changes() {
+        let mut q: Vec<Value> = (1..=4).map(|i| json!(i)).collect();
+        apply_queue(&mut q, &json!({ "changes": [
+            { "operation": "remove", "index": 0, "count": 2 },
+            { "operation": "insert", "index": 1, "items": [9, 8] },
+            { "operation": "remove", "index": 3, "count": 50 } ] }));
+        assert_eq!(q, [json!(3), json!(9), json!(8)]);
+    }
+}

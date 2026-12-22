@@ -1,0 +1,33 @@
+# Hum
+
+A Windows player for [Roon](https://roon.app). Rust and [Tauri](https://tauri.app) underneath, React on top.
+It controls a Roon Server on the same network through Roon's extension API. "Hum" is a working name.
+
+## How it fits together
+
+- `src-tauri/src/hub.rs` is the app without its window: the connection, zones, library, history, and the one `call` the screens use.
+- `moo.rs` and `sood.rs` speak Roon's websocket protocol and find servers on the network.
+- `browse.rs` walks Roon's lists. Roon's item keys expire, so the app keeps the way to an item instead and walks there again.
+- `quality.rs` reads the signal path from the connection Roon's own apps use. It's unofficial, read-only, and off until switched on in Settings.
+- `desktop.rs` has the tray, the mini player and Windows' media controls.
+- `src/` holds the screens. `store.ts` is everything they show; `logic.ts` the sorting and sums.
+
+Sound on the PC itself comes from Roon Bridge, Roon's own program, because the extension API only controls playback.
+
+## Working on it
+
+```
+npm install
+npm test                                # screens' logic
+cargo test --manifest-path src-tauri/Cargo.toml   # the rest, against a pretend Roon Server
+npm run tauri dev
+```
+
+Without a Roon Server, or on Linux: `npm run fake-core`, then in `src-tauri`
+`HUM_HOST=127.0.0.1:9330 cargo run --example bridge`, then `npm run dev` and open http://localhost:1420.
+
+## Releases
+
+Every push to `main` builds, signs and publishes an installer, and installed copies offer to update themselves.
+This needs one repository secret, `TAURI_SIGNING_PRIVATE_KEY`. If that key is lost, installed copies can't update any more
+and have to be installed again by hand.

@@ -1,0 +1,188 @@
+// Small pieces used all over: covers, buttons, sliders, menus and the list that only draws what's
+// on screen.
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode, type RefObject } from "react";
+import { art } from "./api";
+import { Icon, type IconName } from "./Icon";
+import { set, use, type MenuItem } from "./store";
+
+const bad = new Set<string>();
+export function Cover({ k, size, className = "" }: { k?: string; size: number; className?: string }) {
+  // Asked for in a few fixed sizes, so resizing the window doesn't fetch everything again.
+  const want = [120, 300, 600, 1200].find((s) => s >= size * Math.min(2, devicePixelRatio) * 0.8) ?? 1200;
+  const src = k && art(k, want);
+  const [, redraw] = useState(0);
+  return (
+    <span className={`cover ${className}`}>
+      {src && !bad.has(src) ? <img key={src} src={src} alt="" draggable={false} loading="lazy" onError={() => (bad.add(src), setTimeout(() => bad.delete(src), 60000), redraw((n) => n + 1))} /> : <i className="nocover" />}
+    </span>
+  );
+}
+
+export function IconButton(p: { icon: IconName; label: string; onClick: (e: MouseEvent) => void; on?: boolean; size?: number; disabled?: boolean; className?: string }) {
+  return (
+    <button className={`ib ${p.on ? "on" : ""} ${p.className ?? ""}`} aria-label={p.label} title={p.label} aria-pressed={p.on} disabled={p.disabled} onClick={p.onClick}>
+      <Icon name={p.icon} size={p.size} />
+    </button>
+  );
+}
+
+/** A slider that follows the mouse at once and reports as it goes, or only when let go. */
+export function Slider(p: { value: number; min?: number; max: number; step?: number; label: string; text?: (v: number) => string; onChange?: (v: number) => void; onDone?: (v: number) => void; disabled?: boolean }) {
+  const [held, setHeld] = useState<number | null>(null);
+  const last = useRef(0);
+  const { min = 0, max } = p;
+  const v = held ?? p.value;
+  const pct = max > min ? ((Math.min(max, Math.max(min, v)) - min) / (max - min)) * 100 : 0;
+  // Roon answers a moment later; until then the slider stays where it was let go.
+  useEffect(() => {
+    if (held == null) return;
+    const t = setTimeout(() => setHeld(null), 1500);
+    return () => clearTimeout(t);
+  }, [held]);
+  const done = () => held != null && p.onDone?.(held);
+  return (
+    <input
+      type="range" className="slider" aria-label={p.label} aria-valuetext={p.text?.(v)} title={p.text?.(v)} disabled={p.disabled}
+      min={min} max={max} step={p.step ?? 1} value={v} style={{ "--at": `${pct}%` } as CSSProperties}
+      onChange={(e) => {
+        const n = Number(e.target.value);
+        setHeld(n);
+        if (p.onChange && Date.now() - last.current > 60) (last.current = Date.now()), p.onChange(n);
+      }}
+      onPointerUp={done} onKeyUp={done}
+    />
+  );
+}
+
+export function Toggle({ on, label, note, onChange }: { on: boolean; label: string; note?: ReactNode; onChange: (on: boolean) => void }) {
+  return (
+    <label className="toggle">
+      <span><b>{label}</b>{note && <small>{note}</small>}</span>
+      <input type="checkbox" role="switch" checked={on} onChange={(e) => onChange(e.target.checked)} />
+    </label>
+  );
+}
+
+export function Segments<T extends string>({ value, options, label, onChange }: { value: T; options: [T, string, IconName?][]; label: string; onChange: (v: T) => void }) {
+  return (
+    <span className="segments" role="radiogroup" aria-label={label}>
+      {options.map(([v, text, icon]) => (
+        <button key={v} role="radio" aria-checked={v === value} aria-label={text} title={text} className={v === value ? "on" : ""} onClick={() => onChange(v)}>
+          {icon ? <Icon name={icon} size={18} /> : text}
+        </button>
+      ))}
+    </span>
+  );
+}
+
+export function Field(p: { value: string; onChange: (v: string) => void; label: string; id?: string; autoFocus?: boolean; onEnter?: () => void }) {
+  return (
+    <span className="field">
+      <Icon name="search" size={17} />
+      <input id={p.id} value={p.value} placeholder={p.label} aria-label={p.label} spellCheck={false} autoFocus={p.autoFocus} onChange={(e) => p.onChange(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") p.onEnter?.();
+          if (e.key === "Escape") p.value ? (e.stopPropagation(), p.onChange("")) : e.currentTarget.blur();
+        }} />
+      {p.value && <button aria-label="Clear" onClick={() => p.onChange("")}><Icon name="close" size={14} /></button>}
+    </span>
+  );
+}
+
+// ---- Menus ----
+
+export function menuAt(e: MouseEvent, items: MenuItem[]) {
+  e.preventDefault();
+  e.stopPropagation();
+  const r = (e.currentTarget as Element).getBoundingClientRect();
+  const mouse = e.type === "contextmenu";
+  set({ menu: { x: mouse ? e.clientX : r.left, y: mouse ? e.clientY : r.bottom + 4, items } });
+}
+
+export function Menu() {
+  const m = use((s) => s.menu);
+  const ref = useRef<HTMLDivElement>(null);
+  const [at, setAt] = useState({ left: 0, top: 0 });
+  useLayoutEffect(() => {
+    if (!m || !ref.current) return;
+    const r = ref.current.getBoundingClientRect();
+    setAt({ left: Math.max(8, Math.min(m.x, innerWidth - r.width - 8)), top: Math.max(8, Math.min(m.y, innerHeight - r.height - 8)) });
+    ref.current.querySelector("button")?.focus();
+  }, [m]);
+  if (!m) return null;
+  const close = () => set({ menu: null });
+  return (
+    <div className="scrim" onPointerDown={close} onContextMenu={close}>
+      <div className="menu solid" role="menu" ref={ref} style={at} onPointerDown={(e) => e.stopPropagation()}
+        onKeyDown={(e) => {
+          const all = [...ref.current!.querySelectorAll("button")], i = all.indexOf(document.activeElement as HTMLButtonElement);
+          if (e.key === "ArrowDown") all[(i + 1) % all.length].focus();
+          else if (e.key === "ArrowUp") all[(i - 1 + all.length) % all.length].focus();
+          else return;
+          e.preventDefault();
+        }}>
+        {m.items.map((i, n) => (i ? <button key={n} role="menuitem" onClick={() => (close(), i.run())}>{i.label}</button> : <hr key={n} />))}
+      </div>
+    </div>
+  );
+}
+
+/** A panel above the button that opened it. */
+export function Popup({ title, children, className = "", onClose }: { title: string; children: ReactNode; className?: string; onClose: () => void }) {
+  return (
+    <div className="scrim" onPointerDown={onClose}>
+      <section className={`popup solid ${className}`} role="dialog" aria-label={title} onPointerDown={(e) => e.stopPropagation()}>
+        <header><h2>{title}</h2><IconButton icon="close" label="Close" size={16} onClick={onClose} /></header>
+        {children}
+      </section>
+    </div>
+  );
+}
+
+// ---- Long lists ----
+
+export function useSize(ref: RefObject<HTMLElement | null>) {
+  const [size, setSize] = useState({ w: 0, h: 0 });
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const read = () => setSize({ w: el.clientWidth, h: el.clientHeight });
+    read();
+    const o = new ResizeObserver(read);
+    o.observe(el);
+    return () => o.disconnect();
+  }, [ref]);
+  return size;
+}
+
+const scrolls = new Map<string, number>();
+/** Draws only the rows on screen. `min` is the narrowest a column may get; 0 means one column.
+ *  `top` scrolls along above the rows. `id` remembers how far down it was. */
+export function Rows(p: { id: string; n: number; height: (w: number) => number; min?: number; gap?: number; top?: ReactNode; empty?: ReactNode; className?: string; children: (i: number, w: number) => ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null), head = useRef<HTMLDivElement>(null);
+  const { w, h } = useSize(ref), headH = useSize(head).h;
+  const [y, setY] = useState(0);
+  const { gap = 0 } = p, pad = 12;
+  const inner = Math.max(0, w - pad * 2);
+  const cols = p.min ? Math.max(1, Math.floor((inner + gap) / (p.min + gap))) : 1;
+  const cw = (inner - gap * (cols - 1)) / cols, rh = p.height(cw) + gap;
+  const rows = Math.ceil(p.n / cols);
+  useLayoutEffect(() => {
+    if (!h || !ref.current) return;
+    ref.current.scrollTop = scrolls.get(p.id) ?? 0;
+    setY(ref.current.scrollTop);
+  }, [p.id, h > 0]);
+  const from = Math.max(0, Math.floor((y - headH) / rh) - 2), to = Math.min(rows, Math.ceil((y - headH + h) / rh) + 2);
+  const cells = [];
+  for (let r = from; r < to && w; r++)
+    for (let c = 0; c < cols && r * cols + c < p.n; c++) {
+      const i = r * cols + c;
+      cells.push(<div key={i} className="cell" style={{ transform: `translate(${pad + c * (cw + gap)}px, ${r * rh}px)`, width: cw, height: rh - gap }}>{p.children(i, cw)}</div>);
+    }
+  return (
+    <div className={`rows ${p.className ?? ""}`} ref={ref} tabIndex={-1} onScroll={(e) => (setY(e.currentTarget.scrollTop), scrolls.set(p.id, e.currentTarget.scrollTop))}>
+      <div ref={head}>{p.top}</div>
+      {p.n ? <div className="run" style={{ height: rows * rh + pad }}>{cells}</div> : p.empty}
+    </div>
+  );
+}

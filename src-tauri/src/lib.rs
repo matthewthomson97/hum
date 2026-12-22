@@ -1,0 +1,82 @@
+pub mod art;
+pub mod browse;
+mod desktop;
+pub mod hub;
+pub mod moo;
+pub mod quality;
+pub mod sood;
+mod store;
+
+use std::sync::Arc;
+
+use serde_json::Value;
+use tauri::{Emitter, Manager};
+
+use hub::Hub;
+
+/// Everything the screens ask goes through here (see `Hub::call`).
+#[tauri::command]
+async fn call(hub: tauri::State<'_, Arc<Hub>>, cmd: String, args: Value) -> Result<Value, String> {
+    let hub = hub.inner().clone();
+    hub.call(&cmd, args).await
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    tauri::Builder::default()
+        // First, so a second start only brings the open window forward.
+        .plugin(tauri_plugin_single_instance::init(|app, _, _| desktop::show(app)))
+        .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_process::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_autostart::init(tauri_plugin_autostart::MacosLauncher::LaunchAgent, Some(vec!["--minimized"])))
+        .plugin(
+            tauri_plugin_window_state::Builder::default()
+                // Whether to show the window is decided here, not by how it was left.
+                .with_state_flags(tauri_plugin_window_state::StateFlags::all() & !tauri_plugin_window_state::StateFlags::VISIBLE & !tauri_plugin_window_state::StateFlags::DECORATIONS)
+                .build(),
+        )
+        .register_asynchronous_uri_scheme_protocol("art", |ctx, req, respond| {
+            // art://localhost/<key>/<size>, or http://art.localhost/… on Windows.
+            let path = req.uri().path().trim_start_matches('/').to_string();
+            let hub = ctx.app_handle().try_state::<Arc<Hub>>().map(|h| h.inner().clone());
+            tauri::async_runtime::spawn(async move {
+                let (key, size) = path.split_once('/').unwrap_or((&path, "300"));
+                let got = match hub {
+                    Some(h) => h.art.get(h.http(), key, size.parse().unwrap_or(300)).await,
+                    None => None,
+                };
+                let b = tauri::http::Response::builder().header("Access-Control-Allow-Origin", "*");
+                let r = match got {
+                    Some((body, kind)) => b.header("Content-Type", kind).header("Cache-Control", "max-age=604800").body(body),
+                    None => b.status(404).body(vec![]),
+                };
+                if let Ok(r) = r {
+                    respond.respond(r);
+                }
+            });
+        })
+        .invoke_handler(tauri::generate_handler![call, desktop::mini, desktop::bridge_installed])
+        .setup(|app| {
+            let dir = app.path().app_local_data_dir()?;
+            let h = app.handle().clone();
+            let hub = Hub::new(
+                dir,
+                Box::new(move |name, v| {
+                    desktop::heard(&h, name, &v);
+                    let _ = h.emit(name, v);
+                }),
+            );
+            app.manage(hub.clone());
+            // Made here rather than by Tauri, which would open it before there's a hub to answer it.
+            if let Some(main) = app.config().app.windows.first() {
+                tauri::WebviewWindowBuilder::from_config(app.handle(), main)?.build()?;
+            }
+            desktop::setup(app)?;
+            tauri::async_runtime::spawn(hub.run());
+            Ok(())
+        })
+        .on_window_event(desktop::window_event)
+        .run(tauri::generate_context!())
+        .expect("Hum couldn't start");
+}

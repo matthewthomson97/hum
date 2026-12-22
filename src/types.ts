@@ -1,0 +1,44 @@
+export type Step = { i?: number; t: string; s?: string };
+/** The way to something in Roon's lists: which list, and what to open at each level. */
+export type Ref = { h: string; input?: string; path: Step[] };
+export type Item = { i: number; t: string; s?: string; k?: string; h?: string; prompt?: string };
+export type Page = { ref: Ref; title: string; subtitle?: string; image?: string; total: number; items: Item[] };
+export type Act = "now" | "next" | "queue" | "shuffle" | "radio";
+export type Kind = "albums" | "artists" | "playlists" | "tracks" | "genres" | "composers" | "radio";
+export type List = { items: Item[]; seen?: number[]; at: number; total: number };
+
+export type Volume = { type: string; min?: number; max?: number; value?: number; step?: number; is_muted?: boolean };
+export type Output = {
+  output_id: string;
+  display_name: string;
+  volume?: Volume;
+  can_group_with_output_ids?: string[];
+  source_controls?: { control_key: string; supports_standby: boolean; status: string }[];
+};
+type Lines = { line1: string; line2?: string; line3?: string };
+export type Zone = {
+  zone_id: string;
+  display_name: string;
+  state: "playing" | "paused" | "loading" | "stopped";
+  outputs: Output[];
+  is_previous_allowed?: boolean;
+  is_next_allowed?: boolean;
+  is_seek_allowed?: boolean;
+  settings: { loop: "disabled" | "loop" | "loop_one"; shuffle: boolean; auto_radio: boolean };
+  queue_items_remaining?: number;
+  queue_time_remaining?: number;
+  now_playing?: { seek_position?: number; length?: number; image_key?: string; two_line: Lines; three_line: Lines };
+};
+export type QueueItem = { queue_item_id: number; length: number; image_key?: string; two_line: Lines; three_line: Lines };
+export type Play = { t: string; a: string; al: string; k?: string; z: string; at: number };
+
+export type PathStep = { kind: string; quality?: unknown; details: Record<string, unknown> };
+export type SignalPath = { quality?: unknown; steps: PathStep[] };
+export type Status = { status: "searching" | "connecting" | "approve" | "connected"; note?: string; core?: { name: string; version: string }; host?: string };
+
+export type Route =
+  | { at: "list"; kind: Kind }
+  | { at: "page"; ref: Ref; title: string; sub?: string; image?: string }
+  | { at: "search"; q: string }
+  | { at: "history" }
+  | { at: "settings" };

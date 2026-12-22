@@ -1,0 +1,242 @@
+// The library: covers, a shelf of spines or a plain list, filtered and sorted any way you like.
+import { useEffect, useMemo, useRef, useState } from "react";
+import { call } from "./api";
+import { Cover, Field, IconButton, Rows, Segments, menuAt, useSize } from "./bits";
+import { Icon } from "./Icon";
+import { ago, filter, heard, heardKey, plain, sort, song, SORTS, type Sort } from "./logic";
+import { cached, go, loadList, open, play, refresh, save, say, use, useSetting } from "./store";
+import { itemMenu, openItem, playable, Row, step, Tile } from "./things";
+import type { Item, Kind, Page, Ref } from "./types";
+
+export const TITLES: Record<Kind, string> = { albums: "Albums", artists: "Artists", playlists: "Playlists", tracks: "Tracks", genres: "Genres", composers: "Composers", radio: "Live radio" };
+export const rootOf = (kind: Kind): Ref =>
+  kind === "tracks" ? { h: "browse", path: [{ t: "Library" }, { t: "Tracks" }] } : { h: kind === "radio" ? "internet_radio" : kind, path: [] };
+const at = (kind: Kind, i: Item): Ref => ({ ...rootOf(kind), path: [...rootOf(kind).path, step(i)] });
+
+const filters = new Map<Kind, string>();
+let seed = Math.floor(Math.random() * 1e9);
+
+export function Library({ kind }: { kind: Kind }) {
+  const list = use((s) => s.lists[kind]);
+  const busy = use((s) => s.indexing[kind]);
+  const error = use((s) => s.listError[kind]);
+  const history = use((s) => s.history);
+  const look = useSetting<string>(`view.${kind}`, kind === "tracks" || kind === "genres" ? "list" : "grid");
+  const by = useSetting<Sort>(`sort.${kind}`, "roon");
+  const back = useSetting(`back.${kind}`, false);
+  const tiles = useSetting("tiles", 170);
+  const [q, setQ] = useState(filters.get(kind) ?? "");
+  const [round, setRound] = useState(seed);
+  const [genre, setGenre] = useState<{ name: string; keep: Set<string> | null }>();
+  const [inside, setInside] = useState(false);
+  useEffect(() => void filters.set(kind, q), [kind, q]);
+  // Lists too long to keep on disk are read when first opened.
+  useEffect(() => {
+    if ((kind === "tracks" || kind === "composers") && !list?.items.length) loadList(kind).then(() => call("list", { kind }).then((l) => !(l as { at: number }).at && refresh(kind)));
+  }, [kind]);
+
+  const plays = useMemo(() => heard(history, kind), [history, kind]);
+  const shown = useMemo(() => {
+    let l = list?.items ?? [];
+    if (genre?.keep) l = l.filter((i) => genre.keep!.has(`${i.t}\u0001${i.s ?? ""}`));
+    return sort(filter(l, q), by, back, { kind, seen: list?.seen, heard: plays, seed: round });
+  }, [list, q, by, back, plays, round, genre, kind]);
+
+  const songs = usePlaylistSongs(kind === "playlists" && inside, q);
+  const found = songs && q.trim() ? songs.hits : [];
+  const id = `${kind}|${look}|${by}|${back}|${q}|${genre?.name}|${round}`;
+  const total = list?.items.length ?? 0;
+
+  const tools = (
+    <header className="tools">
+      <h1>{TITLES[kind]}</h1>
+      <small className="count">{busy ? `Reading ${busy.done.toLocaleString()} of ${busy.total.toLocaleString()}` : shown.length === total ? total.toLocaleString() : `${shown.length.toLocaleString()} of ${total.toLocaleString()}`}</small>
+      <span className="grow" />
+      <Field id="filter" value={q} onChange={setQ} label={kind === "playlists" && inside ? "Filter playlists and songs" : `Filter ${TITLES[kind].toLowerCase()}`} />
+      {kind === "albums" && <GenreFilter value={genre} onChange={setGenre} />}
+      {kind === "playlists" && <button className={`btn ${inside ? "on" : ""}`} aria-pressed={inside} title="Look through the songs in every playlist too" onClick={() => setInside(!inside)}>Search inside</button>}
+      <select aria-label="Sort by" title="Sort by" value={by} onChange={(e) => save(`sort.${kind}`, e.target.value)}>
+        {SORTS[kind].map(([v, t]) => <option key={v} value={v}>{t}</option>)}
+      </select>
+      {by === "random" ? (
+        <IconButton icon="dice" label="Shuffle the order again" onClick={() => setRound((seed = Math.floor(Math.random() * 1e9)))} />
+      ) : (
+        <IconButton icon="up" label={back ? "Reversed: click for the usual order" : "Reverse the order"} on={back} className={back ? "down" : ""} onClick={() => save(`back.${kind}`, !back)} />
+      )}
+      <Segments label="Layout" value={look} onChange={(v) => save(`view.${kind}`, v)} options={[["grid", "Covers", "grid"], ...(kind === "albums" ? [["shelf", "Shelf", "shelf"] as ["shelf", string, "shelf"]] : []), ["list", "List", "list"]]} />
+      <IconButton icon="more" label="More" onClick={(e) => menuAt(e, [
+        ...(kind === "genres" ? [] : [{ label: kind === "albums" ? "Play a random album" : "Play something random", run: () => shown.length && play([at(kind, shown[Math.floor(Math.random() * shown.length)])]) }]),
+        ...(kind === "tracks" ? [{ label: `Play these in this order${shown.length > 500 ? " (first 500)" : ""}`, run: () => play(shown.slice(0, 500).map((i) => at(kind, i))) }] : []),
+        { label: "Look for changes in Roon", run: () => refresh(kind).then(() => say("Up to date")) },
+      ])} />
+    </header>
+  );
+
+  const empty = found.length ? null : <Empty kind={kind} busy={!!busy} error={error} filtered={total > 0} clear={() => (setQ(""), setGenre(undefined))} />;
+  if (look === "shelf" && shown.length)
+    return <>{tools}<Shelf key={id} items={shown} kind={kind} /></>;
+  return (
+    <>
+      {tools}
+      {songs && songs.done < songs.total && <p className="note">Reading playlists: {songs.done} of {songs.total}</p>}
+      {found.length > 0 && (
+        <div className="found">
+          <h3>{found.length > 200 ? "More than 200 songs" : `${found.length} song${found.length === 1 ? "" : "s"}`} in your playlists</h3>
+          {found.slice(0, 200).map((h, n) => (
+            <Row key={n} item={h.item} at={{ ...h.ref, path: [...h.ref.path, step(h.item)] }} cover meta={h.list} extra={[{ label: `Open ${h.list}`, run: () => go({ at: "page", ref: h.ref, title: h.list }) }]} />
+          ))}
+        </div>
+      )}
+      {look === "list" ? (
+        <Rows key={id} id={id} n={shown.length} height={() => 56} empty={empty}>
+          {(n) => <Row item={shown[n]} at={at(kind, shown[n])} cover={kind !== "genres"} meta={meta(shown[n], kind, by, list?.seen, plays)} />}
+        </Rows>
+      ) : (
+        <Rows key={id} id={id} n={shown.length} min={tiles} gap={8} height={(w) => w + 46} empty={empty}>
+          {(n, w) => <Tile item={shown[n]} at={at(kind, shown[n])} w={w} round={kind === "artists" || kind === "composers"} />}
+        </Rows>
+      )}
+    </>
+  );
+}
+
+/** What a list is sorted by, shown at the end of the row. */
+function meta(i: Item, kind: Kind, by: Sort, seen: number[] | undefined, plays: ReturnType<typeof heard>) {
+  const h = plays.get(heardKey(i, kind));
+  if (by === "most" && h) return `${h.n} play${h.n === 1 ? "" : "s"}`;
+  if (by === "last" && h) return ago(h.last);
+  if (by === "added" && seen?.[i.i]) return ago(seen[i.i]);
+}
+
+function Empty({ kind, busy, error, filtered, clear }: { kind: Kind; busy: boolean; error?: string; filtered: boolean; clear: () => void }) {
+  if (busy) return <div className="empty"><p>Reading your {TITLES[kind].toLowerCase()} from Roon…</p></div>;
+  if (error) return <div className="empty"><p>{error}</p><button className="btn" onClick={() => refresh(kind)}>Try again</button></div>;
+  if (filtered) return <div className="empty"><p>Nothing matches.</p><button className="btn" onClick={clear}>Clear the filter</button></div>;
+  return <div className="empty"><p>Nothing here yet.</p><button className="btn" onClick={() => refresh(kind)}>Look again</button></div>;
+}
+
+/** Roon lists the albums of each genre, so picking one keeps only those. */
+function GenreFilter({ value, onChange }: { value?: { name: string; keep: Set<string> | null }; onChange: (v?: { name: string; keep: Set<string> | null }) => void }) {
+  const genres = use((s) => s.lists.genres?.items);
+  const want = useRef("");
+  if (!genres?.length) return null;
+  const choose = async (name: string) => {
+    want.current = name;
+    const g = genres.find((x) => x.t === name);
+    if (!g) return onChange(undefined);
+    onChange({ name, keep: null });
+    try {
+      const top: Ref = { h: "genres", path: [step(g)] };
+      const page = cached(top) ?? (await open(top, true));
+      const albums = page.items.find((i) => /^albums$/i.test(i.t));
+      const items = albums ? (await open({ ...top, path: [...top.path, step(albums)] }, true)).items : page.items.filter((i) => i.h === "list" && i.k);
+      if (want.current === name) onChange({ name, keep: new Set(items.map((i) => `${i.t}\u0001${i.s ?? ""}`)) });
+    } catch (e) {
+      say(String(e), true);
+      onChange(undefined);
+    }
+  };
+  return (
+    <select aria-label="Genre" title="Genre" value={value?.name ?? ""} onChange={(e) => choose(e.target.value)}>
+      <option value="">Every genre</option>
+      {genres.map((g) => <option key={g.i} value={g.t}>{g.t}</option>)}
+    </select>
+  );
+}
+
+// ---- Finding a song in the playlists ----
+
+const lists = new Map<string, Page>();
+/** Reads the playlists one at a time, in the background, the first time it's switched on. */
+function usePlaylistSongs(on: boolean, q: string) {
+  const all = use((s) => s.lists.playlists?.items);
+  const [done, setDone] = useState(0);
+  useEffect(() => {
+    if (!on || !all) return;
+    let stop = false;
+    (async () => {
+      for (const [n, p] of all.entries()) {
+        const key = `${p.t}\u0001${p.s}`;
+        if (!lists.has(key)) {
+          try {
+            lists.set(key, await open({ h: "playlists", path: [step(p)] }, true));
+          } catch { /* gone, or offline: the others may still work */ }
+        }
+        if (stop) return;
+        setDone(n + 1);
+      }
+    })();
+    return () => void (stop = true);
+  }, [on, all]);
+  return useMemo(() => {
+    if (!on || !all) return null;
+    const words = plain(q).trim();
+    const hits: { item: Item; ref: Ref; list: string }[] = [];
+    if (words)
+      for (const p of all) {
+        const page = lists.get(`${p.t}\u0001${p.s}`);
+        if (page && hits.length <= 200) for (const item of filter(page.items.filter((i) => i.s && playable(i)), q)) hits.push({ item, ref: page.ref, list: p.t });
+      }
+    return { hits, done, total: all.length };
+  }, [on, all, q, done]);
+}
+
+// ---- The shelf ----
+
+const SPINE = 68;
+function Shelf({ items, kind }: { items: Item[]; kind: Kind }) {
+  const box = useRef<HTMLDivElement>(null);
+  const { w, h } = useSize(box);
+  const [x, setX] = useState(0);
+  const playing = use((s) => s.zone?.now_playing?.image_key);
+  const [out, setOut] = useState(() => Math.max(0, items.findIndex((i) => i.k && i.k === playing)));
+  // Text under the shelf needs about 170 pixels.
+  const tall = Math.max(220, Math.min(560, h - 190));
+  const it = items[out];
+  useEffect(() => {
+    const el = box.current?.firstElementChild;
+    if (el && h) el.scrollLeft = out * SPINE - (w - tall) / 2;
+  }, [h > 0]);
+  const from = Math.max(0, Math.floor((x - tall) / SPINE) - 3), to = Math.min(items.length, Math.ceil((x + w) / SPINE) + 3);
+  const left = (i: number) => i * SPINE + (i > out ? tall - SPINE : 0);
+  const move = (by: number) => {
+    const n = Math.min(items.length - 1, Math.max(0, out + by));
+    setOut(n);
+    box.current?.firstElementChild?.scrollTo({ left: n * SPINE - (w - tall) / 2, behavior: "smooth" });
+  };
+  return (
+    <div className="shelfbox" ref={box}>
+      <div className="shelf" tabIndex={0} role="listbox" aria-label="Album shelf" style={{ height: tall + 34 }} onScroll={(e) => setX(e.currentTarget.scrollLeft)}
+        onWheel={(e) => !e.shiftKey && Math.abs(e.deltaY) > Math.abs(e.deltaX) && (e.currentTarget.scrollLeft += e.deltaY)}
+        onKeyDown={(e) => {
+          if (e.key === "ArrowRight") move(1);
+          else if (e.key === "ArrowLeft") move(-1);
+          else if (e.key === "Enter") play([at(kind, it)]);
+          else return;
+          e.preventDefault();
+          e.stopPropagation();
+        }}>
+        <div style={{ width: (items.length - 1) * SPINE + tall, height: tall, position: "relative" }}>
+          {items.slice(from, to).map((i, n) => {
+            const me = from + n, open = me === out;
+            return (
+              <button key={i.i} role="option" aria-selected={open} aria-label={`${i.t}, ${i.s ?? ""}`} className={`spine ${open ? "open" : ""}`} tabIndex={-1}
+                style={{ transform: `translateX(${left(me)}px)`, width: open ? tall : SPINE, height: tall }}
+                onClick={() => (open ? openItem(at(kind, i), i) : setOut(me))} onDoubleClick={() => play([at(kind, i)])} onContextMenu={(e) => menuAt(e, itemMenu(at(kind, i), i))}>
+                {open ? <Cover k={i.k} size={tall} /> : <><Cover k={i.k} size={60} className="wash" /><b>{i.t}</b><Cover k={i.k} size={60} className="foot" /></>}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+      {it && (
+        <div className="pulled">
+          <div><h2>{song(it.t).t}</h2><p>{it.s}</p></div>
+          <button className="btn main" onClick={() => play([at(kind, it)])}><Icon name="play" size={18} />Play</button>
+          <button className="btn" onClick={() => play([at(kind, it)], "queue")}>Add to queue</button>
+          <button className="btn" onClick={() => openItem(at(kind, it), it)}>Track list</button>
+        </div>
+      )}
+    </div>
+  );
+}

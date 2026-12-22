@@ -1,0 +1,172 @@
+//! The whole back end against the pretend Roon Server in tools/fake-core.mjs (needs Node).
+
+use std::process::{Child, Command, Stdio};
+use std::sync::Arc;
+use std::time::Duration;
+
+use hum_lib::hub::Hub;
+use serde_json::{Value, json};
+use tokio::sync::mpsc;
+
+struct Core(Child);
+impl Drop for Core {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+fn core(port: u16) -> Core {
+    let script = concat!(env!("CARGO_MANIFEST_DIR"), "/../tools/fake-core.mjs");
+    Core(
+        Command::new("node")
+            .arg(script)
+            .envs([("FAKE_PORT", port.to_string()), ("FAKE_ALBUMS", "250".into()), ("FAKE_SPEED", "40".into()), ("FAKE_APPROVE", "50".into())])
+            .stdout(Stdio::null())
+            .spawn()
+            .expect("Node starts"),
+    )
+}
+
+type Events = mpsc::UnboundedReceiver<(String, Value)>;
+
+async fn until(rx: &mut Events, what: &str, ok: impl Fn(&str, &Value) -> bool) -> Value {
+    tokio::time::timeout(Duration::from_secs(20), async {
+        loop {
+            let (n, v) = rx.recv().await.expect("still running");
+            if ok(&n, &v) {
+                return v;
+            }
+        }
+    })
+    .await
+    .unwrap_or_else(|_| panic!("waited too long for: {what}"))
+}
+
+async fn start(port: u16) -> (Core, Arc<Hub>, Events, std::path::PathBuf) {
+    let core = core(port);
+    let dir = std::env::temp_dir().join(format!("hum-test-{port}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let (tx, rx) = mpsc::unbounded_channel();
+    // Asks back from inside an event, as the tray does.
+    let me: Arc<std::sync::OnceLock<Arc<Hub>>> = Arc::default();
+    let hub = Hub::new(dir.clone(), {
+        let me = me.clone();
+        Box::new(move |n, v| {
+            me.get().and_then(|h| h.current());
+            drop(tx.send((n.to_string(), v)));
+        })
+    });
+    let _ = me.set(hub.clone());
+    hub.call("set", json!({ "key": "host", "value": format!("127.0.0.1:{port}") })).await.unwrap();
+    tokio::spawn(hub.clone().run());
+    (core, hub, rx, dir)
+}
+
+fn step(i: &Value) -> Value {
+    json!({ "i": i["i"], "t": i["t"], "s": i["s"] })
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn library_and_playing() {
+    let (core, hub, mut rx, dir) = start(19330).await;
+    until(&mut rx, "connected", |n, v| n == "status" && v["status"] == "connected").await;
+    until(&mut rx, "radio index", |n, v| n == "library" && v["kind"] == "radio").await;
+
+    let albums = hub.call("list", json!({ "kind": "albums" })).await.unwrap();
+    let items = albums["items"].as_array().unwrap();
+    assert_eq!(items.len(), 250);
+    assert_eq!(albums["seen"].as_array().unwrap().len(), 250);
+
+    // An album opens, and links in names are cleaned up.
+    let at = json!({ "h": "albums", "path": [step(&items[201])] });
+    let page = hub.call("open", json!({ "ref": at })).await.unwrap();
+    assert_eq!(page["title"], items[201]["t"]);
+    assert_eq!(page["items"][0]["t"], "Play Album");
+    assert_eq!(page["items"][1]["s"], items[201]["s"]);
+
+    // Playing it shows up in the zone and the queue.
+    hub.call("follow", json!({ "zone": "z1" })).await.unwrap();
+    hub.call("play", json!({ "zone": "z1", "act": "now", "refs": [at] })).await.unwrap();
+    let tracks = page["items"].as_array().unwrap().len() - 1;
+    let q = until(&mut rx, "queue", |n, v| n == "queue" && v["zone"] == "z1" && !v["items"].as_array().unwrap().is_empty()).await;
+    assert_eq!(q["items"].as_array().unwrap().len(), tracks);
+
+    // A wrong place in the list still finds the right album.
+    let moved = json!({ "h": "albums", "path": [{ "i": 3, "t": items[201]["t"], "s": items[201]["s"] }] });
+    assert_eq!(hub.call("open", json!({ "ref": moved })).await.unwrap()["title"], items[201]["t"]);
+    let gone = json!({ "h": "albums", "path": [{ "i": 3, "t": "No Such Album" }] });
+    assert!(hub.call("open", json!({ "ref": gone })).await.unwrap_err().contains("No Such Album"));
+
+    // A playlist in an order of our own: first one plays, the others follow in order.
+    let lists = hub.call("list", json!({ "kind": "playlists" })).await.unwrap();
+    let p = json!({ "h": "playlists", "path": [step(&lists["items"][0])] });
+    let songs = hub.call("open", json!({ "ref": p })).await.unwrap();
+    let mut order: Vec<Value> = songs["items"].as_array().unwrap()[1..].to_vec();
+    order.reverse();
+    let refs: Vec<Value> = order.iter().map(|s| json!({ "h": "playlists", "path": [step(&lists["items"][0]), step(s)] })).collect();
+    let r = hub.call("play", json!({ "zone": "z2", "act": "now", "refs": refs })).await.unwrap();
+    assert_eq!(r, json!({ "played": order.len(), "missed": 0 }));
+    hub.call("follow", json!({ "zone": "z2" })).await.unwrap();
+    let q = until(&mut rx, "second queue", |n, v| n == "queue" && v["zone"] == "z2" && !v["items"].as_array().unwrap().is_empty()).await;
+    let got: Vec<&Value> = q["items"].as_array().unwrap().iter().map(|i| &i["two_line"]["line1"]).collect();
+    let want: Vec<&Value> = order.iter().map(|i| &i["t"]).collect();
+    // Time passes quickly there, so the first songs may be over already.
+    assert_eq!(got, want[want.len() - got.len()..]);
+
+    // Search, and playing an album from it (Roon nests those one deeper).
+    let s = hub.call("search", json!({ "q": items[0]["t"] })).await.unwrap();
+    let g = s["groups"].as_array().unwrap().iter().find(|g| g["title"] == "Albums").unwrap();
+    let hit = json!({ "h": "search", "input": items[0]["t"], "path": [g["step"], step(&g["items"][0])] });
+    let page = hub.call("open", json!({ "ref": hit })).await.unwrap();
+    assert_eq!(page["items"][0]["t"], "Play Album");
+    assert_eq!(page["ref"]["path"].as_array().unwrap().len(), 3);
+    hub.call("play", json!({ "zone": "z1", "act": "shuffle", "refs": [hit] })).await.unwrap();
+
+    // Radio starts without a list of actions. All songs, on request.
+    hub.call("play", json!({ "zone": "z3", "act": "now", "refs": [{ "h": "internet_radio", "path": [{ "i": 1, "t": "FIP" }] }] })).await.unwrap();
+    hub.call("refresh", json!({ "kind": "tracks" })).await.unwrap();
+    assert!(hub.call("list", json!({ "kind": "tracks" })).await.unwrap()["total"].as_u64().unwrap() > 1000);
+
+    // What was played is remembered.
+    until(&mut rx, "history", |n, _| n == "history").await;
+    assert!(!hub.call("history", json!({})).await.unwrap().as_array().unwrap().is_empty());
+
+    // Bad zones and methods are refused.
+    assert!(hub.call("play", json!({ "zone": "nope", "act": "now", "refs": [at] })).await.is_err());
+    assert!(hub.call("transport", json!({ "method": "mute_all", "body": {} })).await.is_err());
+
+    // The server goes away, and comes back.
+    drop(core);
+    until(&mut rx, "lost", |n, v| n == "status" && v["status"] == "searching").await;
+    let _again = self::core(19330);
+    until(&mut rx, "back", |n, v| n == "status" && v["status"] == "connected").await;
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn grouping_and_quality() {
+    // Set before anything else runs in this test; the other test never reads it.
+    unsafe { std::env::set_var("HUM_QUALITY_PORT", "19342") };
+    let (_core, hub, mut rx, dir) = start(19340).await;
+    until(&mut rx, "connected", |n, v| n == "status" && v["status"] == "connected").await;
+    until(&mut rx, "albums", |n, v| n == "library" && v["kind"] == "albums").await;
+    let album = hub.call("list", json!({ "kind": "albums" })).await.unwrap()["items"][0].clone();
+    let at = json!({ "h": "albums", "path": [step(&album)] });
+    hub.call("play", json!({ "zone": "z1", "act": "now", "refs": [at] })).await.unwrap();
+
+    hub.call("transport", json!({ "method": "group_outputs", "body": { "output_ids": ["o1", "o2"] } })).await.unwrap();
+    let z = until(&mut rx, "group", |n, v| n == "zones" && v.as_array().unwrap().iter().any(|z| z["outputs"].as_array().unwrap().len() == 2)).await;
+    assert_eq!(z.as_array().unwrap().len(), 3);
+
+    // Off by default; once on, the path of what's playing arrives.
+    hub.call("set", json!({ "key": "quality", "value": true })).await.unwrap();
+    let q = until(&mut rx, "quality", |n, v| n == "quality" && v["paths"]["This PC"].is_object()).await;
+    let p = &q["paths"]["This PC"];
+    assert_eq!(p["steps"][0]["kind"], "Source");
+    assert!(p["steps"][0]["details"]["Format"].as_str().unwrap().contains("kHz"));
+    assert_eq!(q["paths"]["Living Room"], *p);
+    hub.call("set", json!({ "key": "quality", "value": false })).await.unwrap();
+    until(&mut rx, "quality off", |n, v| n == "quality" && v["paths"] == json!({}) && v["note"].is_null()).await;
+    let _ = std::fs::remove_dir_all(dir);
+}

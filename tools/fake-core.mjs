@@ -1,0 +1,348 @@
+// A pretend Roon Server, for development and tests: the extension API (websocket and covers) on
+// FAKE_PORT (9330), and just enough of the signal path connection on FAKE_PORT + 2.
+// Everything in its library is made up. It is strict where Roon is: browse keys die when their
+// session moves on, lists load at most 100 at a time, and playing needs a zone.
+import http from "node:http";
+import net from "node:net";
+import { WebSocketServer } from "ws";
+
+const PORT = Number(process.env.FAKE_PORT ?? 9330);
+const ALBUMS = Number(process.env.FAKE_ALBUMS ?? 640);
+const SPEED = Number(process.env.FAKE_SPEED ?? 1);
+const APPROVE = Number(process.env.FAKE_APPROVE ?? 0); // ms before the extension is "enabled"
+const CORE_ID = "3f2a1b4c-5d6e-4f70-8a9b-0c1d2e3f4a5b";
+
+// ---- Made-up music ----
+let seed = 7;
+const rnd = () => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff), seed / 0x7fffffff);
+const pick = (a) => a[Math.floor(rnd() * a.length)];
+const FIRST = "Ida,Marlow,Hester,Delroy,Kasumi,Lou,Anouk,Tomas,Priya,Fenn,Odile,Rafe,Sunniva,Jonah,Mireille,Oskar,Tamsin,Bao,Celeste,Wim".split(",");
+const LAST = "Lund,Pike,Vance,Finch,Drive,Tillery,Brandt,Okafor,Sayle,Quill,Arden,Moss,Reyes,Holloway,Strand,Vetter,Nakano,Bell,Ferreira,Dunmore".split(",");
+const BAND = ["Static", "Pale Antlers", "Void Choir", "Sugar Riot", "The Yes Men Choir", "Hollis Chamber Players", "Night Ferry", "Glass Harbour", "Tin Parade", "Low Tide Radio"];
+const W1 = "Long,Red,Quiet,Wet,Paper,Second,Northern,Hollow,Golden,Slow,Electric,Broken,Early,Distant,Velvet,Salt,Winter,Open,Silver,Lost".split(",");
+const W2 = "Rooms,Neon,Mile,Letters,Harbour,Sundays,Machines,Weather,Gardens,Signals,Hours,Rivers,Windows,Maps,Engines,Lanterns,Tides,Postcards,Orchards,Highways".split(",");
+const W3 = "Door Two,Hold the Line Open,Fuse,Kitchen Early,Stairwell,The Long Window,Understory,Snow Line,Mast Year,Last Tram,Umbrella Weather,Arcade Closing,Gas Food Nothing,Cavity,Pollen Count,Sweet Tooth,Dear Rosalind,Flatwound,Postmark,Eighth and Rain,Off Duty,Medallion,Washboard,No Shoulder,Undertow,Half a Moon,Carousel,Blue Wire,Ferry Song,Little Engine".split(",");
+const GENRES = ["Jazz", "Electronic", "Pop/Rock", "Classical", "Folk", "R&B", "Ambient", "International"];
+const artists = [...BAND, ...FIRST.flatMap((f, i) => [0, 7].map((k) => `${f} ${LAST[(i + k) % LAST.length]}`))];
+const FORMATS = [["FLAC", 44100, 16], ["FLAC", 96000, 24], ["FLAC", 192000, 24], ["FLAC", 48000, 24], ["ALAC", 44100, 16], ["MP3 320kbps", 44100, 16]];
+const seen = new Set();
+const albums = [];
+while (albums.length < ALBUMS) {
+  let t = `${pick(W1)} ${pick(W2)}`;
+  const a = pick(artists);
+  if (seen.has(t + a)) t += ` (${["Deluxe", "Live", "Remastered", "Volume Two"][albums.length % 4]})`;
+  if (seen.has(t + a)) continue;
+  seen.add(t + a);
+  const key = `c${String(albums.length).padStart(5, "0")}`;
+  const n = 4 + Math.floor(rnd() * 10);
+  const album = { title: t, artist: a, key, genre: pick(GENRES), format: pick(FORMATS), tracks: [] };
+  for (let i = 0; i < n; i++) album.tracks.push({ title: `${pick(W3)}${i > 7 ? ` ${i}` : ""}`, artist: a, album: t, key, len: 120 + Math.floor(rnd() * 260), format: album.format });
+  albums.push(album);
+}
+// Roon sorts by title, ignoring case.
+albums.sort((x, y) => x.title.localeCompare(y.title));
+const playlists = ["Sunday, slowly", "Loud ones", "Driving after dark", "Dinner", "Headphones only", "New to me", "Rain", "Kitchen dancing", "Deep focus", "Best of 2026", "Road trip", "Late"].map((title, i) => {
+  const tracks = Array.from({ length: 8 + i * 13 }, () => pick(pick(albums).tracks));
+  return { title, tracks };
+});
+const stations = ["Radio Paradise", "FIP", "KEXP", "Double J", "BBC Radio 6 Music"];
+
+// ---- Browsing ----
+const actions = (tracks, extra = []) => ({
+  hint: "action_list",
+  title: "Play",
+  items: () => ["Play Now", ...extra, "Add Next", "Queue", "Start Radio"].map((t) => ({ title: t, hint: "action", run: (zone) => act(zone, t, tracks) })),
+});
+const trackItem = (t, n) => ({ title: n ? `${n}. ${t.title}` : t.title, subtitle: `[[1|${t.artist}]]`, image_key: t.key, hint: "action_list", open: () => ({ ...actions([t]), title: t.title }) });
+const albumPage = (a) => ({ title: a.title, subtitle: a.artist, image_key: a.key, items: () => [{ title: "Play Album", hint: "action_list", open: () => actions(a.tracks, ["Shuffle"]) }, ...a.tracks.map((t, i) => trackItem(t, i + 1))] });
+const albumItem = (a, nested) => ({ title: a.title, subtitle: a.artist, image_key: a.key, hint: "list", open: () => (nested ? { title: a.title, items: () => [albumItem(a)] } : albumPage(a)) });
+const artistItem = (name) => {
+  const mine = () => albums.filter((a) => a.artist === name);
+  return { title: name, subtitle: `${mine().length} Albums`, image_key: mine()[0]?.key, hint: "list", open: () => ({ title: name, items: () => [{ title: "Play Artist", hint: "action_list", open: () => actions(mine().flatMap((a) => a.tracks), ["Shuffle"]) }, ...mine().map((a) => albumItem(a))] }) };
+};
+const playlistItem = (p) => ({ title: p.title, subtitle: `${p.tracks.length} Tracks`, image_key: p.tracks[0].key, hint: "list", open: () => ({ title: p.title, subtitle: `${p.tracks.length} Tracks`, items: () => [{ title: "Play Playlist", hint: "action_list", open: () => actions(p.tracks, ["Shuffle"]) }, ...p.tracks.map((t) => trackItem(t))] }) });
+const list = (title, items) => ({ title, items });
+const listItem = (title, items, subtitle) => ({ title, subtitle, hint: "list", open: () => list(title, items) });
+const allArtists = () => [...new Set(albums.map((a) => a.artist))].sort().map(artistItem);
+const genreItem = (g) => ({ title: g, subtitle: `${albums.filter((a) => a.genre === g).length} Albums`, hint: "list", open: () => list(g, () => [{ title: "Play Genre", hint: "action_list", open: () => actions(albums.find((a) => a.genre === g).tracks) }, listItem("Artists", () => allArtists().slice(0, 9)), listItem("Albums", () => albums.filter((a) => a.genre === g).map((a) => albumItem(a)))]) });
+const stationItem = (s) => ({ title: s, subtitle: "Live radio", hint: "action", run: (zone) => { zone.queue = [{ title: s, artist: "Live radio", album: "", key: null, len: 0, format: ["AAC 320kbps", 44100, 16], id: qid++ }]; zone.pos = 0; zone.state = "playing"; changed(zone, true); } });
+const roots = {
+  albums: () => list("Albums", () => albums.map((a) => albumItem(a))),
+  artists: () => list("Artists", allArtists),
+  playlists: () => list("Playlists", () => playlists.map(playlistItem)),
+  genres: () => list("Genres", () => GENRES.map(genreItem)),
+  composers: () => list("Composers", () => artists.slice(0, 5).map(artistItem)),
+  internet_radio: () => list("My Live Radio", () => stations.map(stationItem)),
+  settings: () => list("Settings", () => []),
+  browse: () => list("Explore", () => [
+    listItem("Library", () => [listItem("Artists", allArtists), listItem("Albums", () => albums.map((a) => albumItem(a))), listItem("Tracks", () => albums.flatMap((a) => a.tracks).sort((x, y) => x.title.localeCompare(y.title)).map((t) => trackItem(t)))]),
+    listItem("Playlists", () => playlists.map(playlistItem)),
+    listItem("Genres", () => GENRES.map(genreItem)),
+    listItem("My Live Radio", () => stations.map(stationItem)),
+    listItem("Qobuz", () => [listItem("New Releases", () => albums.slice(5, 25).map((a) => albumItem(a)))]),
+  ]),
+  search: (q = "") => {
+    const has = (s) => s.toLowerCase().includes(q.toLowerCase());
+    const ar = allArtists().filter((a) => has(a.title)), al = albums.filter((a) => has(a.title) || has(a.artist)), tr = albums.flatMap((a) => a.tracks).filter((t) => has(t.title) || has(t.artist));
+    const cat = (t, x) => x.length ? [{ ...listItem(t, () => x), subtitle: `${x.length} Results` }] : [];
+    return list("Search", () => [...(ar[0] ? [ar[0]] : al[0] ? [albumItem(al[0], true)] : []), ...cat("Artists", ar), ...cat("Albums", al.map((a) => albumItem(a, true))), ...cat("Tracks", tr.map((t) => trackItem(t)))]);
+  },
+};
+
+const sessions = new Map();
+let keyN = 1;
+function level(page) {
+  return { page, items: page.items(), keys: new Map() };
+}
+function show(l, n) {
+  return { title: l.page.title, subtitle: l.page.subtitle ?? null, image_key: l.page.image_key ?? null, hint: l.page.hint ?? null, count: l.items.length, level: n, display_offset: null };
+}
+function browse(b) {
+  const id = `${b.hierarchy}/${b.multi_session_key ?? ""}`;
+  if (!roots[b.hierarchy]) return ["InvalidHierarchy"];
+  let s = sessions.get(id);
+  if (!s || b.pop_all) {
+    s = [level(roots[b.hierarchy](b.input))];
+    sessions.set(id, s);
+  }
+  for (let i = 0; i < (b.pop_levels ?? 0) && s.length > 1; i++) s.pop();
+  if (b.item_key) {
+    const at = s.findIndex((l) => l.keys.has(b.item_key));
+    if (at < 0) return ["InvalidItemKey"];
+    const it = s[at].keys.get(b.item_key);
+    s.length = at + 1;
+    if (it.run) {
+      const zone = findZone(b.zone_or_output_id);
+      if (!zone) return ["Success", { action: "message", is_error: true, message: "Zone not found" }];
+      it.run(zone);
+      s.length = Math.max(1, s.length - 1);
+      return ["Success", { action: "none" }];
+    }
+    s.push(level(it.open()));
+  }
+  return ["Success", { action: "list", list: show(s.at(-1), s.length - 1) }];
+}
+function load(b) {
+  const s = sessions.get(`${b.hierarchy}/${b.multi_session_key ?? ""}`);
+  if (!s) return ["InvalidSession"];
+  const l = s.at(-1), from = b.offset ?? 0;
+  const items = l.items.slice(from, from + Math.min(b.count ?? 100, 100)).map((it) => {
+    const k = `${s.length - 1}:${keyN++}`;
+    l.keys.set(k, it);
+    return { title: it.title, subtitle: it.subtitle ?? null, image_key: it.image_key ?? null, item_key: k, hint: it.hint };
+  });
+  return ["Success", { items, offset: from, list: show(l, s.length - 1) }];
+}
+
+// ---- Zones ----
+let qid = 1;
+const out = (id, name, volume) => ({ output_id: id, display_name: name, volume, can_group_with_output_ids: ["o1", "o2", "o3"].includes(id) ? ["o1", "o2", "o3"] : [id], source_controls: [{ control_key: "1", display_name: name, supports_standby: id !== "o4", status: "selected" }] });
+const vol = (value) => ({ type: "number", min: 0, max: 100, value, step: 1, is_muted: false, hard_limit_min: 0, hard_limit_max: 100, soft_limit: 100 });
+const zone = (id, outs) => ({ id, outs, queue: [], pos: 0, state: "stopped", settings: { loop: "disabled", shuffle: false, auto_radio: true } });
+let zones = [
+  zone("z1", [out("o1", "This PC", vol(42))]),
+  zone("z2", [out("o2", "Living Room", vol(30))]),
+  zone("z3", [out("o3", "Study", { type: "db", min: -80, max: 0, value: -32, step: 0.5, is_muted: false })]),
+  zone("z4", [out("o4", "Workshop", { type: "incremental" })]),
+];
+const findZone = (id) => zones.find((z) => z.id === id || z.outs.some((o) => o.output_id === id));
+const name = (z) => z.outs.map((o) => o.display_name).join(" + ");
+const view = (z) => {
+  const t = z.queue[0];
+  return {
+    zone_id: z.id, display_name: name(z), state: z.state, settings: z.settings, outputs: z.outs.map((o) => ({ ...o, zone_id: z.id })),
+    is_previous_allowed: !!t, is_next_allowed: z.queue.length > 1, is_pause_allowed: z.state === "playing", is_play_allowed: !!t && z.state !== "playing", is_seek_allowed: !!t?.len,
+    queue_items_remaining: z.queue.length, queue_time_remaining: z.queue.reduce((a, t) => a + t.len, 0) - z.pos,
+    ...(t ? { now_playing: { seek_position: z.pos, length: t.len || null, image_key: t.key, one_line: { line1: `${t.title} - ${t.artist}` }, two_line: { line1: t.title, line2: t.artist }, three_line: { line1: t.title, line2: t.artist, line3: t.album } } } : {}),
+  };
+};
+const qItem = (t) => ({ queue_item_id: t.id, length: t.len, image_key: t.key, one_line: { line1: t.title }, two_line: { line1: t.title, line2: t.artist }, three_line: { line1: t.title, line2: t.artist, line3: t.album } });
+const zoneSubs = new Set(), queueSubs = new Set();
+function changed(z, queue) {
+  for (const s of zoneSubs) s("Changed", { zones_changed: [view(z)] });
+  if (queue) for (const s of queueSubs) if (findZone(s.zone) === z) s.send("Changed", { changes: [{ operation: "remove", index: 0, count: 100000 }, { operation: "insert", index: 0, items: z.queue.map(qItem) }] });
+  paths();
+}
+function act(z, what, tracks) {
+  const add = tracks.map((t) => ({ ...t, id: qid++ }));
+  if (what === "Shuffle") add.sort(() => Math.random() - 0.5);
+  if (what === "Queue") z.queue.push(...add);
+  else if (what === "Add Next") z.queue.splice(1, 0, ...add);
+  else [z.queue, z.pos] = [add, 0];
+  if (z.state !== "playing" && what !== "Queue" && what !== "Add Next") z.state = "playing";
+  changed(z, true);
+}
+setInterval(() => {
+  const seeks = [];
+  for (const z of zones) {
+    if (z.state !== "playing") continue;
+    z.pos += 1;
+    if (z.queue[0]?.len && z.pos >= z.queue[0].len) {
+      z.queue.shift();
+      z.pos = 0;
+      if (!z.queue.length) z.state = "stopped";
+      changed(z, true);
+    } else seeks.push({ zone_id: z.id, seek_position: z.pos, queue_time_remaining: 0 });
+  }
+  if (seeks.length) for (const s of zoneSubs) s("Changed", { zones_seek_changed: seeks });
+}, 1000 / SPEED);
+
+const outOf = (id) => zones.flatMap((z) => z.outs.map((o) => [z, o])).find(([, o]) => o.output_id === id) ?? [];
+const transport = {
+  control({ zone_or_output_id, control }) {
+    const z = findZone(zone_or_output_id);
+    if (!z) return "ZoneNotFound";
+    if (control === "next") { z.queue.shift(); z.pos = 0; if (!z.queue.length) z.state = "stopped"; }
+    else if (control === "previous") z.pos = 0;
+    else if (control === "stop") z.state = "stopped";
+    else if (z.queue.length) z.state = control === "pause" || (control === "playpause" && z.state === "playing") ? "paused" : "playing";
+    changed(z, control === "next");
+  },
+  seek({ zone_or_output_id, how, seconds }) { const z = findZone(zone_or_output_id); z.pos = Math.max(0, how === "relative" ? z.pos + seconds : seconds); changed(z); },
+  change_volume({ output_id, how, value }) {
+    const [z, o] = outOf(output_id);
+    if (!o) return "OutputNotFound";
+    const v = o.volume;
+    if (v.type !== "incremental") v.value = Math.min(v.max, Math.max(v.min, how === "absolute" ? value : v.value + value * (how === "relative_step" ? v.step : 1)));
+    changed(z);
+  },
+  mute({ output_id, how }) { const [z, o] = outOf(output_id); o.volume.is_muted = how === "mute"; changed(z); },
+  change_settings({ zone_or_output_id, ...s }) {
+    // The real server takes the settings beside the zone id, not inside "settings".
+    const z = findZone(zone_or_output_id);
+    if (s.loop === "next") s.loop = { disabled: "loop", loop: "loop_one", loop_one: "disabled" }[z.settings.loop];
+    Object.assign(z.settings, s); changed(z);
+  },
+  play_from_here({ zone_or_output_id, queue_item_id }) { const z = findZone(zone_or_output_id); const i = z.queue.findIndex((t) => t.id === queue_item_id); if (i < 0) return "ItemNotFound"; z.queue.splice(0, i); z.pos = 0; z.state = "playing"; changed(z, true); },
+  transfer_zone(b) { const f = findZone(b.from_zone_or_output_id), t = findZone(b.to_zone_or_output_id); [t.queue, t.pos, t.state] = [f.queue, f.pos, f.state]; [f.queue, f.pos, f.state] = [[], 0, "stopped"]; changed(f, true); changed(t, true); },
+  group_outputs({ output_ids }) {
+    const first = findZone(output_ids[0]);
+    const outs = output_ids.map((id) => outOf(id)[1]);
+    const gone = [];
+    for (const z of [...zones]) if (z !== first) { z.outs = z.outs.filter((o) => !outs.includes(o)); if (!z.outs.length) gone.push(z.id); }
+    zones = zones.filter((z) => !gone.includes(z.id));
+    first.outs = outs;
+    for (const s of zoneSubs) s("Changed", { zones_removed: gone, zones_changed: [view(first)] });
+    paths();
+  },
+  ungroup_outputs({ output_ids }) {
+    const added = [];
+    const z = findZone(output_ids[0]);
+    for (const id of output_ids.slice(output_ids.length === z.outs.length ? 1 : 0)) { const o = outOf(id)[1]; z.outs = z.outs.filter((x) => x !== o); const n = zone(`z${100 + keyN++}`, [o]); zones.push(n); added.push(n); }
+    for (const s of zoneSubs) s("Changed", { zones_added: added.map(view), zones_changed: [view(z)] });
+    paths();
+  },
+  standby({ output_id }) { const [z] = outOf(output_id); z.state = "stopped"; changed(z); },
+  pause_all() { for (const z of zones) if (z.state === "playing") { z.state = "paused"; changed(z); } },
+};
+
+// ---- The websocket ----
+const server = http.createServer((req, res) => {
+  const m = /^\/api\/image\/c(\d+)\?.*width=(\d+)/.exec(req.url);
+  if (!m) return res.writeHead(404).end();
+  res.writeHead(200, { "Content-Type": "image/svg+xml" }).end(cover(Number(m[1]), Number(m[2])));
+});
+new WebSocketServer({ server, path: "/api" }).on("connection", (ws) => {
+  const mine = [];
+  const send = (verb, id, name, body) => {
+    const b = body === undefined ? null : Buffer.from(JSON.stringify(body));
+    ws.send(Buffer.concat([Buffer.from(`MOO/1 ${verb} ${name}\nRequest-Id: ${id}\n${b ? `Content-Length: ${b.length}\nContent-Type: application/json\n` : ""}\n`), b ?? Buffer.alloc(0)]));
+  };
+  let pings = 0;
+  const ping = setInterval(() => send("REQUEST", pings++, "com.roonlabs.ping:1/ping"), 3000);
+  ws.on("close", () => { clearInterval(ping); mine.forEach((f) => f()); });
+  ws.on("message", (data) => {
+    const text = data.toString("utf8"), cut = text.indexOf("\n\n");
+    const [, verb, full] = /^MOO\/1 (\w+) (.*)/.exec(text), id = /Request-Id: (\d+)/.exec(text)[1];
+    if (verb !== "REQUEST") return;
+    const [svc, method] = full.split("/"), body = cut + 2 < text.length ? JSON.parse(text.slice(cut + 2)) : {};
+    const done = (n, b) => send("COMPLETE", id, n, b);
+    if (process.env.FAKE_LOG) console.log(full, JSON.stringify(body));
+    if (method === "info") return done("Success", { core_id: CORE_ID, display_name: "Pretend Roon", display_version: "2.0 (build 1500)" });
+    if (method === "register") return void setTimeout(() => send("CONTINUE", id, "Registered", { core_id: CORE_ID, display_name: "Pretend Roon", display_version: "2.0", token: "t0k3n", provided_services: [], http_port: PORT }), body.token ? 0 : APPROVE);
+    if (svc === "com.roonlabs.browse:1") return done(...(method === "browse" ? browse(body) : load(body)));
+    if (method === "subscribe_zones") {
+      const s = (n, b) => send("CONTINUE", id, n, b);
+      zoneSubs.add(s); mine.push(() => zoneSubs.delete(s));
+      return s("Subscribed", { zones: zones.map(view) });
+    }
+    if (method === "subscribe_queue") {
+      const s = { zone: body.zone_or_output_id, key: body.subscription_key, send: (n, b) => send("CONTINUE", id, n, b), end: () => done("Unsubscribed") };
+      queueSubs.add(s); mine.push(() => queueSubs.delete(s));
+      return s.send("Subscribed", { items: (findZone(s.zone)?.queue ?? []).map(qItem) });
+    }
+    if (method === "unsubscribe_queue") {
+      for (const s of queueSubs) if (s.key === body.subscription_key) { queueSubs.delete(s); s.end(); }
+      return done("Unsubscribed");
+    }
+    if (transport[method]) return done(transport[method](body) ?? "Success");
+    done("InvalidRequest", { error: full });
+  });
+});
+server.listen(PORT, "127.0.0.1", () => console.log(`fake core on ${PORT}, ${albums.length} albums`));
+
+// ---- Covers: drawn to be as unlike each other as real ones ----
+function cover(n, size) {
+  let s = n * 9301 + 49297;
+  const r = () => ((s = (s * 9301 + 49297) % 233280), s / 233280);
+  const h = Math.floor(r() * 360), h2 = (h + 40 + Math.floor(r() * 200)) % 360, k = n % 8;
+  const c = (hue, sat, l) => `hsl(${hue} ${sat}% ${l}%)`;
+  const a = albums.find((x) => x.key === `c${String(n).padStart(5, "0")}`);
+  const words = (fill, y, sz) => `<text x="24" y="${y}" font-family="Arial" font-weight="700" font-size="${sz}" fill="${fill}">${(a?.title ?? "").replace(/&/g, "&amp;").slice(0, 18)}</text>`;
+  const photo = (sat, l1, l2, f) => `<defs><linearGradient id="g" x2=".3" y2="1"><stop stop-color="${c(h, sat, l1)}"/><stop offset="1" stop-color="${c(h2, sat, l2)}"/></linearGradient><filter id="n" x="0" y="0" width="1" height="1"><feTurbulence type="fractalNoise" baseFrequency="${f}" numOctaves="4" seed="${n}"/><feColorMatrix values="1.6 0 0 0 -.4 1.6 0 0 0 -.4 1.6 0 0 0 -.4 0 0 0 0 .55"/></filter></defs><rect width="300" height="300" fill="url(#g)"/><rect width="300" height="300" filter="url(#n)" style="mix-blend-mode:overlay"/>`;
+  const body = [
+    () => `${photo(45, 62, 18, ".006 .02")}<circle cx="${60 + r() * 180}" cy="${50 + r() * 90}" r="${18 + r() * 30}" fill="${c(h, 80, 84)}"/>`,
+    () => `<rect width="300" height="300" fill="#f7f6f3"/>${words("#111", 40, 20)}<rect x="24" y="${120 + r() * 60}" width="${80 + r() * 160}" height="3" fill="#111"/>`,
+    () => `${photo(18, 40, 12, ".012 .012")}${words("#eee", 276, 22)}`,
+    () => `<rect width="300" height="300" fill="${c(h, 95, 55)}"/>${[0, 1, 2, 3, 4].map((i) => `<circle cx="${r() * 300}" cy="${r() * 300}" r="${30 + r() * 60}" fill="${c((h2 + i * 70) % 360, 95, 58)}"/>`).join("")}`,
+    () => `<rect width="300" height="300" fill="#09090a"/><circle cx="150" cy="150" r="${40 + r() * 60}" fill="none" stroke="#2a2a2d" stroke-width="2"/>`,
+    () => `${photo(70, 48, 26, ".02 .004")}`,
+    () => `<rect width="300" height="300" fill="${c(h, 30, 88)}"/><path d="M0 300L${r() * 200} ${80 + r() * 80}L300 300z" fill="${c(h2, 45, 38)}"/>${words(c(h2, 50, 22), 44, 22)}`,
+    () => `${photo(35, 70, 40, ".004 .004")}<rect x="0" y="210" width="300" height="90" fill="${c(h, 30, 14)}"/>${words("#fff", 262, 24)}`,
+  ][k]();
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 300 300">${body}</svg>`;
+}
+
+// ---- The signal path connection ----
+const flex = (v) => { const o = []; v = BigInt(v) & 0xffffffffffffffffn; do { o.unshift(Number(v & 127n) | (o.length ? 128 : 0)); v >>= 7n; } while (v); return Buffer.from(o); };
+const str = (s) => Buffer.concat([flex(Buffer.byteLength(s)), Buffer.from(s)]);
+const msg = (cmd, ...b) => { const body = Buffer.concat(b); return Buffer.concat([Buffer.from([cmd]), flex(body.length), body]); };
+const T = [["Endpoint", ["Name", 20], ["Zone", 23]], ["Zone", ["State", 9], ["SignalPath", 23]], ["SignalPath", ["Quality", 9], ["Elements", 23]], ["DataList<Sooloos.Broker.Api.SignalPathElement>"],
+  ["SignalPathElement", ["Quality", 9], ["Source", 23], ["SampleRateConversion", 23], ["DigitalVolume", 23], ["Output", 23]], ["SourceSignalPathElement", ["Format", 20], ["ContentSource", 9]], ["SampleRateConversionSignalPathElement", ["From", 20], ["To", 20]], ["DigitalVolumeSignalPathElement", ["Gain", 5]], ["OutputSignalPathElement", ["OutputType", 9], ["Name", 20]]];
+const types = T.map(([n, ...m], i) => msg(7, flex(i + 1), str(n.startsWith("DataList") ? `Base.${n}` : `Sooloos.Broker.Api.${n}`), flex(m.length), ...m.flatMap(([a, k]) => [str(`x Sooloos.Broker.Api.${n}::${a}`), flex(k)])));
+const f = (i, v) => Buffer.concat([flex(i), v]);
+const inl = (t, ...fs) => { const b = Buffer.concat([...fs, flex(0)]); return Buffer.concat([flex(1), flex(t), flex(b.length), b]); };
+const rate = ([n, hz, bits]) => `${n} ${hz / 1000}kHz ${bits}bit 2ch`;
+const listeners = new Set();
+function pathsNow() {
+  const m = [];
+  zones.forEach((z, zi) => {
+    const zo = 1000 + zi * 10, t = z.state === "stopped" ? null : z.queue[0];
+    const lossy = t && /MP3|AAC/.test(t.format[0]), up = t && zi === 2;
+    const els = !t ? [] : [inl(5, f(1, flex(lossy ? 1 : 3)), f(2, inl(6, f(1, str(rate(t.format))), f(2, flex(1))))), ...(up ? [inl(5, f(1, flex(4)), f(3, inl(7, f(1, str(`${t.format[1] / 1000}kHz`)), f(2, str("384kHz")))))] : []), inl(5, f(1, flex(3)), f(5, inl(9, f(1, flex([7, 13, 13, 1][zi % 4])), f(2, str(name(z))))))];
+    m.push(msg(3, flex(zo + 2), flex(4), flex(els.length), ...els), msg(3, flex(zo + 1), flex(3), f(1, flex(lossy ? 1 : up ? 4 : 3)), f(2, flex(zo + 2)), flex(0)), msg(3, flex(zo), flex(2), f(1, flex(0)), f(2, flex(zo + 1)), flex(0)));
+    for (const o of z.outs) m.push(msg(3, flex(100 + Number(o.output_id.slice(1))), flex(1), f(1, str(o.display_name)), f(2, flex(zo)), flex(0)));
+  });
+  return Buffer.concat(m);
+}
+function paths() { for (const s of listeners) s.write(pathsNow()); }
+net.createServer((s) => {
+  let step = 0, buf = Buffer.alloc(0);
+  s.on("error", () => {}).on("close", () => listeners.delete(s)).on("data", (d) => {
+    buf = Buffer.concat([buf, d]);
+    if (step === 0 && buf.length >= 38) { buf = buf.subarray(38); step = 1; s.write(Buffer.from("ROON\x01\x80", "latin1")); }
+    if (step === 1 && buf.length >= 6) { buf = buf.subarray(6); step = 2; s.write(Buffer.concat([Buffer.from("ROON\x01\x82", "latin1"), Buffer.alloc(16, 7)])); }
+    if (step === 2 && buf.length > 100) { buf = Buffer.alloc(0); step = 3; s.write(msg(1)); return; }
+    if (step === 3) {
+      while (buf.length > 2) {
+        const cmd = buf[0] & 63, reply = buf[0] & 128; let at = 1;
+        const num = () => { let v = 0; for (;;) { const b = buf[at++]; v = v * 128 + (b & 127); if (!(b & 128)) return v; } };
+        const rid = reply || buf[0] & 64 ? num() : null, n = num();
+        buf = buf.subarray(at + n);
+        if (reply) continue;
+        s.write(Buffer.concat([Buffer.from([0xc0]), flex(rid), flex(cmd === 2 ? 2 : 0), ...(cmd === 2 ? [flex(0), flex(5)] : [])]));
+        if (cmd === 2) { s.write(Buffer.concat(types)); const p = pathsNow(); s.write(p.subarray(0, 50)); setTimeout(() => { s.write(p.subarray(50)); listeners.add(s); s.write(pathsNow()); }, 50); }
+      }
+    }
+  });
+}).listen(PORT + 2, "127.0.0.1");

@@ -1,0 +1,577 @@
+//! Stream quality: Roon's signal path (the coloured dot in Roon's own apps).
+//!
+//! The official extension API doesn't offer it, so this reads it over the connection Roon's own
+//! apps use (TCP 9332). It only listens: after saying hello it asks for the server's state, answers
+//! its keep-alives, and never changes anything. It's off unless switched on in Settings, because
+//! Roon can change this protocol with any update, and Roon Labs warn that it isn't made for others.
+//!
+//! The wire format follows Arthur Soares' roon-api-reverse-engineering (MIT, see THIRD_PARTY.md),
+//! with the fixes from deep-roon-mcp.
+
+use std::collections::{HashMap, HashSet};
+use std::time::Duration;
+
+use serde_json::{Map, Value, json};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::TcpStream;
+
+pub const PORT: u16 = 9332;
+const MAX_FRAME: usize = 64 * 1024 * 1024;
+const ROOT_SERVICE: [u8; 16] = [0xbc, 0xd3, 0x6e, 0x84, 0x78, 0xa3, 0xe1, 0x11, 0xb2, 0x72, 0x5b, 0x4a, 0x61, 0x88, 0x70, 0x9b];
+
+/// A malformed message. The connection is dropped and opened again later.
+#[derive(Debug)]
+struct Bad;
+type R<T> = Result<T, Bad>;
+
+struct Reader<'a> {
+    b: &'a [u8],
+    at: usize,
+}
+
+impl<'a> Reader<'a> {
+    fn new(b: &'a [u8]) -> Self {
+        Reader { b, at: 0 }
+    }
+    fn left(&self) -> usize {
+        self.b.len() - self.at
+    }
+    fn take(&mut self, n: usize) -> R<&'a [u8]> {
+        let s = self.b.get(self.at..self.at.checked_add(n).ok_or(Bad)?).ok_or(Bad)?;
+        self.at += n;
+        Ok(s)
+    }
+    fn long(&mut self) -> R<u64> {
+        let mut n = 0u64;
+        for _ in 0..10 {
+            let b = self.take(1)?[0];
+            n = (n << 7) | (b & 0x7f) as u64;
+            if b & 0x80 == 0 {
+                return Ok(n);
+            }
+        }
+        Err(Bad)
+    }
+    fn int(&mut self) -> R<i32> {
+        Ok(self.long()? as u32 as i32)
+    }
+    fn count(&mut self) -> R<usize> {
+        usize::try_from(self.int()?).map_err(|_| Bad)
+    }
+    fn flag(&mut self) -> R<bool> {
+        Ok(self.take(1)?[0] != 0)
+    }
+    fn bytes(&mut self) -> R<Option<&'a [u8]>> {
+        let n = self.int()?;
+        if n < 0 { Ok(None) } else { self.take(n as usize).map(Some) }
+    }
+    fn text(&mut self) -> R<Option<String>> {
+        Ok(self.bytes()?.map(|b| String::from_utf8_lossy(b).into_owned()))
+    }
+}
+
+fn put_long(out: &mut Vec<u8>, v: u64) {
+    let groups = (64 - v.leading_zeros()).div_ceil(7).max(1);
+    for g in (0..groups).rev() {
+        out.push(((v >> (g * 7)) & 0x7f) as u8 | if g > 0 { 0x80 } else { 0 });
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+enum Val {
+    Null,
+    Int(i64),
+    Num(f64),
+    Bool(bool),
+    Text(String),
+    Ref(u64),
+    Obj(Fields),
+    List(Vec<Val>),
+}
+type Fields = HashMap<String, Val>;
+
+struct Type {
+    name: String,
+    members: Vec<(String, i32)>,
+}
+
+/// The server's objects, as far as they matter here.
+#[derive(Default)]
+struct Graph {
+    types: HashMap<u32, Type>,
+    objects: HashMap<u64, (String, Fields)>,
+}
+
+/// Library objects arrive by the thousand and play no part in the signal path.
+const SKIP: [&str; 12] = [
+    "Album", "AlbumLite", "Track", "TrackLite", "Performer", "PerformerLite", "Work", "WorkLite", "Image", "Genre", "GenreLite", "Playlist",
+];
+
+fn short(name: &str) -> &str {
+    name.rsplit("::").next().unwrap_or(name)
+}
+
+impl Graph {
+    fn read(&self, r: &mut Reader, kind: i32, depth: u8) -> R<Val> {
+        if depth > 12 {
+            return Err(Bad);
+        }
+        // Nullable kinds: a presence byte, then the plain kind.
+        if (10..=19).contains(&kind) {
+            return match kind {
+                12 => Ok(match r.take(1)?[0] {
+                    0 => Val::Bool(false),
+                    1 => Val::Bool(true),
+                    _ => Val::Null,
+                }),
+                14 => r.bytes().map(|_| Val::Null),
+                _ => if r.flag()? { self.read(r, kind - 10, depth) } else { Ok(Val::Null) },
+            };
+        }
+        Ok(match kind {
+            0 | 7 | 9 => Val::Int(r.int()? as i64),
+            1 | 8 => Val::Int(r.long()? as i64),
+            2 => Val::Bool(r.flag()?),
+            3 => r.take(16).map(|_| Val::Null)?,
+            4 | 21 | 22 | 24 => r.bytes().map(|_| Val::Null)?,
+            5 => Val::Num(f64::from_le_bytes(r.take(8)?.try_into().map_err(|_| Bad)?)),
+            6 => Val::Num(f32::from_le_bytes(r.take(4)?.try_into().map_err(|_| Bad)?) as f64),
+            20 => r.text()?.map_or(Val::Null, Val::Text),
+            23 => match r.long()? {
+                0 => Val::Null,
+                1 => {
+                    // The object itself, in place.
+                    let t = r.int()? as u32;
+                    let n = r.count()?;
+                    let mut sub = Reader::new(r.take(n)?);
+                    match self.types.get(&t) {
+                        Some(t) => self.fields(&mut sub, t, depth + 1)?,
+                        None => Val::Null,
+                    }
+                }
+                oid => Val::Ref(oid),
+            },
+            _ => return Err(Bad),
+        })
+    }
+
+    fn fields(&self, r: &mut Reader, t: &Type, depth: u8) -> R<Val> {
+        if let Some(el) = t.name.find("DataList<").map(|i| t.name[i + 9..].trim_end_matches('>')) {
+            let kind = match el {
+                "string" => 20,
+                "int" => 0,
+                "long" => 1,
+                "double" => 5,
+                "float" => 6,
+                "System.DateTime" => 8,
+                _ if ["DsdStrategy", "MediaSource", "StreamFormat"].iter().any(|e| el.ends_with(e)) => 0,
+                _ => 23,
+            };
+            let n = r.count()?;
+            let mut out = Vec::new();
+            while out.len() < n && r.left() > 0 {
+                out.push(self.read(r, kind, depth)?);
+            }
+            return Ok(Val::List(out));
+        }
+        let mut out = Fields::new();
+        if t.name.contains("Query") {
+            return Ok(Val::Obj(out));
+        }
+        loop {
+            let i = r.count()?;
+            if i == 0 {
+                break;
+            }
+            let Some((name, kind)) = t.members.get(i - 1) else { break };
+            out.insert(name.clone(), self.read(r, *kind, depth)?);
+        }
+        Ok(Val::Obj(out))
+    }
+
+    /// Takes in one message from the server. True when it could have changed a signal path.
+    fn take(&mut self, cmd: u8, body: &[u8]) -> R<bool> {
+        let r = &mut Reader::new(body);
+        match cmd {
+            7 => {
+                let id = r.int()? as u32;
+                let name = r.text()?.unwrap_or_default();
+                let n = r.count()?;
+                if n > r.left() / 2 {
+                    return Err(Bad);
+                }
+                let mut members = Vec::with_capacity(n);
+                for _ in 0..n {
+                    let m = r.text()?.unwrap_or_default();
+                    members.push((short(&m).to_string(), r.int()?));
+                }
+                self.types.insert(id, Type { name, members });
+                Ok(false)
+            }
+            3 | 5 => {
+                let oid = r.long()?;
+                let id = r.int()? as u32;
+                let Some(t) = self.types.get(&id) else { return Ok(false) };
+                let name = t.name.rsplit('.').next().unwrap_or("").to_string();
+                if !t.name.contains("DataList<") && SKIP.contains(&name.as_str()) {
+                    return Ok(false);
+                }
+                // One object that can't be read is no reason to drop the rest.
+                let Ok(v) = self.fields(r, t, 0) else { return Ok(false) };
+                let new = match v {
+                    Val::Obj(f) => f,
+                    list => Fields::from([("$items".to_string(), list)]),
+                };
+                let whole = t.name.clone();
+                let o = self.objects.entry(oid).or_insert_with(|| (whole, Fields::new()));
+                o.1.extend(new);
+                Ok(true)
+            }
+            _ => Ok(false),
+        }
+    }
+
+    fn get<'a>(&'a self, v: Option<&'a Val>) -> Option<&'a Fields> {
+        match v? {
+            Val::Ref(o) => self.objects.get(o).map(|o| &o.1),
+            Val::Obj(f) => Some(f),
+            _ => None,
+        }
+    }
+
+    fn list<'a>(&'a self, v: Option<&'a Val>) -> &'a [Val] {
+        let l = match v {
+            Some(Val::List(l)) => return l,
+            Some(Val::Ref(o)) => self.objects.get(o).and_then(|o| o.1.get("$items")),
+            _ => None,
+        };
+        if let Some(Val::List(l)) = l { l } else { &[] }
+    }
+
+    fn of_type(&self, t: &str) -> impl Iterator<Item = (u64, &Fields)> {
+        self.objects.iter().filter(move |(_, o)| o.0.rsplit('.').next() == Some(t)).map(|(id, o)| (*id, &o.1))
+    }
+
+    /// One step of the path. The one filled-in member besides Quality says what kind it is.
+    fn step(&self, v: &Val) -> Value {
+        let Some(f) = self.get(Some(v)) else { return Value::Null };
+        let mut out = json!({ "kind": "Other", "quality": quality(f.get("Quality")), "details": {} });
+        for (name, v) in f {
+            if name == "Quality" || name == "UniqueId" {
+                continue;
+            }
+            let Some(inner) = self.get(Some(v)) else { continue };
+            out["kind"] = json!(name);
+            let mut d = Map::new();
+            for (k, v) in inner {
+                let v = match v {
+                    Val::Int(i) if k == "OutputType" => json!(OUTPUTS.get(*i as usize).copied().unwrap_or("Other")),
+                    Val::Int(i) if k == "ContentSource" => match i {
+                        1 => json!("Library"),
+                        128 => json!("TIDAL"),
+                        256 => json!("Qobuz"),
+                        _ => json!("Streaming"),
+                    },
+                    Val::Int(i) => json!(i),
+                    Val::Num(n) => json!(n),
+                    Val::Bool(b) => json!(b),
+                    Val::Text(s) => json!(crate::browse::clean(s)),
+                    Val::Ref(_) => match self.get(Some(v)).and_then(|o| o.get("Name")) {
+                        Some(Val::Text(s)) => json!(s),
+                        _ => continue,
+                    },
+                    _ => continue,
+                };
+                d.insert(k.clone(), v);
+            }
+            out["details"] = Value::Object(d);
+        }
+        out
+    }
+
+    /// The signal path of every output that has one, by the output's name.
+    fn paths(&self) -> Value {
+        let mut out = Map::new();
+        for (_, e) in self.of_type("Endpoint") {
+            let Some(Val::Text(name)) = e.get("Name") else { continue };
+            let Some(sp) = self.get(e.get("Zone")).and_then(|z| self.get(z.get("SignalPath"))) else { continue };
+            let steps: Vec<Value> = self.list(sp.get("Elements")).iter().map(|v| self.step(v)).filter(|v| !v.is_null()).collect();
+            if !steps.is_empty() {
+                out.insert(name.clone(), json!({ "quality": quality(sp.get("Quality")), "steps": steps }));
+            }
+        }
+        Value::Object(out)
+    }
+
+    /// Forgets objects nothing leads to from the outputs any more, so a long evening doesn't pile up.
+    fn tidy(&mut self) {
+        let mut keep = HashSet::new();
+        let mut todo: Vec<u64> = self.of_type("Endpoint").map(|(id, _)| id).chain(self.of_type("Zone").map(|(id, _)| id)).collect();
+        fn refs(v: &Val, out: &mut Vec<u64>) {
+            match v {
+                Val::Ref(o) => out.push(*o),
+                Val::List(l) => l.iter().for_each(|v| refs(v, out)),
+                Val::Obj(f) => f.values().for_each(|v| refs(v, out)),
+                _ => {}
+            }
+        }
+        while let Some(o) = todo.pop() {
+            if keep.insert(o)
+                && let Some(x) = self.objects.get(&o)
+            {
+                x.1.values().for_each(|v| refs(v, &mut todo));
+            }
+        }
+        self.objects.retain(|o, _| keep.contains(o));
+    }
+}
+
+fn quality(v: Option<&Val>) -> &'static str {
+    match v {
+        Some(Val::Int(1)) => "low",
+        Some(Val::Int(2)) => "high",
+        Some(Val::Int(3)) => "lossless",
+        Some(Val::Int(4)) => "enhanced",
+        _ => "unknown",
+    }
+}
+
+const OUTPUTS: [&str; 38] = [
+    "Meridian", "AirPlay", "Songcast", "Roon Speakers", "CoreAudio", "CoreAudio (exclusive)", "WASAPI (shared)", "WASAPI (exclusive)",
+    "Android", "Android (exclusive)", "Lossless", "ASIO", "Sonavox", "RAAT", "Squeezebox", "ALSA", "Digital", "Analog", "Analog/Digital",
+    "USB", "Other", "HQPlayer", "AES", "I2S", "Sonos", "Ravenna", "Speakers", "Headphones", "BluOS", "Devialet", "KEF", "CoreAudio (iOS)",
+    "Songcast Direct", "Chromecast", "Android (exclusive)", "Android (shared)", "Bluetooth", "MSB ProISL",
+];
+
+/// One whole message at the front of `buf`, and its length. None until all of it has arrived.
+struct Frame {
+    answer: bool,
+    cmd: u8,
+    rid: Option<u64>,
+    body: std::ops::Range<usize>,
+}
+fn frame(buf: &[u8]) -> R<Option<Frame>> {
+    let Some(&b) = buf.first() else { return Ok(None) };
+    let mut r = Reader::new(buf);
+    r.at = 1;
+    let answer = b & 0x80 != 0;
+    let mut head = || -> R<(Option<u64>, usize, usize)> {
+        let rid = if answer || b & 0x40 != 0 { Some(r.long()?) } else { None };
+        let n = r.long()? as usize;
+        Ok((rid, n, r.at))
+    };
+    let Ok((rid, n, at)) = head() else {
+        return if buf.len() > 24 { Err(Bad) } else { Ok(None) };
+    };
+    if n > MAX_FRAME {
+        return Err(Bad);
+    }
+    if buf.len() < at + n {
+        return Ok(None);
+    }
+    Ok(Some(Frame { answer, cmd: b & 0x3f, rid, body: at..at + n }))
+}
+
+fn request(cmd: u8, rid: u64, body: &[u8]) -> Vec<u8> {
+    let mut out = vec![cmd | 0x40];
+    put_long(&mut out, rid);
+    put_long(&mut out, body.len() as u64);
+    out.extend_from_slice(body);
+    out
+}
+
+fn answer(rid: u64) -> Vec<u8> {
+    let mut out = vec![0xc0];
+    put_long(&mut out, rid);
+    out.push(0);
+    out
+}
+
+/// A core_id in the byte order the server wants (.NET's Guid.ToByteArray).
+fn broker_id(core_id: &str) -> Option<[u8; 16]> {
+    Some(uuid::Uuid::parse_str(core_id).ok()?.to_bytes_le())
+}
+
+/// The hello after the handshake: who's connecting, and which version of the protocol it speaks.
+fn connect_request(me: &[u8; 16]) -> Vec<u8> {
+    const HEAD: &str = "470181670000000100012c536f6f6c6f6f732e4d73672e446973747269627574656442726f6b65722e436f6e6e6563745265717565737424840e436c69656e7442726f6b65724964";
+    const TAIL: &str = "228110436c69656e7442726f6b65724e616d6500000008\
+        48756d2d30303031\
+        1b810f50726f746f636f6c56657273696f6e0000000232383e810c50726f746f636f6c48617368000000286161656464323265326536653435323233316537346464333039666662396432376139373531656420810c436c69656e744272616e63680000000a70726f64756374696f6e05030503";
+    let hex = |s: &str| -> Vec<u8> { s.as_bytes().chunks(2).map(|c| u8::from_str_radix(std::str::from_utf8(c).unwrap(), 16).unwrap()).collect() };
+    [hex(HEAD), me.to_vec(), hex(TAIL)].concat()
+}
+
+/// Stays connected, calling `tell` whenever what's playing where has changed. Returns when the
+/// connection ends.
+pub async fn listen(host: &str, port: u16, core_id: &str, mut tell: impl FnMut(Value)) -> Result<(), String> {
+    let lost = |_| "Roon's quality connection closed.".to_string();
+    const SLOW: &str = "Roon's quality connection timed out.";
+    let slow = |_| SLOW.to_string();
+    let id = broker_id(core_id).ok_or("Unexpected server id.")?;
+    let me = *uuid::Uuid::new_v4().as_bytes();
+    let wait = Duration::from_secs(10);
+    let mut s = tokio::time::timeout(wait, TcpStream::connect((host, port))).await.map_err(slow)?.map_err(|e| e.to_string())?;
+
+    s.write_all(&[b"ROON\x01\x04", &id[..], &me[..]].concat()).await.map_err(lost)?;
+    let mut ack = [0u8; 6];
+    tokio::time::timeout(wait, s.read_exact(&mut ack)).await.map_err(slow)?.map_err(lost)?;
+    if &ack[..4] != b"ROON" || ack[5] != 0x80 {
+        return Err(format!("Roon turned the quality connection down (0x{:02x}).", ack[5]));
+    }
+    s.write_all(b"ROON\x01\x02").await.map_err(lost)?;
+    let mut session = [0u8; 22];
+    tokio::time::timeout(wait, s.read_exact(&mut session)).await.map_err(slow)?.map_err(lost)?;
+    if &session[..4] != b"ROON" || session[5] != 0x82 {
+        return Err(format!("Roon turned the quality connection down (0x{:02x}).", session[5]));
+    }
+    s.write_all(&connect_request(&me)).await.map_err(lost)?;
+
+    let mut rid = 1u64;
+    let mut asked = false;
+    let mut graph = Graph::default();
+    let mut buf: Vec<u8> = Vec::new();
+    let mut last = Value::Null;
+    let mut dirty = false;
+    let mut ping = tokio::time::interval(Duration::from_secs(10));
+    let mut look = tokio::time::interval(Duration::from_millis(400));
+    let mut heard = tokio::time::Instant::now();
+    let mut beats = 0u32;
+    let (mut rd, mut wr) = s.split();
+    loop {
+        tokio::select! {
+            n = rd.read_buf(&mut buf) => {
+                if n.map_err(lost)? == 0 {
+                    return Err(lost(std::io::ErrorKind::UnexpectedEof.into()));
+                }
+                heard = tokio::time::Instant::now();
+                if !asked {
+                    asked = true;
+                    wr.write_all(&request(2, rid, &ROOT_SERVICE)).await.map_err(lost)?;
+                }
+                let mut at = 0;
+                while let Some(f) = frame(&buf[at..]).map_err(|_| "Roon's quality connection sent something unexpected.")? {
+                    let body = &buf[at + f.body.start..at + f.body.end];
+                    if !f.answer {
+                        dirty |= graph.take(f.cmd, body).unwrap_or(false);
+                        if let Some(r) = f.rid {
+                            wr.write_all(&answer(r)).await.map_err(lost)?;
+                        }
+                    }
+                    at += f.body.end;
+                }
+                buf.drain(..at);
+            }
+            _ = ping.tick() => {
+                if heard.elapsed() > Duration::from_secs(40) {
+                    return Err(SLOW.into());
+                }
+                if asked {
+                    rid += 1;
+                    wr.write_all(&request(1, rid, &[])).await.map_err(lost)?;
+                }
+                beats += 1;
+                if beats.is_multiple_of(30) { graph.tidy(); }
+            }
+            _ = look.tick(), if dirty => {
+                dirty = false;
+                let now = graph.paths();
+                if now != last {
+                    last = now.clone();
+                    tell(now);
+                }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn text(out: &mut Vec<u8>, s: &str) {
+        put_long(out, s.len() as u64);
+        out.extend_from_slice(s.as_bytes());
+    }
+    fn deftype(id: u64, name: &str, members: &[(&str, u64)]) -> Vec<u8> {
+        let mut b = Vec::new();
+        put_long(&mut b, id);
+        text(&mut b, name);
+        put_long(&mut b, members.len() as u64);
+        for (n, k) in members {
+            text(&mut b, &format!("x {name}::{n}"));
+            put_long(&mut b, *k);
+        }
+        b
+    }
+
+    #[test]
+    fn numbers() {
+        for v in [0u64, 1, 127, 128, 143, 16384, u32::MAX as u64, u64::MAX] {
+            let mut b = Vec::new();
+            put_long(&mut b, v);
+            assert_eq!(Reader::new(&b).long().unwrap(), v);
+        }
+        let mut b = Vec::new();
+        put_long(&mut b, 143);
+        assert_eq!(b, [0x81, 0x0f]);
+        put_long(&mut b, u32::MAX as u64);
+        assert_eq!(Reader::new(&b[2..]).int().unwrap(), -1);
+    }
+
+    #[test]
+    fn id_order() {
+        let b = broker_id("00112233-4455-6677-8899-aabbccddeeff").unwrap();
+        assert_eq!(b, [0x33, 0x22, 0x11, 0x00, 0x55, 0x44, 0x77, 0x66, 0x88, 0x99, 0xaa, 0xbb, 0xcc, 0xdd, 0xee, 0xff]);
+    }
+
+    #[test]
+    fn frames_arrive_in_pieces() {
+        let whole = request(3, 300, b"hello");
+        for n in 0..whole.len() {
+            assert!(frame(&whole[..n]).unwrap().is_none());
+        }
+        let f = frame(&whole).unwrap().unwrap();
+        assert_eq!((f.cmd, f.rid, &whole[f.body]), (3, Some(300), &b"hello"[..]));
+    }
+
+    #[test]
+    fn reads_a_signal_path() {
+        let mut g = Graph::default();
+        g.take(7, &deftype(1, "Sooloos.Broker.Api.Endpoint", &[("Name", 20), ("Zone", 23)])).unwrap();
+        g.take(7, &deftype(2, "Sooloos.Broker.Api.Zone", &[("SignalPath", 23)])).unwrap();
+        g.take(7, &deftype(3, "Sooloos.Broker.Api.SignalPath", &[("Quality", 9), ("Elements", 23)])).unwrap();
+        g.take(7, &deftype(4, "Base.DataList<Sooloos.Broker.Api.SignalPathElement>", &[])).unwrap();
+        g.take(7, &deftype(5, "Sooloos.Broker.Api.SignalPathElement", &[("Quality", 9), ("Source", 23)])).unwrap();
+        g.take(7, &deftype(6, "Sooloos.Broker.Api.SourceSignalPathElement", &[("Format", 20), ("SampleRate", 0)])).unwrap();
+        // The endpoint (100) is in a zone (101), whose path (102) has one element, in place.
+        let mut b = vec![100, 1, 1];
+        text(&mut b, "Study");
+        b.extend([2, 101, 0]);
+        g.take(3, &b).unwrap();
+        g.take(3, &[101, 2, 1, 102, 0]).unwrap();
+        g.take(3, &[102, 3, 1, 3, 2, 103, 0]).unwrap();
+        let mut src = vec![1];
+        text(&mut src, "FLAC");
+        src.push(2);
+        put_long(&mut src, 96000);
+        src.push(0);
+        let mut el = vec![1, 3, 2, 1, 6];
+        put_long(&mut el, src.len() as u64);
+        el.extend(&src);
+        el.push(0);
+        let mut list = vec![103, 4, 1, 1, 5];
+        put_long(&mut list, el.len() as u64);
+        list.extend(&el);
+        g.take(3, &list).unwrap();
+        let want = json!({ "Study": { "quality": "lossless", "steps": [
+            { "kind": "Source", "quality": "lossless", "details": { "Format": "FLAC", "SampleRate": 96000 } } ] } });
+        assert_eq!(g.paths(), want);
+        g.tidy();
+        assert_eq!(g.paths(), want);
+        // Cut short anywhere, it neither panics nor loops.
+        for n in 0..list.len() {
+            let _ = g.take(3, &list[..n]);
+        }
+    }
+}
