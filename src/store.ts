@@ -28,6 +28,8 @@ type State = {
   forward: Route[];
   /** Play was pressed and nothing is heard yet: speakers can take a while to wake up. */
   starting: Start | null;
+  /** The brightest colour of the cover that's playing. */
+  glow: string;
   /** Full-screen now playing. */
   now: boolean;
   queueOpen: boolean;
@@ -37,7 +39,7 @@ type State = {
 
 let state: State = {
   ready: false, status: { status: "searching" }, zones: [], queue: [], quality: { paths: {} }, settings: {}, lists: {}, indexing: {}, listError: {},
-  history: [], job: null, sleep: null, toast: null, routes: [{ at: "list", kind: "albums" }], forward: [], starting: null, now: false, queueOpen: false, popup: null, menu: null,
+  history: [], job: null, sleep: null, toast: null, routes: [{ at: "list", kind: "albums" }], forward: [], starting: null, glow: "#dfe6f2", now: false, queueOpen: false, popup: null, menu: null,
 };
 const listeners = new Set<() => void>();
 export const get = () => state;

@@ -1,13 +1,13 @@
 // Now playing, full screen: as a record, as a giant title that fills up, or simply the cover.
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Cover, IconButton, Segments } from "./bits";
+import { Disc } from "./Disc";
 import { Flow, isWide } from "./flow";
 import { giant, time, untilNext } from "./logic";
 import { Badge, QueueList } from "./Player";
 import { usePlayhead } from "./playhead";
-import { playFrom, save, seek, showNow, use, useSetting } from "./store";
+import { playFrom, save, showNow, use, useSetting } from "./store";
 import { Credits } from "./things";
-import type { QueueItem } from "./types";
 
 export type Look = "record" | "title" | "cover";
 export const LOOKS: [Look, string][] = [["record", "Record"], ["title", "Giant title"], ["cover", "Cover"]];
@@ -143,55 +143,5 @@ function Record() {
         <QueueList limit={60} />
       </div>
     </div>
-  );
-}
-
-/** How much of the playing band the needle has been over. */
-function Played({ from, w, len }: { from: number; w: number; len: number }) {
-  const ring = useRef<SVGCircleElement>(null);
-  usePlayhead((at) => {
-    const wide = Math.max(1.5, w * Math.min(1, at / len));
-    ring.current?.setAttribute("r", String(from - wide / 2));
-    ring.current?.setAttribute("stroke-width", String(wide));
-  });
-  return <circle ref={ring} cx="300" cy="300" fill="none" stroke="var(--glow)" strokeOpacity=".82" />;
-}
-
-const OUTER = 288, INNER = 118, MOST = 14;
-/** Every song in the queue is a band on the record, as wide as it is long; the first is playing. */
-function Disc({ queue, len, k, spinning }: { queue: QueueItem[]; len?: number; k?: string; spinning: boolean }) {
-  const songs = queue.slice(0, MOST), lens = songs.map((s) => Math.max(40, s.length || 200)), all = lens.reduce((a, b) => a + b, 0) || 1;
-  let r = OUTER;
-  const bands = songs.map((s, i) => {
-    const w = (lens[i] / all) * (OUTER - INNER), band = { s, from: r, w };
-    r -= w;
-    return band;
-  });
-  return (
-    <svg viewBox="0 0 600 600" role="group" aria-label="The queue as a record">
-      <circle cx="300" cy="300" r="298" fill="#0b0c0f" />
-      <circle cx="300" cy="300" r="297" fill="none" stroke="rgba(255,255,255,.14)" />
-      {bands.map(({ s, from, w }, i) => (
-        <g key={s.queue_item_id} className="band"
-          onClick={(e) => {
-            if (i) return playFrom(s.queue_item_id);
-            // On the song that's playing, how far in from the edge is how far into the song.
-            const b = e.currentTarget.ownerSVGElement!.getBoundingClientRect(), d = Math.hypot(e.clientX - b.left - b.width / 2, e.clientY - b.top - b.height / 2) * (600 / b.width);
-            if (len) seek(Math.max(0, Math.min(1, (from - d) / w)) * len);
-          }}>
-          <title>{i ? `Play from ${s.two_line.line1}` : s.two_line.line1}</title>
-          <circle cx="300" cy="300" r={from - w / 2} fill="none" stroke={i % 2 ? "#16181e" : "#23262f"} strokeWidth={Math.max(1, w - 2.5)} />
-          {Array.from({ length: Math.max(0, Math.floor(w / 5) - 1) }, (_, j) => <circle key={j} cx="300" cy="300" r={from - 5 * (j + 1)} fill="none" stroke="rgba(255,255,255,.045)" />)}
-          {i === 0 && !!len && <Played from={from} w={w} len={len} />}
-        </g>
-      ))}
-      <g className={spinning ? "spin" : "spin still"}>
-        <clipPath id="label"><circle cx="300" cy="300" r="104" /></clipPath>
-        <circle cx="300" cy="300" r="108" fill="#0b0c0f" />
-        <foreignObject x="196" y="196" width="208" height="208" clipPath="url(#label)"><Cover k={k} size={200} /></foreignObject>
-      </g>
-      <path d="M300 12A288 288 0 0 1 480 75L300 300zM300 588A288 288 0 0 1 120 525L300 300z" fill="rgba(255,255,255,.035)" pointerEvents="none" />
-      <circle cx="300" cy="300" r="7" fill="#0b0c0f" />
-    </svg>
   );
 }

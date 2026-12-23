@@ -75,7 +75,10 @@ export function Glass() {
     return () => void (stop = true);
   }, [key]);
   const top = layers[layers.length - 1]?.b ?? PLAIN;
-  useEffect(() => document.documentElement.style.setProperty("--glow", top.glow), [top.glow]);
+  useEffect(() => {
+    document.documentElement.style.setProperty("--glow", top.glow);
+    set({ glow: top.glow });
+  }, [top.glow]);
   return (
     <div className="glass" aria-hidden="true">
       {layers.map((l) => <div key={l.key} className="wash"><i style={{ backgroundImage: `url("${l.url}")`, filter: `blur(100px) saturate(1.25) brightness(${l.b.dim})` }} /><i style={{ background: l.b.tint }} /></div>)}

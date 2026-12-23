@@ -412,17 +412,34 @@ option { background: #262a33; color: #fff; }
 
 .recordbox { flex: 1; min-height: 0; display: flex; gap: 48px; padding: 0 40px 36px; container-type: size; }
 .deck { position: relative; align-self: center; flex: none; width: min(62cqw, 157cqh); aspect-ratio: 1.575; }
-.sleeve { position: absolute; left: 0; top: 0; width: 63.5%; box-shadow: 0 14px 44px rgba(0, 0, 0, 0.4); }
+.sleeve { position: absolute; left: 0; top: 0; width: 63.5%; box-shadow: 0 14px 44px rgba(0, 0, 0, 0.4), 5px 0 9px rgba(0, 0, 0, 0.55), 16px 0 34px rgba(0, 0, 0, 0.5); }
 .disc { position: absolute; right: 0; top: 0.9%; width: 62.4%; aspect-ratio: 1; transform: translateX(-46%); transition: transform 1.1s cubic-bezier(0.3, 0, 0.2, 1); }
 .disc.out { transform: none; }
-.disc svg { width: 100%; height: 100%; display: block; }
-.band { cursor: pointer; }
-.band circle:first-of-type { pointer-events: stroke; }
-.band:hover circle:first-of-type { stroke: #3a3f4c; }
-.band circle + circle { pointer-events: none; }
-.disc foreignObject .cover { width: 208px; border-radius: 50%; }
-.spin { transform-origin: 300px 300px; animation: spin 14s linear infinite; pointer-events: none; }
-.spin.still { animation-play-state: paused; }
+.vinyl { position: relative; width: 100%; height: 100%; border-radius: 50%; box-shadow: 0 18px 50px rgba(0, 0, 0, 0.45); }
+.vinyl > * { position: absolute; inset: 0; width: 100%; height: 100%; border-radius: 50%; }
+.vinyl > .label, .vinyl > .paper { width: auto; height: auto; }
+/* What has been played catches more of the light, in the cover's colour. */
+.lit {
+  --in: 47%; --streak: color-mix(in srgb, var(--glow) 40%, transparent); --rest: color-mix(in srgb, var(--glow) 8%, transparent);
+  background: conic-gradient(from 41deg, var(--streak), var(--rest) 38deg 142deg, var(--streak) 180deg, var(--rest) 218deg 322deg, var(--streak));
+  mask-image: radial-gradient(circle closest-side, transparent calc(var(--in) * 2 - 0.35%), #000 calc(var(--in) * 2) calc(var(--out) * 2 - 0.35%), transparent calc(var(--out) * 2));
+  pointer-events: none;
+}
+.band { cursor: pointer; pointer-events: stroke; stroke: transparent; transition: stroke 0.18s ease-out; }
+.band:hover { stroke: rgba(255, 255, 255, 0.09); }
+/* A paper label, pressed in around the hole, under the same still light. */
+.label { overflow: hidden; animation: spin 14s linear infinite; will-change: transform; pointer-events: none; }
+.label.still { animation-play-state: paused; }
+.label .cover { width: 100%; height: 100%; border-radius: 50%; background: #1b1c20; }
+.label .cover::after { display: none; }
+.label .cover img { filter: saturate(0.86) contrast(0.94); }
+.paper {
+  pointer-events: none; box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.7), inset 0 0 0 1px rgba(255, 255, 255, 0.12), inset 0 0 14px rgba(0, 0, 0, 0.35);
+  background:
+    radial-gradient(circle closest-side, #050506 5.2%, rgba(255, 255, 255, 0.5) 5.6% 6%, rgba(0, 0, 0, 0.3) 6.6%, transparent 9%),
+    radial-gradient(circle closest-side, transparent 30.5%, rgba(0, 0, 0, 0.28) 31.2%, rgba(255, 255, 255, 0.16) 32%, transparent 33%),
+    linear-gradient(131deg, rgba(255, 255, 255, 0.16), transparent 45%, rgba(0, 0, 0, 0.2));
+}
 @keyframes spin { to { transform: rotate(360deg); } }
 .side:not(.panel) { flex: 1; min-width: 0; padding: 0; overflow: hidden; gap: 0; justify-content: center; align-items: flex-start; }
 .side:not(.panel) h1 { font-weight: 700; line-height: 1; margin-bottom: 6px; padding-bottom: 0.12em; max-width: 100%; }
