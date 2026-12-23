@@ -14,17 +14,14 @@
 //! with the fixes from deep-roon-mcp.
 
 use std::collections::{HashMap, HashSet};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
-use base64::{Engine, engine::general_purpose::STANDARD};
 use serde_json::{Map, Value, json};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 
 pub const PORT: u16 = 9332;
 const MAX_FRAME: usize = 64 * 1024 * 1024;
-/// Longer runs of bytes are pictures and the like.
-const MAX_BYTES: usize = 256 * 1024;
 /// When to swap the connection for a fresh one, so the server can let go of what it sent.
 const OLD: Duration = Duration::from_secs(2 * 60 * 60);
 const MANY: u32 = 10_000;
@@ -96,7 +93,6 @@ enum Val {
     Num(f64),
     Bool(bool),
     Text(String),
-    Bytes(Vec<u8>),
     Ref(u64),
     Obj(Fields),
     List(Vec<Val>),
@@ -146,11 +142,7 @@ impl Graph {
             1 | 8 => Val::Int(r.long()? as i64),
             2 => Val::Bool(r.flag()?),
             3 => r.take(16).map(|_| Val::Null)?,
-            21 => match r.bytes()? {
-                Some(b) if b.len() <= MAX_BYTES => Val::Bytes(b.to_vec()),
-                _ => Val::Null,
-            },
-            4 | 22 | 24 => r.bytes().map(|_| Val::Null)?,
+            4 | 21 | 22 | 24 => r.bytes().map(|_| Val::Null)?,
             5 => Val::Num(f64::from_le_bytes(r.take(8)?.try_into().map_err(|_| Bad)?)),
             6 => Val::Num(f32::from_le_bytes(r.take(4)?.try_into().map_err(|_| Bad)?) as f64),
             20 => r.text()?.map_or(Val::Null, Val::Text),
@@ -320,30 +312,24 @@ impl Graph {
         Value::Object(out)
     }
 
-    /// What Roon sends of a song's sound wave, as it comes: a zone is known to have one, but nowhere is
-    /// it said how it's written. No names of songs or rooms are in it, so it can be passed on.
-    fn wave(&self) -> Option<Value> {
-        let found = self.of_type("Zone").flat_map(|(_, z)| z.iter()).filter(|(k, _)| k.to_lowercase().contains("wave"));
-        let (name, v) = found.max_by_key(|(_, v)| **v != Val::Null)?;
-        Some(json!({ "member": name, "value": self.outline(v, 0) }))
-    }
-    fn outline(&self, v: &Val, depth: u8) -> Value {
-        const MANY: usize = 4000;
-        match v {
-            Val::Null => Value::Null,
-            Val::Int(n) => json!(n),
-            Val::Num(n) => json!(n),
-            Val::Bool(b) => json!(b),
-            Val::Text(_) => json!("text"),
-            Val::Bytes(b) => json!({ "bytes": b.len(), "base64": STANDARD.encode(&b[..b.len().min(MANY * 4)]) }),
-            _ if depth > 3 => json!("more"),
-            Val::List(l) => json!({ "length": l.len(), "items": l.iter().take(MANY).map(|v| self.outline(v, depth + 1)).collect::<Vec<_>>() }),
-            Val::Obj(f) => Value::Object(f.iter().map(|(k, v)| (k.clone(), self.outline(v, depth + 1))).collect()),
-            Val::Ref(o) => match self.objects.get(o) {
-                Some((kind, f)) => json!({ "kind": kind, "value": f.iter().map(|(k, v)| (k.clone(), self.outline(v, depth + 1))).collect::<Map<_, _>>() }),
-                None => json!("not sent"),
-            },
+    /// How loud the song on each output is along its length, once Roon has worked that out: null while
+    /// it hasn't, and left out while it isn't known.
+    fn waves(&self) -> Map<String, Value> {
+        const POINTS: usize = 500;
+        let mut out = Map::new();
+        for (_, e) in self.of_type("Endpoint") {
+            let Some(Val::Text(name)) = e.get("Name") else { continue };
+            let Some(wave) = self.get(e.get("Zone")).and_then(|z| z.get("WaveformData")) else { continue };
+            // Roon says each number twice, 2,000 in all. A few put together are plenty to draw from.
+            let all: Vec<f64> = self.list(Some(wave)).iter().filter_map(|v| match v { Val::Int(n) => Some(*n as f64), Val::Num(n) => Some(*n), _ => None }).collect();
+            if !all.is_empty() {
+                let some = all.chunks(all.len().div_ceil(POINTS));
+                out.insert(name.clone(), some.map(|c| (c.iter().sum::<f64>() / c.len() as f64).round() as i64).collect());
+            } else if *wave == Val::Null {
+                out.insert(name.clone(), Value::Null);
+            }
         }
+        out
     }
 
     /// Forgets objects nothing leads to from the outputs any more, so a long evening doesn't pile up.
@@ -454,9 +440,53 @@ pub enum End {
     Renew,
 }
 
+/// How loud the song on each output is, kept apart from the songs before and after it: Roon says which
+/// song is on over another connection, and the two don't change at the same moment.
+#[derive(Default)]
+pub struct Waves {
+    sent: HashMap<String, (Value, Instant)>,
+    shown: Map<String, Value>,
+    songs: HashMap<String, Value>,
+}
+
+impl Waves {
+    pub fn value(&self) -> Value {
+        json!(self.shown)
+    }
+    /// What Roon sent. True if there's something new to show.
+    pub fn came(&mut self, now: Map<String, Value>, t: Instant) -> bool {
+        let mut new = false;
+        for (name, v) in now {
+            if self.sent.get(&name).is_some_and(|(was, _)| *was == v) {
+                continue;
+            }
+            self.sent.insert(name.clone(), (v.clone(), t));
+            new |= if v.is_null() { self.shown.remove(&name).is_some() } else { self.shown.insert(name, v.clone()) != Some(v) };
+        }
+        new
+    }
+    /// What the rooms play now. A wave from well before a song came on is the last song's.
+    pub fn plays(&mut self, zones: &[Value], t: Instant) -> bool {
+        const EARLY: Duration = Duration::from_secs(5);
+        let mut new = false;
+        for z in zones {
+            let (id, song) = (z["zone_id"].as_str().unwrap_or(""), &z["now_playing"]["three_line"]);
+            if self.songs.insert(id.into(), song.clone()).is_none_or(|was| was == *song) {
+                continue;
+            }
+            for name in z["outputs"].as_array().into_iter().flatten().filter_map(|o| o["display_name"].as_str()) {
+                if self.sent.get(name).is_some_and(|(_, at)| t.duration_since(*at) > EARLY) {
+                    new |= self.shown.remove(name).is_some();
+                }
+            }
+        }
+        new
+    }
+}
+
 /// Stays connected until `stop` is done, calling `tell` whenever what's playing where has changed,
-/// and `wave` with what comes in of the song's sound wave.
-pub async fn listen(host: &str, port: u16, core_id: &str, mut tell: impl FnMut(Value), mut wave: impl FnMut(Value), stop: impl Future<Output = ()>) -> Result<End, String> {
+/// and `wave` when it's `Graph::waves` that has.
+pub async fn listen(host: &str, port: u16, core_id: &str, mut tell: impl FnMut(Value), mut wave: impl FnMut(Map<String, Value>), stop: impl Future<Output = ()>) -> Result<End, String> {
     let lost = |_| "Roon's quality connection closed.".to_string();
     const SLOW: &str = "Roon's quality connection timed out.";
     let slow = |_| SLOW.to_string();
@@ -487,7 +517,7 @@ pub async fn listen(host: &str, port: u16, core_id: &str, mut tell: impl FnMut(V
     let mut buf: Vec<u8> = Vec::new();
     let mut out: Vec<u8> = Vec::new();
     let mut last = json!({});
-    let mut last_wave = None;
+    let mut last_waves = Map::new();
     let mut dirty = false;
     // How much the server has sent since the first rush, when it describes everything it has.
     let mut sent = 0u32;
@@ -553,10 +583,10 @@ pub async fn listen(host: &str, port: u16, core_id: &str, mut tell: impl FnMut(V
                     last = now.clone();
                     tell(now);
                 }
-                let now = graph.wave();
-                if now != last_wave {
-                    last_wave = now.clone();
-                    wave(now.unwrap_or_default());
+                let now = graph.waves();
+                if now != last_waves {
+                    last_waves = now.clone();
+                    wave(now);
                 }
             }
         }
@@ -617,24 +647,52 @@ mod tests {
     }
 
     #[test]
-    fn keeps_the_wave_as_it_comes() {
+    fn reads_how_loud_a_song_is() {
         let mut g = Graph::default();
-        g.take(7, &deftype(1, "Sooloos.Broker.Api.Zone", &[("State", 9), ("WaveformData", 21)])).unwrap();
+        g.take(7, &deftype(1, "Sooloos.Broker.Api.Endpoint", &[("Name", 20), ("Zone", 23)])).unwrap();
         g.take(7, &deftype(2, "Sooloos.Broker.Api.Zone", &[("WaveformData", 23)])).unwrap();
-        g.take(7, &deftype(3, "Sooloos.Broker.Api.Waveform", &[("Title", 20), ("Peaks", 23)])).unwrap();
-        g.take(7, &deftype(4, "Base.DataList<float>", &[])).unwrap();
-        assert_eq!(g.wave(), None);
-        g.take(3, &[100, 1, 1, 0, 2, 3, 7, 8, 9, 0]).unwrap();
-        assert_eq!(g.wave().unwrap(), json!({ "member": "WaveformData", "value": { "bytes": 3, "base64": "BwgJ" } }));
-        // An object instead of plain bytes, with the numbers in a list. Words are left out.
-        let mut g2 = Graph { types: g.types, ..Graph::default() };
-        g2.take(3, &[101, 2, 1, 102, 0]).unwrap();
-        g2.take(3, &[102, 3, 1, 2, b'H', b'i', 2, 103, 0]).unwrap();
-        g2.take(3, &[&[103, 4, 2][..], &0.5f32.to_le_bytes(), &1f32.to_le_bytes()].concat()).unwrap();
-        g2.tidy();
-        let w = g2.wave().unwrap();
-        assert_eq!(w["value"]["value"]["Title"], json!("text"));
-        assert_eq!(w["value"]["value"]["Peaks"]["value"]["$items"]["items"], json!([0.5, 1.0]));
+        g.take(7, &deftype(3, "Sooloos.Broker.Api.DataList<int>", &[])).unwrap();
+        g.take(3, &[100, 1, 1, 2, b'P', b'C', 2, 101, 0]).unwrap();
+        g.take(3, &[101, 2, 0]).unwrap();
+        assert_eq!(Value::Object(g.waves()), json!({}));
+        // The list is on its way, then there, then the next song has none.
+        g.take(3, &[101, 2, 1, 102, 0]).unwrap();
+        assert_eq!(Value::Object(g.waves()), json!({}));
+        g.take(3, &[102, 3, 4, 7, 7, 90, 90]).unwrap();
+        g.tidy();
+        assert_eq!(Value::Object(g.waves()), json!({ "PC": [7, 7, 90, 90] }));
+        g.take(3, &[101, 2, 1, 0, 0]).unwrap();
+        assert_eq!(Value::Object(g.waves()), json!({ "PC": null }));
+        let mut long = vec![102, 3];
+        put_long(&mut long, 2000);
+        long.extend((0..2000).map(|n| (n / 20) as u8));
+        g.take(3, &long).unwrap();
+        g.take(3, &[101, 2, 1, 102, 0]).unwrap();
+        let w = g.waves();
+        assert_eq!((w["PC"].as_array().unwrap().len(), &w["PC"][499]), (500, &json!(99)));
+    }
+
+    #[test]
+    fn a_wave_stays_with_its_song() {
+        let (t, sec) = (Instant::now(), Duration::from_secs);
+        let zone = |song: &str| [json!({ "zone_id": "z", "outputs": [{ "display_name": "PC" }], "now_playing": { "three_line": { "line1": song } } })];
+        let sent = |v: Value| v.as_object().unwrap().clone();
+        let mut w = Waves::default();
+        assert!(!w.plays(&zone("One"), t));
+        assert!(w.came(sent(json!({ "PC": [1], "Den": [5] })), t));
+        // The next song lets go of it, also when another room's wave comes along with the old one.
+        assert!(w.plays(&zone("Two"), t + sec(60)));
+        assert_eq!(w.value(), json!({ "Den": [5] }));
+        assert!(w.came(sent(json!({ "PC": [1], "Den": [6] })), t + sec(61)));
+        assert_eq!(w.value(), json!({ "Den": [6] }));
+        assert!(w.came(sent(json!({ "PC": [2], "Den": [6] })), t + sec(62)));
+        assert_eq!(w.value()["PC"], json!([2]));
+        // One that comes just before its song does is kept, and so is one Roon says nothing about.
+        assert!(w.came(sent(json!({ "PC": [3] })), t + sec(99)));
+        assert!(!w.plays(&zone("Three"), t + sec(100)));
+        assert_eq!(w.value(), json!({ "PC": [3], "Den": [6] }));
+        assert!(w.came(sent(json!({ "PC": null })), t + sec(101)));
+        assert_eq!(w.value(), json!({ "Den": [6] }));
     }
 
     #[test]

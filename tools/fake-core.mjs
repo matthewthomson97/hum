@@ -447,14 +447,17 @@ function cover(n, size) {
 const flex = (v) => { const o = []; v = BigInt(v) & 0xffffffffffffffffn; do { o.unshift(Number(v & 127n) | (o.length ? 128 : 0)); v >>= 7n; } while (v); return Buffer.from(o); };
 const str = (s) => Buffer.concat([flex(Buffer.byteLength(s)), Buffer.from(s)]);
 const msg = (cmd, ...b) => { const body = Buffer.concat(b); return Buffer.concat([Buffer.from([cmd]), flex(body.length), body]); };
-const T = [["Endpoint", ["Name", 20], ["Zone", 23]], ["Zone", ["State", 9], ["SignalPath", 23], ["WaveformData", 21]], ["SignalPath", ["Quality", 9], ["Elements", 23]], ["DataList<Sooloos.Broker.Api.SignalPathElement>"],
-  ["SignalPathElement", ["Quality", 9], ["Source", 23], ["SampleRateConversion", 23], ["DigitalVolume", 23], ["Output", 23]], ["SourceSignalPathElement", ["Format", 20], ["ContentSource", 9]], ["SampleRateConversionSignalPathElement", ["From", 20], ["To", 20]], ["DigitalVolumeSignalPathElement", ["Gain", 5]], ["OutputSignalPathElement", ["OutputType", 9], ["Name", 20]]];
+const T = [["Endpoint", ["Name", 20], ["Zone", 23]], ["Zone", ["State", 9], ["SignalPath", 23], ["WaveformData", 23]], ["SignalPath", ["Quality", 9], ["Elements", 23]], ["DataList<Sooloos.Broker.Api.SignalPathElement>"],
+  ["SignalPathElement", ["Quality", 9], ["Source", 23], ["SampleRateConversion", 23], ["DigitalVolume", 23], ["Output", 23]], ["SourceSignalPathElement", ["Format", 20], ["ContentSource", 9]], ["SampleRateConversionSignalPathElement", ["From", 20], ["To", 20]], ["DigitalVolumeSignalPathElement", ["Gain", 5]], ["OutputSignalPathElement", ["OutputType", 9], ["Name", 20]], ["DataList<int>"]];
 const types = T.map(([n, ...m], i) => msg(7, flex(i + 1), str(n.startsWith("DataList") ? `Base.${n}` : `Sooloos.Broker.Api.${n}`), flex(m.length), ...m.flatMap(([a, k]) => [str(`x Sooloos.Broker.Api.${n}::${a}`), flex(k)])));
 const f = (i, v) => Buffer.concat([flex(i), v]);
 const inl = (t, ...fs) => { const b = Buffer.concat([...fs, flex(0)]); return Buffer.concat([flex(1), flex(t), flex(b.length), b]); };
 const rate = ([n, hz, bits]) => `${n} ${hz / 1000}kHz ${bits}bit 2ch`;
-// Made up: how the real one is written isn't known.
-const WAVE = Buffer.from(Array.from({ length: 200 }, (_, i) => Math.round(128 + 100 * Math.sin(i / 9))));
+// As Roon does: 2,000 numbers from 0 to 255, each of them twice, and silence at the end.
+function loudness(t) {
+  const n = [...t.title].reduce((s, c) => (s * 31 + c.charCodeAt(0)) >>> 0, 7);
+  return Array.from({ length: 2000 }, (_, i) => (i >> 1) / 1000).map((a) => (a > 0.96 ? 0 : Math.round(Math.max(0, Math.min(255, 175 + 70 * Math.sin(a * (9 + (n % 9)) + n) - 120 * Math.exp(-(((a - 0.3 - (n % 40) / 100) / 0.04) ** 2)) + 40 * Math.sin(a * 5e3))))));
+}
 const listeners = new Set();
 function pathsNow() {
   const m = [];
@@ -462,7 +465,8 @@ function pathsNow() {
     const zo = 1000 + zi * 10, t = z.state === "stopped" ? null : z.queue[0];
     const lossy = t && /MP3|AAC/.test(t.format[0]), up = t && zi === 2;
     const els = !t ? [] : [inl(5, f(1, flex(lossy ? 1 : 3)), f(2, inl(6, f(1, str(rate(t.format))), f(2, flex(1))))), ...(up ? [inl(5, f(1, flex(4)), f(3, inl(7, f(1, str(`${t.format[1] / 1000}kHz`)), f(2, str("384kHz")))))] : []), inl(5, f(1, flex(3)), f(5, inl(9, f(1, flex([7, 13, 13, 1][zi % 4])), f(2, str(name(z))))))];
-    m.push(msg(3, flex(zo + 2), flex(4), flex(els.length), ...els), msg(3, flex(zo + 1), flex(3), f(1, flex(lossy ? 1 : up ? 4 : 3)), f(2, flex(zo + 2)), flex(0)), msg(3, flex(zo), flex(2), f(1, flex(0)), f(2, flex(zo + 1)), ...(t ? [f(3, Buffer.concat([flex(WAVE.length), WAVE]))] : []), flex(0)));
+    m.push(msg(3, flex(zo + 2), flex(4), flex(els.length), ...els), msg(3, flex(zo + 1), flex(3), f(1, flex(lossy ? 1 : up ? 4 : 3)), f(2, flex(zo + 2)), flex(0)), msg(3, flex(zo), flex(2), f(1, flex(0)), f(2, flex(zo + 1)), f(3, flex(t ? zo + 3 : 0)), flex(0)));
+    if (t) m.push(msg(3, flex(zo + 3), flex(10), flex(2000), ...loudness(t).map(flex)));
     for (const o of z.outs) m.push(msg(3, flex(100 + Number(o.output_id.slice(1))), flex(1), f(1, str(o.display_name)), f(2, flex(zo)), flex(0)));
   });
   return Buffer.concat(m);

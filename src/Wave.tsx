@@ -45,7 +45,7 @@ export function Clock() {
 export function SongString({ tall }: { tall: boolean }) {
   const z = use((s) => s.zone), n = z?.now_playing, len = n?.length ?? 0, starting = useStarting();
   const song = n ? [n.three_line.line1, n.three_line.line2, n.three_line.line3].join("\u0001") : "";
-  const room = z?.zone_id ?? "";
+  const room = z?.zone_id ?? "", levels = use((s) => s.waves[s.zone?.outputs[0]?.display_name ?? ""]);
   const loud = loudness(z), lively = z?.state === "playing" || starting;
   const box = useRef<HTMLDivElement>(null), svg = useRef<SVGSVGElement>(null), input = useRef<HTMLInputElement>(null);
   const goal = useRef({ len, starting, loud, lively, tall });
@@ -60,7 +60,7 @@ export function SongString({ tall }: { tall: boolean }) {
     return () => (o.disconnect(), wave.stop());
   }, []);
   wave.live = !!n && !len;
-  useLayoutEffect(() => wave.song(fresh(song ? seedFor(room, song) : 0)), [room, song]);
+  useLayoutEffect(() => wave.song(`${room} ${song}`, fresh(song ? seedFor(room, song) : 0, levels)), [room, song, levels]);
   useEffect(() => wave.wake(), [starting, loud, lively, tall, len]);
   useEffect(() => void (starting && wave.ripple()), [starting]);
   usePlayhead((at) => wave.play(at), () => (len ? (wave.width * devicePixelRatio) / len : 0));
@@ -97,6 +97,7 @@ class Moving {
   private id = 0;
   private last = 0;
   private t = 0;
+  private name = "";
   private shape = fresh(0);
   /** The wave it was before, while it turns into this one, and the dot's way from the last song to this one. */
   private was: { shape: Shape; since: number } | null = null;
@@ -120,14 +121,16 @@ class Moving {
     this.width = width;
     this.draw();
   }
-  song(shape: Shape) {
+  /** How loud the song is may come later than the song: then only the heights change. */
+  song(name: string, shape: Shape) {
     // Skipping again before it's done carries on from the wave as it is now.
     const from = this.now();
     this.shape = shape;
     const since = performance.now(), calm = still() || asleep() || this.first;
     this.was = calm ? null : { shape: from, since };
     // A dot that's already on its way keeps its pace.
-    this.trip = calm ? null : (this.trip ?? { from: this.place, since });
+    if (name !== this.name) this.trip = calm ? null : (this.trip ?? { from: this.place, since });
+    this.name = name;
     this.drawn = "";
     this.wake();
   }

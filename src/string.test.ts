@@ -1,5 +1,5 @@
 import { expect, test, vi } from "vitest";
-import { fresh, seedFor, turning } from "./shape";
+import { fresh, seedFor, swells, turning } from "./shape";
 import { between, height, line, near, type Wave } from "./string";
 
 const calm: Wave = { width: 1400, at: 700, high: 20, shape: fresh(3), stir: 0, t: 0, ripples: [], pull: { x: 0, y: 0 } };
@@ -15,6 +15,21 @@ test("a wave made from a number is smooth all the way, lively, and differs from 
     expect(y).toEqual(places.map((x) => fresh(n)(x / 1400, x)));
     expect(y).not.toEqual(places.map((x) => fresh(n + 1)(x / 1400, x)));
   }
+});
+
+test("a song's loud and quiet parts are clearly apart, and it's still smooth", () => {
+  // Loud nearly all the way as most songs are, uneven from beat to beat, with a quiet part and silence at the end.
+  const beat = (i: number) => (i * 7919) % 60, loud = Array.from({ length: 500 }, (_, i) => (i > 480 ? 0 : (i > 200 && i < 260 ? 90 : 195) + beat(i)));
+  const tall = swells(loud);
+  expect(tall(0.7)).toBeGreaterThan(0.6), expect(tall(0.46)).toBeLessThan(0.3), expect(tall(1)).toBeLessThan(0.1);
+  for (const width of [900, 1400, 3440]) {
+    const s = fresh(5, loud), y = Array.from({ length: width + 1 }, (_, x) => s(x / width, x));
+    for (let i = 2; i < y.length; i++) expect(Math.abs(y[i] - 2 * y[i - 1] + y[i - 2])).toBeLessThan(0.0065);
+  }
+  // As loud throughout stays tall throughout, and nothing but silence counts as not known.
+  const even = swells(Array.from({ length: 500 }, (_, i) => 225 + beat(i) / 2));
+  for (let at = 0; at <= 1; at += 0.01) expect(even(at)).toBeGreaterThan(0.5);
+  expect(fresh(5, Array(500).fill(0))(0.3, 400)).toBe(fresh(5)(0.3, 400));
 });
 
 test("a room keeps its wave until its next song, whatever other rooms do", () => {

@@ -19,6 +19,8 @@ type State = {
   zone?: Zone;
   queue: QueueItem[];
   quality: { paths: Record<string, SignalPath>; note?: string | null };
+  /** How loud the song on each output is along its length, where Roon has said. */
+  waves: Record<string, number[]>;
   settings: Record<string, unknown>;
   lists: Partial<Record<Kind, List>>;
   indexing: Partial<Record<Kind, { done: number; total: number }>>;
@@ -54,7 +56,7 @@ type State = {
 };
 
 let state: State = {
-  ready: false, status: { status: "searching" }, zones: [], queue: [], quality: { paths: {} }, settings: {}, lists: {}, indexing: {}, listError: {},
+  ready: false, status: { status: "searching" }, zones: [], queue: [], quality: { paths: {} }, waves: {}, settings: {}, lists: {}, indexing: {}, listError: {},
   history: [], tidal: null, mood: null, moodStep: "", moods: [], moodOpen: "", genresRead: 0, job: null, sleep: null, toast: null, routes: [{ at: "list", kind: "albums" }], forward: [], starting: null, glow: "#dfe6f2", drift: "", screens: [], now: false, queueOpen: false, popup: null, menu: null,
 };
 const listeners = new Set<() => void>();
@@ -348,6 +350,7 @@ export async function start() {
   });
   on<{ zone: string | null; items: QueueItem[] }>("queue", (q) => (q.zone === null || q.zone === state.zone?.zone_id) && set({ queue: q.items }));
   on<State["quality"]>("quality", (quality) => set({ quality }));
+  if (!small) on<State["waves"]>("waves", (waves) => set({ waves }));
   on<{ kind: Kind; done: number; total: number }>("indexing", (p) => set({ indexing: { ...state.indexing, [p.kind]: p } }));
   on<{ kind: Kind; error: string | null }>("library", ({ kind, error }) => {
     set({ indexing: { ...state.indexing, [kind]: undefined }, listError: { ...state.listError, [kind]: error ?? undefined } });
@@ -367,9 +370,9 @@ export async function start() {
   if (!small) on<string>("moodstep", (moodStep) => state.moodStep && set({ moodStep }));
   on("genremap", () => set({ genresRead: state.genresRead + 1 }));
   if (!small) on("history", async () => set({ history: (await ask<Play[]>("history")) ?? [] }));
-  const s = await ask<{ status: Status; sleep: State["sleep"]; settings: State["settings"]; zones: Zone[]; queue: { items: QueueItem[] }; quality: State["quality"] }>("state");
+  const s = await ask<{ status: Status; sleep: State["sleep"]; settings: State["settings"]; zones: Zone[]; queue: { items: QueueItem[] }; quality: State["quality"]; waves: State["waves"] }>("state");
   if (!s) return;
-  set({ status: s.status, sleep: s.sleep, settings: s.settings, queue: s.queue.items, quality: s.quality });
+  set({ status: s.status, sleep: s.sleep, settings: s.settings, queue: s.queue.items, quality: s.quality, waves: s.waves });
   // Settings can name a room and a page to open with; otherwise it's the room used last, and albums.
   const room = setting("room.first", "");
   if (s.zones.some((z) => z.outputs.some((o) => o.output_id === room))) set({ settings: { ...s.settings, output: room } });

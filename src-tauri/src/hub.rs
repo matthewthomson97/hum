@@ -168,8 +168,7 @@ struct State {
     queue_zone: Option<String>,
     queue: Vec<Value>,
     quality: Value,
-    /// What Roon last sent of a song's sound wave, to find out how to draw it.
-    wave: Value,
+    waves: quality::Waves,
     quality_note: Option<String>,
     hearing: HashMap<String, Hearing>,
     placed: HashMap<String, Placed>,
@@ -513,7 +512,16 @@ impl Hub {
         }
         if shape {
             // Let go of the lock first: the tray and media keys ask for the zone as soon as they're told.
-            let zones = json!(self.state.lock().unwrap().zones);
+            let (zones, waves) = {
+                let mut guard = self.state.lock().unwrap();
+                let st = &mut *guard;
+                let new = st.waves.plays(&st.zones, std::time::Instant::now());
+                (json!(st.zones), new.then(|| st.waves.value()))
+            };
+            // Before the song, so that it doesn't start out with the last one's wave.
+            if let Some(waves) = waves {
+                self.tell("waves", waves);
+            }
             self.tell("zones", zones);
             self.wants_quality.notify_one();
         }
@@ -960,11 +968,12 @@ impl Hub {
                 me.tell("quality", json!({ "paths": v, "note": null }));
             };
             let me = self.clone();
-            let wave = move |v: Value| {
+            let wave = move |v| {
                 let mut st = me.state.lock().unwrap();
-                // The last one with something in it: between songs there's none.
-                if !v["value"].is_null() || st.wave["value"].is_null() {
-                    st.wave = v;
+                if st.waves.came(v, std::time::Instant::now()) {
+                    let now = st.waves.value();
+                    drop(st);
+                    me.tell("waves", now);
                 }
             };
             let r = quality::listen(&host, port, core["id"].as_str().unwrap_or(""), tell, wave, idle).await;
@@ -978,6 +987,11 @@ impl Hub {
                 let mut st = self.state.lock().unwrap();
                 st.quality = json!({});
                 st.quality_note = note.clone();
+            }
+            // A pause keeps the song's wave, though the connection closes; switching it off doesn't.
+            if self.setting("quality") != true {
+                self.state.lock().unwrap().waves = Default::default();
+                self.tell("waves", json!({}));
             }
             self.tell("quality", json!({ "paths": {}, "note": note }));
             if note.is_none() {
@@ -1132,6 +1146,7 @@ impl Hub {
                     "status": status, "sleep": sleep, "settings": settings, "zones": st.zones,
                     "queue": { "zone": st.queue_zone, "items": st.queue },
                     "quality": { "paths": st.quality, "note": st.quality_note },
+                    "waves": st.waves.value(),
                 }))
             }
             "set" => {
@@ -1273,7 +1288,6 @@ impl Hub {
                 }
                 self.many(refs, act, &zone).await
             }
-            "wave" => Ok(self.state.lock().unwrap().wave.clone()),
             "stop_job" => {
                 self.job.fetch_add(1, Ordering::SeqCst);
                 self.tell("job", Value::Null);
