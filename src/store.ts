@@ -72,6 +72,8 @@ export const use = <T,>(pick: (s: State) => T): T => useSyncExternalStore(listen
 export function setting<T>(k: string, or: T): T {
   return (state.settings[k] as T) ?? or;
 }
+/** How wide covers are at least in the library. Until it's been set, a larger window has larger ones. */
+export const useTiles = () => useSetting("tiles", Math.max(150, Math.min(300, Math.round(innerWidth * 0.0112) * 10)));
 export const useSetting = <T,>(k: string, or: T): T => use((s) => (s.settings[k] as T) ?? or);
 export function save(key: string, value: unknown) {
   set({ settings: { ...state.settings, [key]: value } });

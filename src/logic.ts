@@ -365,3 +365,11 @@ export function giant(words: number[], space: number, w: number, h: number, most
 // ---- Getting around ----
 
 export const same = (a: Route, b: Route) => JSON.stringify(a) === JSON.stringify(b);
+
+/** How large the song's name is in the bar along the bottom, `wide` being its width at one pixel of size. */
+export function barTitle(wide: number, room: number, most: number): { lines: 1 | 2; size: number } {
+  const one = room / Math.max(wide, 0.01);
+  // Two lines of just over half the size are no taller than one.
+  if (one >= most * 0.56) return { lines: 1, size: Math.min(most, one) };
+  return { lines: 2, size: Math.max(13, Math.min(most * 0.56, one * 1.7)) };
+}

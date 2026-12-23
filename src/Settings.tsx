@@ -19,7 +19,7 @@ import { ABOUT_QUALITY } from "./Player";
 import { RELEASES, type Release } from "./releaseNotes";
 import type { Kind } from "./types";
 import { useRooms } from "./Speaker";
-import { ask, clearHistory, get, pick, refresh, save, say, settingsAt, use, useSetting } from "./store";
+import { ask, clearHistory, get, pick, refresh, save, say, settingsAt, use, useSetting, useTiles } from "./store";
 import { checkForUpdates, clearAnswer, installUpdate, useUpdates, type UpdateState } from "./updates";
 
 export const visit = (url: string) => (inApp ? openUrl(url).catch((e) => say(String(e), true)) : void window.open(url));
@@ -126,7 +126,7 @@ function Pictured<T extends string>({ label, value, options, onChange }: { label
 }
 
 function LookPage() {
-  const look = useSetting<Look>("look", "record"), albums = useSetting("view.albums", "grid"), tiles = useSetting("tiles", 170);
+  const look = useSetting<Look>("look", "record"), albums = useSetting("view.albums", "grid"), tiles = useTiles();
   const records = useSetting("records", "mixed"), glass = useSetting("glass", "cover"), moves = useSetting("moves", true), discover = useSetting<Layout>("discover", "wall");
   return (
     <>
@@ -134,7 +134,7 @@ function LookPage() {
       <Part title="Now playing" note="Click the big cover, or press N, to open it."><Pictured label="Now playing" value={look} options={LOOKS} onChange={(v) => save("look", v)} /></Part>
       <Part title="Details">
         <Line title="Discover" note="A wall of tiles shows everything at once. The front page is one to scroll, with your newest albums on it too"><Segments label="Discover" value={discover} options={LAYOUTS} onChange={(v) => save("discover", v)} /></Line>
-        <Line title="Cover size"><Slider label="Cover size" value={tiles} min={120} max={280} step={10} text={(v) => `${v} pixels`} onChange={(v) => save("tiles", v)} onDone={(v) => save("tiles", v)} /></Line>
+        <Line title="Cover size"><Slider label="Cover size" value={tiles} min={120} max={340} step={10} text={(v) => `${v} pixels`} onChange={(v) => save("tiles", v)} onDone={(v) => save("tiles", v)} /></Line>
         <Line title="Records" note="Coloured, marbled and see-through vinyl in the colours of the cover, always the same for an album. Click the label of a record to pick another"><Segments label="Records" value={records} options={[["mixed", "All kinds"], ["black", "Always black"]]} onChange={(v) => save("records", v)} /></Line>
         <Line title="Background" note="The cover that's playing, blurred, or the same dark blue all the time"><Segments label="Background" value={glass} options={[["cover", "From the cover"], ["plain", "Plain"]]} onChange={(v) => save("glass", v)} /></Line>
         <Toggle on={moves} label="Movement" note="Pages, covers and buttons ease from one place to the next. Always off when Windows' animation effects are off" onChange={(v) => save("moves", v)} />

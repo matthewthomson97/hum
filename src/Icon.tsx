@@ -28,6 +28,8 @@ const LINES = {
   more: "M5.5 12h.01M12 12h.01M18.5 12h.01",
   moon: "M20 14.5A8.5 8.5 0 1 1 9.5 4a7 7 0 0 0 10.5 10.5",
   mini: "M3.5 5h17v14h-17zM12 12h6v4.5h-6z",
+  tobar: "M3.5 5h17v14h-17zM6 13.5h4v3H6z",
+  full: "M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5",
   settings: "M4 7h9M17 7h3M4 17h3M11 17h9M15 5v4M9 15v4",
   copies: "M8.5 8.5h11v11h-11zM15.500 8.5v-4h-11v11h4",
   close: "M6 6l12 12M18 6 6 18",

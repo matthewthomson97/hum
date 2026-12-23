@@ -16,12 +16,15 @@
 use std::collections::{HashMap, HashSet};
 use std::time::Duration;
 
+use base64::{Engine, engine::general_purpose::STANDARD};
 use serde_json::{Map, Value, json};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 
 pub const PORT: u16 = 9332;
 const MAX_FRAME: usize = 64 * 1024 * 1024;
+/// Longer runs of bytes are pictures and the like.
+const MAX_BYTES: usize = 256 * 1024;
 /// When to swap the connection for a fresh one, so the server can let go of what it sent.
 const OLD: Duration = Duration::from_secs(2 * 60 * 60);
 const MANY: u32 = 10_000;
@@ -93,6 +96,7 @@ enum Val {
     Num(f64),
     Bool(bool),
     Text(String),
+    Bytes(Vec<u8>),
     Ref(u64),
     Obj(Fields),
     List(Vec<Val>),
@@ -142,7 +146,11 @@ impl Graph {
             1 | 8 => Val::Int(r.long()? as i64),
             2 => Val::Bool(r.flag()?),
             3 => r.take(16).map(|_| Val::Null)?,
-            4 | 21 | 22 | 24 => r.bytes().map(|_| Val::Null)?,
+            21 => match r.bytes()? {
+                Some(b) if b.len() <= MAX_BYTES => Val::Bytes(b.to_vec()),
+                _ => Val::Null,
+            },
+            4 | 22 | 24 => r.bytes().map(|_| Val::Null)?,
             5 => Val::Num(f64::from_le_bytes(r.take(8)?.try_into().map_err(|_| Bad)?)),
             6 => Val::Num(f32::from_le_bytes(r.take(4)?.try_into().map_err(|_| Bad)?) as f64),
             20 => r.text()?.map_or(Val::Null, Val::Text),
@@ -312,6 +320,32 @@ impl Graph {
         Value::Object(out)
     }
 
+    /// What Roon sends of a song's sound wave, as it comes: a zone is known to have one, but nowhere is
+    /// it said how it's written. No names of songs or rooms are in it, so it can be passed on.
+    fn wave(&self) -> Option<Value> {
+        let found = self.of_type("Zone").flat_map(|(_, z)| z.iter()).filter(|(k, _)| k.to_lowercase().contains("wave"));
+        let (name, v) = found.max_by_key(|(_, v)| **v != Val::Null)?;
+        Some(json!({ "member": name, "value": self.outline(v, 0) }))
+    }
+    fn outline(&self, v: &Val, depth: u8) -> Value {
+        const MANY: usize = 4000;
+        match v {
+            Val::Null => Value::Null,
+            Val::Int(n) => json!(n),
+            Val::Num(n) => json!(n),
+            Val::Bool(b) => json!(b),
+            Val::Text(_) => json!("text"),
+            Val::Bytes(b) => json!({ "bytes": b.len(), "base64": STANDARD.encode(&b[..b.len().min(MANY * 4)]) }),
+            _ if depth > 3 => json!("more"),
+            Val::List(l) => json!({ "length": l.len(), "items": l.iter().take(MANY).map(|v| self.outline(v, depth + 1)).collect::<Vec<_>>() }),
+            Val::Obj(f) => Value::Object(f.iter().map(|(k, v)| (k.clone(), self.outline(v, depth + 1))).collect()),
+            Val::Ref(o) => match self.objects.get(o) {
+                Some((kind, f)) => json!({ "kind": kind, "value": f.iter().map(|(k, v)| (k.clone(), self.outline(v, depth + 1))).collect::<Map<_, _>>() }),
+                None => json!("not sent"),
+            },
+        }
+    }
+
     /// Forgets objects nothing leads to from the outputs any more, so a long evening doesn't pile up.
     fn tidy(&mut self) {
         let mut keep = HashSet::new();
@@ -420,8 +454,9 @@ pub enum End {
     Renew,
 }
 
-/// Stays connected until `stop` is done, calling `tell` whenever what's playing where has changed.
-pub async fn listen(host: &str, port: u16, core_id: &str, mut tell: impl FnMut(Value), stop: impl Future<Output = ()>) -> Result<End, String> {
+/// Stays connected until `stop` is done, calling `tell` whenever what's playing where has changed,
+/// and `wave` with what comes in of the song's sound wave.
+pub async fn listen(host: &str, port: u16, core_id: &str, mut tell: impl FnMut(Value), mut wave: impl FnMut(Value), stop: impl Future<Output = ()>) -> Result<End, String> {
     let lost = |_| "Roon's quality connection closed.".to_string();
     const SLOW: &str = "Roon's quality connection timed out.";
     let slow = |_| SLOW.to_string();
@@ -452,6 +487,7 @@ pub async fn listen(host: &str, port: u16, core_id: &str, mut tell: impl FnMut(V
     let mut buf: Vec<u8> = Vec::new();
     let mut out: Vec<u8> = Vec::new();
     let mut last = json!({});
+    let mut last_wave = None;
     let mut dirty = false;
     // How much the server has sent since the first rush, when it describes everything it has.
     let mut sent = 0u32;
@@ -517,6 +553,11 @@ pub async fn listen(host: &str, port: u16, core_id: &str, mut tell: impl FnMut(V
                     last = now.clone();
                     tell(now);
                 }
+                let now = graph.wave();
+                if now != last_wave {
+                    last_wave = now.clone();
+                    wave(now.unwrap_or_default());
+                }
             }
         }
     };
@@ -573,6 +614,27 @@ mod tests {
         }
         let f = frame(&whole).unwrap().unwrap();
         assert_eq!((f.cmd, f.rid, &whole[f.body]), (3, Some(300), &b"hello"[..]));
+    }
+
+    #[test]
+    fn keeps_the_wave_as_it_comes() {
+        let mut g = Graph::default();
+        g.take(7, &deftype(1, "Sooloos.Broker.Api.Zone", &[("State", 9), ("WaveformData", 21)])).unwrap();
+        g.take(7, &deftype(2, "Sooloos.Broker.Api.Zone", &[("WaveformData", 23)])).unwrap();
+        g.take(7, &deftype(3, "Sooloos.Broker.Api.Waveform", &[("Title", 20), ("Peaks", 23)])).unwrap();
+        g.take(7, &deftype(4, "Base.DataList<float>", &[])).unwrap();
+        assert_eq!(g.wave(), None);
+        g.take(3, &[100, 1, 1, 0, 2, 3, 7, 8, 9, 0]).unwrap();
+        assert_eq!(g.wave().unwrap(), json!({ "member": "WaveformData", "value": { "bytes": 3, "base64": "BwgJ" } }));
+        // An object instead of plain bytes, with the numbers in a list. Words are left out.
+        let mut g2 = Graph { types: g.types, ..Graph::default() };
+        g2.take(3, &[101, 2, 1, 102, 0]).unwrap();
+        g2.take(3, &[102, 3, 1, 2, b'H', b'i', 2, 103, 0]).unwrap();
+        g2.take(3, &[&[103, 4, 2][..], &0.5f32.to_le_bytes(), &1f32.to_le_bytes()].concat()).unwrap();
+        g2.tidy();
+        let w = g2.wave().unwrap();
+        assert_eq!(w["value"]["value"]["Title"], json!("text"));
+        assert_eq!(w["value"]["value"]["Peaks"]["value"]["$items"]["items"], json!([0.5, 1.0]));
     }
 
     #[test]

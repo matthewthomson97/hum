@@ -166,6 +166,16 @@ async fn grouping_and_quality() {
     assert_eq!(p["steps"][0]["kind"], "Source");
     assert!(p["steps"][0]["details"]["Format"].as_str().unwrap().contains("kHz"));
     assert_eq!(q["paths"]["Living Room"], *p);
+    let mut wave = Value::Null;
+    for _ in 0..50 {
+        wave = hub.call("wave", json!({})).await.unwrap();
+        if !wave.is_null() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert_eq!(wave["member"], "WaveformData");
+    assert_eq!(wave["value"]["bytes"], 200);
     hub.call("set", json!({ "key": "quality", "value": false })).await.unwrap();
     until(&mut rx, "quality off", |n, v| n == "quality" && v["paths"] == json!({}) && v["note"].is_null()).await;
     let _ = std::fs::remove_dir_all(dir);

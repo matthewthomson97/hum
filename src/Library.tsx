@@ -5,7 +5,7 @@ import { Cover, Dot, Field, IconButton, Leaving, Rows, Segments, menuAt, useSize
 import { Icon } from "./Icon";
 import { settle, still } from "./motion";
 import { ago, filter, heard, heardKey, plain, sort, song, SORTS, type Sort } from "./logic";
-import { cached, go, loadList, open, play, refresh, save, say, use, useSetting } from "./store";
+import { cached, go, loadList, open, play, refresh, save, say, use, useSetting, useTiles } from "./store";
 import { isOn, itemMenu, openItem, playable, Row, step, Tile } from "./things";
 import type { Item, Kind, Page, Ref } from "./types";
 
@@ -27,7 +27,7 @@ export function Library({ kind }: { kind: Kind }) {
   // Only TIDAL knows when songs and playlists were added. For albums hum keeps a record of its own.
   const when = list?.added ?? list?.seen, by = want === "added" && !when ? "roon" : want;
   const back = useSetting(`back.${kind}`, false);
-  const tiles = useSetting("tiles", 170);
+  const tiles = useTiles();
   const [q, setQ] = useState(filters.get(kind) ?? "");
   const [round, setRound] = useState(seed);
   const [genre, setGenre] = useState<{ name: string; keep: Set<string> | null }>();

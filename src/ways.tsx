@@ -5,7 +5,7 @@ import { useFamiliar, useKnown } from "./diary";
 import { credits, mixed, playedAlbums, today } from "./finding";
 import { Icon } from "./Icon";
 import { plain } from "./logic";
-import { back, get, go, play, transport, use, useSetting } from "./store";
+import { back, get, go, play, transport, use, useTiles } from "./store";
 import { step, Tile } from "./things";
 import type { Item, Ref } from "./types";
 
@@ -23,13 +23,13 @@ export function Strip({ n, min = 150, most = 12, extra = 0, children }: { n: num
   );
 }
 export function Albums({ l }: { l: Item[] }) {
-  const tiles = useSetting("tiles", 170);
+  const tiles = useTiles();
   return <Strip n={l.length} min={tiles - 20}>{(i, w) => <Tile key={l[i].i} item={l[i]} at={albumRef(l[i])} w={w} />}</Strip>;
 }
 
 /** All of them, a screenful or two at a time. `id` remembers how many were asked for. */
 export function Grid({ id, n, extra = 0, children }: { id: string; n: number; extra?: number; children: (i: number, w: number) => ReactNode }) {
-  const min = useSetting("tiles", 170) - 20, ref = useRef<HTMLDivElement>(null), { w } = useSize(ref), gap = 8, [all, setAll] = useState(asked.get(id) ?? 1);
+  const min = useTiles() - 20, ref = useRef<HTMLDivElement>(null), { w } = useSize(ref), gap = 8, [all, setAll] = useState(asked.get(id) ?? 1);
   const cols = Math.max(2, Math.floor((w + gap) / (min + gap))), cw = (w - gap * (cols - 1)) / cols, shown = Math.min(n, cols * Math.max(4, Math.ceil(48 / cols)) * all);
   return (
     <>

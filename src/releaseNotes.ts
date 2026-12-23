@@ -13,8 +13,18 @@ export const RELEASES: Release[] = [
   {
     version: "0.5",
     date: "Dec 2026",
-    headline: "A record that knows its album, and each album once",
+    headline: "The song as a wave, and a record that knows its album",
     groups: [
+      {
+        title: "The string",
+        gist: "The song is one long wave across the window, and there are no boxes around things",
+        notes: [
+          "The part that has played is lively and what's to come is gentle, with the dot from hum's name gliding along it. Turning the volume up makes the waves taller, and a ripple runs out when a song starts. Every song that starts gets a new wave, and one turns smoothly into the next. Click or drag anywhere on it to move through the song",
+          "What's playing is much larger. Its cover sits above the bar in the side menu, or small in the bar: point at it for buttons that change its size",
+          "In the full view the wave grows, and Cover shows the album's songs too. Click one to play it and keep your queue. Record, Giant title and Drift are still there",
+          "The page you're on has a wave under its name in the menu, and covers get larger in a larger window until you set their size",
+        ],
+      },
       {
         title: "The record",
         gist: "It carries the songs of the album you're hearing, and all of it turns",
@@ -60,7 +70,7 @@ export const RELEASES: Release[] = [
       },
       {
         title: "Around the app",
-        gist: "Volume, stream quality, and a deeper beige",
+        gist: "Volume, stream quality, and white instead of beige",
         notes: [
           "Arrows beside the volume change it by 1, and the scroll wheel over it by 5. In decibels that's 1 and 2, and the wheel stops at Roon's comfort limit",
           "Stream quality has a wave with its own shape for each level, and a picture for every step on the way to the speakers",
@@ -71,7 +81,8 @@ export const RELEASES: Release[] = [
           "Burn-in protection can be turned on or off for each monitor, in Settings or with the small screen at the top of now playing",
           "The Mood page shows how far its download is",
           "The cover no longer blinks the first time you open the full view",
-          "The beige is deeper, and sentences just say hum",
+          "Buttons, sliders and whatever is chosen are white instead of beige, so the colour comes from your covers",
+          "Sentences just say hum",
         ],
       },
     ],
