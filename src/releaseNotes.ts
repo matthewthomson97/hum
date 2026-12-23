@@ -27,6 +27,7 @@ export const RELEASES: Release[] = [
       "Sorting albums by when you added them now also works for albums you only saved songs from on TIDAL: they go by the newest of those songs. Those albums show their best quality too",
       "The wave bends much less under the mouse, and not at all when the mouse only passes by. It can be turned off in Settings, under Look",
       "The background is smooth, without the steps and stripes dark covers used to give it",
+      "In the left menu the wavy line goes under the page you're on, also when that's one an entry unfolds to, such as Rediscover under Discover",
     ],
   },
   {

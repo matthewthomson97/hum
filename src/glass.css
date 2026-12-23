@@ -211,7 +211,7 @@ option { background: #272727; color: #fff; }
 .under { position: relative; }
 .under svg { position: absolute; left: 0; bottom: -6px; width: 100%; min-width: 34px; height: 8px; overflow: visible; fill: none; stroke: var(--accent); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 130; stroke-dashoffset: 130; opacity: 0; transition: stroke-dashoffset 0.4s var(--ease), opacity 0.12s; }
 .under path { vector-effect: non-scaling-stroke; }
-.navb.on .under svg { stroke-dashoffset: 0; opacity: 1; }
+:is(.navb.on:not(.inside), .it[aria-current]) .under svg { stroke-dashoffset: 0; opacity: 1; }
 .playingnow { display: block; position: relative; }
 /* As wide as the menu, until that leaves the menu too little of the window's height. */
 .side > .playingnow { margin: auto auto 0; width: min(100%, 27vh, 100vh - 496px - var(--foot)); }
@@ -245,7 +245,8 @@ option { background: #272727; color: #fff; }
 .lately .it { flex: 1; min-width: 0; height: 100%; padding: 0 12px 0 8px; display: flex; align-items: center; gap: 10px; border-radius: 5px; }
 .lately .cover, .nopic { flex: none; width: 26px; height: 26px; border-radius: 4px; }
 .nopic { display: grid; place-items: center; background: rgba(0, 0, 0, 0.22); color: var(--soft); }
-.lately .it > span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lately .under { min-width: 0; }
+.lately .under > span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lately .it[aria-current] { font-weight: 600; color: var(--accent); }
 .lately .go { flex: none; width: 0; height: 26px; border-radius: 50%; display: grid; place-items: center; background: var(--accent); color: var(--ink); opacity: 0; overflow: hidden; }
 .lately li:hover .go, .lately .go:focus-visible { width: 26px; margin-right: 6px; opacity: 1; }
