@@ -39,6 +39,11 @@ while (albums.length < ALBUMS) {
   for (let i = 0; i < n; i++) album.tracks.push({ title: `${pick(W3)}${i > 7 ? ` ${i}` : ""}`, artist: a, album: t, key, len: 120 + Math.floor(rnd() * 260), format: album.format });
   albums.push(album);
 }
+// What TIDAL would have and the library doesn't: only search finds these.
+const OUTSIDE = ["Paper Lions", "Orla Finnegan", "The Slow Clocks", "Mira Tan", "Copper Coast", "Juno Abbey", "Dust & Daughters", "Hal Verity", "Sea Legs", "Ines Marchetti", "Tall Weeds", "Nine Mile Radio", "Fable House", "Rosa Quint"];
+const beyond = OUTSIDE.map((a, i) => ({ title: `${W1[(i * 3) % 20]} ${W2[(i * 7) % 20]}`, artist: a, key: `c${90000 + i * 7}` }))
+  .concat(artists.slice(0, 7).map((a, i) => ({ title: `${W1[(i * 5 + 2) % 20]} ${W2[(i * 3 + 1) % 20]} II`, artist: a, key: `c${91000 + i * 11}` })))
+  .map((a) => ({ ...a, tracks: [1, 2, 3, 4].map((n) => ({ title: pick(W3), artist: a.artist, album: a.title, key: a.key, len: 200 + n, format: FORMATS[0] })) }));
 // Roon sorts by title, ignoring case.
 albums.sort((x, y) => x.title.localeCompare(y.title));
 const playlists = ["Sunday, slowly", "Loud ones", "Driving after dark", "Dinner", "Headphones only", "New to me", "Rain", "Kitchen dancing", "Deep focus", "Best of 2026", "Road trip", "Late"].map((title, i) => {
@@ -83,7 +88,7 @@ const roots = {
   ]),
   search: (q = "") => {
     const has = (s) => s.toLowerCase().includes(q.toLowerCase());
-    const ar = allArtists().filter((a) => has(a.title)), al = albums.filter((a) => has(a.title) || has(a.artist)), tr = albums.flatMap((a) => a.tracks).filter((t) => has(t.title) || has(t.artist));
+    const ar = allArtists().filter((a) => has(a.title)), al = [...albums, ...beyond].filter((a) => has(a.title) || has(a.artist) || has(`${a.artist} ${a.title}`)), tr = albums.flatMap((a) => a.tracks).filter((t) => has(t.title) || has(t.artist));
     const cat = (t, x) => x.length ? [{ ...listItem(t, () => x), subtitle: `${x.length} Results` }] : [];
     return list("Search", () => [...(ar[0] ? [ar[0]] : al[0] ? [albumItem(al[0], true)] : []), ...cat("Artists", ar), ...cat("Albums", al.map((a) => albumItem(a, true))), ...cat("Tracks", tr.map((t) => trackItem(t)))]);
   },
@@ -245,7 +250,22 @@ const transport = {
 };
 
 // ---- The websocket ----
+/** Stands in for MusicBrainz and ListenBrainz (point HUM_MUSICBRAINZ, HUM_LABS and HUM_LISTENBRAINZ here). */
+function databases(u) {
+  const name = /artist:"(.*)"/.exec(u.searchParams.get("query") ?? "")?.[1];
+  if (u.pathname === "/ws/2/artist") return { artists: artists.flatMap((a, i) => (a === name ? [{ id: `mb-${i}`, name: a, score: 100 }] : [])) };
+  if (u.pathname === "/similar-artists/json") {
+    const n = Number(/\d+/.exec(u.searchParams.get("artist_mbids"))[0]);
+    return [artists[(n + 1) % artists.length], ...[0, 1, 2, 3, 4].map((k) => OUTSIDE[(n + k * 3) % OUTSIDE.length])].map((a, k) => ({ artist_mbid: `x${k}`, name: a, score: 900 - k * 120 }));
+  }
+  if (u.pathname === "/1/explore/fresh-releases/") return { payload: { releases: beyond.map((a, i) => ({ release_name: a.title, artist_credit_name: a.artist, release_date: new Date(Date.now() - i * 864e5).toISOString().slice(0, 10), release_group_primary_type: "Album" })) } };
+}
 const server = http.createServer((req, res) => {
+  const said = databases(new URL(req.url, "http://x"));
+  if (said) {
+    if (process.env.FAKE_LOG) console.log(req.url);
+    return res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(said));
+  }
   const m = /^\/api\/image\/c(\d+)\?.*width=(\d+)/.exec(req.url);
   if (!m) return res.writeHead(404).end();
   res.writeHead(200, { "Content-Type": "image/svg+xml" }).end(cover(Number(m[1]), Number(m[2])));

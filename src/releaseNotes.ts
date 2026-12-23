@@ -13,6 +13,9 @@ export const RELEASES: Release[] = [
     headline: "Smoother, and easier on your Roon Server",
     notes: [
       "The play button shows a ring while Roon gets a room ready, for speakers that need a moment to wake up",
+      "Discover: albums you haven't played, artists you have one album of, a random album or album after album. Dig goes through your library one sleeve at a time",
+      "New to you: artists you don't have, found through the ones you do, and new albums from your artists. Only artist names are looked up online",
+      "Stats: how much you listened, to what, when and where. The history keeps about 100,000 songs instead of 5,000",
       "Covers travel between the library, an album and now playing. Pages, menus and buttons ease in and out",
       "Now playing rises over the library and sinks away again",
       "Drift: a dark, full screen view to leave running on an OLED screen, with everything always on the move. It can open by itself, too",

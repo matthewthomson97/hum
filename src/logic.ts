@@ -78,7 +78,7 @@ export function heard(history: Play[], kind: Kind | "songs"): Heard {
 export const heardKey = (i: Item, kind: Kind | "songs") => (kind === "albums" || kind === "artists" ? plain(i.t) : `${plain(song(i.t).t)}\u0001${plain(i.s ?? "")}`);
 
 /** The same shuffle for the same seed, so the list holds still while it's on screen. */
-function scatter(i: number, seed: number) {
+export function scatter(i: number, seed: number) {
   let x = Math.imul(i + 1, 0x9e3779b1) ^ Math.imul(seed + 1, 0x85ebca6b);
   x = Math.imul(x ^ (x >>> 15), 0x2c1b3c6d);
   x = Math.imul(x ^ (x >>> 12), 0x297a2d39);

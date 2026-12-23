@@ -170,3 +170,37 @@ async fn grouping_and_quality() {
     until(&mut rx, "quality off", |n, v| n == "quality" && v["paths"] == json!({}) && v["note"].is_null()).await;
     let _ = std::fs::remove_dir_all(dir);
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn genres_time_heard_and_new_music() {
+    // Only this test asks the databases.
+    for k in ["HUM_MUSICBRAINZ", "HUM_LABS", "HUM_LISTENBRAINZ"] {
+        unsafe { std::env::set_var(k, "http://127.0.0.1:19350") };
+    }
+    let (_core, hub, mut rx, dir) = start(19350).await;
+    until(&mut rx, "genres", |n, _| n == "genremap").await;
+    let g = hub.call("genremap", json!({})).await.unwrap();
+    assert_eq!(g["names"].as_array().unwrap().len(), 8);
+    let of = g["of"].as_array().unwrap();
+    assert_eq!(of.len(), 250);
+    assert!(of.iter().all(|a| !a.as_array().unwrap().is_empty()));
+
+    // How long a song was heard is known once the next one starts.
+    let album = hub.call("list", json!({ "kind": "albums" })).await.unwrap()["items"][0].clone();
+    hub.call("play", json!({ "zone": "z1", "act": "now", "refs": [{ "h": "albums", "path": [step(&album)] }] })).await.unwrap();
+    until(&mut rx, "a play", |n, _| n == "history").await;
+    until(&mut rx, "the next", |n, _| n == "history").await;
+    let h = hub.call("history", json!({})).await.unwrap();
+    assert!(h.as_array().unwrap().iter().all(|p| p["s"].is_u64()), "{h}");
+
+    let artist = hub.call("list", json!({ "kind": "artists" })).await.unwrap()["items"][0]["t"].clone();
+    let near = hub.call("near", json!({ "artist": artist })).await.unwrap();
+    assert_eq!(near.as_array().unwrap().len(), 6);
+    assert_eq!(near[0]["score"], 1.0);
+    assert_eq!(hub.call("near", json!({ "artist": "Nobody At All" })).await.unwrap(), json!([]));
+    let fresh = hub.call("fresh", json!({})).await.unwrap();
+    assert!(!fresh.as_array().unwrap().is_empty());
+    hub.call("set", json!({ "key": "newmusic", "value": false })).await.unwrap();
+    assert!(hub.call("fresh", json!({})).await.unwrap_err().contains("switched off"));
+    let _ = std::fs::remove_dir_all(dir);
+}
