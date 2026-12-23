@@ -34,6 +34,8 @@ pub fn run() {
             tauri_plugin_window_state::Builder::default()
                 // Whether to show the window is decided here, not by how it was left.
                 .with_state_flags(tauri_plugin_window_state::StateFlags::all() & !tauri_plugin_window_state::StateFlags::VISIBLE & !tauri_plugin_window_state::StateFlags::DECORATIONS)
+                // The popout belongs beside the clock, wherever that is.
+                .with_denylist(&["popout"])
                 .build(),
         )
         .register_asynchronous_uri_scheme_protocol("art", |ctx, req, respond| {
@@ -56,7 +58,7 @@ pub fn run() {
                 }
             });
         })
-        .invoke_handler(tauri::generate_handler![call, desktop::mini, desktop::bridge_installed, desktop::idle])
+        .invoke_handler(tauri::generate_handler![call, desktop::mini, desktop::popout, desktop::bridge_installed, desktop::idle])
         .setup(|app| {
             let dir = app.path().app_local_data_dir()?;
             let h = app.handle().clone();

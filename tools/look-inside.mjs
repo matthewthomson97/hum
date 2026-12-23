@@ -11,9 +11,12 @@ for (let i = 0; i < 60 && !page; i++) {
   page = await fetch("http://127.0.0.1:9222/json").then((r) => r.json()).then((l) => l.find((p) => p.type === "page"), () => null);
 }
 if (!page) throw new Error("Hum's window never opened");
-const ws = new WebSocket(page.webSocketDebuggerUrl);
-await new Promise((r) => ws.on("open", r));
-let id = 0;
+let ws, id = 0;
+const look = async (at) => {
+  ws = new WebSocket(at.webSocketDebuggerUrl);
+  await new Promise((r) => ws.on("open", r));
+};
+await look(page);
 const send = (method, params = {}) =>
   new Promise((ok) => {
     const n = ++id;
@@ -62,5 +65,20 @@ await js(`[...document.querySelectorAll(".side .navb")].at(-1).click()`);
 await check("settings, with updates", `!!document.querySelector(".settabs") && /Check for updates/.test(document.querySelector(".setfoot").textContent) && /hum\\. \\d/.test(document.querySelector(".setfoot").textContent)`);
 await wait(600);
 await shot("settings");
+// The popout by the clock, opened as a click on the icon would.
+await js(`window.__TAURI_INTERNALS__.invoke("popout", { on: true })`);
+await wait(3000);
+const seen = `window.__TAURI_INTERNALS__.invoke("plugin:window|is_visible", { label: "popout" })`;
+await check("the popout opens and stays", seen);
+const big = ws, small = await fetch("http://127.0.0.1:9222/json").then((r) => r.json()).then((l) => l.find((p) => p.url.endsWith("?popout")));
+if (small) {
+  await look(small);
+  await check("with the song and its controls", `!!document.querySelector('.popout [aria-label="Pause"]') && !!document.querySelector(".popout .what b").textContent`);
+  await shot("popout");
+  await js(`document.querySelector(".popout .foot .btn:last-child").click()`);
+  ws.close();
+  ws = big;
+} else bad++;
+await check("and goes when hum. is opened", `${seen}.then((v) => !v)`);
 if (bad) console.log((await js("document.body.innerText"))?.slice(0, 1500));
 process.exit(bad ? 1 : 0);

@@ -217,6 +217,8 @@ function zones(list: Zone[]) {
   if (moved) call("follow", { zone: zone?.zone_id ?? null }).catch(() => {});
 }
 
+/** The mini player and the popout: no library to load there. */
+const small = !!location.search;
 let started = false;
 export async function start() {
   if (started) return;
@@ -241,6 +243,12 @@ export async function start() {
     set({ indexing: { ...state.indexing, [kind]: undefined }, listError: { ...state.listError, [kind]: error ?? undefined } });
     if (!error) loadList(kind);
   });
+  // Another window changed a setting. The big one only needs to hear about the room: the rest it sets itself.
+  on<{ key: string; value: unknown }>("setting", ({ key, value }) => {
+    if (state.settings[key] === value || (key !== "output" && !small)) return;
+    set({ settings: { ...state.settings, [key]: value } });
+    if (key === "output") zones(state.zones);
+  });
   on<State["job"]>("job", (job) => set({ job }));
   on<State["sleep"]>("sleep", (sleep) => set({ sleep }));
   on("history", async () => set({ history: (await ask<Play[]>("history")) ?? [] }));
@@ -255,6 +263,7 @@ export async function start() {
   zones(s.zones);
   // Follow the room even if it's the one followed already: another window may have been in charge.
   if (state.zone) call("follow", { zone: state.zone.zone_id }).catch(() => {});
+  if (small) return;
   set({ history: (await ask<Play[]>("history")) ?? [] });
   await Promise.all((["albums", "artists", "playlists", "genres", "radio"] as Kind[]).map(loadList));
   set({ ready: true });

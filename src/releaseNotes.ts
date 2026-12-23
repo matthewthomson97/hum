@@ -35,6 +35,14 @@ export const RELEASES: Release[] = [
         ],
       },
       {
+        title: "By the clock",
+        gist: "Controls without opening hum.",
+        notes: [
+          "Click the icon by the clock for the cover, controls, volume and room. Click anywhere else and it's gone",
+          "Double click the icon to open hum., or right click it for the menu",
+        ],
+      },
+      {
         title: "Movement",
         gist: "Covers travel, pages ease in and out, and nothing jumps",
         notes: [

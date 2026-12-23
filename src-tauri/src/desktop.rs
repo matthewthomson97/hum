@@ -50,8 +50,16 @@ pub fn setup(app: &App) -> tauri::Result<()> {
         _ => {}
     })
     .on_tray_icon_event(|t, e| {
-        if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = e {
-            show(t.app_handle());
+        let app = t.app_handle();
+        match e {
+            // Made as the mouse arrives, so it's there by the time of the click.
+            TrayIconEvent::Enter { .. } => popout::prepare(app),
+            TrayIconEvent::Click { button: MouseButton::Left, button_state, rect, .. } => popout::click(app, button_state, rect),
+            TrayIconEvent::DoubleClick { button: MouseButton::Left, .. } => {
+                popout::skip();
+                show(app);
+            }
+            _ => {}
         }
     })
     .build(app)?;
@@ -65,7 +73,148 @@ pub fn setup(app: &App) -> tauri::Result<()> {
     Ok(())
 }
 
+/// A small window beside the clock. It's kept once made, and hidden when anything else is clicked.
+mod popout {
+    use std::sync::Mutex;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::time::{Duration, Instant};
+
+    use tauri::{LogicalSize, PhysicalPosition, Rect, WebviewWindow};
+
+    use super::*;
+
+    const SIZE: (f64, f64) = (360.0, 324.0);
+    const GAP: f64 = 12.0;
+
+    static MAKING: Mutex<()> = Mutex::new(());
+    static ICON: Mutex<Option<Rect>> = Mutex::new(None);
+    static HIDDEN: Mutex<Option<Instant>> = Mutex::new(None);
+    /// The button going up belongs to a press that closed it.
+    static SKIP: AtomicBool = AtomicBool::new(false);
+
+    fn window(app: &AppHandle) -> tauri::Result<WebviewWindow> {
+        let _one = MAKING.lock().unwrap();
+        if let Some(w) = app.get_webview_window("popout") {
+            return Ok(w);
+        }
+        WebviewWindowBuilder::new(app, "popout", WebviewUrl::App("index.html?popout".into()))
+            .title("hum. by the clock")
+            .inner_size(SIZE.0, SIZE.1)
+            .decorations(false)
+            .resizable(false)
+            .maximizable(false)
+            .minimizable(false)
+            .skip_taskbar(true)
+            .always_on_top(true)
+            .visible(false)
+            .background_color(tauri::window::Color(21, 23, 28, 255))
+            .build()
+    }
+
+    /// Never on the main thread: making a window there hangs on Windows.
+    pub fn prepare(app: &AppHandle) {
+        if app.get_webview_window("popout").is_none() {
+            let app = app.clone();
+            tauri::async_runtime::spawn(async move { drop(window(&app)) });
+        }
+    }
+
+    pub fn skip() {
+        SKIP.store(true, Ordering::Relaxed);
+    }
+
+    pub fn click(app: &AppHandle, state: MouseButtonState, icon: Rect) {
+        *ICON.lock().unwrap() = Some(icon);
+        if state == MouseButtonState::Down {
+            // Pressing the icon takes the focus away, which may have hidden it a moment ago.
+            let just = HIDDEN.lock().unwrap().is_some_and(|t| t.elapsed() < Duration::from_millis(300));
+            let open = app.get_webview_window("popout").is_some_and(|w| w.is_visible().unwrap_or(false));
+            if open {
+                hide(app);
+            }
+            SKIP.store(open || just, Ordering::Relaxed);
+        } else if !SKIP.swap(false, Ordering::Relaxed) {
+            let app = app.clone();
+            tauri::async_runtime::spawn(async move { drop(open(&app)) });
+        }
+    }
+
+    pub fn hide(app: &AppHandle) {
+        if let Some(w) = app.get_webview_window("popout")
+            && w.is_visible().unwrap_or(false)
+        {
+            *HIDDEN.lock().unwrap() = Some(Instant::now());
+            let _ = w.hide();
+        }
+    }
+
+    /// Where it goes on a screen: centred on the icon, and inside `area` (x, y, width, height).
+    pub fn place(icon: Option<(f64, f64)>, area: (f64, f64, f64, f64), size: (f64, f64), gap: f64) -> (f64, f64) {
+        let (x, y, w, h) = area;
+        let (right, bottom) = (x + w - size.0 - gap, y + h - size.1 - gap);
+        let Some((ix, iy)) = icon else { return (right, bottom) };
+        let left = (ix - size.0 / 2.0).min(right).max(x + gap);
+        (left, if iy < y + h / 2.0 { y + gap } else { bottom })
+    }
+
+    pub fn open(app: &AppHandle) -> tauri::Result<()> {
+        let w = window(app)?;
+        let icon = ICON.lock().unwrap().map(|r| {
+            let (p, s) = (r.position.to_physical::<f64>(1.0), r.size.to_physical::<f64>(1.0));
+            (p.x + s.width / 2.0, p.y + s.height / 2.0)
+        });
+        let on = icon.and_then(|(x, y)| app.monitor_from_point(x, y).ok().flatten());
+        if let Some(m) = on.or(app.primary_monitor()?) {
+            let (a, k) = (m.work_area(), m.scale_factor());
+            let area = (a.position.x as f64, a.position.y as f64, a.size.width as f64, a.size.height as f64);
+            let (x, y) = place(icon, area, (SIZE.0 * k, SIZE.1 * k), GAP * k);
+            w.set_position(PhysicalPosition::new(x.round() as i32, y.round() as i32))?;
+            // Again after the move, because the screen may have another scale.
+            w.set_size(LogicalSize::new(SIZE.0, SIZE.1))?;
+        }
+        w.show()?;
+        w.set_focus()
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::place;
+
+        #[test]
+        fn stays_on_the_screen_beside_the_icon() {
+            let (size, screen) = ((360.0, 324.0), (0.0, 0.0, 3440.0, 1392.0));
+            assert_eq!(place(Some((3000.0, 1416.0)), screen, size, 12.0), (2820.0, 1056.0));
+            assert_eq!(place(Some((3430.0, 1416.0)), screen, size, 12.0), (3068.0, 1056.0));
+            // No icon seen yet, a taskbar at the top, and a screen to the left of the main one.
+            assert_eq!(place(None, screen, size, 12.0), (3068.0, 1056.0));
+            assert_eq!(place(Some((1000.0, 10.0)), (0.0, 48.0, 1920.0, 1032.0), size, 12.0), (820.0, 60.0));
+            assert_eq!(place(Some((-1910.0, 1070.0)), (-1920.0, 0.0, 1920.0, 1032.0), size, 12.0), (-1908.0, 696.0));
+        }
+    }
+}
+
+/// Opens or closes the popout. Async for the same reason as `mini`.
+#[tauri::command]
+pub async fn popout(app: AppHandle, on: bool) -> Result<(), String> {
+    if on {
+        return popout::open(&app).map_err(|e| e.to_string());
+    }
+    popout::hide(&app);
+    Ok(())
+}
+
 pub fn window_event(w: &Window, e: &WindowEvent) {
+    if w.label() == "popout" {
+        match e {
+            WindowEvent::Focused(false) => popout::hide(w.app_handle()),
+            WindowEvent::CloseRequested { api, .. } => {
+                api.prevent_close();
+                popout::hide(w.app_handle());
+            }
+            _ => {}
+        }
+        return;
+    }
     // Closing the mini player brings the big window back, rather than leaving nothing on screen.
     if matches!(e, WindowEvent::CloseRequested { .. }) && w.label() == "mini" {
         show(w.app_handle());
@@ -83,12 +232,13 @@ pub fn window_event(w: &Window, e: &WindowEvent) {
     }
 }
 
-/// Swaps between the main window and the mini player. Async, because making a window from a
+/// Swaps between the main window and the small ones. Async, because making a window from a
 /// command that holds up the main thread hangs on Windows.
 #[tauri::command]
 pub async fn mini(app: AppHandle, on: bool) -> Result<(), String> {
     if !on {
         show(&app);
+        popout::hide(&app);
         if let Some(w) = app.get_webview_window("mini") {
             let _ = w.close();
         }
