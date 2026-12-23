@@ -145,6 +145,11 @@ export function nudge(by: 1 | -1) {
     if (o.volume) transport("change_volume", { output_id: o.output_id, how: o.volume.type === "incremental" ? "relative" : "relative_step", value: by });
 }
 
+/** Whether it was called off by hand, and not by playing something else. */
+let called = false;
+export const stopJob = () => ((called = true), ask("stop_job"));
+/** The most Roon is given in one go, as it takes everything one at a time. */
+export const MOST = 500;
 const DONE: Record<Act, string> = { now: "", next: "Playing next", queue: "Added to end of queue", shuffle: "", radio: "Radio started" };
 export async function play(refs: Ref[], act: Act = "now", quiet = false): Promise<boolean> {
   const z = state.zone;
@@ -153,8 +158,10 @@ export async function play(refs: Ref[], act: Act = "now", quiet = false): Promis
   if (act !== "next" && act !== "queue") begin(z);
   // If the copies can't be read, the one that was asked for still plays.
   const all = await spread(refs, act).catch(() => refs);
-  const r = await ask<{ missed?: number; stopped?: boolean }>("play", { refs: all, act, zone: z.zone_id });
+  called = false;
+  const r = await ask<{ missed?: number; stopped?: boolean; played?: number }>("play", { refs: all, act, zone: z.zone_id });
   if (!r) set({ starting: null });
+  if (r?.stopped && called && r.played) say(`Stopped. ${r.played} of ${Math.min(MOST, all.length)} were added`);
   if (!r || r.stopped) return false;
   const was = setting<Recent>("recent", {}), now = remember(was, refs);
   if (now !== was) save("recent", now);

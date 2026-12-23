@@ -114,6 +114,21 @@ async fn library_and_playing() {
     // Time passes quickly there, so the first songs may be over already.
     assert_eq!(got, want[want.len() - got.len()..]);
 
+    // Several to play next keep their order, more of them wait their turn, and names are looked up.
+    let known = json!({ "h": "named", "path": [{ "t": order[0]["t"], "s": order[0]["s"] }] });
+    let gone = json!({ "h": "named", "path": [{ "t": "No Such Song", "s": "Nobody" }] });
+    hub.call("transport", json!({ "method": "control", "body": { "zone_or_output_id": "z2", "control": "pause" } })).await.unwrap();
+    let some = [&refs[3..6], &[gone]].concat();
+    let next = json!({ "zone": "z2", "act": "next", "refs": some });
+    let last = json!({ "zone": "z2", "act": "queue", "refs": [refs[1], known] });
+    let (a, b) = tokio::join!(hub.call("play", next), hub.call("play", last));
+    assert_eq!((a.unwrap(), b.unwrap()), (json!({ "played": 3, "missed": 1 }), json!({ "played": 2, "missed": 0 })));
+    let ends = |v: &Value| v["items"].as_array().is_some_and(|l| l.last().is_some_and(|i| i["two_line"]["line1"] == order[0]["t"]) && l.len() > 5);
+    let q = until(&mut rx, "third queue", |n, v| n == "queue" && v["zone"] == "z2" && ends(v)).await;
+    let got: Vec<&Value> = q["items"].as_array().unwrap().iter().map(|i| &i["two_line"]["line1"]).collect();
+    assert_eq!(got[1..4], want[3..6]);
+    assert_eq!(got[got.len() - 2], want[1]);
+
     // Search, and playing an album from it (Roon nests those one deeper).
     let s = hub.call("search", json!({ "q": items[0]["t"] })).await.unwrap();
     let g = s["groups"].as_array().unwrap().iter().find(|g| g["title"] == "Albums").unwrap();

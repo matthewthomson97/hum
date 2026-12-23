@@ -1049,3 +1049,27 @@ progress::-webkit-progress-value { background: var(--accent); border-radius: 3px
 .looks button { display: grid; place-items: center; height: 50px; border-radius: 7px; }
 .looks button:hover { background: rgba(255, 255, 255, 0.12); }
 .looks .on { background: var(--chosen); }
+
+/* ---- Selecting several ---- */
+/* The wrapper takes no part in the layout. What's selected has a tick in white on its cover or number
+   and a white edge, which show on any colour and which neither the mouse nor the playing song has. */
+.sel { display: contents; }
+.sel.on > .row { background: rgba(255, 255, 255, 0.16); box-shadow: inset 3px 0 var(--accent); border-radius: 0; }
+.sel.on > .row:hover { background: rgba(255, 255, 255, 0.24); }
+.sel.on > .row .lead::after, .sel.on > .tile::after { content: ""; position: absolute; width: 20px; height: 20px; border-radius: 50%; pointer-events: none; box-shadow: 0 0 0 1.5px var(--ink), 0 1px 6px rgba(0, 0, 0, 0.5); background: var(--accent) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='%2315171c' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5.500 10.500l3 3 6-7'/%3E%3C/svg%3E"); animation: pop 0.2s var(--ease); }
+.sel.on > .row .lead::after { right: -5px; bottom: -5px; }
+/* In place of a number, and out of the way of the play button. */
+.sel.on > .row .lead > i { opacity: 0; }
+.sel.on > .row .lead:has(> i)::after { right: 10px; bottom: 10px; }
+.sel.on > .row:hover .lead:has(> i)::after { right: 0; bottom: 0; }
+.sel.on > .tile { background: rgba(255, 255, 255, 0.16); box-shadow: inset 0 0 0 2px var(--accent); }
+.sel.on > .tile::after { left: 18px; top: 18px; width: 26px; height: 26px; }
+.selbar { flex: none; }
+.selbar p { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 14px 12px 20px; border-top: 1px solid var(--edge); }
+.selbar > div { container-type: inline-size; }
+.selbar span { flex: 0 1 auto; min-width: 0; margin-right: 12px; display: flex; flex-direction: column; }
+/* With the queue open in a small window: what it says on one line, the buttons on the next. */
+@container (max-width: 520px) { .selbar span { flex: 1 1 calc(100% - 60px); margin: 0; } .selbar .btn { order: 1; padding-inline: 11px; } }
+.selbar b { font-variant-numeric: tabular-nums; }
+/* Messages stay clear of it. */
+#root:has(.selbar.open) .notices { bottom: calc(var(--foot) + 76px); }

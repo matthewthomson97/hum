@@ -7,6 +7,7 @@ import { settle, still } from "./motion";
 import { ago, filter, heard, heardKey, plain, sort, song, SORTS, type Sort } from "./logic";
 import { cached, go, loadList, open, play, refresh, save, say, use, useSetting, useTiles } from "./store";
 import { isOn, itemMenu, openItem, playable, Row, step, Tile } from "./things";
+import { usePicks } from "./select";
 import type { Item, Kind, Page, Ref } from "./types";
 
 export const TITLES: Record<Kind, string> = { albums: "Albums", artists: "Artists", playlists: "Playlists", tracks: "Tracks", genres: "Genres", composers: "Composers", radio: "Live radio" };
@@ -53,6 +54,9 @@ export function Library({ kind }: { kind: Kind }) {
 
   const songs = usePlaylistSongs(kind === "playlists" && inside, q);
   const found = songs && q.trim() ? songs.hits : [];
+  const can = kind === "tracks" || kind === "albums" || kind === "playlists";
+  const pick = usePicks(kind, useMemo(() => (can && look !== "shelf" ? shown.map((i) => ({ k: i.i, at: at(kind, i) })) : []), [shown, kind, can, look]), { one: ({ tracks: "song", albums: "album", playlists: "playlist" } as Record<string, string>)[kind] });
+  const pickFound = usePicks("found", useMemo(() => found.slice(0, 200).map((h, n) => ({ k: n, at: { ...h.ref, path: [...h.ref.path, step(h.item)] } })), [songs, q]));
   const id = `${kind}|${look}|${by}|${back}|${q}|${genre?.name}|${round}`;
   const total = list?.items.length ?? 0;
 
@@ -95,18 +99,18 @@ export function Library({ kind }: { kind: Kind }) {
       {found.length > 0 && (
         <div className="found">
           <h3>{found.length > 200 ? "More than 200 songs" : `${found.length} song${found.length === 1 ? "" : "s"}`} in your playlists</h3>
-          {found.slice(0, 200).map((h, n) => (
+          {found.slice(0, 200).map((h, n) => pickFound(n, (
             <Row key={n} item={h.item} at={{ ...h.ref, path: [...h.ref.path, step(h.item)] }} cover meta={h.list} extra={[{ label: `Open ${h.list}`, run: () => go({ at: "page", ref: h.ref, title: h.list }) }]} />
-          ))}
+          )))}
         </div>
       )}
       {look === "list" ? (
         <Rows key={id} id={id} n={shown.length} height={() => 56} empty={empty}>
-          {(n) => <Row item={shown[n]} at={at(kind, shown[n])} cover={kind !== "genres"} meta={meta(shown[n], kind, by, when, plays)} best={list?.best?.[shown[n].i]} />}
+          {(n) => pick(shown[n].i, <Row item={shown[n]} at={at(kind, shown[n])} cover={kind !== "genres"} meta={meta(shown[n], kind, by, when, plays)} best={list?.best?.[shown[n].i]} />)}
         </Rows>
       ) : (
         <Rows key={id} id={id} n={shown.length} min={tiles} gap={8} height={(w) => w + 46} empty={empty}>
-          {(n, w) => <Tile item={shown[n]} at={at(kind, shown[n])} w={w} round={kind === "artists" || kind === "composers"} />}
+          {(n, w) => pick(shown[n].i, <Tile item={shown[n]} at={at(kind, shown[n])} w={w} round={kind === "artists" || kind === "composers"} />)}
         </Rows>
       )}
     </>
