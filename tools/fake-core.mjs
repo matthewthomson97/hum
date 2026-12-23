@@ -9,6 +9,7 @@ import { WebSocketServer } from "ws";
 const PORT = Number(process.env.FAKE_PORT ?? 9330);
 const ALBUMS = Number(process.env.FAKE_ALBUMS ?? 640);
 const SPEED = Number(process.env.FAKE_SPEED ?? 1);
+const STUBBORN = !!process.env.FAKE_STUBBORN; // a paused room ignores seek and previous
 const APPROVE = Number(process.env.FAKE_APPROVE ?? 0); // ms before the extension is "enabled"
 const CORE_ID = "3f2a1b4c-5d6e-4f70-8a9b-0c1d2e3f4a5b";
 
@@ -215,13 +216,13 @@ const transport = {
     const z = findZone(zone_or_output_id);
     if (!z) return "ZoneNotFound";
     if (control === "next") { z.queue.shift(); z.pos = 0; if (!z.queue.length) z.state = "stopped"; }
-    else if (control === "previous") z.pos = 0;
+    else if (control === "previous") { if (!STUBBORN || z.state === "playing") z.pos = 0; }
     else if (control === "stop") z.state = "stopped";
     else if (control === "pause" || (control === "playpause" && z.state === "playing")) z.state = "paused";
     else if (z.queue.length) begin(z);
     changed(z, control === "next");
   },
-  seek({ zone_or_output_id, how, seconds }) { const z = findZone(zone_or_output_id); z.pos = Math.max(0, how === "relative" ? z.pos + seconds : seconds); changed(z); },
+  seek({ zone_or_output_id, how, seconds }) { const z = findZone(zone_or_output_id); if (STUBBORN && z.state !== "playing") return changed(z); z.pos = Math.max(0, how === "relative" ? z.pos + seconds : seconds); changed(z); },
   change_volume({ output_id, how, value }) {
     const [z, o] = outOf(output_id);
     if (!o) return "OutputNotFound";
