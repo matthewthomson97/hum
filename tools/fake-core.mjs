@@ -24,20 +24,29 @@ const W1 = "Long,Red,Quiet,Wet,Paper,Second,Northern,Hollow,Golden,Slow,Electric
 const W2 = "Rooms,Neon,Mile,Letters,Harbour,Sundays,Machines,Weather,Gardens,Signals,Hours,Rivers,Windows,Maps,Engines,Lanterns,Tides,Postcards,Orchards,Highways".split(",");
 const W3 = "Door Two,Hold the Line Open,Fuse,Kitchen Early,Stairwell,The Long Window,Understory,Snow Line,Mast Year,Last Tram,Umbrella Weather,Arcade Closing,Gas Food Nothing,Cavity,Pollen Count,Sweet Tooth,Dear Rosalind,Flatwound,Postmark,Eighth and Rain,Off Duty,Medallion,Washboard,No Shoulder,Undertow,Half a Moon,Carousel,Blue Wire,Ferry Song,Little Engine".split(",");
 const GENRES = ["Jazz", "Electronic", "Pop/Rock", "Classical", "Folk", "R&B", "Ambient", "International"];
+// Smaller genres inside the larger ones, as Roon has them.
+const INSIDE = { Jazz: ["Hard Bop", "Fusion", "Vocal Jazz", "Free Jazz"], Electronic: ["House", "Techno", "Downtempo", "IDM"], "Pop/Rock": ["Alternative/Indie Rock", "Art Rock", "Singer/Songwriter", "Punk", "Dream Pop"], Classical: ["Chamber Music", "Piano", "Orchestral"], Folk: ["Traditional Folk", "Contemporary Folk"], "R&B": ["Soul", "Funk"], International: ["Afrobeat", "Brazilian"] };
+// Bigger libraries have more of them: FAKE_GENRES=40.
+for (let i = 0; GENRES.length < Number(process.env.FAKE_GENRES ?? 8); i++) GENRES.push(["Blues", "Country", "Reggae", "Rap", "Stage & Screen", "New Age", "Religious", "Latin", "Easy Listening", "Avant-Garde", "Children's", "Comedy/Spoken", "Holiday"][i] ?? `Genre ${i}`);
 const artists = [...BAND, ...FIRST.flatMap((f, i) => [0, 7].map((k) => `${f} ${LAST[(i + k) % LAST.length]}`))];
 const FORMATS = [["FLAC", 44100, 16], ["FLAC", 96000, 24], ["FLAC", 192000, 24], ["FLAC", 48000, 24], ["ALAC", 44100, 16], ["MP3 320kbps", 44100, 16]];
 const seen = new Set();
 const albums = [];
 while (albums.length < ALBUMS) {
   let t = `${pick(W1)} ${pick(W2)}`;
-  const a = pick(artists);
+  // Every fortieth is by two artists.
+  const a = pick(artists) + (albums.length % 40 === 7 ? `, ${artists[((albums.length / 8) | 0) % artists.length]}` : "");
   if (seen.has(t + a)) t += ` (${["Deluxe", "Live", "Remastered", "Volume Two"][albums.length % 4]})`;
   if (seen.has(t + a)) continue;
   seen.add(t + a);
   const key = `c${String(albums.length).padStart(5, "0")}`;
   const n = 4 + Math.floor(rnd() * 10);
-  const album = { title: t, artist: a, key, genre: pick(GENRES), format: pick(FORMATS), tracks: [] };
+  const album = { title: t, artist: a, key, genre: GENRES[Math.floor(rnd() ** 1.9 * GENRES.length)], format: pick(FORMATS), tracks: [] };
   for (let i = 0; i < n; i++) album.tracks.push({ title: `${pick(W3)}${i > 7 ? ` ${i}` : ""}`, artist: a, album: t, key, len: 120 + Math.floor(rnd() * 260), format: album.format });
+  // Some are in two genres, and most are in a smaller one too.
+  const n1 = albums.length, second = n1 % 3 ? [] : [GENRES[(GENRES.indexOf(album.genre) + 1 + (n1 % 4)) % GENRES.length]];
+  album.genres = [album.genre, ...second];
+  for (const g of [...album.genres]) if (INSIDE[g] && n1 % 5) album.genres.push(INSIDE[g][Math.floor((n1 % INSIDE[g].length) * ((n1 % 7) / 6))]);
   albums.push(album);
 }
 // What TIDAL would have and the library doesn't: only search finds these.
@@ -69,8 +78,9 @@ const artistItem = (name) => {
 const playlistItem = (p) => ({ title: p.title, subtitle: `${p.tracks.length} Tracks`, image_key: p.tracks[0].key, hint: "list", open: () => ({ title: p.title, subtitle: `${p.tracks.length} Tracks`, items: () => [{ title: "Play Playlist", hint: "action_list", open: () => actions(p.tracks, ["Shuffle"]) }, ...p.tracks.map((t) => trackItem(t))] }) });
 const list = (title, items) => ({ title, items });
 const listItem = (title, items, subtitle) => ({ title, subtitle, hint: "list", open: () => list(title, items) });
-const allArtists = () => [...new Set(albums.map((a) => a.artist))].sort().map(artistItem);
-const genreItem = (g) => ({ title: g, subtitle: `${albums.filter((a) => a.genre === g).length} Albums`, hint: "list", open: () => list(g, () => [{ title: "Play Genre", hint: "action_list", open: () => actions(albums.find((a) => a.genre === g).tracks) }, listItem("Artists", () => allArtists().slice(0, 9)), listItem("Albums", () => albums.filter((a) => a.genre === g).map((a) => albumItem(a)))]) });
+const allArtists = () => [...new Set(albums.flatMap((a) => a.artist.split(", ")))].sort().map(artistItem);
+const inGenre = (g) => albums.filter((a) => a.genres.includes(g));
+const genreItem = (g) => ({ title: g, subtitle: `${new Set(inGenre(g).map((a) => a.artist)).size} Artists, ${inGenre(g).length} Albums`, hint: "list", open: () => list(g, () => [{ title: "Play Genre", hint: "action_list", open: () => actions(inGenre(g)[0].tracks) }, listItem("Artists", () => allArtists().slice(0, 9)), listItem("Albums", () => inGenre(g).map((a) => albumItem(a))), ...(INSIDE[g] ?? []).map(genreItem)]) });
 const stationItem = (s) => ({ title: s, subtitle: "Live radio", hint: "action", run: (zone) => { zone.queue = [{ title: s, artist: "Live radio", album: "", key: null, len: 0, format: ["AAC 320kbps", 44100, 16], id: qid++ }]; zone.pos = 0; zone.state = "playing"; changed(zone, true); } });
 const roots = {
   albums: () => list("Albums", () => albums.map((a) => albumItem(a))),
@@ -254,7 +264,7 @@ const transport = {
 /** Stands in for MusicBrainz and ListenBrainz (point HUM_MUSICBRAINZ, HUM_LABS and HUM_LISTENBRAINZ here). */
 function databases(u) {
   const name = /artist:"(.*)"/.exec(u.searchParams.get("query") ?? "")?.[1];
-  if (u.pathname === "/ws/2/artist") return { artists: artists.flatMap((a, i) => (a === name ? [{ id: `mb-${i}`, name: a, score: 100 }] : [])) };
+  if (u.pathname === "/ws/2/artist") return { artists: [...artists, ...OUTSIDE].flatMap((a, i) => (a === name ? [{ id: `mb-${i}`, name: a, score: 100 }] : [])) };
   if (u.pathname === "/similar-artists/json") {
     const n = Number(/\d+/.exec(u.searchParams.get("artist_mbids"))[0]);
     return [artists[(n + 1) % artists.length], ...[0, 1, 2, 3, 4].map((k) => OUTSIDE[(n + k * 3) % OUTSIDE.length])].map((a, k) => ({ artist_mbid: `x${k}`, name: a, score: 900 - k * 120 }));

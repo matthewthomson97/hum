@@ -3,7 +3,9 @@ import { invoke } from "@tauri-apps/api/core";
 import { inApp } from "./api";
 import { Cover, Dot, Field, Leaving, Menu, useGlide } from "./bits";
 import { closeDrift, Drift, openDrift } from "./Drift";
-import { Dig, Discover, NewToYou, PlaylistPicker } from "./Discover";
+import { Dig, Discover } from "./Discover";
+import { Mixer } from "./Genres";
+import { NewToYou, PlaylistPicker } from "./Outside";
 import { Icon, type IconName } from "./Icon";
 import { Library, TITLES } from "./Library";
 import { backdrop, PLAIN, type Backdrop } from "./logic";
@@ -45,7 +47,7 @@ export function App() {
         {!now && <Side />}
         {waiting && !(route.at === "settings") ? <Welcome /> : now ? <Now /> : (
           <main className="panel lib">
-            {route.at === "list" ? <Library key={route.kind} kind={route.kind} /> : route.at === "page" ? <Page key={JSON.stringify(route.ref)} route={route} /> : route.at === "search" ? <Search q={route.q} /> : route.at === "discover" ? <Discover /> : route.at === "dig" ? <Dig /> : route.at === "new" ? <NewToYou /> : route.at === "stats" ? <Stats /> : route.at === "history" ? <History /> : <Settings />}
+            {route.at === "list" ? <Library key={route.kind} kind={route.kind} /> : route.at === "page" ? <Page key={JSON.stringify(route.ref)} route={route} /> : route.at === "search" ? <Search q={route.q} /> : route.at === "discover" ? <Discover /> : route.at === "dig" ? <Dig /> : route.at === "mix" ? <Mixer /> : route.at === "new" ? <NewToYou /> : route.at === "stats" ? <Stats /> : route.at === "history" ? <History /> : <Settings />}
           </main>
         )}
         <Leaving>{queueOpen && <Queue />}</Leaving>
@@ -127,7 +129,7 @@ function Side() {
       <Field value={route.at === "search" ? "" : q} onChange={setQ} label="Search Roon" onEnter={() => q.trim() && (go({ at: "search", q: q.trim() }), setQ(""))} id="find" />
       <nav aria-label="Library" ref={nav}>
         <i className="glide" />
-        <Nav icon="compass" on={["discover", "dig", "new"].includes(route.at)} to={() => go({ at: "discover" })}>Discover</Nav>
+        <Nav icon="compass" on={["discover", "dig", "mix", "new"].includes(route.at)} to={() => go({ at: "discover" })}>Discover</Nav>
         {NAV.map(([k, icon]) => <Nav key={k} icon={icon} on={(route.at === "list" && route.kind === k) || inPage === (k === "radio" ? "internet_radio" : k)} to={() => go({ at: "list", kind: k })}>{TITLES[k]}</Nav>)}
         <Nav icon="folder" on={inPage === "browse"} to={() => go({ at: "page", ref: { h: "browse", path: [] }, title: "Everything in Roon" })}>Browse</Nav>
         <Nav icon="clock" on={route.at === "history"} to={() => go({ at: "history" })}>History</Nav>
