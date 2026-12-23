@@ -45,7 +45,7 @@ await check("covers", `[...document.querySelectorAll(".tile img")].some((i) => i
 await check("Kal's typeface", `document.fonts.check("700 20px 'DM Sans'")`);
 await js(`document.querySelector(".tile .go").click()`);
 await check("playing", `!!document.querySelector(".tile.playing") && !!document.querySelector('.player [aria-label="Pause"]')`);
-await check("glass behind it", `[...document.querySelectorAll(".glass i")].some((i) => /url\\(/.test(i.style.backgroundImage))`);
+await check("glass behind it", `[...document.querySelectorAll(".glass canvas")].some((c) => { const x = new OffscreenCanvas(8, 8).getContext("2d"); return c.width > 300 && (x.drawImage(c, 0, 0, 8, 8), x.getImageData(4, 4, 1, 1).data[3] === 255); })`);
 await check("stream quality", `/kHz/.test(document.querySelector(".player .badge").textContent)`);
 await shot("library");
 // In a low window the cover is in the bar, and opens the full view from there.
