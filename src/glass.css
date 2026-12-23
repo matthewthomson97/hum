@@ -600,9 +600,14 @@ button.dup:hover { background: rgba(255, 255, 255, 0.3); }
   pointer-events: none;
 }
 .band { cursor: pointer; pointer-events: stroke; stroke: transparent; transition: stroke 0.18s ease-out; }
+/* Not in the library: a little duller, as if hardly played. */
+.band.away { stroke: rgba(0, 0, 0, 0.34); }
+.vinyl.light .band.away { stroke: rgba(0, 0, 0, 0.1); }
+.songs .away span:not(.best) { opacity: 0.62; }
+.vinyl > .label, .vinyl > .paper { transition: inset 0.6s cubic-bezier(0.3, 0, 0.2, 1); }
 .band.on { stroke: color-mix(in srgb, var(--mark) 20%, transparent); }
-.band:hover { stroke: var(--hover); }
-.band.on:hover { stroke: color-mix(in srgb, var(--mark) 38%, transparent); }
+.vinyl .band:hover { stroke: var(--hover); }
+.vinyl .band.on:hover { stroke: color-mix(in srgb, var(--mark) 38%, transparent); }
 .edges { fill: none; pointer-events: none; animation: arrive 0.14s ease-out; }
 .edges circle { stroke: rgba(0, 0, 0, 0.6); stroke-width: 2.8; }
 .edges circle:nth-child(even) { stroke: rgba(255, 255, 255, 0.92); stroke-width: 1.1; }
