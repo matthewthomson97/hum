@@ -45,10 +45,11 @@ await check("covers", `[...document.querySelectorAll(".tile img")].some((i) => i
 await check("Kal's typeface", `document.fonts.check("700 20px 'DM Sans'")`);
 await js(`document.querySelector(".tile .go").click()`);
 await check("playing", `!!document.querySelector(".tile.playing") && !!document.querySelector('.player [aria-label="Pause"]')`);
-await check("glass behind it", `!!document.querySelector(".glass i[style*=blur]")`);
+await check("glass behind it", `[...document.querySelectorAll(".glass i")].some((i) => /url\\(/.test(i.style.backgroundImage))`);
 await check("stream quality", `/kHz/.test(document.querySelector(".player .badge").textContent)`);
 await shot("library");
-await js(`document.querySelector(".playingnow .big").click()`);
+// In a low window the cover is in the bar, and opens the full view from there.
+await js(`(document.querySelector(".playingnow .big") ?? document.querySelector(".player .playingnow")).click()`);
 await check("now playing", `!!document.querySelector(".recordbox .disc.out")`);
 await wait(1500);
 await shot("record");
@@ -74,6 +75,13 @@ for (const [name, there] of [["Discover", `document.querySelector("main h1")?.te
   await shot(name.toLowerCase());
 }
 await check("TIDAL and mood playlists answer", `Promise.all(["tidal", "mood_state"].map((cmd) => window.__TAURI_INTERNALS__.invoke("call", { cmd, args: {} }))).then(([t, m]) => !!t && m.stage === "missing", () => false)`);
+// What only Windows can say: the monitors, and what hum takes from the PC.
+const invoke = (what) => js(`window.__TAURI_INTERNALS__.invoke(${what}).then((v) => JSON.stringify(v), String)`);
+console.log("      the monitors:", await invoke(`"screens"`));
+await invoke(`"call", { cmd: "usage", args: {} }`);
+await wait(1500);
+console.log("      what it uses:", await invoke(`"call", { cmd: "usage", args: { disk: true } }`));
+await check("Usage has numbers", `window.__TAURI_INTERNALS__.invoke("call", { cmd: "usage", args: {} }).then((u) => u.app.memory > 1e7, () => false)`);
 await nav("Settings");
 await check("settings, with updates", `!!document.querySelector(".settabs") && /Check for updates/.test(document.querySelector(".setfoot").textContent) && /hum \\d/.test(document.querySelector(".setfoot").textContent)`);
 await wait(600);
