@@ -66,7 +66,7 @@ export const RELEASES: Release[] = [
           "Burn-in protection can be turned on or off for each monitor, in Settings or with the small screen at the top of now playing",
           "The Mood page shows how far its download is",
           "The cover no longer blinks the first time you open the full view",
-          "Buttons, sliders and whatever is chosen are white instead of beige, so the colour comes from your covers. In Settings, Look, they can be the opposite of the cover's colour instead, such as yellow on a blue one",
+          "Buttons, sliders and whatever is chosen are white instead of beige, so the colour comes from your covers. In Settings, Look, they can turn golden yellow on blue, green and purple covers",
           "Sentences just say hum",
         ],
       },

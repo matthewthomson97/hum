@@ -331,8 +331,9 @@ export function colours(px: ArrayLike<number>): number[][] {
   const spare = [[176, 156, 136], [128, 120, 114], [156, 134, 122]];
   return [0, 1, 2].map((i) => found[i] ?? (found.length ? found[i % found.length] : spare[i]));
 }
-/** The colour that stands out most from a cover: from across the colour circle, yellow on blue and
- *  pink on green, always light enough for dark icons on it. None for a cover without much colour. */
+/** A colour that stands out from a cover: the one across the colour circle, kept between gold and
+ *  yellow, for covers that are blue, green or purple. Against warm covers that would be a cold pastel,
+ *  which looks out of place, so they get none, and neither do covers without much colour. */
 export function opposite(px: ArrayLike<number>): string | null {
   if (!colourful(px)) return null;
   let a = 0, b = 0, strong = 0;
@@ -345,9 +346,9 @@ export function opposite(px: ArrayLike<number>): string | null {
     const [r, g, bl] = colours(px)[0];
     ({ a, b } = oklab(r, g, bl));
   }
-  const hue = Math.atan2(-b, -a), cool = hue < -0.5 || hue > 2.9;
-  // Blues and violets are only strong when they're a little darker.
-  const L = cool ? 0.78 : 0.86;
+  const across = (Math.atan2(-b, -a) * 180) / Math.PI;
+  if (across > 160 || across < -65) return null;
+  const hue = (Math.max(74, Math.min(95, across)) * Math.PI) / 180, L = 0.86;
   for (let chroma = 0.17; ; chroma -= 0.005) {
     const rgb = fromOklab(L, chroma * Math.cos(hue), chroma * Math.sin(hue));
     if (chroma <= 0.02 || rgb.every((v) => v >= 0 && v <= 255)) return `#${rgb.map((v) => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, "0")).join("")}`;
