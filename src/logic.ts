@@ -26,6 +26,28 @@ export function ago(at: number, now = Date.now() / 1000) {
 /** Without accents or capitals, so "bjork" finds "Björk". */
 export const plain = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
 
+/** Who a song is by, out of all the people Roon names on it, writers and producers included: the
+ *  album's own artists first, then guests in the title and people `known` from the library. */
+export function performers(line: string, title: string, lead: string | undefined, known: Set<string>): string {
+  const owned = plain(lead ?? ""), parts = (s: string) => {
+    const l = s.split(/, | \/ /).map((x) => x.trim()).filter(Boolean), out: string[] = [];
+    // "Tyler, The Creator" is one name.
+    for (let i = 0; i < l.length; ) {
+      let n = Math.min(4, l.length - i);
+      while (n > 1 && !(known.has(plain(l.slice(i, i + n).join(", "))) || owned === plain(l.slice(i, i + n).join(", ")))) n--;
+      out.push(l.slice(i, (i += n)).join(", "));
+    }
+    return out;
+  };
+  const all = parts(line);
+  if (all.length < 2) return line;
+  const own = parts(lead ?? "").map(plain), rest = plain(title), guests = /[([ ](?:feat|ft|featuring|with)\b(.*)/.exec(rest)?.[1] ?? "";
+  const first = all.filter((x) => own.includes(plain(x)) || owned === plain(x)), others = all.filter((x) => !first.includes(x));
+  const some = [...first, ...others.filter((x) => guests.includes(plain(x))), ...others.filter((x) => !guests.includes(plain(x)) && known.has(plain(x)))];
+  // Without a clue it's as Roon has it.
+  return (some.length ? some : all).slice(0, 3).join(", ");
+}
+
 /** Every word typed has to be somewhere in the title or the line under it. */
 export function filter<T extends { t: string; s?: string }>(items: T[], q: string): T[] {
   const words = plain(q).split(/\s+/).filter(Boolean);

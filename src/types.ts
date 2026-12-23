@@ -7,7 +7,7 @@ export type Copy = Item & { n: number; spare: boolean };
 export type Page = { ref: Ref; title: string; subtitle?: string; image?: string; total: number; items: Item[] };
 export type Act = "now" | "next" | "queue" | "shuffle" | "radio";
 export type Kind = "albums" | "artists" | "playlists" | "tracks" | "genres" | "composers" | "radio";
-export type Tidal = { on: boolean; waiting: boolean; reading: { kind: string; done: number } | null; error: string | null; albums: number; tracks: number; playlists: number; at: number; /** Whether the sign-in covers TIDAL's own mixes. */ recommends: boolean };
+export type Tidal = { on: boolean; waiting: boolean; reading: { kind: string; done: number } | null; error: string | null; /** With a date: those saved as an album, and those with a saved song. */ albums: number; saved: number; tracks: number; playlists: number; at: number; /** Whether the sign-in covers TIDAL's own mixes. */ recommends: boolean };
 export type List = { items: Item[]; seen?: number[]; /** When TIDAL says each was added, once connected to it. */ added?: number[]; /** When each playlist was last edited, also from TIDAL. */ edited?: number[]; /** What each comes in on TIDAL, such as "HIRES_LOSSLESS DOLBY_ATMOS". */ best?: (string | null)[]; at: number; total: number };
 
 export type Volume = { type: string; min?: number; max?: number; value?: number; step?: number; is_muted?: boolean; /** The comfortable limit set in Roon. */ soft_limit?: number };
@@ -61,7 +61,7 @@ export type Route =
 export type Found = { q: string; best?: Item | null; groups: { title: string; step: { i?: number; t: string; s?: string }; total: number; items: Item[] }[] };
 
 /** A song picked for a mood; `of` is its album, `e` its energy, and `new` who it's like when it's by an artist from outside the library (empty for one that's like nobody). */
-export type MoodSong = { t: string; s?: string; al: string; k?: string; of: string; e?: number; new?: string; ref: Ref };
+export type MoodSong = { t: string; s?: string; al: string; k?: string; of: string; e?: number; new?: string; /** Its artist and guests, for keeping them apart. */ who?: string[]; ref: Ref };
 export type MoodList = {
   id: string;
   q: string;

@@ -245,19 +245,25 @@ async fn dates_from_tidal() {
 
     let l = hub.call("list", json!({ "kind": "albums" })).await.unwrap();
     let (added, seen) = (l["added"].as_array().unwrap(), l["seen"].as_array().unwrap());
-    // Every third album isn't on TIDAL. Of the others, the last was added last.
-    assert_eq!((added[0].as_u64(), added[3].as_u64()), (Some(0), Some(0)));
+    // Every third album isn't saved on TIDAL. The first 30 have a saved song, two days apart, which
+    // dates those that aren't saved. Of the ones that are, the last was added last.
+    assert_eq!(added[0].as_u64().unwrap() - added[3].as_u64().unwrap(), 6 * 86400);
+    assert_eq!((added[30].as_u64(), added[33].as_u64()), (Some(0), Some(0)));
+    assert_eq!(done["albums"].as_u64().unwrap(), done["saved"].as_u64().unwrap() + 10);
     let dated: Vec<u64> = added.iter().enumerate().filter(|(n, _)| n % 3 > 0).map(|(_, d)| d.as_u64().unwrap()).collect();
     assert!(dated.iter().all(|d| *d > 0) && dated.is_sorted(), "{dated:?}");
     assert!(seen.iter().all(|s| s == 0));
 
-    // What the albums come in, and each song of one. The first isn't on TIDAL.
-    assert!(l["best"][0].is_null() && l["best"][1].as_str().unwrap().ends_with("LOSSLESS") || l["best"][1].as_str().unwrap().contains("ATMOS"));
-    let a = &l["items"][1];
-    let songs = hub.call("open", json!({ "ref": { "h": "albums", "path": [step(a)] } })).await.unwrap();
-    let items: Vec<Value> = songs["items"].as_array().unwrap()[1..].iter().map(|i| json!({ "i": i["i"], "t": i["t"].as_str().unwrap().split_once(". ").unwrap().1, "s": a["s"] })).collect();
-    let best = hub.call("tidal_best", json!({ "kind": "albums", "t": a["t"], "s": a["s"], "items": items })).await.unwrap();
-    assert!(best.as_array().unwrap().len() == items.len() && best.as_array().unwrap().iter().all(|b| b.as_str().unwrap().contains("LOSSLESS")), "{best}");
+    // What the albums come in, and each song of one, whether the album is saved or a song on it.
+    assert!(l["best"][30].is_null() && l["best"][0].is_string());
+    assert!(l["best"][1].as_str().unwrap().ends_with("LOSSLESS") || l["best"][1].as_str().unwrap().contains("ATMOS"));
+    let mut items = vec![];
+    for a in [&l["items"][0], &l["items"][1]] {
+        let songs = hub.call("open", json!({ "ref": { "h": "albums", "path": [step(a)] } })).await.unwrap();
+        items = songs["items"].as_array().unwrap()[1..].iter().map(|i| json!({ "i": i["i"], "t": i["t"].as_str().unwrap().split_once(". ").unwrap().1, "s": a["s"] })).collect::<Vec<_>>();
+        let best = hub.call("tidal_best", json!({ "kind": "albums", "t": a["t"], "s": a["s"], "items": items })).await.unwrap();
+        assert!(best.as_array().unwrap().len() == items.len() && best.as_array().unwrap().iter().all(|b| b.as_str().unwrap().contains("LOSSLESS")), "{best}");
+    }
     let none = hub.call("tidal_best", json!({ "kind": "albums", "t": "Not there", "s": "Nobody", "items": items })).await.unwrap();
     assert!(none.as_array().unwrap().iter().all(Value::is_null));
 
@@ -308,7 +314,7 @@ async fn dates_from_tidal() {
     // An app without the permission for mixes still gets the dates: the browser is sent round once more.
     let _plain = Command::new("node")
         .arg(concat!(env!("CARGO_MANIFEST_DIR"), "/../tools/fake-core.mjs"))
-        .envs([("FAKE_PORT", "19364"), ("FAKE_ALBUMS", "5"), ("FAKE_TIDAL_NO_MIXES", "1")])
+        .envs([("FAKE_PORT", "19364"), ("FAKE_ALBUMS", "5"), ("FAKE_TIDAL_NO_MIXES", "1"), ("FAKE_TIDAL_LITTLE", "1")])
         .stdout(Stdio::null())
         .spawn()
         .map(Core)
@@ -325,7 +331,8 @@ async fn dates_from_tidal() {
     assert!(page.await.unwrap().contains("TIDAL is connected"));
     assert_eq!(t.summary()["recommends"], false);
     t.sync("abc123", 1_800_000_000, |_, _| {}).await.unwrap();
-    assert!(t.summary()["albums"].as_u64().unwrap() > 0);
+    // It wouldn't say which albums the songs are on either, and the rest is still there.
+    assert!(t.summary()["albums"].as_u64().unwrap() > 0 && t.summary()["albums"] == t.summary()["saved"] && t.summary()["tracks"] == 5);
     assert!(t.mixes("abc123").await.is_err());
     let _ = std::fs::remove_dir_all(dir);
 }

@@ -17,15 +17,17 @@ export type Rec = {
   tracks: Item[];
   /** What adds the whole of it. */
   whole: Ref[];
-  /** For a single: the album its song is on as well. */
-  also?: Rec;
+  /** Which of them are in the library, if any are. */
+  have?: boolean[];
+  /** What it can be cut down to: the songs of it that were added, or the single that's playing. */
+  less?: Rec & { of: "mine" | "single" };
   /** For a single that isn't on one: other songs by the same people. */
   more?: Item[];
 };
 /** No more tracks than this and it's a single. */
 export const SINGLE = 3;
 
-const people = (s = "") => s.split(/, | \/ | & /).map((x) => plain(x.trim())).filter(Boolean);
+export const people = (s = "") => s.split(/, | \/ | & /).map((x) => plain(x.trim())).filter(Boolean);
 const by = (a: string | undefined, b: string) => people(a).some((x) => people(b).includes(x));
 export const placeOf = (tracks: Item[], t: string) => tracks.findIndex((i) => bare(i.t) === bare(t));
 
@@ -42,12 +44,14 @@ export function press(pages: Page[]): Rec {
   return { title: p.title, artist: p.subtitle ?? "", tracks: p.items, whole: used.length === 1 ? [used[0].ref] : p.items.map((i) => i.at!) };
 }
 
-async function find(n: Line): Promise<Rec | null> {
+/** The album of this name with every song Roon knows on it, whichever of them were added. */
+async function whole(n: Line): Promise<Rec | null> {
   const has = (p: Page) => placeOf(songsIn(p.items), n.t) >= 0, pages: Page[] = [];
+  let added: Page | undefined;
   const mine = finder(get().lists.albums?.items ?? [])({ ...n, z: "", at: 0 });
   if (mine && by(mine.s, n.a)) {
-    const p = await openAlbumPage(mine, true);
-    if (has(p)) pages.push(p);
+    added = await openAlbumPage(mine, true);
+    if (has(added)) pages.push(added);
   }
   // The library can hold only a few of its songs, so Roon is asked for the album as well.
   const same = group(await search(`${n.al} ${n.a}`, 12), "Albums").filter((i) => plain(i.t) === plain(n.al) && by(i.s, n.a)).slice(0, 4);
@@ -59,25 +63,56 @@ async function find(n: Line): Promise<Rec | null> {
   if (full) pages.push(full);
   if (!pages.length) return null;
   const rec = press(pages);
-  if (rec.tracks.length > SINGLE) return rec;
-  rec.also = await fuller(n);
-  if (!rec.also) {
-    const seen = new Set(rec.tracks.map((i) => bare(i.t)));
-    rec.more = group(await search(people(n.a)[0] ?? n.a, 24), "Tracks").filter((i) => playable(i) && by(i.s, n.a) && !seen.has(bare(i.t)) && seen.add(bare(i.t))).slice(0, 4);
+  if (added) {
+    const names = new Set(songsIn(added.items).map((i) => bare(i.t)));
+    rec.have = rec.tracks.map((i) => names.has(bare(i.t)));
+    if (has(added) && rec.have.includes(false)) rec.less = { ...press([added]), of: "mine" };
   }
   return rec;
+}
+
+async function find(n: Line): Promise<Rec | null> {
+  const rec = await whole(n);
+  if (!rec || rec.tracks.length > SINGLE) return rec;
+  const album = await fuller(n);
+  if (album) {
+    const { less: _, ...all } = (await whole({ ...n, al: album.title }).catch(() => null)) ?? album;
+    // With only the single added, its song is the one that's there.
+    const have = (all.have ?? (rec.have && all.tracks.map(() => false)))?.map((h, i) => h || (!!rec.have && placeOf(rec.tracks, all.tracks[i].t) >= 0));
+    return { ...all, have, less: { ...rec, of: "single" } };
+  }
+  const seen = new Set(rec.tracks.map((i) => bare(i.t)));
+  rec.more = group(await search(people(n.a)[0] ?? n.a, 24), "Tracks").filter((i) => playable(i) && by(i.s, n.a) && !seen.has(bare(i.t)) && seen.add(bare(i.t))).slice(0, 4);
+  return rec;
+}
+
+const none: Item[] = [];
+let indexed: { of: Item[]; covers: Map<string, Item>; names: Map<string, Item[]> } | undefined;
+/** The library's albums by their covers and by their names. */
+function index(of: Item[]) {
+  if (indexed?.of === of) return indexed;
+  const covers = new Map<string, Item>(), names = new Map<string, Item[]>();
+  for (const a of of) {
+    for (const k of [a.k, ...(a.v ?? []).map((x) => x.k)]) if (k && !covers.has(k)) covers.set(k, a);
+    const t = plain(a.t);
+    names.set(t, [...(names.get(t) ?? []), a]);
+  }
+  return (indexed = { of, covers, names });
 }
 
 type Where = { t: string; a: string; al?: string; k?: string };
 /** The album in the library that a song is on. Songs share its cover, which tells it apart even
  *  where only the song's own name is known. */
 export function albumOf(l: Where): Item | undefined {
-  const all = get().lists.albums?.items ?? [], named = (a: Item) => !l.al || plain(a.t) === plain(l.al);
+  const all = get().lists.albums?.items ?? none, { covers, names } = index(all);
   const same = (a: Item) => !!l.k && (a.k === l.k || !!a.v?.some((x) => x.k === l.k));
-  if (l.al) return all.find((a) => named(a) && same(a)) ?? all.find((a) => named(a) && (!l.a || by(a.s, l.a) || plain(a.s ?? "") === "various artists"));
+  if (l.al) {
+    const named = names.get(plain(l.al)) ?? [];
+    return named.find(same) ?? named.find((a) => !l.a || by(a.s, l.a) || plain(a.s ?? "") === "various artists");
+  }
   const heard = (p: { t: string; a: string }) => bare(p.t) === bare(l.t) && by(p.a, l.a);
   // Without its cover among them, it may have been played before, when Roon said what it was on.
-  return all.find(same) ?? (l.k ? undefined : get().history.filter((p) => p.al && heard(p)).slice(-1).map((p) => finder(all)(p))[0]);
+  return covers.get(l.k ?? "") ?? (l.k ? undefined : get().history.filter((p) => p.al && heard(p)).slice(-1).map((p) => finder(all)(p))[0]);
 }
 
 /** Opens the album a song is on, in the library or not. */
@@ -112,12 +147,14 @@ async function outside(l: Where): Promise<(Item & { at: Ref }) | undefined> {
   return single;
 }
 
+// Another take of the song is another song, and a collection is only the album if there's no other.
+const TAKES = /\b(live|remix(es|ed)?|karaoke|instrumentals?|acoustic|unplugged|sped up|slowed)\b/i, PICKED = /\b(best of|greatest|hits|anthology|collection|essentials?|compilation|playlist|singles)\b/i;
 /** An album by the same people with this very song on it. */
 async function fuller(n: Line): Promise<Rec | undefined> {
   const mine = (get().lists.albums?.items ?? []).filter((a) => by(a.s, n.a));
   const others = [...group(await search(`${n.t} ${n.a}`, 8), "Albums"), ...group(await search(people(n.a)[0] ?? n.a, 12), "Albums")].filter((a) => by(a.s, n.a));
-  const tried = new Set([plain(n.al)]);
-  for (const a of [...mine, ...others]) {
+  const tried = new Set([plain(n.al)]), all: Item[] = [...mine, ...others].filter((a) => !TAKES.test(a.t) || TAKES.test(n.al));
+  for (const a of [...all.filter((a) => !PICKED.test(a.t)), ...all.filter((a) => PICKED.test(a.t))]) {
     if (tried.has(plain(a.t)) || tried.size > 16) continue;
     tried.add(plain(a.t));
     const p = await (a.at ? peek(a.at) : openAlbumPage(a, true)).catch(() => undefined);
@@ -129,7 +166,11 @@ const found = new Map<string, Rec | null>(), asked = new Map<string, Promise<unk
 const keyOf = (n: Line) => `${plain(n.al)}\u0001${plain(n.a)}`;
 /** What's known already. Songs with a guest are by other people, and still on the same album. */
 function known(n: Line): Rec | null | undefined {
-  for (const r of found.values()) if (r && plain(r.title) === plain(n.al) && placeOf(r.tracks, n.t) >= 0) return r;
+  for (const r of found.values()) {
+    // Found through a single, it's that single's; from the album itself there's nothing to go back to.
+    const as = r?.less?.of === "single" ? r.less : r;
+    if (r && as && plain(as.title) === plain(n.al) && placeOf(as.tracks, n.t) >= 0) return r;
+  }
   return found.get(`${keyOf(n)}\u0001${bare(n.t)}`);
 }
 function look(n: Line): Promise<unknown> {
@@ -138,7 +179,11 @@ function look(n: Line): Promise<unknown> {
   let p = asked.get(k);
   if (!p) {
     // Whatever goes wrong, the record just stays plain, and it's tried again the next time.
-    p = find(n).then((r) => void (found.size > 200 && found.clear(), found.set(k, r)), () => {}).finally(() => asked.delete(k));
+    p = find(n).then((r) => {
+      if (found.size > 200) found.clear();
+      found.set(k, r);
+      if (r?.less?.of === "single") found.set(`${k}\u0001album`, { ...r, less: undefined });
+    }, () => {}).finally(() => asked.delete(k));
     asked.set(k, p);
   }
   return p;

@@ -276,7 +276,7 @@ function TidalDates() {
   const t = use((s) => s.tidal), saved = useSetting("tidal.id", "");
   const [id, setId] = useState(saved), [mixes, setMixes] = useState(true);
   const connect = () => call<string>("tidal_connect", { id, mixes }).then(visit, (e) => say(String(e), true));
-  const read = t && (t.reading ? `Reading ${t.reading.kind}${t.reading.done ? `, ${t.reading.done.toLocaleString()} so far` : ""}…` : `Has dates for ${t.albums.toLocaleString()} albums, ${t.tracks.toLocaleString()} songs and ${t.playlists.toLocaleString()} playlists`);
+  const read = t && (t.reading ? `Reading ${t.reading.kind}${t.reading.done ? `, ${t.reading.done.toLocaleString()} so far` : ""}…` : `Has dates for ${t.albums.toLocaleString()} albums${t.albums > t.saved ? ` (${t.saved.toLocaleString()} you saved, the rest from songs you saved)` : ""}, ${t.tracks.toLocaleString()} songs and ${t.playlists.toLocaleString()} playlists`);
   return (
     <Part title="TIDAL" note={<>Lets you sort albums, songs, playlists and what's in them by when you added them on <button className="link" onClick={() => visit("https://tidal.com")}>TIDAL</button>, and brings TIDAL's own mixes into Discover. hum can only look, not change anything, and keeps the dates on this PC until you disconnect.</>}>
       {t?.on ? (

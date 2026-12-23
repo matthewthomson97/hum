@@ -36,6 +36,9 @@ const WEEK: u64 = 7 * 24 * 60 * 60;
 /// TIDAL doesn't say how much it allows, so this is gentle, and slower when told so.
 const APART: Duration = Duration::from_millis(400);
 const SIGN_IN: Duration = Duration::from_secs(5 * 60);
+/// Goes up when what's kept of each album or song changes, so that everything is read once more.
+const FORM: u32 = 2;
+const REFUSED: &str = "TIDAL said no (400).";
 const GONE: &str = "TIDAL has signed hum out. Connect again in Settings, Library.";
 pub const OFF: &str = "hum isn't connected to TIDAL.";
 
@@ -49,6 +52,9 @@ pub struct One {
     /// What it comes in: "LOSSLESS", "HIRES_LOSSLESS", "DOLBY_ATMOS".
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     q: Vec<String>,
+    /// Of a saved song, the ids of the albums it's on.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    of: Vec<String>,
 }
 #[derive(Clone, Serialize, Deserialize, PartialEq, Debug)]
 struct Playlist {
@@ -89,18 +95,39 @@ struct Kept {
     full: u64,
     #[serde(default)]
     checked: u64,
-    /// Whether it was read since hum also keeps what things come in.
+    /// The `FORM` everything was last read in.
     #[serde(default)]
-    tagged: bool,
+    form: u32,
     #[serde(default)]
     albums: Vec<One>,
     #[serde(default)]
     tracks: Vec<One>,
+    /// The albums the saved songs are on, by id. Their own `at` is 0.
+    #[serde(default)]
+    homes: HashMap<String, One>,
     #[serde(default)]
     playlists: Vec<Playlist>,
     /// The songs of playlists that were asked about, with the `changed` they were read at.
     #[serde(default)]
     inside: HashMap<String, (String, Vec<One>)>,
+}
+
+impl Kept {
+    /// The saved albums, then those that only have saved songs, which count as added when the
+    /// newest of those songs was: Roon shows both as albums of the library.
+    fn all_albums(&self) -> Vec<One> {
+        let saved: HashSet<&str> = self.albums.iter().map(|o| o.id.as_str()).collect();
+        let mut newest: HashMap<&str, u64> = HashMap::new();
+        for o in &self.tracks {
+            for id in o.of.iter().filter(|id| !saved.contains(id.as_str())) {
+                let at = newest.entry(id).or_default();
+                *at = o.at.max(*at);
+            }
+        }
+        let mut more: Vec<One> = newest.into_iter().filter_map(|(id, at)| Some(One { at, ..self.homes.get(id)?.clone() })).collect();
+        more.sort_by(|a, b| b.at.cmp(&a.at).then_with(|| a.id.cmp(&b.id)));
+        self.albums.iter().cloned().chain(more).collect()
+    }
 }
 
 #[derive(Default)]
@@ -188,10 +215,11 @@ impl Tidal {
         }
     }
 
-    /// Albums and playlists known, and when they were last checked.
+    /// How much is known, and when it was last checked. `albums` are the ones with a date, `saved`
+    /// those of them that were saved as an album.
     pub fn summary(&self) -> Value {
         let k = self.kept.lock().unwrap();
-        json!({ "albums": k.albums.len(), "tracks": k.tracks.len(), "playlists": k.playlists.len(), "at": k.checked, "recommends": k.scope.split(' ').any(|s| s == MIXES) })
+        json!({ "albums": k.all_albums().len(), "saved": k.albums.len(), "tracks": k.tracks.len(), "playlists": k.playlists.len(), "at": k.checked, "recommends": k.scope.split(' ').any(|s| s == MIXES) })
     }
 
     // ---- Signing in ----
@@ -362,26 +390,38 @@ impl Tidal {
         }
     }
 
-    /// Newest first. Stops at the first page with nothing new in it, unless `full`. When it breaks
-    /// off halfway, what was read still counts: those are the newest ones.
-    async fn collection(&self, id: &str, kind: &str, known: Vec<One>, full: bool, step: impl Fn(usize)) -> (Vec<One>, Result<(), String>) {
+    /// Newest first, and for songs also the albums they're on. Stops at the first page with nothing
+    /// new in it, unless `full`. When it breaks off halfway, what was read still counts: those are
+    /// the newest ones.
+    async fn collection(&self, id: &str, kind: &str, known: Vec<One>, full: bool, step: impl Fn(usize)) -> (Vec<One>, HashMap<String, One>, Result<(), String>) {
         let had: HashSet<(&str, u64)> = known.iter().map(|o| (o.id.as_str(), o.at)).collect();
-        let mut new: Vec<One> = Vec::new();
-        let mut ended = true;
-        let r = self.pages(id, &format!("/userCollection{kind}/me/relationships/items"), &[("include", "items.artists"), ("sort", "-addedAt")], |p| {
-            let some = ones(p);
-            let nothing_new = !full && !some.is_empty() && some.iter().all(|o| had.contains(&(o.id.as_str(), o.at)));
-            new.extend(some);
-            step(new.len());
-            ended = !nothing_new;
-            ended
-        })
-        .await;
+        let (mut new, mut homes) = (Vec::new(), HashMap::new());
+        let (mut ended, mut r) = (true, Ok(()));
+        // TIDAL may limit how much comes along with a page. The dates matter more than the albums.
+        let wanted: &[&str] = if kind == "Tracks" { &["items.artists,items.albums.artists", "items.artists"] } else { &["items.artists"] };
+        for include in wanted {
+            r = self
+                .pages(id, &format!("/userCollection{kind}/me/relationships/items"), &[("include", include), ("sort", "-addedAt")], |p| {
+                    let some = ones(p);
+                    let nothing_new = !full && !some.is_empty() && some.iter().all(|o| had.contains(&(o.id.as_str(), o.at)));
+                    if kind == "Tracks" {
+                        homes.extend(albums_of(p));
+                    }
+                    new.extend(some);
+                    step(new.len());
+                    ended = !nothing_new;
+                    ended
+                })
+                .await;
+            if !new.is_empty() || !r.as_ref().is_err_and(|e| e == REFUSED) {
+                break;
+            }
+        }
         if !ended || r.is_err() {
-            let got: HashSet<String> = new.iter().map(|o| o.id.clone()).collect();
+            let got: HashSet<String> = new.iter().map(|o: &One| o.id.clone()).collect();
             new.extend(known.into_iter().filter(|o| !got.contains(&o.id)));
         }
-        (new, r)
+        (new, homes, r)
     }
 
     /// Brings the dates up to date. The first time takes minutes for a big library; after that only
@@ -390,22 +430,27 @@ impl Tidal {
         self.expire(now);
         let full = {
             let mut k = self.kept.lock().unwrap();
-            if !k.tagged {
+            if k.form != FORM {
                 k.inside.clear();
             }
-            !k.tagged || now > k.full + WEEK
+            k.form != FORM || now > k.full + WEEK
         };
         for (kind, name) in [("Albums", "albums"), ("Tracks", "songs")] {
             let known = {
                 let k = self.kept.lock().unwrap();
                 if kind == "Albums" { k.albums.clone() } else { k.tracks.clone() }
             };
-            let (l, r) = self.collection(id, kind, known, full, |n| step(name, n)).await;
+            let (l, homes, r) = self.collection(id, kind, known, full, |n| step(name, n)).await;
             if !self.on() {
                 return r.and(Err(OFF.into()));
             }
             let mut k = self.kept.lock().unwrap();
             *if kind == "Albums" { &mut k.albums } else { &mut k.tracks } = l;
+            if kind == "Tracks" {
+                let on: HashSet<String> = k.tracks.iter().flat_map(|o| o.of.iter().cloned()).collect();
+                k.homes.extend(homes);
+                k.homes.retain(|id, _| on.contains(id));
+            }
             k.checked = now;
             store::write(&self.file, &*k);
             drop(k);
@@ -430,7 +475,7 @@ impl Tidal {
         (k.playlists, k.checked) = (playlists, now);
         if full {
             k.full = now;
-            k.tagged = true;
+            k.form = FORM;
         }
         store::write(&self.file, &*k);
         Ok(())
@@ -497,7 +542,7 @@ impl Tidal {
     pub fn dates(&self, kind: &str, items: &[(&str, Option<&str>)]) -> Vec<Option<u64>> {
         let k = self.kept.lock().unwrap();
         match kind {
-            "albums" => dates(&k.albums, items),
+            "albums" => dates(&k.all_albums(), items),
             "tracks" => dates(&k.tracks, items),
             "playlists" => items.iter().map(|(t, s)| find(&k.playlists, t, *s).map(|p| p.at)).collect(),
             _ => vec![None; items.len()],
@@ -548,7 +593,7 @@ impl Tidal {
     }
 
     /// The best each song of an album or playlist comes in on TIDAL, in its own words, such as
-    /// "HIRES_LOSSLESS DOLBY_ATMOS". Of an album that's saved more than once, the best one counts.
+    /// "HIRES_LOSSLESS DOLBY_ATMOS". Of an album that's there more than once, the best one counts.
     pub async fn best(&self, id: &str, kind: &str, t: &str, s: Option<&str>, items: &[(&str, Option<&str>)]) -> Result<Vec<Option<String>>, String> {
         if kind == "playlists" {
             return Ok(if self.has_playlist(t, s) { best(&self.playlist(id, t, s).await?, items) } else { vec![None; items.len()] });
@@ -556,7 +601,8 @@ impl Tidal {
         let found = {
             let k = self.kept.lock().unwrap();
             let (t, by) = (base(t), names(s.unwrap_or("")));
-            let same = k.albums.iter().filter(|o| base(&o.t) == t && o.a.iter().any(|a| by.contains(&plain(a))));
+            let all = k.all_albums();
+            let same = all.iter().filter(|o| base(&o.t) == t && o.a.iter().any(|a| by.contains(&plain(a))));
             same.max_by_key(|o| o.q.iter().any(|q| q.starts_with("HI"))).map(|o| o.id.clone())
         };
         let Some(album) = found else { return Ok(vec![None; items.len()]) };
@@ -587,7 +633,29 @@ impl Tidal {
     /// The same for the lists of the library.
     pub fn best_of(&self, kind: &str, items: &[(&str, Option<&str>)]) -> Vec<Option<String>> {
         let k = self.kept.lock().unwrap();
-        best(if kind == "albums" { &k.albums } else { &k.tracks }, items)
+        if kind == "albums" { best(&k.all_albums(), items) } else { best(&k.tracks, items) }
+    }
+
+    /// The same for songs from anywhere, each with its artists and the album it's on, if known: from
+    /// whatever was read already. A song that isn't saved by itself has what its album has.
+    pub fn best_songs(&self, items: &[(&str, Option<&str>, Option<&str>)]) -> Vec<Option<String>> {
+        let (k, read) = (self.kept.lock().unwrap(), self.songs.lock().unwrap());
+        let mut out = vec![None; items.len()];
+        let mut fill = |ones: &[One], by_album: bool| {
+            let left: Vec<_> = (0..items.len()).filter(|i| out[*i].is_none() && (!by_album || items[*i].2.is_some())).collect();
+            if left.is_empty() {
+                return;
+            }
+            let ask: Vec<_> = left.iter().map(|i| (if by_album { items[*i].2.unwrap() } else { items[*i].0 }, items[*i].1)).collect();
+            for (i, q) in left.into_iter().zip(best(ones, &ask)) {
+                out[i] = q;
+            }
+        };
+        fill(&k.tracks, false);
+        fill(&k.all_albums(), true);
+        k.inside.values().for_each(|(_, l)| fill(l, false));
+        read.values().for_each(|l| fill(l, false));
+        out
     }
 }
 
@@ -658,25 +726,37 @@ fn next(page: &Value) -> Option<String> {
     u.query_pairs().find(|p| p.0 == "page[cursor]").map(|p| p.1.into_owned())
 }
 
+type About<'a> = HashMap<(&'a str, &'a str), &'a Value>;
+/// What came along with a page, by type and id.
+fn about(page: &Value) -> About<'_> {
+    page["included"].as_array().into_iter().flatten().filter_map(|x| Some(((x["type"].as_str()?, x["id"].as_str()?), x))).collect()
+}
+fn one(about: &About, x: &Value, at: u64) -> Option<One> {
+    let t = x["attributes"]["title"].as_str()?;
+    let t = match x["attributes"]["version"].as_str().filter(|v| !v.is_empty() && !plain(t).contains(&plain(v))) {
+        Some(v) => format!("{t} ({v})"),
+        None => t.to_string(),
+    };
+    let ids = |of: &str| x["relationships"][of]["data"].as_array().into_iter().flatten().filter_map(|a| a["id"].as_str()).collect::<Vec<_>>();
+    let a = ids("artists").into_iter().filter_map(|a| about.get(&("artists", a))?["attributes"]["name"].as_str().map(str::to_string)).collect();
+    let q = x["attributes"]["mediaTags"].as_array().into_iter().flatten().filter_map(|q| q.as_str().map(str::to_string)).collect();
+    Some(One { id: x["id"].as_str()?.into(), t, a, at, q, of: ids("albums").into_iter().map(str::to_string).collect() })
+}
+
 /// The albums or songs of a page, in its order, with 0 for no date. What TIDAL no longer has comes without a name, and is left out.
 fn ones(page: &Value) -> Vec<One> {
-    let about: HashMap<(&str, &str), &Value> = page["included"].as_array().into_iter().flatten().filter_map(|x| Some(((x["type"].as_str()?, x["id"].as_str()?), x))).collect();
-    let mut out = Vec::new();
-    for d in page["data"].as_array().into_iter().flatten() {
-        let (Some(kind), Some(id)) = (d["type"].as_str(), d["id"].as_str()) else { continue };
-        let at = d["meta"]["addedAt"].as_str().and_then(seconds).unwrap_or(0);
-        let Some(x) = about.get(&(kind, id)).filter(|_| kind != "videos") else { continue };
-        let Some(t) = x["attributes"]["title"].as_str() else { continue };
-        let t = match x["attributes"]["version"].as_str().filter(|v| !v.is_empty() && !plain(t).contains(&plain(v))) {
-            Some(v) => format!("{t} ({v})"),
-            None => t.to_string(),
-        };
-        let artists = x["relationships"]["artists"]["data"].as_array().into_iter().flatten();
-        let a = artists.filter_map(|a| about.get(&("artists", a["id"].as_str()?))?["attributes"]["name"].as_str().map(str::to_string)).collect();
-        let q = x["attributes"]["mediaTags"].as_array().into_iter().flatten().filter_map(|q| q.as_str().map(str::to_string)).collect();
-        out.push(One { id: id.into(), t, a, at, q });
-    }
-    out
+    let about = about(page);
+    let of = |d: &Value| {
+        let x = about.get(&(d["type"].as_str().filter(|k| *k != "videos")?, d["id"].as_str()?))?;
+        one(&about, x, d["meta"]["addedAt"].as_str().and_then(seconds).unwrap_or(0))
+    };
+    page["data"].as_array().into_iter().flatten().filter_map(of).collect()
+}
+
+/// The albums that came along with a page of songs, by id.
+fn albums_of(page: &Value) -> HashMap<String, One> {
+    let about = about(page);
+    about.iter().filter(|((kind, _), _)| *kind == "albums").filter_map(|((_, id), x)| Some((id.to_string(), one(&about, x, 0)?))).collect()
 }
 
 /// The playlists of a page: saved ones come with a date beside them, one's own with the day they were made.
@@ -854,7 +934,7 @@ mod tests {
     use super::*;
 
     fn one(t: &str, a: &str, at: u64) -> One {
-        One { id: format!("{t}{at}"), t: t.into(), a: a.split('|').map(str::to_string).collect(), at, q: vec![] }
+        One { id: format!("{t}{at}"), t: t.into(), a: a.split('|').map(str::to_string).collect(), at, q: vec![], of: vec![] }
     }
 
     #[test]
@@ -893,6 +973,34 @@ mod tests {
         assert_eq!(ask("Bridge over Troubled Water", "Simon & Garfunkel"), Some(7));
         assert_eq!(ask("Let It Be", "The Beatles"), Some(8));
         assert_eq!(ask("???", "Q"), Some(9));
+    }
+
+    #[test]
+    fn what_a_song_comes_in_by_itself_or_by_its_album() {
+        let with = |t: &str, a: &str, q: &str| One { q: vec![q.into()], ..one(t, a, 1) };
+        let t = Tidal::new(&std::env::temp_dir().join("hum-test-best-songs"));
+        {
+            let mut k = t.kept.lock().unwrap();
+            k.tracks = vec![with("Undertow", "Low Tide", "HIRES_LOSSLESS")];
+            k.albums = vec![with("Salt", "Low Tide", "LOSSLESS")];
+            k.inside.insert("x".into(), ("".into(), vec![with("Fuse", "Someone", "DOLBY_ATMOS")]));
+        }
+        let l = [("Undertow", Some("Low Tide, A Writer"), Some("Salt")), ("Carousel", Some("A Writer, Low Tide"), Some("Salt")), ("Fuse", Some("Someone"), None), ("Fuse", Some("Nobody"), Some("Salt"))];
+        assert_eq!(t.best_songs(&l), [Some("HIRES_LOSSLESS".into()), Some("LOSSLESS".into()), Some("DOLBY_ATMOS".into()), None]);
+    }
+
+    #[test]
+    fn albums_with_only_saved_songs() {
+        let song = |t: &str, at, of: &str| One { of: vec![of.into()], ..one(t, "J", at) };
+        let home = |id: &str, t: &str| (id.to_string(), One { id: id.into(), ..one(t, "J", 0) });
+        let k = Kept {
+            albums: vec![One { id: "x".into(), ..one("Saved", "J", 5) }],
+            tracks: vec![song("a", 30, "y"), song("b", 90, "x"), song("c", 70, "y"), song("d", 80, "gone")],
+            homes: HashMap::from([home("x", "Saved"), home("y", "Blue (Deluxe Edition)")]),
+            ..Kept::default()
+        };
+        // The newest song counts, but not over the day the album itself was saved.
+        assert_eq!(dates(&k.all_albums(), &[("Saved", Some("J")), ("Blue", Some("J")), ("Other", Some("J"))]), [Some(5), Some(70), None]);
     }
 
     #[test]

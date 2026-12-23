@@ -1239,6 +1239,12 @@ impl Hub {
                 at.path.push(Step { i: Some(l[i].i), t: l[i].t.clone(), s: l[i].s.clone() });
                 Ok(json!({ "item": l[i], "at": at }))
             }
+            // Only for the label on a song's row; mood playlists never see it.
+            "tidal_songs" => {
+                let l: Vec<Value> = arg(&a, "items")?;
+                let ask: Vec<_> = l.iter().map(|x| (x["t"].as_str().unwrap_or(""), x["s"].as_str(), x["al"].as_str())).collect();
+                Ok(json!(if self.tidal.on() { self.tidal.best_songs(&ask) } else { vec![None; ask.len()] }))
+            }
             "tidal_inside" | "tidal_best" => {
                 let items: Vec<Item> = arg(&a, "items")?;
                 let names: Vec<_> = items.iter().map(|x| (x.t.as_str(), x.s.as_deref())).collect();

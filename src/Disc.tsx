@@ -32,7 +32,7 @@ const GREY: Dye = { tints: colours([]), colourful: false };
 
 /** `tracks` are the album's, all bands alike since Roon doesn't say how long they are; `on` is the
  *  one playing, if it's among them. Without any the record is plain: one band, for the song. */
-export function Disc({ tracks, on, title, len, k, spinning, small, album, artist }: { tracks: Item[]; on: number; title: string; len?: number; k?: string; spinning: boolean; small: boolean; album: string; artist: string }) {
+export function Disc({ tracks, have, on, title, len, k, spinning, small, album, artist }: { tracks: Item[]; /** Which of them are in the library, if any are. */ have?: boolean[]; on: number; title: string; len?: number; k?: string; spinning: boolean; small: boolean; album: string; artist: string }) {
   const box = useRef<HTMLDivElement>(null), vinyl = useRef<HTMLCanvasElement>(null), lit = useRef<HTMLDivElement>(null), said = useRef<HTMLDivElement>(null);
   const inner = small ? INNER7 : INNER, label = small ? LABEL7 : LABEL;
   const count = Math.max(1, tracks.length), wide = (OUTER - inner) / count, gap = Math.min(GAP, wide * 0.25);
@@ -48,6 +48,7 @@ export function Disc({ tracks, on, title, len, k, spinning, small, album, artist
       {[bands[i] - gap / 2, bands[i] - wide + gap / 2].map((r) => [<circle key={r} cx="300" cy="300" r={r} />, <circle key={`${r} in`} cx="300" cy="300" r={r} />])}
     </g>
   );
+  const missing = (i: number) => !!have?.includes(true) && have[i] === false;
   const looks = `${count} ${small} ${glow} ${kind} ${dye?.k}`, body = useRef<HTMLCanvasElement>(null), printed = useRef<HTMLCanvasElement>(null);
   const worn = useRef<HTMLCanvasElement>(null), shone = useRef<HTMLCanvasElement>(null);
   useTurning(box, spinning);
@@ -74,6 +75,13 @@ export function Disc({ tracks, on, title, len, k, spinning, small, album, artist
   useEffect(() => {
     if (!w || !dye) return;
     const draw = () => {
+      // The grooves of the one before melt into the new ones, while it keeps turning.
+      if (drawn.current && drawn.current !== looks && !still()) {
+        const was = vinyl.current!, old = was.cloneNode() as HTMLCanvasElement;
+        old.getContext("2d")!.drawImage(was, 0, 0);
+        was.after(old);
+        old.animate({ opacity: [1, 0] }, { duration: 600, easing: "ease-out", fill: "forwards" }).onfinish = () => old.remove();
+      }
       drawn.current = looks;
       const size = Math.min(1500, Math.round(w * devicePixelRatio));
       pour(body.current!, Math.min(1200, size), key, kind, tints);
@@ -128,7 +136,7 @@ export function Disc({ tracks, on, title, len, k, spinning, small, album, artist
       {from != null && !!len && <div className="lit" ref={lit} style={{ "--out": `${(from / 300) * 50}%` } as React.CSSProperties} />}
       <svg viewBox="0 0 600 600" role="group" aria-label={tracks.length ? "The album as a record" : "The song as a record"}>
         {bands.map((r, i) => (
-          <circle key={i} className={`band ${i === playing ? "on" : ""}`} cx="300" cy="300" r={r - wide / 2} fill="none" strokeWidth={Math.max(1, wide - gap)} aria-label={name(i)}
+          <circle key={i} className={`band ${i === playing ? "on" : missing(i) ? "away" : ""}`} cx="300" cy="300" r={r - wide / 2} fill="none" strokeWidth={Math.max(1, wide - gap)} aria-label={name(i)}
             onMouseEnter={() => setOver(i)} onClick={(e) => pick(e, i)} onContextMenu={(e) => pick(e, i)} />
         ))}
         {edges(playing, "now")}
@@ -138,23 +146,27 @@ export function Disc({ tracks, on, title, len, k, spinning, small, album, artist
       <button className="paper" style={{ inset: `${(1 - label / 300) * 50}%` }} aria-label="Pick another record" onMouseEnter={() => setOver(LABELLED)} onClick={() => set({ popup: "records" })} />
       <div className={`said ${over !== -1 ? "seen" : ""}`} ref={said} aria-hidden="true">
         {over === LABELLED && <><b>{KINDS.find(([v]) => v === kind)![1]}</b><small>Click for another record</small></>}
-        {over >= 0 && <><b>{tracks.length > 0 && <i>{over + 1}</i>}{name(over)}</b>{over === playing && <small>Playing. Click to jump to a part of it</small>}</>}
+        {over >= 0 && <><b>{tracks.length > 0 && <i>{over + 1}</i>}{name(over)}</b>{over !== playing && missing(over) && <small>Not in your library</small>}{over === playing && <small>Playing. Click to jump to a part of it</small>}</>}
       </div>
     </div>
   );
 }
 
-/** Turns everything marked `turns` as one, and lets it get up to speed and run down. */
+/** Turns everything marked `turns` as one, and lets it get up to speed and run down when the music
+ *  starts and stops. It opens at any angle, the way a record would be found. */
 function useTurning(box: React.RefObject<HTMLDivElement | null>, spinning: boolean) {
   const all = useRef<Animation[]>([]), rate = useRef(0);
-  useEffect(() => {
+  useLayoutEffect(() => {
+    const place = Math.random() * 7000;
     all.current = [...box.current!.querySelectorAll(".turns")].map((el) => {
       const a = el.animate([{ transform: "rotate(0deg)" }, { transform: "rotate(360deg)" }], { duration: 7000, iterations: Infinity, easing: `steps(${Math.round(7 * 60)})` });
       a.pause();
-      a.currentTime = 0;
+      a.currentTime = place;
       return a;
     });
-    rate.current = 0;
+    // With music on it has been turning all along, as far as anyone can tell.
+    rate.current = spinning && !still() ? 1 : 0;
+    if (rate.current) all.current.forEach((a) => a.play());
     // A fast screen would have the whole window put together up to 240 times a second. About 60 look
     // the same on a record, as long as each of its steps lasts a whole number of the screen's.
     let id = 0, seen = 0, first = 0;
@@ -176,17 +188,17 @@ function useTurning(box: React.RefObject<HTMLDivElement | null>, spinning: boole
   useEffect(() => {
     const goal = spinning && !still() ? 1 : 0, from = rate.current, t0 = performance.now();
     if (goal === from) return;
-    const place = Number(all.current[0]?.currentTime ?? 0);
-    all.current.forEach((a) => (a.currentTime = place, a.play()));
+    // By hand until it's up to speed: an animation whose speed keeps being changed doesn't get going.
+    let place = Number(all.current[0]?.currentTime ?? 0), last = t0;
+    all.current.forEach((a) => (a.pause(), (a.currentTime = place)));
     let id = requestAnimationFrame(function frame(t) {
-      const p = Math.min(1, (t - t0) / 1400);
+      const p = Math.max(0, Math.min(1, (t - t0) / 1400));
       rate.current = from + (goal - from) * p * (2 - p);
-      all.current.forEach((a) => (a.playbackRate = Math.max(0.001, rate.current)));
+      place = (place + Math.max(0, t - last) * rate.current) % 7000;
+      last = t;
+      all.current.forEach((a) => (a.currentTime = place));
       if (p < 1) id = requestAnimationFrame(frame);
-      else if (!goal) {
-        const end = all.current[0]?.currentTime ?? 0;
-        all.current.forEach((a) => (a.pause(), (a.currentTime = end)));
-      }
+      else if (goal) all.current.forEach((a) => a.play());
     });
     return () => cancelAnimationFrame(id);
   }, [spinning]);

@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { ago, backdrop, bestOf, colours, count, filter, giant, heard, isPlayAll, notches, pickZone, song, sort, sourceText, startOf, stepText, waitOn, time, volumeAfter, words } from "./logic";
+import { ago, backdrop, bestOf, colours, count, filter, giant, heard, isPlayAll, notches, performers, pickZone, plain, song, sort, sourceText, startOf, stepText, waitOn, time, volumeAfter, words } from "./logic";
 import { Playhead, wait } from "./playhead";
 import type { Item, Zone } from "./types";
 
@@ -193,4 +193,16 @@ test("a wheel's notches, and a touchpad's small moves", () => {
   const wheel = notches(), at = (deltaY: number, t: number, deltaMode = 0) => wheel({ deltaY, deltaMode }, t);
   expect([at(-100, 0), at(-100, 10), at(400, 20), at(3, 30, 1)]).toEqual([1, 1, -1, -1]);
   expect(Array.from({ length: 10 }, (_, i) => at(-20, 1000 + i * 10)).filter(Boolean)).toEqual([1, 1]);
+});
+
+test("performers come before writers, whatever order Roon has them in", () => {
+  const known = new Set(["bill withers", "justin timberlake", "tyler, the creator"].map(plain));
+  expect(performers("Skip Scarborough, Bill Withers, Clarence McDonald", "Lovely Day", "Bill Withers", new Set())).toBe("Bill Withers");
+  expect(performers("Skip Scarborough, Bill Withers, Clarence McDonald", "Lovely Day", undefined, known)).toBe("Bill Withers");
+  expect(performers("Calvin Harris, Frank Ocean, Migos, Quavo, Takeoff", "Slide (feat. Frank Ocean & Migos)", "Calvin Harris", known)).toBe("Calvin Harris, Frank Ocean, Migos");
+  expect(performers("Paul Anka, Michael Jackson, Justin Timberlake", "Love Never Felt So Good", "Michael Jackson", known)).toBe("Michael Jackson, Justin Timberlake");
+  expect(performers("Tyler, The Creator, Some Writer", "Song", "Tyler, The Creator", known)).toBe("Tyler, The Creator");
+  expect(performers("Earth, Wind & Fire", "September", undefined, new Set([plain("Earth, Wind & Fire")]))).toBe("Earth, Wind & Fire");
+  expect(performers("One, Two, Three, Four", "Song", "Various Artists", known)).toBe("One, Two, Three");
+  expect(performers("Alone", "Song", undefined, known)).toBe("Alone");
 });
