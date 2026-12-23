@@ -254,7 +254,7 @@ export async function start() {
   on<State["job"]>("job", (job) => set({ job }));
   on<State["sleep"]>("sleep", (sleep) => set({ sleep }));
   on("genremap", () => set({ genresRead: state.genresRead + 1 }));
-  on("history", async () => set({ history: (await ask<Play[]>("history")) ?? [] }));
+  if (!small) on("history", async () => set({ history: (await ask<Play[]>("history")) ?? [] }));
   const s = await ask<{ status: Status; sleep: State["sleep"]; settings: State["settings"]; zones: Zone[]; queue: { items: QueueItem[] }; quality: State["quality"] }>("state");
   if (!s) return;
   set({ status: s.status, sleep: s.sleep, settings: s.settings, queue: s.queue.items, quality: s.quality });
