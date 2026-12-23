@@ -421,6 +421,7 @@ button.dup:hover { background: color-mix(in srgb, var(--tan) 52%, transparent); 
 .mark.none { stroke-dasharray: 0.1 4.3; }
 @media (max-width: 1280px) { .player { gap: 16px; padding-inline: 18px; } .where { gap: 2px; } .vol { width: 150px; } .player .level { display: none; } }
 @media (max-width: 1160px) { .player .vol .slider { display: none; } .player .level { display: block; text-align: center; } .vol { width: auto; } .room { max-width: 118px; padding: 0 10px; } .middle { gap: 2px; } .where > .ib { width: 32px; } .middle time { min-width: 36px; } }
+@media (max-width: 1000px) { .where .room span { display: none; } }
 
 .queuebox { grid-area: queue; margin-top: 6px; width: var(--queue); display: flex; flex-direction: column; overflow: hidden; }
 .queuebox header { display: flex; align-items: center; gap: 10px; padding: 12px 10px 8px 16px; }

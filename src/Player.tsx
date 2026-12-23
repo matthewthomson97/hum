@@ -1,5 +1,5 @@
 // The bar along the bottom, and the panels that open from it.
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { Cover, IconButton, Popup, Slider } from "./bits";
 import { Icon } from "./Icon";
 import { barTitle, MEANS, notches, qualityName, queueLength, roughly, sourceText, stepText, time, volumeAfter, volumeText } from "./logic";
@@ -7,10 +7,10 @@ import { QualityMark, stepIcon } from "./Mark";
 import { RoomLook, Speaker, useRooms } from "./Speaker";
 import { usePlayhead } from "./usePlayhead";
 import { EASE, regrow, still, titleWidth } from "./motion";
-import { Clock, SongString } from "./String";
+import { Clock, SongString } from "./Wave";
 import { Credits, lineMenu } from "./things";
 import { Ring } from "./Ring";
-import { ask, control, pick, playFrom, save, say, seek, set, setting, transport, use, useSetting, useStarting } from "./store";
+import { ask, control, pick, playFrom, save, say, seek, set, showNow, setting, transport, use, useSetting, useStarting } from "./store";
 import type { Output, SignalPath, Zone } from "./types";
 
 const LOOPS = { disabled: "loop", loop: "loop_one", loop_one: "disabled" } as const;
@@ -76,14 +76,20 @@ export function Seek() {
 
 /** Where the cover of what's playing is, short of the full view: in the bar, or down the side. */
 export type CoverAt = "side" | "bar";
-export const useCoverAt = () => useSetting<CoverAt>("cover", "side");
+const resized = (f: () => void) => (addEventListener("resize", f), () => removeEventListener("resize", f));
+/** A low window has no room for it beside the menu, whatever was chosen. */
+const useLow = () => useSyncExternalStore(resized, () => innerHeight < 720);
+export function useCoverAt(): CoverAt {
+  const chosen = useSetting<CoverAt>("cover", "side"), low = useLow();
+  return low ? "bar" : chosen;
+}
 export const putCover = (at: CoverAt) => regrow(() => void save("cover", at));
 
 export function Footer() {
   const ref = useRef<HTMLElement>(null), top = useRef(0);
   const rooms = useRooms();
   const z = use((s) => s.zone), popup = use((s) => s.popup), queueOpen = use((s) => s.queueOpen), sleep = use((s) => s.sleep), now = use((s) => s.now);
-  const s = z?.settings, one = z?.outputs[0], n = z?.now_playing, at = useCoverAt();
+  const s = z?.settings, one = z?.outputs[0], n = z?.now_playing, at = useCoverAt(), low = useLow();
   // Another height moves its upper edge, so it slides there from where it was. That starts once the
   // cover's flight has been measured, which needs the place it ends up in.
   useLayoutEffect(() => {
@@ -95,7 +101,7 @@ export function Footer() {
     <footer ref={ref} className={`player ${now ? "tall" : at === "bar" ? "covered" : ""}`}>
       <SongString tall={now} />
       <div className="nowon" onContextMenu={(e) => n && lineMenu(e, n.three_line)}>
-        {!now && n && at === "bar" && <button className="playingnow" aria-label="Move the cover to the side" title="Bigger cover" onClick={() => putCover("side")}><Cover k={n.image_key} size={200} /></button>}
+        {!now && n && at === "bar" && <button className="playingnow" aria-label={low ? "Open now playing" : "Move the cover to the side"} title={low ? "Full view" : "Bigger cover"} onClick={() => (low ? showNow(true) : putCover("side"))}><Cover k={n.image_key} size={200} /></button>}
         {!now && n && <div className="words" key={n.three_line.line1}><SongTitle title={n.three_line.line1} /><p className="byline"><Credits artist={n.three_line.line2} album={n.three_line.line3} /></p><Badge /></div>}
         {(now || !n) && <Badge />}
       </div>
