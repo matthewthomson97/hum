@@ -78,7 +78,7 @@ export function Seek() {
 export type CoverAt = "side" | "bar";
 const resized = (f: () => void) => (addEventListener("resize", f), () => removeEventListener("resize", f));
 /** A low window has no room for it beside the menu, whatever was chosen. */
-const useLow = () => useSyncExternalStore(resized, () => innerHeight < 720);
+const useLow = () => useSyncExternalStore(resized, () => innerHeight < 780);
 export function useCoverAt(): CoverAt {
   const chosen = useSetting<CoverAt>("cover", "side"), low = useLow();
   return low ? "bar" : chosen;
