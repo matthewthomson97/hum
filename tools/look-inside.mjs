@@ -40,6 +40,9 @@ const shot = async (name) => {
   if (process.env.PICTURES_IN_LOG) console.log(`${name}.jpg ${(await send("Page.captureScreenshot", { format: "jpeg", quality: 45 })).data}`);
 };
 
+// Build machines have Windows' animations switched off. Most people don't, so it's looked at with them.
+console.log("      Windows' own animations:", (await js(`matchMedia("(prefers-reduced-motion: reduce)").matches`)) ? "off" : "on");
+await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "no-preference" }] });
 await check("albums from the server", `document.querySelectorAll(".tile").length > 5`);
 await check("covers", `[...document.querySelectorAll(".tile img")].some((i) => i.naturalWidth > 0)`);
 await check("Kal's typeface", `document.fonts.check("700 20px 'DM Sans'")`);
@@ -56,7 +59,7 @@ await shot("record");
 // The next song, by the button: everything changes over, and nothing of the last one stays behind.
 await js(`window.was = document.querySelector(".now h1").textContent; document.querySelector('.player [aria-label="Next"]').click()`);
 await check("the next song comes on", `!document.querySelector(".now .ghost") && document.querySelector(".now h1").textContent !== window.was`);
-await check("on a record that turns", `document.querySelector(".vinyl .turns")?.getAnimations()[0]?.playState === "running"`);
+await check("on a record that turns", `document.querySelector(".vinyl .turns")?.getAnimations()[0]?.playState === "running" && document.querySelector(".vinyl .turns").getAnimations()[0].playbackRate > 0.5`);
 await js(`window.before = innerWidth * innerHeight; document.querySelector('.now [aria-label="Drift"]').click()`);
 await check("Drift, over the whole screen", `!!document.querySelector(".drift.lit") && innerWidth === screen.width && innerHeight === screen.height`);
 await check("Windows says how long nobody was here", `window.__TAURI_INTERNALS__.invoke("idle").then((n) => Number.isInteger(n) && n < 86400)`);
