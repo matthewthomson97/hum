@@ -3,7 +3,7 @@
 import { useEffect, useRef } from "react";
 import { coversOf } from "./bits";
 import { dyed } from "./Disc";
-import { get, set, use } from "./store";
+import { get, set, use, wentBack } from "./store";
 import type { Zone } from "./types";
 
 type Playing = NonNullable<Zone["now_playing"]>;
@@ -28,7 +28,10 @@ export function useScene(make: (k?: string) => Promise<() => void>, look: unknow
       if (over || up) return;
       up = true;
       const s = get();
-      set({ shown: s.zone?.now_playing, line: s.queue });
+      // Going back is told by the button, or by the song that was on being ahead again.
+      const was = s.shown?.three_line, head = s.queue[0]?.queue_item_id;
+      const back = performance.now() - wentBack() < 5000 || (!!was && !s.line.some((q) => q.queue_item_id === head) && s.queue.slice(1, 12).some((q) => q.three_line.line1 === was.line1 && q.three_line.line3 === was.line3));
+      set({ shown: s.zone?.now_playing, line: s.queue, back });
       put?.();
     };
     const back = latest.current(n?.image_key).then((p) => (up && !over ? p() : void (put = p)));

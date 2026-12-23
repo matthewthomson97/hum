@@ -1,4 +1,4 @@
-// What Discover, Dig and Stats work out from the library and the history, kept apart from the
+// What Discover and Dig work out from the library and the history, kept apart from the
 // screens so it can be tested.
 import { peopleIn, type Names } from "./artists";
 import { plain, scatter } from "./logic";
@@ -345,79 +345,4 @@ export function since(on: string, now = new Date()): string {
   if (!d) return on;
   const n = Math.round((Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()) - Date.UTC(y, m - 1, d)) / 864e5);
   return n <= 0 ? "Out today" : n === 1 ? "Out yesterday" : n < 14 ? `Out ${n} days ago` : `Out ${Math.round(n / 7)} weeks ago`;
-}
-
-// ---- Stats ----
-
-export type Span = "week" | "month" | "year" | "all";
-export const DAYS: Record<Span, number> = { week: 7, month: 30, year: 365, all: Infinity };
-export type Bar = { label: string; name: string; v: number };
-export type Top = { t: string; s?: string; k?: string; n: number; play: Play };
-
-/** Midnight at the start of a span's first day, today being its last. */
-export function from(span: Span, now: Date): number {
-  if (span === "all") return 0;
-  return new Date(now.getFullYear(), now.getMonth(), now.getDate() - DAYS[span] + 1).getTime() / 1000;
-}
-
-export function stats(history: Play[], albums: Item[], span: Span, now = new Date(), artists: Item[] = []) {
-  const start = from(span, now), find = finder(albums), people = peopleIn(artists), who = (p: Play) => people.who(p.a, p.al);
-  const l = history.filter((p) => p.at >= start), before = history.filter((p) => p.at < start);
-  const album = (p: Play) => `${plain(p.al)}\u0001${find(p)?.i ?? plain(p.a)}`;
-  const known = new Set(before.map(album)), here = new Set(l.filter((p) => p.al).map(album));
-  const top = (key: (p: Play) => string, show: (p: Play) => Pick<Top, "t" | "s">): Top[] => {
-    const m = new Map<string, Top>();
-    // The latest first, so each is shown with its latest cover.
-    for (const p of [...l].reverse()) {
-      const k = key(p), o = m.get(k);
-      if (o) o.n++;
-      else if (show(p).t) m.set(k, { ...show(p), k: p.k, n: 1, play: p });
-    }
-    return [...m.values()].sort((a, b) => b.n - a.n).slice(0, 6);
-  };
-  const hours: Bar[] = Array.from({ length: 24 }, (_, h) => ({ label: h % 6 ? "" : `${h}:00`, name: `${h}:00 to ${h + 1}:00`, v: 0 }));
-  const rooms = new Map<string, number>();
-  for (const p of l) {
-    hours[new Date(p.at * 1000).getHours()].v++;
-    rooms.set(p.z, (rooms.get(p.z) ?? 0) + 1);
-  }
-  return {
-    songs: l.length,
-    seconds: l.reduce((a, p) => a + (p.s ?? 0), 0),
-    /** Plays from before the time was kept. */
-    untimed: l.filter((p) => p.s == null).length,
-    albums: here.size,
-    first: [...here].filter((k) => !known.has(k)).length,
-    artists: top((p) => who(p)?.i.toString() ?? plain(p.a), (p) => ({ t: who(p)?.t ?? p.a })),
-    tops: top(album, (p) => ({ t: p.al, s: p.a })),
-    tunes: top((p) => `${plain(p.t)}\u0001${plain(p.a)}`, (p) => ({ t: p.t, s: p.a })),
-    hours,
-    over: over(l, span, now),
-    rooms: [...rooms].sort((a, b) => b[1] - a[1]),
-  };
-}
-
-/** Songs a day, a week or a month, whichever suits the span. */
-function over(l: Play[], span: Span, now: Date): { by: string; bars: Bar[] } {
-  const count = (a: number, b: number) => l.filter((p) => p.at >= a && p.at < b).length;
-  const at = (y: number, m: number, d: number) => new Date(y, m, d), sec = (d: Date) => d.getTime() / 1000;
-  const [y, m, d] = [now.getFullYear(), now.getMonth(), now.getDate()], say = (x: Date, o: Intl.DateTimeFormatOptions) => x.toLocaleDateString(undefined, o);
-  const oldest = l.length ? l.reduce((a, p) => Math.min(a, p.at), Infinity) : sec(now);
-  if (span === "week" || span === "month" || (span === "all" && sec(now) - oldest < 30 * DAY)) {
-    const n = span === "week" ? 7 : 30;
-    return { by: "day", bars: Array.from({ length: n }, (_, i) => {
-      const a = at(y, m, d - n + 1 + i), b = at(y, m, d - n + 2 + i);
-      return { label: n === 7 ? say(a, { weekday: "short" }) : i % 7 === 1 ? say(a, { day: "numeric", month: "short" }) : "", name: say(a, { weekday: "long", day: "numeric", month: "long" }), v: count(sec(a), sec(b)) };
-    }) };
-  }
-  const o = new Date(oldest * 1000), n = span === "year" ? 12 : Math.min(36, Math.max(12, (y - o.getFullYear()) * 12 + m - o.getMonth() + 1));
-  return { by: "month", bars: Array.from({ length: n }, (_, i) => {
-    const a = at(y, m - n + 1 + i, 1), b = at(y, m - n + 2 + i, 1);
-    return { label: n > 12 && i % 3 ? "" : say(a, { month: "short" }), name: say(a, { month: "long", year: "numeric" }), v: count(Math.max(sec(a), from(span, now)), sec(b)) };
-  }) };
-}
-
-export function hoursText(s: number) {
-  const m = Math.round(s / 60);
-  return m < 60 ? `${m} min` : m < 600 ? `${Math.floor(m / 60)} hr ${m % 60} min` : `${Math.round(m / 60).toLocaleString()} hr`;
 }

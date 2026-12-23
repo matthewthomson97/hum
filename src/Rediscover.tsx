@@ -6,6 +6,7 @@ import { finder, mixed, today } from "./finding";
 import { gone, isNow, lost, travel, type Lost } from "./eras";
 import { play, save, set, use } from "./store";
 import { Append, Row, Tile } from "./things";
+import { usePicks } from "./select";
 import type { Item } from "./types";
 import { albumRef, Grid, radio } from "./ways";
 
@@ -61,11 +62,12 @@ export function OldPlaylists() {
     const now = new Date();
     return eras.filter((e) => !isNow(e, now)).map((e) => ({ ...e, songs: gone(e, eras, history, fam, known, now, today() + deal) as Kept[] })).filter((e) => e.songs.length);
   }, [eras, history, fam, known, deal]);
+  // A different one every day, until one is chosen.
+  const e = old.find((x) => x.name === name) ?? mixed(old.map((x, i) => ({ i, t: x.name, x })), today())[0]?.x;
+  const l = useMemo(() => e?.songs.slice(0, 30) ?? [], [e]), refs = l.map((s) => s.at);
+  const pick = usePicks(`old|${e?.name}`, useMemo(() => l.map((s) => ({ k: `${s.i}${s.t}`, at: s.at })), [l]));
   const choose = <button className="btn" onClick={() => set({ popup: "eras" })}>Which playlists count</button>;
   if (!old.length) return <><p className="note">Nothing here yet. Everything on your playlists named after a time, like JAN-JUN 2026, is on your newest ones too, or they’re all recent.</p><p className="acts">{choose}</p></>;
-  // A different one every day, until one is chosen.
-  const e = old.find((x) => x.name === name) ?? mixed(old.map((x, i) => ({ i, t: x.name, x })), today())[0].x;
-  const l = e.songs.slice(0, 30), refs = l.map((s) => s.at);
   return (
     <>
       <p className="acts wrap finer">{old.map((x) => <button key={x.name} className={`btn small ${x === e ? "on" : ""}`} aria-pressed={x === e} onClick={() => setName((chosen = x.name))}><span>{x.name}</span><small>{x.songs.length}</small></button>)}</p>
@@ -76,7 +78,7 @@ export function OldPlaylists() {
         {old.length > 1 && <button className="btn" title="A few songs from each of these playlists, from the oldest to the newest" onClick={() => play(travel(old).map((s) => s.at))}>Time travel</button>}
         {choose}
       </p>
-      <div className="cuts">{l.map((s) => <Row key={`${s.i}${s.t}`} item={s} at={s.at} cover />)}</div>
+      <div className="cuts">{l.map((s) => pick(`${s.i}${s.t}`, <Row key={`${s.i}${s.t}`} item={s} at={s.at} cover />))}</div>
     </>
   );
 }

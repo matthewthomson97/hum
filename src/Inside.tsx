@@ -11,6 +11,7 @@ import { Icon } from "./Icon";
 import { plain, song } from "./logic";
 import { openArtist, play, use, useSetting } from "./store";
 import { Append, openItem, playable, Row, Tile, under } from "./things";
+import { usePicks } from "./select";
 import type { Item, Near, Page, Ref } from "./types";
 import { AlbumGrid, albumRef, Grid, none } from "./ways";
 
@@ -98,9 +99,10 @@ export function DeepCuts({ albums }: { albums: Item[] }) {
     return () => void (stop = true);
     // Not again for each song that's played.
   }, [albums, deal, history.length > 0]);
+  const pick = usePicks("cuts", useMemo(() => l.map((x) => ({ k: `${x.item.t}|${x.item.s}`, at: x.at })), [l]));
   return (
     <>
-      <div className="cuts">{l.map((x) => <Row key={`${x.item.t}|${x.item.s}`} item={x.item} at={x.at} cover />)}</div>
+      <div className="cuts">{l.map((x) => pick(`${x.item.t}|${x.item.s}`, <Row key={`${x.item.t}|${x.item.s}`} item={x.item} at={x.at} cover />))}</div>
       {!l.length && <p className="note">{busy ? "Looking through albums by the artists you play most…" : "You’ve heard it all. Play some more, and this fills up again."}</p>}
       {l.length > 0 && <p className="acts"><button className="btn main" disabled={busy} onClick={() => play(l.map((x) => x.at))}>Play these</button><button className="btn" disabled={busy} onClick={() => again(deal + 1)}>Deal again</button></p>}
     </>

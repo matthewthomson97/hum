@@ -15,7 +15,8 @@ use tokio::sync::Notify;
 use crate::art::Art;
 use crate::browse::{Act, Browser, Item, Page, Ref, Step};
 use crate::moo::{Conn, OFFLINE};
-use crate::mood::Mood;
+use crate::mood::{Mood, Stage};
+use crate::past::Past;
 use crate::usage::{self, Meter};
 use crate::outside::Outside;
 use crate::tidal::Tidal;
@@ -31,6 +32,7 @@ const FIRST: u64 = 1000;
 const QUEUE_MAX: u64 = 500;
 /// Years of listening: about seven at 40 songs a day.
 const HISTORY_MAX: usize = 100_000;
+const SKIPS_MAX: usize = 20_000;
 /// Playing a sorted or filtered list means adding its songs one by one; past this it takes too long.
 const MANY_MAX: usize = 500;
 
@@ -61,6 +63,10 @@ struct Play {
     /// What Roon was playing it from, such as "FLAC 96kHz 24bit 2ch", while stream quality is on.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     q: Option<String>,
+    /// How long the song is, in seconds. Only there once it's known how it ended: at its end, or
+    /// because another one was put on. Plays from before 0.6 don't have it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    d: Option<u64>,
 }
 
 /// The song a room is on, and how much of it has been heard so far.
@@ -71,6 +77,11 @@ struct Hearing {
     heard: f64,
     /// When it was written down as played, once it was.
     logged: Option<u64>,
+    /// The play as it would be written down.
+    play: Play,
+    len: f64,
+    /// Where it was when hum first saw it.
+    from: f64,
 }
 impl Hearing {
     /// Adds what was heard since the last look. A jump ahead isn't listening, so no more counts
@@ -81,6 +92,20 @@ impl Hearing {
             self.heard += on.min(by + 1.0);
         }
         (self.pos, self.seen) = (pos, now);
+    }
+    /// Another song came on, or nothing did. Halfway through and then silence can be anything, so
+    /// that isn't held against the song.
+    fn over(mut self, next: bool) -> Self {
+        if (next && self.from < 10.0) || self.heard >= self.len * 0.9 {
+            self.play.d = Some(self.len.round() as u64);
+        }
+        self.play.s = Some(self.heard.round() as u64);
+        self
+    }
+    /// Passed over for another before it counted as played. Clicking on quickly through a few songs
+    /// says nothing about those in between.
+    fn skipped(&self) -> bool {
+        self.logged.is_none() && self.play.d.is_some() && self.heard >= 2.0
     }
 }
 
@@ -199,6 +224,8 @@ pub struct Hub {
     state: Mutex<State>,
     saved: Mutex<Saved>,
     history: Mutex<Vec<Play>>,
+    /// Songs that were passed over before they counted as played.
+    skips: Mutex<Vec<Play>>,
     index: Mutex<HashMap<String, Index>>,
     /// When each album was first seen in the library, for "Recently added".
     seen: Mutex<HashMap<String, u64>>,
@@ -215,6 +242,8 @@ pub struct Hub {
     moods: Mutex<moods::Moods>,
     wants_mood: Notify,
     meter: Meter,
+    /// What hum took and did over the last day.
+    pub past: Arc<Past>,
     busy: Mutex<HashSet<String>>,
     conn: Mutex<Option<Arc<Conn>>>,
     /// The address or the server changed: drop what we have and connect again.
@@ -222,10 +251,12 @@ pub struct Hub {
     follow: Notify,
     wants_quality: Notify,
     job: AtomicU64,
+    /// Held by whoever is adding songs, so that a second lot waits for the first.
+    adding: tokio::sync::Mutex<()>,
     sleeping: AtomicU64,
 }
 
-fn now() -> u64 {
+pub(crate) fn now() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs())
 }
 
@@ -284,6 +315,7 @@ impl Hub {
             state: Mutex::new(State { status: "searching", quality: json!({}), ..State::default() }),
             saved: Mutex::new(store::read(&dir.join("state.json"))),
             history: Mutex::new(store::read(&dir.join("history.json"))),
+            skips: Mutex::new(store::read(&dir.join("skips.json"))),
             index: Mutex::new(store::read(&dir.join("library.json"))),
             seen: Mutex::new(store::read(&dir.join("seen.json"))),
             genres: Mutex::new(store::read(&dir.join("genres.json"))),
@@ -295,7 +327,8 @@ impl Hub {
             mood: Mood::new(&dir),
             moods: Mutex::new(moods::Moods::read(&dir)),
             wants_mood: Notify::new(),
-            meter: Meter::default(),
+            meter: Meter::new(10),
+            past: Past::new(&dir),
             wants_tidal: Notify::new(),
             busy: Mutex::default(),
             conn: Mutex::default(),
@@ -303,6 +336,7 @@ impl Hub {
             follow: Notify::new(),
             wants_quality: Notify::new(),
             job: AtomicU64::new(0),
+            adding: Default::default(),
             sleeping: AtomicU64::new(0),
             dir,
         })
@@ -342,6 +376,33 @@ impl Hub {
         json!({ "status": st.status, "note": st.note, "core": st.core, "host": st.host.as_ref().map(|h| format!("{}:{}", h.0, h.1)) })
     }
 
+    // ---- What hum takes ----
+
+    /// Looks every few seconds at what hum takes. Shares are over the time since the look before, so
+    /// nothing goes missing in between, and with no window to see it's enough to look now and then.
+    async fn past_loop(self: Arc<Self>) {
+        let meter = Arc::new(Meter::new(120));
+        let mut saved = now();
+        loop {
+            tokio::time::sleep(Duration::from_secs(if self.past.is("hidden") { 30 } else { 5 })).await;
+            self.past.set("playing", self.state.lock().unwrap().zones.iter().any(|z| z["state"] == "playing"));
+            self.past.set("library", !self.busy.lock().unwrap().is_empty());
+            self.past.set("rating", self.moods.lock().unwrap().rating);
+            self.past.set("model", matches!(self.mood.stage(), Stage::Getting(_) | Stage::Checking));
+            let (hub, meter) = (self.clone(), meter.clone());
+            let look = move || {
+                let t = std::time::Instant::now();
+                let l = meter.read(&[usage::own(), hub.mood.pid().into_iter().collect()]);
+                hub.past.add(now(), &l, t.elapsed().as_secs_f64() * 1000.0);
+            };
+            let _ = tokio::task::spawn_blocking(look).await;
+            if now() - saved > 900 {
+                saved = now();
+                self.past.save();
+            }
+        }
+    }
+
     // ---- The connection ----
 
     /// Runs for as long as the app does.
@@ -349,6 +410,7 @@ impl Hub {
         tokio::spawn(self.clone().quality_loop());
         tokio::spawn(self.clone().mood_loop());
         tokio::spawn(self.clone().tidal_loop());
+        tokio::spawn(self.clone().past_loop());
         let mut fails = 0u32;
         loop {
             let started = std::time::Instant::now();
@@ -565,7 +627,7 @@ impl Hub {
             let mut guard = self.state.lock().unwrap();
             let st = &mut *guard;
             let gone: Vec<String> = st.hearing.keys().filter(|id| !st.zones.iter().any(|z| z["zone_id"] == ***id)).cloned().collect();
-            done.extend(gone.iter().filter_map(|id| st.hearing.remove(id)));
+            done.extend(gone.iter().filter_map(|id| st.hearing.remove(id)).map(|h| h.over(false)));
             for z in &st.zones {
                 let n = &z["now_playing"];
                 let line = |k: &str| crate::browse::clean(n["three_line"][k].as_str().unwrap_or(""));
@@ -574,13 +636,16 @@ impl Hub {
                 let pos = n["seek_position"].as_f64().unwrap_or(0.0);
                 // Radio has no length; its titles come and go, so it's left out.
                 let Some(len) = n["length"].as_f64().filter(|l| *l > 0.0) else {
-                    done.extend(st.hearing.remove(&id));
+                    done.extend(st.hearing.remove(&id).map(|h| h.over(false)));
                     continue;
                 };
                 let song = album_key(&title, Some(&format!("{a}\u{1}{al}")));
                 // From the top again is another play.
                 if st.hearing.get(&id).is_some_and(|h| h.song != song || (pos < 5.0 && h.pos > pos && h.logged.is_some())) {
-                    done.extend(st.hearing.remove(&id));
+                    done.extend(st.hearing.remove(&id).map(|h| {
+                        let next = h.song != song;
+                        h.over(next)
+                    }));
                 }
                 if z["state"] != "playing" {
                     if let Some(h) = st.hearing.get_mut(&id) {
@@ -588,19 +653,30 @@ impl Hub {
                     }
                     continue;
                 }
-                let h = st.hearing.entry(id).or_insert(Hearing { song, pos, seen: t, heard: 0.0, logged: None });
+                let h = st.hearing.entry(id).or_insert_with(|| {
+                    let k = n["image_key"].as_str().map(str::to_string);
+                    let play = Play { t: title, a, al, k, z: z["display_name"].as_str().unwrap_or("").into(), at: now(), s: None, q: None, d: None };
+                    Hearing { song, pos, seen: t, heard: 0.0, logged: None, play, len, from: pos }
+                });
                 h.look(pos, t);
                 if h.logged.is_none() && pos >= (len / 2.0).min(30.0) {
                     let at = now();
                     h.logged = Some(at);
-                    let k = n["image_key"].as_str().map(str::to_string);
                     let source = z["outputs"].as_array().into_iter().flatten().find_map(|o| {
                         let steps = st.quality[o["display_name"].as_str()?]["steps"].as_array()?;
                         steps.iter().find(|s| s["kind"] == "Source")?["details"]["Format"].as_str().map(str::to_string)
                     });
-                    add.push(Play { q: source, t: title, a, al, k, z: z["display_name"].as_str().unwrap_or("").into(), at, s: Some(h.heard.round() as u64) });
+                    add.push(Play { q: source, at, s: Some(h.heard.round() as u64), ..h.play.clone() });
                 }
             }
+        }
+        let skips: Vec<Play> = done.iter().filter(|h| h.skipped()).map(|h| h.play.clone()).collect();
+        if !skips.is_empty() {
+            let mut l = self.skips.lock().unwrap();
+            l.extend(skips);
+            let extra = l.len().saturating_sub(SKIPS_MAX);
+            l.drain(..extra);
+            store::write(&self.dir.join("skips.json"), &*l);
         }
         done.retain(|h| h.logged.is_some());
         if add.is_empty() && done.is_empty() {
@@ -610,7 +686,7 @@ impl Hub {
         for d in done {
             let same = |p: &&mut Play| Some(p.at) == d.logged && album_key(&p.t, Some(&format!("{}\u{1}{}", p.a, p.al))) == d.song;
             if let Some(p) = h.iter_mut().rev().take(200).find(same) {
-                p.s = Some(d.heard.round() as u64);
+                (p.s, p.d) = (d.play.s, d.play.d);
             }
         }
         h.extend(add);
@@ -939,9 +1015,37 @@ impl Hub {
         Ok((albums, inside.map(below).collect()))
     }
 
-    /// Plays several things in the order given: the first starts, the rest join the queue.
+    /// A song by its name, in what Roon's search has for `q`.
+    async fn find_song(&self, conn: &Conn, q: &str, t: &str, s: &str) -> Result<Option<(Item, Ref)>, String> {
+        let Some((mut at, l)) = self.browser.songs(conn, q, 50).await? else { return Ok(None) };
+        let names: Vec<_> = l.iter().map(|x| (x.t.as_str(), x.s.as_deref())).collect();
+        let Some(i) = crate::tidal::same(t, s, &names) else { return Ok(None) };
+        at.path.push(Step { i: Some(l[i].i), t: l[i].t.clone(), s: l[i].s.clone() });
+        Ok(Some((l[i].clone(), at)))
+    }
+
+    /// Plays, queues… one thing. What's only known by its name ("named", from the history) is looked up first.
+    async fn act(&self, conn: &Conn, r: &Ref, act: Act, zone: &str) -> Result<(), String> {
+        if r.h != "named" {
+            return self.browser.act(conn, r, act, zone).await;
+        }
+        let Some(p) = r.path.first() else { return Err("Nothing to play.".into()) };
+        let (t, s) = (p.t.as_str(), p.s.as_deref().unwrap_or_default());
+        // Some only turn up by the title alone.
+        for q in [&crate::tidal::words(t, s), t] {
+            if let Some((_, at)) = self.find_song(conn, q, t, s).await? {
+                return self.browser.act(conn, &at, act, zone).await;
+            }
+        }
+        Err(format!("Couldn't find \u{201c}{t}\u{201d} in Roon."))
+    }
+
+    /// Plays several things in the order given: the first starts, the rest join the queue. Playing
+    /// something else calls off whatever was still being added; adding more waits its turn.
     async fn many(&self, refs: Vec<Ref>, act: Act, zone: &str) -> Result<Value, String> {
-        let me = self.job.fetch_add(1, Ordering::SeqCst) + 1;
+        let adds = matches!(act, Act::Next | Act::Queue);
+        let me = if adds { self.job.load(Ordering::SeqCst) } else { self.job.fetch_add(1, Ordering::SeqCst) + 1 };
+        let _one = self.adding.lock().await;
         let conn = self.conn()?;
         let total = refs.len().min(MANY_MAX);
         let mut refs: Vec<Ref> = refs.into_iter().take(MANY_MAX).collect();
@@ -951,7 +1055,7 @@ impl Hub {
         let mut missed = 0;
         for (n, r) in refs.iter().enumerate() {
             if self.job.load(Ordering::SeqCst) != me {
-                return Ok(json!({ "stopped": true }));
+                return Ok(json!({ "stopped": true, "played": n - missed }));
             }
             let a = match act {
                 // Shuffled ones come in their order already. Starting each would leave only the last.
@@ -959,16 +1063,17 @@ impl Hub {
                 Act::Shuffle | Act::Radio => Act::Now,
                 a => a,
             };
-            match self.browser.act(&conn, r, a, zone).await {
+            match self.act(&conn, r, a, zone).await {
                 Ok(()) => {}
                 // Without the first one there's nothing to queue behind.
-                Err(e) if n == 0 || conn.is_closed() => {
+                Err(e) if (n == 0 && !adds) || conn.is_closed() => {
                     self.tell("job", Value::Null);
                     return Err(e);
                 }
                 Err(_) => missed += 1,
             }
-            if total > 1 {
+            // Called off in the meantime, there's nothing to show any more.
+            if total > 1 && self.job.load(Ordering::SeqCst) == me {
                 self.tell("job", if n + 1 < total { json!({ "done": n + 1, "total": total }) } else { Value::Null });
             }
         }
@@ -1009,6 +1114,7 @@ impl Hub {
     async fn tidal_loop(self: Arc<Self>) {
         loop {
             if self.tidal.on() {
+                let _doing = self.past.during("tidal");
                 self.tidal_is(|n| n.reading = Some(("albums".into(), 0)));
                 let r = self.tidal.sync(&self.tidal_id(), now(), |k, done| self.tidal_is(|n| n.reading = Some((k.into(), done)))).await;
                 // Disconnecting halfway isn't something going wrong.
@@ -1019,6 +1125,7 @@ impl Hub {
             // Once that's done, the songs of the playlists, for as long as nothing else is wanted.
             let read = async {
                 if self.tidal.on() {
+                    let _doing = self.past.during("tidal");
                     let _ = self.tidal.read_lists(&self.tidal_id(), now()).await;
                 }
                 tokio::time::sleep(Duration::from_secs(60 * 60)).await;
@@ -1430,12 +1537,7 @@ impl Hub {
             "tidal_mix" => Ok(json!(self.tidal.mix(&self.tidal_id(), &arg::<String>(&a, "id")?).await?)),
             "find_song" => {
                 let (t, s): (String, String) = (arg(&a, "t")?, arg(&a, "s")?);
-                let conn = self.conn()?;
-                let Some((mut at, l)) = self.browser.songs(&conn, &crate::tidal::words(&t, &s), 50).await? else { return Ok(Value::Null) };
-                let names: Vec<_> = l.iter().map(|x| (x.t.as_str(), x.s.as_deref())).collect();
-                let Some(i) = crate::tidal::same(&t, &s, &names) else { return Ok(Value::Null) };
-                at.path.push(Step { i: Some(l[i].i), t: l[i].t.clone(), s: l[i].s.clone() });
-                Ok(json!({ "item": l[i], "at": at }))
+                Ok(self.find_song(&*self.conn()?, &crate::tidal::words(&t, &s), &t, &s).await?.map_or(Value::Null, |(item, at)| json!({ "item": item, "at": at })))
             }
             // Only for the label on a song's row; mood playlists never see it.
             "tidal_songs" => {
@@ -1454,6 +1556,7 @@ impl Hub {
             // Reads the rest of it, and says so with every page.
             "tidal_read" => {
                 let (t, s) = (arg::<String>(&a, "t")?, a["s"].as_str());
+                let _doing = self.past.during("tidal");
                 let step = |far| self.tell("tidallist", json!({ "t": t, "s": s, "far": far }));
                 self.signed_out(self.tidal.read_list(&self.tidal_id(), &t, s, now(), step).await.map(|far| json!(far)))
             }
@@ -1504,7 +1607,7 @@ impl Hub {
                         self.job.fetch_add(1, Ordering::SeqCst);
                         self.tell("job", Value::Null);
                     }
-                    self.browser.act(&*self.conn()?, &refs[0], act, &zone).await?;
+                    self.act(&*self.conn()?, &refs[0], act, &zone).await?;
                     return Ok(json!({ "played": 1, "missed": 0 }));
                 }
                 self.many(refs, act, &zone).await
@@ -1515,6 +1618,7 @@ impl Hub {
                 Ok(Value::Null)
             }
             "history" => Ok(json!(*self.history.lock().unwrap())),
+            "skips" => Ok(json!(*self.skips.lock().unwrap())),
             // The genres of every album, in the order of the album list.
             "genremap" => {
                 let g = self.genres.lock().unwrap();
@@ -1534,6 +1638,8 @@ impl Hub {
             "clear_history" => {
                 self.history.lock().unwrap().clear();
                 store::write(&self.dir.join("history.json"), &json!([]));
+                self.skips.lock().unwrap().clear();
+                store::write(&self.dir.join("skips.json"), &json!([]));
                 self.tell("history", Value::Null);
                 Ok(Value::Null)
             }
@@ -1559,6 +1665,12 @@ impl Hub {
                     json!({ "app": l[0], "model": model.map(|_| &l[1]), "disk": disk })
                 };
                 tokio::task::spawn_blocking(read).await.map_err(|e| e.to_string())
+            }
+            "usage_past" => Ok(self.past.read(a["after"].as_u64().unwrap_or(0), a["day"] == true, a["midnight"].as_u64().unwrap_or(0))),
+            // The page started or ended something. Without a name it has just loaded.
+            "doing" => {
+                self.past.page(a["what"].as_str(), a["on"] == true);
+                Ok(Value::Null)
             }
             _ if cmd.starts_with("mood_") => self.mood_call(cmd, &a).await,
             _ => Err(format!("unknown command: {cmd}")),
@@ -1663,12 +1775,21 @@ mod tests {
     fn jumping_ahead_is_not_listening() {
         let t = std::time::Instant::now();
         let after = |s: u64| t + Duration::from_secs(s);
-        let mut h = Hearing { song: "a".into(), pos: 0.0, seen: t, heard: 0.0, logged: None };
+        let hearing = || Hearing { song: "a".into(), pos: 0.0, seen: t, heard: 0.0, logged: None, play: serde_json::from_value(json!({ "t": "a", "a": "", "al": "", "z": "", "at": 1 })).unwrap(), len: 200.0, from: 0.0 };
+        let mut h = hearing();
         h.look(10.0, after(10));
         h.look(200.0, after(11));
         h.look(150.0, after(12));
         h.look(160.0, after(22));
         assert_eq!(h.heard, 22.0);
+        // Another song in its place is a skip, silence isn't, and neither is one that counted.
+        assert!(h.over(true).skipped());
+        assert!(!hearing().over(true).skipped());
+        assert!(!Hearing { heard: 12.0, from: 100.0, ..hearing() }.over(true).skipped());
+        assert!(!Hearing { heard: 12.0, ..hearing() }.over(false).skipped());
+        assert!(!Hearing { heard: 40.0, logged: Some(1), ..hearing() }.over(true).skipped());
+        assert_eq!(Hearing { heard: 195.0, logged: Some(1), ..hearing() }.over(false).play.d, Some(200));
+        assert_eq!(Hearing { heard: 95.0, logged: Some(1), ..hearing() }.over(false).play.d, None);
     }
 
     #[test]

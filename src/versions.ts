@@ -56,6 +56,17 @@ function alike(a: Song[], b: Song[]) {
 /** A song's name without its number, guests and "[Explicit]". */
 export const bare = (name: string) => tidy(song(name).t.replace(/[([](?:feat|ft|featuring|with|explicit|clean)\b[^)\]]*[)\]]/gi, "").replace(/\s(?:feat|ft)\. .*$/i, ""));
 
+const people = (s = "") => tidy(s).split(/, | \/ /).filter(Boolean);
+/** Whether a song in a list is the one that's playing, `l` being Roon's three lines for that. Its name
+ *  alone doesn't say so: a live take on another album is another song. What isn't known doesn't count against it. */
+export function isSame(l: { line1: string; line2?: string; line3?: string }, w: { t: string; a?: string; al?: string }, cover: boolean): boolean {
+  if (bare(w.t) !== bare(l.line1)) return false;
+  const a = people(w.a), b = people(l.line2);
+  if (a.length && b.length && !a.some((x) => b.includes(x))) return false;
+  const album = (s: string) => bare(s.replace(/\s*[([][^)\]]*\b(?:deluxe|edition|remaster(?:ed)?|expanded|version|anniversary)\b[^)\]]*[)\]]/gi, ""));
+  return cover || !w.al || !l.line3 || album(w.al) === album(l.line3);
+}
+
 /** What the songs found of an album are. Few of them doesn't make it a single: that's named after its
  *  song, and has no gap where the others would be. */
 export function kindOf(songs: string[], n: { t: string; al: string }): "album" | "single" | "songs" {

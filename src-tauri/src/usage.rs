@@ -1,4 +1,4 @@
-//! What hum takes from this PC, for its Usage page. Nothing is measured unless that page asks.
+//! What hum takes from this PC, for its Usage page and for the graphs there (see `past.rs`).
 //! Whatever Windows doesn't say is left out rather than guessed.
 
 use std::collections::HashMap;
@@ -24,15 +24,22 @@ struct Before {
     cpu: HashMap<u32, f64>,
     card: Option<os::Card>,
 }
-#[derive(Default)]
-pub struct Meter(Mutex<Before>);
+pub struct Meter {
+    before: Mutex<Before>,
+    /// Looks further apart than this don't belong together.
+    apart: Duration,
+}
 
 impl Meter {
+    pub fn new(apart: u64) -> Meter {
+        Meter { before: Mutex::default(), apart: Duration::from_secs(apart) }
+    }
+
     /// Shares need two looks, so the first time there are none.
     pub fn read(&self, parts: &[Vec<u32>]) -> Vec<Usage> {
-        let mut b = self.0.lock().unwrap();
+        let mut b = self.before.lock().unwrap();
         // The page was closed in between: an average since then would say little.
-        if b.at.is_none_or(|t| t.elapsed() > Duration::from_secs(10)) {
+        if b.at.is_none_or(|t| t.elapsed() > self.apart) {
             *b = Before { card: os::Card::new(), ..Before::default() };
         }
         let since = b.at.map(|t| t.elapsed().as_secs_f64()).filter(|s| *s > 0.2);
@@ -314,7 +321,7 @@ mod tests {
     /// Runs on Windows with every release, where the counters are.
     #[test]
     fn it_measures_itself() {
-        let m = Meter::default();
+        let m = Meter::new(10);
         let me = own();
         assert!(me.contains(&std::process::id()));
         let first = m.read(&[me.clone(), vec![]]);
@@ -324,6 +331,16 @@ mod tests {
         while t.elapsed() < Duration::from_millis(400) {}
         let second = m.read(&[me]);
         assert!(second[0].cpu.unwrap() > 0.0, "{second:?}");
+        // The graphs look like this every 5 seconds, so it may not take long.
+        let m = Meter::new(120);
+        let took: Vec<f64> = (0..5)
+            .map(|_| {
+                let t = Instant::now();
+                m.read(&[own(), vec![]]);
+                t.elapsed().as_secs_f64() * 1000.0
+            })
+            .collect();
+        println!("each look took {took:.1?} ms");
         println!("{second:?}, something full-screen: {}", full_screen());
     }
 }

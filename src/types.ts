@@ -1,3 +1,5 @@
+import type { Cut, What } from "./tally";
+
 export type Step = { i?: number; t: string; s?: string };
 /** The way to something in Roon's lists: which list, and what to open at each level. */
 export type Ref = { h: string; input?: string; path: Step[] };
@@ -35,7 +37,7 @@ export type Zone = {
   now_playing?: { seek_position?: number; length?: number; image_key?: string; two_line: Lines; three_line: Lines };
 };
 export type QueueItem = { queue_item_id: number; length: number; image_key?: string; two_line: Lines; three_line: Lines };
-export type Play = { t: string; a: string; al: string; k?: string; z: string; at: number; /** Seconds of it heard. */ s?: number; /** What Roon played it from, such as "FLAC 96kHz 24bit 2ch". */ q?: string };
+export type Play = { t: string; a: string; al: string; k?: string; z: string; at: number; /** Seconds of it heard. */ s?: number; /** What Roon played it from, such as "FLAC 96kHz 24bit 2ch". */ q?: string; /** How long the song is, once hum has seen how it ended. */ d?: number };
 export type Near = { name: string; score: number };
 export type Release = { t: string; a: string; on: string };
 
@@ -57,7 +59,7 @@ export type Route =
   | { at: "mood" }
   | { at: "copies" }
   | { at: "namesakes" }
-  | { at: "stats" }
+  | { at: "stats"; /** Narrowed down to these. */ cuts?: Cut[]; /** The list behind a number. */ list?: What }
   | { at: "history" }
   | { at: "settings" };
 /** What Roon's search found, by group. */

@@ -7,7 +7,7 @@ import { EASE, still } from "./motion";
 import { set, use, type MenuItem } from "./store";
 
 const bad = new Set<string>();
-export function Cover({ k, size, className = "", now }: { k?: string; size: number; className?: string; /** It shows what's playing, and melts into the next one. */ now?: boolean }) {
+export function Cover({ k, size, className = "", now, children }: { k?: string; size: number; className?: string; children?: ReactNode; /** It shows what's playing, and melts into the next one. */ now?: boolean }) {
   const src = k && sized(k, size);
   const [, redraw] = useState(0);
   useEffect(() => {
@@ -20,6 +20,7 @@ export function Cover({ k, size, className = "", now }: { k?: string; size: numb
   return (
     <span className={`cover ${className}`} data-k={k} data-melt={now ? `cover ${k}` : undefined}>
       {src && !bad.has(src) ? <img key={src} ref={arrive} data-of={k} src={src} alt="" draggable={false} loading="lazy" onError={() => (bad.add(src), setTimeout(() => bad.delete(src), 60000), redraw((n) => n + 1))} /> : <i className="nocover" />}
+      {children}
     </span>
   );
 }

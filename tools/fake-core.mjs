@@ -232,6 +232,7 @@ const view = (z) => {
   };
 };
 const qItem = (t) => ({ queue_item_id: t.id, length: t.len, image_key: shownKey(t), one_line: { line1: t.title }, two_line: { line1: t.title, line2: t.artist }, three_line: { line1: t.title, line2: t.artist, line3: t.album } });
+const PHOTOS = process.env.FAKE_COVERS ? fs.readdirSync(process.env.FAKE_COVERS).sort().map((f) => fs.readFileSync(`${process.env.FAKE_COVERS}/${f}`)) : [];
 const zoneSubs = new Set(), queueSubs = new Set();
 function changed(z, queue) {
   for (const s of zoneSubs) s("Changed", { zones_changed: [view(z)] });
@@ -296,7 +297,7 @@ const transport = {
     if (s.loop === "next") s.loop = { disabled: "loop", loop: "loop_one", loop_one: "disabled" }[z.settings.loop];
     Object.assign(z.settings, s); changed(z);
   },
-  play_from_here({ zone_or_output_id, queue_item_id }) { const z = findZone(zone_or_output_id); const i = z.queue.findIndex((t) => t.id === queue_item_id); if (i < 0) return "ItemNotFound"; z.queue.splice(0, i); z.pos = 0; z.state = "playing"; changed(z, true); },
+  play_from_here({ zone_or_output_id, queue_item_id }) { const z = findZone(zone_or_output_id); const i = z.queue.findIndex((t) => t.id === queue_item_id); if (i < 0) return "ItemNotFound"; (z.past ??= []).push(...z.queue.splice(0, i)); z.pos = 0; z.state = "playing"; changed(z, true); },
   transfer_zone(b) { const f = findZone(b.from_zone_or_output_id), t = findZone(b.to_zone_or_output_id); [t.queue, t.pos, t.state] = [f.queue, f.pos, f.state]; [f.queue, f.pos, f.state] = [[], 0, "stopped"]; changed(f, true); changed(t, true); },
   group_outputs({ output_ids }) {
     const first = findZone(output_ids[0]);
@@ -444,6 +445,8 @@ const server = http.createServer(async (req, res) => {
   }
   const m = /^\/api\/image\/c(\d+)\?.*width=(\d+)/.exec(req.url);
   if (!m) return res.writeHead(404).end();
+  // FAKE_COVERS=folder has photos for covers: 0.jpg, 1.jpg and so on.
+  if (PHOTOS.length) return res.writeHead(200, { "Content-Type": "image/jpeg" }).end(PHOTOS[Number(m[1]) % PHOTOS.length]);
   res.writeHead(200, { "Content-Type": "image/svg+xml" }).end(cover(Number(m[1]), Number(m[2])));
 });
 new WebSocketServer({ server, path: "/api" }).on("connection", (ws) => {

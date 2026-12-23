@@ -1,6 +1,7 @@
 import { expect, test } from "vitest";
 import { fold, heardBy, inLine, judge, likeness, namesakes, NOGENRES, once, peopleIn, pictures, together, whoIs, type Genres, type Said, type Verdicts } from "./artists";
-import { credits, onlyOnes, stats } from "./finding";
+import { credits, onlyOnes } from "./finding";
+import { artistsIn, fitting, kindsOf, tell, waiting } from "./tally";
 import type { Item, Play } from "./types";
 
 const artist = (i: number, t: string, n = 1, k?: string): Item => ({ i, t, s: `${n} Album${n === 1 ? "" : "s"}`, k, h: "list" });
@@ -79,7 +80,12 @@ test("plays go to the right person", () => {
   expect(inLine(p, "The Night Owls, Abba").map((a) => a.t)).toEqual(["Night Owls", "Abba"]);
   expect(credits("The Night Owls, Someone", p.names)).toEqual(["Night Owls", "Someone"]);
   expect([...heardBy(h, shown)].map(([k, x]) => [k, x.n, x.last])).toEqual([["2", 2, 5], ["4", 1, 1], ["3", 2, 1], ["5", 1, 1], ["0", 1, 1]]);
-  expect(stats(h, [], "all", new Date(1e6), shown).artists.map((x) => `${x.t} ${x.n}`).sort()).toEqual(["Dan Smith 1", "Dan Smith 2", "The Night Owls, Abba 1", "¿Téo? 2"]);
+  // Stats counts all their names together, and keeps two people with one name apart, on their own pages too.
+  const none = { of: new Map<number, string[]>(), n: new Map<string, number>(), up: new Map<string, string>(), names: [] };
+  const lib = { albums: [album("Porch", "Dan Smith"), album("Warehouse", "Dan Smith")].map((a, i) => ({ ...a, i })), known: p.names, people: p, genres: none, kinds: kindsOf(none) }, all = tell(h, lib), top = artistsIn(all);
+  expect(top.map((x) => `${x.t} ${x.n}`).sort()).toEqual(["Abba 1", "Dan Smith 1", "Dan Smith 2", "Night Owls 1", "¿Téo? 2"]);
+  expect(top.map((x) => all.filter(fitting([x.cut], {}, all, p)).length)).toEqual(top.map((x) => x.n));
+  expect(waiting(lib.albums, new Set(), top.find((x) => x.t === "Dan Smith" && x.n === 1)!.cut, lib)?.l.map((a) => a.t)).toEqual(["Warehouse"]);
   expect(onlyOnes([album("Sol", "¿Téo?"), album("Luna", "¿Téo?"), album("Warehouse", "Dan Smith"), album("Porch", "Dan Smith"), album("Barn", "Dan Smith")], shown).map((a) => a.t)).toEqual(["Warehouse"]);
 });
 

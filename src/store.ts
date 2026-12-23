@@ -4,6 +4,7 @@ import { useSyncExternalStore } from "react";
 import { call, on } from "./api";
 import * as people from "./artists";
 import { isPlayAll, pickZone, same, startOf, waitOn } from "./logic";
+import { nothingYet } from "./doing";
 import { turn } from "./motion";
 import { playhead } from "./playhead";
 import { remember, type Recent } from "./recent";
@@ -22,6 +23,8 @@ type State = {
   /** The song and queue on screen: these, once the pictures for them are in. See scene.ts. */
   shown?: Zone["now_playing"];
   line: QueueItem[];
+  /** Whether it came on by going back. */
+  back: boolean;
   quality: { paths: Record<string, SignalPath>; note?: string | null };
   /** How loud the song on each output is along its length, where Roon has said. */
   waves: Record<string, number[]>;
@@ -64,7 +67,7 @@ type State = {
 };
 
 let state: State = {
-  ready: false, status: { status: "searching" }, zones: [], queue: [], quality: { paths: {} }, line: [], waves: {}, settings: {}, lists: {}, indexing: {}, listError: {},
+  ready: false, status: { status: "searching" }, zones: [], queue: [], quality: { paths: {} }, line: [], back: false, waves: {}, settings: {}, lists: {}, indexing: {}, listError: {},
   history: [], tidal: null, reading: null, mood: null, moodStep: "", moods: [], moodOpen: "", genresRead: 0, job: null, sleep: null, toast: null, routes: [{ at: "list", kind: "albums" }], forward: [], starting: null, glow: "#dfe6f2", drift: "", screens: [], now: false, queueOpen: false, popup: null, menu: null,
 };
 const listeners = new Set<() => void>();
@@ -108,6 +111,9 @@ export async function ask<T>(cmd: string, args: object = {}): Promise<T | undefi
 }
 
 export const transport = (method: string, body: object) => ask("transport", { method, body });
+let went = -1e9;
+/** When Previous was pressed last. */
+export const wentBack = () => went;
 export function control(what: "playpause" | "next" | "previous" | "stop") {
   const z = state.zone;
   if (!z) return;
@@ -115,6 +121,7 @@ export function control(what: "playpause" | "next" | "previous" | "stop") {
   const never = what === "playpause" && state.starting?.zone === z.zone_id;
   if (never) set({ starting: null });
   else if (what === "playpause" && z.state !== "playing" && z.state !== "loading") begin(z);
+  if (what !== "playpause") went = what === "previous" ? performance.now() : -1e9;
   // A paused song goes to its start and waits there; from the start, it's on to the one before.
   if (what === "previous" && z.state === "paused" && z.now_playing?.length && (z.now_playing.seek_position ?? 0) >= 3) playhead.jump(0, performance.now());
   transport("control", { zone_or_output_id: z.zone_id, control: never ? "pause" : what }).then((r) => r === undefined && set({ starting: null }));
@@ -148,6 +155,11 @@ export function nudge(by: 1 | -1) {
     if (o.volume) transport("change_volume", { output_id: o.output_id, how: o.volume.type === "incremental" ? "relative" : "relative_step", value: by });
 }
 
+/** Whether it was called off by hand, and not by playing something else. */
+let called = false;
+export const stopJob = () => ((called = true), ask("stop_job"));
+/** The most Roon is given in one go, as it takes everything one at a time. */
+export const MOST = 500;
 const DONE: Record<Act, string> = { now: "", next: "Playing next", queue: "Added to end of queue", shuffle: "", radio: "Radio started" };
 export async function play(refs: Ref[], act: Act = "now", quiet = false): Promise<boolean> {
   const z = state.zone;
@@ -156,8 +168,10 @@ export async function play(refs: Ref[], act: Act = "now", quiet = false): Promis
   if (act !== "next" && act !== "queue") begin(z);
   // If the copies can't be read, the one that was asked for still plays.
   const all = await spread(refs, act).catch(() => refs);
-  const r = await ask<{ missed?: number; stopped?: boolean }>("play", { refs: all, act, zone: z.zone_id });
+  called = false;
+  const r = await ask<{ missed?: number; stopped?: boolean; played?: number }>("play", { refs: all, act, zone: z.zone_id });
   if (!r) set({ starting: null });
+  if (r?.stopped && called && r.played) say(`Stopped. ${r.played} of ${Math.min(MOST, all.length)} were added`);
   if (!r || r.stopped) return false;
   const was = setting<Recent>("recent", {}), now = remember(was, refs);
   if (now !== was) save("recent", now);
@@ -187,7 +201,7 @@ export function go(to: Route) {
   const rest = { now: false, menu: null, popup: null };
   if (same(here, to) && !state.now) return set(rest);
   // Deeper into something comes from the side; the places in the menu are all just there.
-  turn(to.at === "page" && to.ref.path.length ? "on" : "to", () => set(same(here, to) ? rest : { ...rest, routes: [...state.routes.slice(-60), to], forward: [] }));
+  turn((to.at === "page" && to.ref.path.length) || (to.at === "stats" && (to.cuts?.length || to.list)) ? "on" : "to", () => set(same(here, to) ? rest : { ...rest, routes: [...state.routes.slice(-60), to], forward: [] }));
 }
 /** The page Settings is on, or opens with. */
 export const settingsAt = { tab: "look" };
@@ -450,6 +464,7 @@ export async function start() {
   });
   on<{ zone: string | null; items: QueueItem[] }>("queue", (q) => (q.zone === null || q.zone === state.zone?.zone_id) && set({ queue: q.items }));
   on<State["quality"]>("quality", (quality) => set({ quality }));
+  if (!small) nothingYet();
   if (!small) on<State["waves"]>("waves", (waves) => set({ waves }));
   on<{ kind: Kind; done: number; total: number }>("indexing", (p) => set({ indexing: { ...state.indexing, [p.kind]: p } }));
   on<{ kind: Kind; error: string | null }>("library", ({ kind, error }) => {

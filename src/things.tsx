@@ -3,6 +3,8 @@ import { useEffect, useMemo, useState, type MouseEvent } from "react";
 import { Icon, type IconName } from "./Icon";
 import { Cover, menuAt } from "./bits";
 import { entries, peopleIn } from "./artists";
+import { Sounds } from "./Sounds";
+import { isSame } from "./versions";
 import { useBest } from "./best";
 import { performers, plain, song } from "./logic";
 import { Ring } from "./Ring";
@@ -48,16 +50,16 @@ const none: Item[] = [];
 type Song = { t: string; a: string };
 /** A song that's only known by its name, from the queue or the history. Songs have no address of
  *  their own in Roon, so it's found again by searching. */
-export async function playSong({ t, a }: Song, act: Act = "now"): Promise<boolean> {
+export async function playSong({ t, a }: Song, act: Act = "now", quiet = false): Promise<boolean> {
   let r: Found | undefined;
   // Title and artist together first; some names only turn up by the title alone.
   for (const q of [`${t} ${a}`, t]) {
     r = await ask<Found>("search", { q, each: 20 });
     const g = r?.groups.find((x) => /^tracks$/i.test(x.title)), same = g?.items.filter((x) => plain(song(x.t).t) === plain(song(t).t)) ?? [];
     const i = same.find((x) => plain(x.s ?? "") === plain(a)) ?? same[0];
-    if (g && i) return play([{ h: "search", input: r!.q, path: [g.step, step(i)] }], act);
+    if (g && i) return play([{ h: "search", input: r!.q, path: [g.step, step(i)] }], act, quiet);
   }
-  if (r) say(`Couldn't find “${t}” in Roon.`, true);
+  if (r && !quiet) say(`Couldn't find “${t}” in Roon.`, true);
   return false;
 }
 export const songMenu = (p: Song): MenuItem[] => ACTS.filter(([a]) => a === "now" || a === "next" || a === "queue").map(([a, label]) => ({ label, run: () => void playSong(p, a) }));
@@ -81,12 +83,15 @@ export function Append({ what, add }: { what: string; add: () => Promise<boolean
   );
 }
 
+/** Whether this very song is the one playing. */
+export const usePlaying = (w: false | { t: string; a?: string; al?: string; k?: string }) => use((s) => !!w && !!s.shown && isSame(s.shown.three_line, w, !!w.k && w.k === s.shown.image_key));
+
 /** Whether an album is the one playing, in any of its versions. */
 export const isOn = (i: Item, k?: string) => !!k && (i.k === k || !!i.v?.some((x) => x.k === k));
 
 export function Tile({ item, at, w, round }: { item: Item; at: Ref; w: number; round?: boolean }) {
-  // An artist can have the cover of an album.
-  const playing = use((s) => !round && isOn(item, s.zone?.now_playing?.image_key));
+  // An artist can have the cover of an album, so it goes by name.
+  const playing = use((s) => (round ? !!s.shown?.three_line.line2?.split(/, | \/ /).includes(item.t) : isOn(item, s.shown?.image_key)));
   const menu = (e: MouseEvent) => menuAt(e, itemMenu(at, item));
   // The same ripple as the big play button, until it's heard.
   const [busy, setBusy] = useState(false), [mine, setMine] = useState(false), starting = useStarting();
@@ -95,7 +100,7 @@ export function Tile({ item, at, w, round }: { item: Item; at: Ref; w: number; r
   return (
     <div className={`tile ${playing ? "playing" : ""} ${round ? "round" : ""}`} onContextMenu={menu}>
       <button className="open" onClick={() => openItem(at, item)} aria-label={`${item.t}${item.s ? `, ${item.s}` : ""}`}>
-        <Cover k={item.k} size={w - 20} />
+        <Cover k={item.k} size={w - 20}><Sounds on={playing} calm /></Cover>
         <b title={item.t}>{item.t}</b>
         <small title={item.s}>{item.s}</small>
       </button>
@@ -136,18 +141,15 @@ type RowProps = {
 };
 export function Row({ item, at, n, cover, extra, onPlay, meta, best, by, al, home, fresh }: RowProps) {
   const { t } = song(item.t), isSong = playable(item) && item.h !== "action", albums = use((s) => s.lists.albums?.items), artists = use((s) => s.lists.artists?.items);
-  const now = use((s) => {
-    const l = s.zone?.now_playing?.three_line;
-    return !!l && playable(item) && l.line1 === t && (!item.s || !l.line2 || l.line2 === item.s);
-  });
   const mine = useMemo(() => (isSong && !home ? albumOf({ t, a: item.s ?? "", al, k: item.k }) : undefined), [albums, isSong, home, t, item.s, al, item.k]);
   const who = useMemo(() => (isSong && item.s ? whoOf({ t, a: item.s }, by ?? mine?.s) : item.s), [artists, mine, isSong, t, item.s, by]), on = al ?? mine?.t;
+  const now = usePlaying(isSong && { t, a: item.s ?? by, al: on, k: item.k });
   const go = onPlay ?? (() => openItem(at, item));
   const menu = (e: MouseEvent) => menuAt(e, itemMenu(at, item, extra, home ? false : al, by));
   return (
     <div className={`row ${now ? "playing" : ""}`} onContextMenu={menu} onDoubleClick={() => playable(item) && go()}>
       <button className="lead" aria-label={playable(item) ? `Play ${t}` : `Open ${t}`} onClick={go}>
-        {cover ? <Cover k={item.k} size={40} /> : <i>{playable(item) ? n : <Icon name={sign(item, at)} size={18} />}</i>}
+        {cover ? <Cover k={item.k} size={40}><Sounds on={now} /></Cover> : <><i>{playable(item) ? n : <Icon name={sign(item, at)} size={18} />}</i><Sounds on={now} /></>}
         {playable(item) && <Icon name="play" size={16} />}
       </button>
       <span className="name" onClick={() => !playable(item) && go()}>

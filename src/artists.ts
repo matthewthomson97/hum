@@ -147,6 +147,9 @@ export type People = {
   names: Names;
   /** The one with this name. When several people have it, their album says which. */
   who(name: string, album?: string): Item | undefined;
+  /** What to count someone under: the same for all their names, and different for two people with one name. */
+  key(name: string, album?: string): string;
+  keyOf(artist: Item): string;
 };
 
 const made = new WeakMap<Item[], People>();
@@ -161,7 +164,10 @@ export function peopleIn(artists: Item[]): People {
       else by.set(k, [a]);
     }
   for (const [k, l] of by) if (l.length === 1 && l[0].same && plain(l[0].t) !== k) other.set(k, l[0].t);
+  const shared = new Set([...by.values()].flatMap((l) => (l.length > 1 ? l : []))), keyOf = (a: Item) => (shared.has(a) ? `${plain(a.t)}\u0001${a.i}` : plain(a.t));
   const people: People = {
+    keyOf,
+    key: (name, album) => ((a) => (a ? keyOf(a) : plain(name)))(people.who(name, album)),
     names: { has: (n) => by.has(n), get: (n) => other.get(n) },
     who(name, album) {
       const l = by.get(plain(name));
