@@ -23,6 +23,8 @@ import { MoodPage } from "./Mood";
 import { Now } from "./Now";
 import { History, Page, Search } from "./Pages";
 import { Footer, Quality, Queue, Rooms, Sleep } from "./Player";
+import { Service } from "./Service";
+import { readRoon } from "./services";
 import { Settings } from "./Settings";
 import { NAV, Side } from "./Side";
 import { Stats } from "./Stats";
@@ -42,6 +44,9 @@ export function App() {
   // The song playing, and the two after it.
   const covers = use((s) => [s.zone?.now_playing?.image_key, ...s.queue.slice(0, 3).map((i) => i.image_key)].join("|"));
   useEffect(() => fetchAhead(covers.split("|")), [covers]);
+  useEffect(() => {
+    if (status === "connected") void readRoon();
+  }, [status]);
   // What the playlists named after a time hold decides what Discover puts forward.
   const playlists = use((s) => s.lists.playlists), notDated = useNotDated();
   useEffect(() => {
@@ -66,7 +71,7 @@ export function App() {
         {!now && <Side />}
         {waiting && !(route.at === "settings") ? <Welcome /> : now ? <Now /> : (
           <main className="lib">
-            {route.at === "list" ? <Library key={route.kind} kind={route.kind} /> : route.at === "page" ? <Page key={JSON.stringify(route.ref)} route={route} /> : route.at === "search" ? <Search q={route.q} /> : route.at === "discover" ? <Discover way={route.way} /> : route.at === "dig" ? <Dig /> : route.at === "mix" ? <Mixer /> : route.at === "mood" ? <MoodPage /> : route.at === "copies" ? <Duplicates /> : route.at === "stats" ? <Stats /> : route.at === "history" ? <History /> : <Settings />}
+            {route.at === "list" ? <Library key={route.kind} kind={route.kind} /> : route.at === "page" ? <Page key={JSON.stringify(route.ref)} route={route} /> : route.at === "search" ? <Search q={route.q} /> : route.at === "discover" ? <Discover way={route.way} /> : route.at === "service" ? <Service key={route.t} t={route.t} mixes={route.mixes} /> : route.at === "dig" ? <Dig /> : route.at === "mix" ? <Mixer /> : route.at === "mood" ? <MoodPage /> : route.at === "copies" ? <Duplicates /> : route.at === "stats" ? <Stats /> : route.at === "history" ? <History /> : <Settings />}
           </main>
         )}
         <Leaving>{queueOpen && <Queue />}</Leaving>

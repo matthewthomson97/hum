@@ -9,6 +9,7 @@ import { playhead } from "./playhead";
 import { remember, type Recent } from "./recent";
 import { combine, complete, doubles, fold, holds, judge, type Verdicts } from "./versions";
 import { adopt } from "./moods";
+import type { Roon } from "./offer";
 import type { Act, Far, Item, Kind, List, MoodList, MoodState, Page, Play, QueueItem, Ref, Route, Screen, SignalPath, Start, Status, Tidal, Zone } from "./types";
 
 export type Popup = "rooms" | "quality" | "sleep" | "sources" | "eras" | "records" | null;
@@ -31,6 +32,8 @@ type State = {
   listError: Partial<Record<Kind, string>>;
   history: Play[];
   tidal: Tidal | null;
+  /** What Roon has besides the library's own lists. Nothing until it's been read. */
+  roon: Roon | null;
   /** The playlist TIDAL is being asked about, and how far that is. */
   reading: { t: string; s?: string | null; far: Far } | null;
   mood: MoodState | null;
@@ -63,7 +66,7 @@ type State = {
 
 let state: State = {
   ready: false, status: { status: "searching" }, zones: [], queue: [], quality: { paths: {} }, line: [], waves: {}, settings: {}, lists: {}, indexing: {}, listError: {},
-  history: [], tidal: null, reading: null, mood: null, moodStep: "", moods: [], moodOpen: "", genresRead: 0, job: null, sleep: null, toast: null, routes: [{ at: "list", kind: "albums" }], forward: [], starting: null, glow: "#dfe6f2", drift: "", screens: [], now: false, queueOpen: false, popup: null, menu: null,
+  history: [], tidal: null, roon: null, reading: null, mood: null, moodStep: "", moods: [], moodOpen: "", genresRead: 0, job: null, sleep: null, toast: null, routes: [{ at: "list", kind: "albums" }], forward: [], starting: null, glow: "#dfe6f2", drift: "", screens: [], now: false, queueOpen: false, popup: null, menu: null,
 };
 const listeners = new Set<() => void>();
 export const get = () => state;

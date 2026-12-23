@@ -21,7 +21,7 @@ export function Library({ kind }: { kind: Kind }) {
   const list = use((s) => s.lists[kind]);
   const busy = use((s) => s.indexing[kind]);
   const error = use((s) => s.listError[kind]);
-  const history = use((s) => s.history);
+  const history = use((s) => s.history), composers = use((s) => !!s.roon?.composers);
   const look = useSetting<string>(`view.${kind}`, kind === "tracks" || kind === "genres" ? "list" : "grid");
   const want = useSetting<Sort>(`sort.${kind}`, "roon");
   // Only TIDAL knows when songs and playlists were added. For albums hum keeps a record of its own.
@@ -59,6 +59,7 @@ export function Library({ kind }: { kind: Kind }) {
   const tools = (
     <header className="tools">
       <h1>{TITLES[kind]}<Dot /></h1>
+      {(kind === "composers" || (kind === "artists" && composers)) && <Segments label="Show" value={kind} onChange={(k) => go({ at: "list", kind: k })} options={[["artists", "Artists"], ["composers", "Composers"]]} />}
       <small className="count">{busy ? `Reading ${busy.done.toLocaleString()} of ${busy.total.toLocaleString()}` : shown.length === total ? total.toLocaleString() : `${shown.length.toLocaleString()} of ${total.toLocaleString()}`}</small>
       <span className="grow" />
       <Field id="filter" value={q} onChange={setQ} label={kind === "playlists" && inside ? "Filter playlists and songs" : `Filter ${TITLES[kind].toLowerCase()}`} />

@@ -11,6 +11,7 @@ import { putCover, useCoverAt } from "./Player";
 import { FOLDS, lately, type Recent } from "./recent";
 import { go, play, save, setting, showNow, use, useRoute, useSetting, type MenuItem } from "./store";
 import { idOf, useShown } from "./scene";
+import { inService, linesOf, NO_NAMES, serviceOf } from "./offer";
 import { itemMenu, lineMenu, openItem, under } from "./things";
 import type { Kind, Route } from "./types";
 
@@ -76,19 +77,22 @@ function played(kind: Kind, icon: IconName, l: ReturnType<typeof lately>, route:
   return { what: l.what, lines };
 }
 /** Pages to go to. */
-const places = (l: Place[], route: Route): Part => ({ lines: l.map((p) => ({ key: p.id, name: p.title, pic: noPic(p.icon), here: same(route, p.route), open: () => go(p.route) })) });
+const places = (l: Place[], route: Route): Part => ({ lines: l.map((p) => ({ key: p.id, name: p.title, pic: noPic(p.icon), here: same(route, p.route) || inService(route, p.route), open: () => go(p.route) })) });
 
 export function Side() {
   const cover = useRef<HTMLDivElement>(null), route = useRoute(), n = useShown(), lists = use((s) => s.lists), history = use((s) => s.history), discover = usePlaces(), at = useCoverAt();
   const [q, setQ] = useState("");
   const open = useSetting<string[]>("side.open", NONE), recent = useSetting<Recent>("recent", NOTHING);
-  const mood = useSetting("mood", false);
+  const mood = useSetting("mood", false), roon = use((s) => s.roon), known = useSetting("services", NO_NAMES), mixes = use((s) => !!s.tidal?.on);
+  // Until Roon has said, those it had the last time.
+  const services = useMemo(() => roon?.services.map((x) => x.t) ?? known, [roon, known]);
   const inPage = route.at === "page" ? route.ref.h : "";
   const parts = useMemo(() => {
     const m = new Map<string, Part>([["discover", places(discover, route)]]);
     for (const [k, icon] of NAV) if (FOLDS.includes(k) && lists[k]) m.set(k, played(k, icon, lately(k, lists[k], history, recent), route));
+    for (const s of roon?.services ?? []) m.set(`service ${s.t}`, places(linesOf(s, mixes), route));
     return m;
-  }, [lists, history, recent, route, discover]);
+  }, [lists, history, recent, route, discover, roon, mixes]);
   const folds = (id: string) => ({ id, open: open.includes(id), part: parts.get(id) ?? { lines: [] } });
   return (
     <aside className="side">
@@ -101,7 +105,8 @@ export function Side() {
           if (!FOLDS.includes(k)) return <Nav key={k} icon={icon} on={on} to={() => go({ at: "list", kind: k })}>{TITLES[k]}</Nav>;
           return <Folding key={k} {...folds(k)} name={TITLES[k]} icon={icon} on={on} to={() => go({ at: "list", kind: k })} />;
         })}
-        <Nav icon="folder" on={inPage === "browse"} to={() => go({ at: "page", ref: { h: "browse", path: [] }, title: "Everything in Roon" })}>Browse</Nav>
+        {roon?.more.map((r) => <Nav key={r.title} icon="folder" on={route.at === "page" && route.ref.h === "browse" && route.ref.path[1]?.t === r.title} to={() => go(r)}>{r.title}</Nav>)}
+        {services.map((t) => <Folding key={t} {...folds(`service ${t}`)} name={t} icon="cloud" on={serviceOf(route) === t} to={() => go({ at: "service", t })} />)}
         <Nav icon="clock" on={route.at === "history"} to={() => go({ at: "history" })}>History</Nav>
         <Nav icon="bars" on={route.at === "stats"} to={() => go({ at: "stats" })}>Stats</Nav>
         <Nav icon="settings" on={route.at === "settings"} to={() => go({ at: "settings" })}>Settings</Nav>

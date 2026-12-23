@@ -52,6 +52,8 @@ export type Route =
   | { at: "page"; ref: Ref; title: string; sub?: string; image?: string }
   | { at: "search"; q: string }
   | { at: "discover"; way?: Way }
+  /** What a streaming service has to offer in Roon, by its name there; or the mixes it makes. */
+  | { at: "service"; t: string; mixes?: true }
   | { at: "dig" }
   | { at: "mix" }
   | { at: "mood" }

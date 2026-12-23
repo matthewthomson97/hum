@@ -126,6 +126,19 @@ const allArtists = () => [...new Set(albums.flatMap((a) => a.artist.split(", "))
 const inGenre = (g) => albums.filter((a) => a.genres.includes(g));
 const genreItem = (g) => ({ title: g, subtitle: `${new Set(inGenre(g).map((a) => a.artist)).size} Artists, ${inGenre(g).length} Albums`, hint: "list", open: () => list(g, () => [{ title: "Play Genre", hint: "action_list", open: () => actions(inGenre(g)[0].tracks) }, listItem("Artists", () => allArtists().slice(0, 9)), listItem("Albums", () => inGenre(g).map((a) => albumItem(a))), ...(INSIDE[g] ?? []).map(genreItem)]) });
 const stationItem = (s) => ({ title: s, subtitle: "Live radio", hint: "action", run: (zone) => { zone.queue = [{ title: s, artist: "Live radio", album: "", key: null, len: 0, format: ["AAC 320kbps", 44100, 16], id: qid++ }]; zone.pos = 0; zone.state = "playing"; changed(zone, true); } });
+// What Roon might have under TIDAL. Its real lists aren't documented, so there's one of every kind.
+const tidalOffer = () => {
+  const l = (from, n) => () => albums.slice(from, from + n).map((a) => albumItem(a)), p = (from, n) => () => playlists.slice(from, from + n).map(playlistItem);
+  return [
+    listItem("What's New", () => [listItem("Albums", l(5, 40)), listItem("Playlists", p(2, 9)), listItem("Tracks", () => albums.slice(9, 40).map((a) => trackItem(a.tracks[0])))]),
+    listItem("New Albums", l(60, 40)),
+    listItem("Top Tracks", () => albums.slice(100, 140).map((a) => trackItem(a.tracks[1]))),
+    listItem("Playlists", p(0, 12)),
+    listItem("Genres", () => GENRES.slice(0, 12).map((g) => listItem(g, () => [listItem("Albums", () => inGenre(g).slice(0, 30).map((a) => albumItem(a))), listItem("Playlists", p(1, 6))]))),
+    listItem("Nothing Here", () => []),
+    listItem("Your Favorites", () => [listItem("Albums", l(20, 30)), listItem("Artists", () => allArtists().slice(0, 20))]),
+  ];
+};
 const roots = {
   albums: () => list("Albums", () => albums.map((a) => albumItem(a))),
   artists: () => list("Artists", allArtists),
@@ -135,11 +148,12 @@ const roots = {
   internet_radio: () => list("My Live Radio", () => stations.map(stationItem)),
   settings: () => list("Settings", () => []),
   browse: () => list("Explore", () => [
-    listItem("Library", () => [listItem("Artists", allArtists), listItem("Albums", () => albums.map((a) => albumItem(a))), listItem("Tracks", () => albums.flatMap((a) => a.tracks).sort((x, y) => x.title.localeCompare(y.title)).map((t) => trackItem(t)))]),
+    listItem("Library", () => [listItem("Artists", allArtists), listItem("Albums", () => albums.map((a) => albumItem(a))), listItem("Tracks", () => albums.flatMap((a) => a.tracks).sort((x, y) => x.title.localeCompare(y.title)).map((t) => trackItem(t))), listItem("Composers", () => artists.slice(0, 5).map(artistItem)), ...(process.env.FAKE_TAGS ? [listItem("Tags", () => [listItem("Summer", () => albums.slice(3, 9).map((a) => albumItem(a)))])] : [])]),
     listItem("Playlists", () => playlists.map(playlistItem)),
     listItem("Genres", () => GENRES.map(genreItem)),
     listItem("My Live Radio", () => stations.map(stationItem)),
-    listItem("Qobuz", () => [listItem("New Releases", () => albums.slice(5, 25).map((a) => albumItem(a)))]),
+    ...(process.env.FAKE_NO_TIDAL ? [] : [listItem("TIDAL", tidalOffer)]),
+    listItem("Settings", () => [listItem("Profile", () => [], "Matt")]),
   ]),
   search: (q = "") => {
     const has = (s) => s.toLowerCase().includes(q.toLowerCase());

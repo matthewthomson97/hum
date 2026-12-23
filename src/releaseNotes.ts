@@ -37,6 +37,7 @@ export const RELEASES: Release[] = [
       "Sorting a playlist by when songs were added puts the newest on top within seconds, and shows how far it is with the rest. A stopped reading goes on where it was, and after the first time only new songs are read",
       "Artists and albums Roon has no picture for get TIDAL's, once it's connected. An artist TIDAL has none of either shows one of their album covers",
       "Settings, Usage has graphs of what hum took over the last 10 minutes, hour or day, coloured by what it was doing, with the highest of the day in words",
+      "TIDAL has a page of its own in the menu, in place of Browse: everything Roon offers from it, in rows of covers, and the mixes TIDAL makes for you, which were in Discover. It unfolds to its parts. The rest of Browse was in the menu already, except for composers, who are now next to your artists",
     ],
   },
   {

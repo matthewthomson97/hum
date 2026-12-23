@@ -1507,10 +1507,12 @@ impl Hub {
                 let page = self.browser.open(&conn, "hum-rest", arg(&a, "ref")?, (arg(&a, "from")?, ALL), |_, _| {}).await?;
                 Ok(json!(self.pictured(page)))
             }
-            // A second session, for reading playlists in the background while someone browses.
+            // A second session, for reading playlists in the background while someone browses. A glance at
+            // the first few of a list has one of its own, so as not to wait for those.
             "peek" => {
                 let conn = self.conn()?;
-                let page = self.browser.open(&conn, "hum-peek", arg(&a, "ref")?, (0, ALL), |_, _| {}).await?;
+                let (session, most) = a["most"].as_u64().map_or(("hum-peek", ALL), |n| ("hum-glance", n));
+                let page = self.browser.open(&conn, session, arg(&a, "ref")?, (0, most), |_, _| {}).await?;
                 Ok(json!(self.pictured(page)))
             }
             "search" => {

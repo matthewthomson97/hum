@@ -1088,3 +1088,10 @@ progress::-webkit-progress-value { background: var(--accent); border-radius: 3px
 .looks button { display: grid; place-items: center; height: 50px; border-radius: 7px; }
 .looks button:hover { background: rgba(255, 255, 255, 0.12); }
 .looks .on { background: var(--chosen); }
+
+/* ---- A streaming service ---- */
+.service h2 button { font: inherit; letter-spacing: inherit; text-align: left; }
+.service h2 button:hover { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 4px; }
+.coming { pointer-events: none; }
+.coming .cover { background: rgba(255, 255, 255, 0.07); }
+.up:has(+ .hero) { margin: 14px 0 -10px 16px; }

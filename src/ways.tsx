@@ -4,10 +4,10 @@ import { useSize } from "./bits";
 import { useFamiliar, useKnown } from "./diary";
 import { credits, mixed, playedAlbums, today } from "./finding";
 import { Icon } from "./Icon";
-import { plain } from "./logic";
+import { plain, same } from "./logic";
 import { back, get, go, play, transport, use, useTiles } from "./store";
 import { step, Tile } from "./things";
-import type { Item, Ref } from "./types";
+import type { Item, Ref, Route } from "./types";
 
 export const albumRef = (i: Item): Ref => ({ h: "albums", path: [step(i)] });
 export const none: Item[] = [];
@@ -60,11 +60,13 @@ export function useScroll(id: string) {
   return ref;
 }
 
-/** Back to Discover, from one of its pages. */
-export function ToDiscover() {
+/** To the page this one is behind. */
+export function Up({ to, children }: { to: Route; children: ReactNode }) {
   const from = use((s) => s.routes[s.routes.length - 2]);
-  return <button className="up" onClick={() => (from?.at === "discover" && !from.way ? back() : go({ at: "discover" }))}><Icon name="back" size={15} />Discover</button>;
+  return <button className="up" onClick={() => (from && (from.at === "page" && to.at === "page" ? JSON.stringify(from.ref) === JSON.stringify(to.ref) : same(from, to)) ? back() : go(to))}><Icon name="back" size={15} />{children}</button>;
 }
+/** Back to Discover, from one of its pages. */
+export const ToDiscover = () => <Up to={{ at: "discover" }}>Discover</Up>;
 
 export function Shelf({ title, note, more, children }: { title: string; note: string; more?: ReactNode; children: ReactNode }) {
   return <section className="disc-row"><header><h2>{title}</h2><small>{note}</small>{more}</header>{children}</section>;

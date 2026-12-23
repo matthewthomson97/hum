@@ -11,7 +11,10 @@ import { clearHistory, go, cached, cachedAlbum, open, openAlbumPage, openArtist,
 import { openAlbum, useFull } from "./record";
 import { Append, Best, openItem, playable, playSong, Row, songMenu, Tile, under, whoOf } from "./things";
 import type { Found, Item, Page as PageT, Ref, Route } from "./types";
+import { Offered } from "./Service";
+import { above, serviceOf } from "./offer";
 import { once } from "./versions";
+import { Up } from "./ways";
 
 const none: Item[] = [];
 
@@ -64,14 +67,16 @@ export function Page({ route }: { route: Extract<Route, { at: "page" }> }) {
   const numbered = items.some((i) => song(i.t).n);
   const full = useFull(at.h === "albums" && at.path.length === 1 && songs && page ? { t: song(items.find(playable)!.t).t, a: sub ?? "", al: title } : undefined);
   const start = (act: "now" | "shuffle" | "next" | "queue") => play(own && songs ? (act === "shuffle" ? refs().sort(() => Math.random() - 0.5) : refs()) : [everything && !several ? under(page!.ref, everything) : at], act);
-  const covers = !songs && items.some((i) => i.k);
+  // Of a streaming service, what has no cover of its own gets some from inside.
+  const service = at.path.length > 1 ? serviceOf(route) : undefined, covers = !songs && (items.some((i) => i.k) || (!!service && items.length > 0));
 
   const head = (
     <>
+      {service && <Up to={above(route)}>{at.path[at.path.length - 2].t}</Up>}
       <div className="hero">
         {(image || songs) && <Cover k={image} size={220} />}
         <div>
-          <h1>{at.h === "browse" && !at.path.length ? <>Browse<Dot /></> : title}</h1>
+          <h1>{title}</h1>
           {sub && (at.h === "albums" || numbered ? <button className="link big" onClick={() => openArtist(sub)}>{sub}</button> : <p>{sub}</p>)}
           {several && <Copies a={several} />}
           {(everything || songs) && (
@@ -114,7 +119,7 @@ export function Page({ route }: { route: Extract<Route, { at: "page" }> }) {
   const albumArtist = plain(sub ?? "");
   return covers ? (
     <Rows key={id} id={id} n={shown.length} min={tiles} gap={8} height={(w) => w + 46} top={head} empty={empty}>
-      {(n, w) => <Tile item={shown[n]} at={under(page!.ref, shown[n])} w={w} />}
+      {(n, w) => (service ? <Offered item={shown[n]} at={under(page!.ref, shown[n])} w={w} /> : <Tile item={shown[n]} at={under(page!.ref, shown[n])} w={w} />)}
     </Rows>
   ) : (
     <Rows key={id} id={id} n={shown.length} height={() => (isPlaylist || !numbered ? 56 : 48)} top={head} empty={empty}>
