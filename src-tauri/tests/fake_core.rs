@@ -214,3 +214,57 @@ async fn genres_time_heard_and_new_music() {
     assert!(hub.call("fresh", json!({})).await.unwrap_err().contains("switched off"));
     let _ = std::fs::remove_dir_all(dir);
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn dates_from_tidal() {
+    // Only this test asks TIDAL.
+    for k in ["HUM_TIDAL_LOGIN", "HUM_TIDAL_AUTH", "HUM_TIDAL_API"] {
+        unsafe { std::env::set_var(k, "http://127.0.0.1:19360") };
+    }
+    let (_core, hub, mut rx, dir) = start(19360).await;
+    until(&mut rx, "radio index", |n, v| n == "library" && v["kind"] == "radio").await;
+    assert!(hub.call("list", json!({ "kind": "albums" })).await.unwrap()["added"].is_null());
+    assert_eq!(hub.call("tidal_has", json!({ "t": "Dinner" })).await.unwrap(), false);
+    assert!(hub.call("tidal_connect", json!({ "id": "not an id" })).await.is_err());
+
+    // Called off, and begun again; an answer with the wrong state is not for us.
+    hub.call("tidal_connect", json!({ "id": "abc123" })).await.unwrap();
+    hub.call("tidal_cancel", json!({})).await.unwrap();
+    let url = hub.call("tidal_connect", json!({ "id": " abc123 " })).await.unwrap();
+    let url = url.as_str().unwrap();
+    assert!(url.contains("scope=collection.read%20playlists.read") && url.contains("client_id=abc123&"));
+    let web = reqwest::Client::new();
+    let wrong = web.get("http://127.0.0.1:47863/tidal?code=x&state=y").send().await.unwrap();
+    assert_eq!(wrong.status(), 404);
+    let page = web.get(url).send().await.unwrap().text().await.unwrap();
+    assert!(page.contains("TIDAL is connected"), "{page}");
+    let done = until(&mut rx, "dates", |n, v| n == "tidal" && v["on"] == true && v["reading"].is_null() && v["playlists"] == 10).await;
+    assert!(done["error"].is_null(), "{done}");
+
+    let l = hub.call("list", json!({ "kind": "albums" })).await.unwrap();
+    let (added, seen) = (l["added"].as_array().unwrap(), l["seen"].as_array().unwrap());
+    // Every third album isn't on TIDAL. Of the others, the last was added last.
+    assert_eq!((added[0].as_u64(), added[3].as_u64()), (Some(0), Some(0)));
+    let dated: Vec<u64> = added.iter().enumerate().filter(|(n, _)| n % 3 > 0).map(|(_, d)| d.as_u64().unwrap()).collect();
+    assert!(dated.iter().all(|d| *d > 0) && dated.is_sorted(), "{dated:?}");
+    assert!(seen.iter().all(|s| s == 0));
+
+    // Inside a playlist, each song has its own day.
+    let lists = hub.call("list", json!({ "kind": "playlists" })).await.unwrap();
+    let p = &lists["items"][3];
+    assert!(lists["added"][3].as_u64().unwrap() > 0);
+    assert_eq!(hub.call("tidal_has", json!({ "t": p["t"], "s": p["s"] })).await.unwrap(), true);
+    let songs = hub.call("open", json!({ "ref": { "h": "playlists", "path": [step(p)] } })).await.unwrap();
+    let items = &songs["items"].as_array().unwrap()[1..];
+    let when = hub.call("tidal_inside", json!({ "t": p["t"], "s": p["s"], "items": items })).await.unwrap();
+    let when = when.as_array().unwrap();
+    assert_eq!(when.len(), items.len());
+    assert!(items.len() > 20 && when.iter().all(|d| d.is_u64()));
+    assert_eq!(when[0].as_u64().unwrap() - when[1].as_u64().unwrap(), 7 * 86400);
+
+    // Signing out takes everything with it.
+    hub.call("tidal_disconnect", json!({})).await.unwrap();
+    assert!(hub.call("list", json!({ "kind": "albums" })).await.unwrap()["added"].is_null());
+    assert!(!dir.join("tidal.json").exists() && !dir.join("tidal.key").exists());
+    let _ = std::fs::remove_dir_all(dir);
+}

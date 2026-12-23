@@ -9,6 +9,7 @@ It controls a Roon Server on the same network through Roon's extension API.
 - `moo.rs` and `sood.rs` speak Roon's websocket protocol and find servers on the network.
 - `browse.rs` walks Roon's lists. Roon's item keys expire, so the app keeps the way to an item instead and walks there again.
 - `quality.rs` reads the signal path from the connection Roon's own apps use. It's unofficial, read-only, and off until switched on in Settings.
+- `tidal.rs` reads when things were added on TIDAL, through its official API and read-only, and matches them to Roon's lists by name. TIDAL's developer terms don't allow using any of it with AI, or keeping it for good. `vault.rs` locks the sign-in to the Windows account.
 - `desktop.rs` has the tray, the mini player and Windows' media controls.
 - `src/` holds the screens. `store.ts` is everything they show; `logic.ts` the sorting and sums.
 

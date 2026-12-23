@@ -23,6 +23,8 @@ test("sorting", () => {
   expect(names(sort(items, "artist", false, o))).toEqual(["2 Songs", "Aftermath", "The Weather", "10 Songs"]);
   expect(names(sort(items, "roon", true, o))[0]).toBe("Aftermath");
   expect(names(sort(items, "added", false, { ...o, seen: [0, 5, 9, 0] }))).toEqual(["2 Songs", "10 Songs", "The Weather", "Aftermath"]);
+  // Dates from TIDAL: those without one stay at the end, whichever way round.
+  expect(names(sort(items, "added", true, { ...o, dated: true, seen: [0, 5, 9, 0] })).slice(0, 2)).toEqual(["10 Songs", "2 Songs"]);
   const r = (seed: number) => names(sort(items, "random", false, { ...o, seed }));
   expect(r(4)).toEqual(r(4));
   expect(new Set([1, 2, 3, 4, 5, 6].map((s) => r(s).join())).size).toBeGreaterThan(2);

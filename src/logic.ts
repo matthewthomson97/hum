@@ -53,12 +53,12 @@ export type Heard = Map<string, { n: number; last: number }>;
 export const SORTS: Record<Kind | "songs", [Sort, string][]> = {
   albums: [["roon", "Roon's order"], ["title", "Title"], ["artist", "Artist"], ["added", "Recently added"], ["last", "Recently played"], ["most", "Most played"], ["random", "Random"]],
   artists: [["roon", "Roon's order"], ["title", "Name"], ["count", "Most albums"], ["last", "Recently played"], ["most", "Most played"], ["random", "Random"]],
-  playlists: [["roon", "Roon's order"], ["title", "Name"], ["count", "Most tracks"], ["random", "Random"]],
-  tracks: [["roon", "Roon's order"], ["title", "Title"], ["artist", "Artist"], ["last", "Recently played"], ["most", "Most played"], ["random", "Random"]],
+  playlists: [["roon", "Roon's order"], ["title", "Name"], ["added", "Recently added"], ["count", "Most tracks"], ["random", "Random"]],
+  tracks: [["roon", "Roon's order"], ["title", "Title"], ["artist", "Artist"], ["added", "Recently added"], ["last", "Recently played"], ["most", "Most played"], ["random", "Random"]],
   genres: [["roon", "Roon's order"], ["title", "Name"], ["count", "Most albums"]],
   composers: [["roon", "Roon's order"], ["title", "Name"]],
   radio: [["roon", "Roon's order"], ["title", "Name"]],
-  songs: [["roon", "Roon's order"], ["title", "Title"], ["artist", "Artist"], ["last", "Recently played"], ["most", "Most played"], ["random", "Random"]],
+  songs: [["roon", "Roon's order"], ["title", "Title"], ["artist", "Artist"], ["added", "Recently added"], ["last", "Recently played"], ["most", "Most played"], ["random", "Random"]],
 };
 
 /** How often, and when last, each title was played, for lists of one kind of thing. */
@@ -85,7 +85,7 @@ export function scatter(i: number, seed: number) {
   return (x ^ (x >>> 15)) >>> 0;
 }
 
-export function sort(items: Item[], by: Sort, back: boolean, more: { kind: Kind | "songs"; seen?: number[]; heard?: Heard; seed?: number }): Item[] {
+export function sort(items: Item[], by: Sort, back: boolean, more: { kind: Kind | "songs"; seen?: number[]; /** Without a date means unknown, so those go last either way. */ dated?: boolean; heard?: Heard; seed?: number }): Item[] {
   const { kind, seen, seed = 0 } = more;
   const h = (i: Item) => more.heard?.get(heardKey(i, kind));
   const cmp: Record<Sort, (a: Item, b: Item) => number> = {
@@ -99,7 +99,9 @@ export function sort(items: Item[], by: Sort, back: boolean, more: { kind: Kind 
     count: (a, b) => count(b) - count(a),
   };
   const out = [...items].sort((a, b) => cmp[by](a, b) || a.i - b.i);
-  return back ? out.reverse() : out;
+  if (back) out.reverse();
+  if (by !== "added" || !more.dated) return out;
+  return [...out.filter((i) => seen?.[i.i]), ...out.filter((i) => !seen?.[i.i])];
 }
 
 /** The songs of a page, without "Play Album" and the like. */

@@ -5,7 +5,7 @@ import { call, on } from "./api";
 import { pickZone, same, startOf, waitOn } from "./logic";
 import { turn } from "./motion";
 import { playhead } from "./playhead";
-import type { Act, Kind, List, Page, Play, QueueItem, Ref, Route, SignalPath, Start, Status, Zone } from "./types";
+import type { Act, Kind, List, Page, Play, QueueItem, Ref, Route, SignalPath, Start, Status, Tidal, Zone } from "./types";
 
 export type Popup = "rooms" | "quality" | "sleep" | "sources" | null;
 export type MenuItem = { label: string; run: () => void } | null;
@@ -21,6 +21,7 @@ type State = {
   indexing: Partial<Record<Kind, { done: number; total: number }>>;
   listError: Partial<Record<Kind, string>>;
   history: Play[];
+  tidal: Tidal | null;
   /** Goes up each time the genres of the albums have been read. */
   genresRead: number;
   job: { done: number; total: number } | null;
@@ -43,7 +44,7 @@ type State = {
 
 let state: State = {
   ready: false, status: { status: "searching" }, zones: [], queue: [], quality: { paths: {} }, settings: {}, lists: {}, indexing: {}, listError: {},
-  history: [], genresRead: 0, job: null, sleep: null, toast: null, routes: [{ at: "list", kind: "albums" }], forward: [], starting: null, glow: "#dfe6f2", drift: "", now: false, queueOpen: false, popup: null, menu: null,
+  history: [], tidal: null, genresRead: 0, job: null, sleep: null, toast: null, routes: [{ at: "list", kind: "albums" }], forward: [], starting: null, glow: "#dfe6f2", drift: "", now: false, queueOpen: false, popup: null, menu: null,
 };
 const listeners = new Set<() => void>();
 export const get = () => state;
@@ -258,6 +259,7 @@ export async function start() {
   });
   on<State["job"]>("job", (job) => set({ job }));
   on<State["sleep"]>("sleep", (sleep) => set({ sleep }));
+  if (!small) on<Tidal>("tidal", (tidal) => set({ tidal }));
   on("genremap", () => set({ genresRead: state.genresRead + 1 }));
   if (!small) on("history", async () => set({ history: (await ask<Play[]>("history")) ?? [] }));
   const s = await ask<{ status: Status; sleep: State["sleep"]; settings: State["settings"]; zones: Zone[]; queue: { items: QueueItem[] }; quality: State["quality"] }>("state");
@@ -272,7 +274,7 @@ export async function start() {
   // Follow the room even if it's the one followed already: another window may have been in charge.
   if (state.zone) call("follow", { zone: state.zone.zone_id }).catch(() => {});
   if (small) return;
-  set({ history: (await ask<Play[]>("history")) ?? [] });
+  set({ history: (await ask<Play[]>("history")) ?? [], tidal: (await ask<Tidal>("tidal")) ?? null });
   await Promise.all((["albums", "artists", "playlists", "genres", "radio"] as Kind[]).map(loadList));
   set({ ready: true });
 }

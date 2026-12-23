@@ -16,6 +16,14 @@ export const RELEASES: Release[] = [
     headline: "Smoother all round, and a view to leave running",
     groups: [
       {
+        title: "Dates from TIDAL",
+        gist: "Your newest music first, by when you added it on TIDAL",
+        notes: [
+          "Sort albums, tracks, playlists and the songs in a playlist by Recently added, and play them in that order",
+          "Connect it once in Settings, Library, with a free app you make on TIDAL's developer site",
+        ],
+      },
+      {
         title: "Discover",
         gist: "Ways to dig through your library, and artists you don't have yet",
         notes: [

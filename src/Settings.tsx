@@ -4,7 +4,7 @@ import { getVersion } from "@tauri-apps/api/app";
 import { invoke } from "@tauri-apps/api/core";
 import { disable, enable, isEnabled } from "@tauri-apps/plugin-autostart";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { inApp } from "./api";
+import { call, inApp } from "./api";
 import { Icon } from "./Icon";
 import { Dot, Fold, Segments, Slider, Toggle, useGlide } from "./bits";
 import { TITLES } from "./Library";
@@ -242,6 +242,7 @@ function LibraryPage() {
           <button className="btn" disabled={reading || !on} onClick={() => Promise.all(KINDS.map(refresh)).then(() => say("Read again"))}>{reading ? "Reading…" : "Read again"}</button>
         </Line>
       </Part>
+      <TidalDates />
       <Part title="New music">
         <Toggle on={outside} label="Look for artists you don't have" note="Sends the names of some of your artists to MusicBrainz and ListenBrainz, two open music databases. When and how often you play them isn't sent" onChange={(v) => save("newmusic", v)} />
         {hidden.length > 0 && <Line title={`${hidden.length} artist${hidden.length === 1 ? "" : "s"} marked not for me`}><button className="btn" onClick={() => save("notforme", [])}>Suggest them again</button></Line>}
@@ -252,6 +253,39 @@ function LibraryPage() {
         </Line>
       </Part>
     </>
+  );
+}
+
+/** Where TIDAL sends the browser back to: the same as in tidal.rs. */
+const BACK = "http://127.0.0.1:47863/tidal";
+/** Roon knows when things were added but doesn't tell. TIDAL does, to an app of one's own. */
+function TidalDates() {
+  const t = use((s) => s.tidal), saved = useSetting("tidal.id", "");
+  const [id, setId] = useState(saved);
+  const connect = () => call<string>("tidal_connect", { id }).then(visit, (e) => say(String(e), true));
+  const read = t && (t.reading ? `Reading ${t.reading.kind}${t.reading.done ? `, ${t.reading.done.toLocaleString()} so far` : ""}…` : `Has dates for ${t.albums.toLocaleString()} albums, ${t.tracks.toLocaleString()} songs and ${t.playlists.toLocaleString()} playlists`);
+  return (
+    <Part title="Dates from TIDAL" note={<>Lets you sort albums, songs, playlists and what's in them by when you added them on <button className="link" onClick={() => visit("https://tidal.com")}>TIDAL</button>. hum. can only look, not change anything, and keeps the dates on this PC until you disconnect.</>}>
+      {t?.on ? (
+        <Line title="Connected to TIDAL" note={t.error ?? read}>
+          <button className="btn" disabled={!!t.reading} onClick={() => ask("refresh", { kind: "albums" })}>Check now</button>
+          <button className="btn" onClick={() => ask("tidal_disconnect")}>Disconnect</button>
+        </Line>
+      ) : (
+        <>
+          <ol className="guide">
+            <li><b>Make an app on TIDAL</b><p><button className="btn" onClick={() => visit("https://developer.tidal.com/dashboard")}>Open TIDAL's developer dashboard</button> Sign in with your usual account and create an app. It's free.</p></li>
+            <li><b>Set it up</b><p>In the app's settings, add the redirect URI <code>{BACK}</code> <button className="link" onClick={() => navigator.clipboard.writeText(BACK).then(() => say("Copied"), () => say("Couldn't copy that.", true))}>Copy</button> and switch on the scopes <code>collection.read</code> and <code>playlists.read</code>. Save.</p></li>
+            <li><b>Paste its Client ID here</b><p>Not the Client Secret, which hum. doesn't need.</p></li>
+          </ol>
+          <form className="line" onSubmit={(e) => (e.preventDefault(), connect())}>
+            <span><b>Client ID</b><small role="status">{t?.waiting ? "Waiting for you to sign in, in your browser" : (t?.error ?? "Your browser opens, for you to sign in to TIDAL there")}</small></span>
+            <span className="field"><input aria-label="TIDAL Client ID" value={id} spellCheck={false} autoComplete="off" onChange={(e) => setId(e.target.value)} /></span>
+            {t?.waiting ? <button type="button" className="btn" onClick={() => ask("tidal_cancel")}>Cancel</button> : <button className="btn main" disabled={!id.trim()}>Connect</button>}
+          </form>
+        </>
+      )}
+    </Part>
   );
 }
 
@@ -346,7 +380,7 @@ function answer(u: UpdateState) {
 function copyDetails(version: string) {
   const { status, zones, quality, settings, lists } = get();
   // The server's address and the names of songs stay out of it.
-  const details = { hum: version, roon: status.core?.version, status: status.status, albums: lists.albums?.total, rooms: zones.map((z) => ({ state: z.state, outputs: z.outputs.length })), quality: { note: quality.note, paths: Object.values(quality.paths) }, settings: { ...settings, host: settings.host ? "set" : "" } };
+  const details = { hum: version, roon: status.core?.version, status: status.status, albums: lists.albums?.total, rooms: zones.map((z) => ({ state: z.state, outputs: z.outputs.length })), quality: { note: quality.note, paths: Object.values(quality.paths) }, settings: { ...settings, host: settings.host ? "set" : "", "tidal.id": settings["tidal.id"] ? "set" : "" } };
   navigator.clipboard.writeText(JSON.stringify(details, null, 2)).then(() => say("Copied"), () => say("Couldn't copy that.", true));
 }
 function Updates({ version }: { version: string }) {

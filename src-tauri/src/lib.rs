@@ -7,6 +7,8 @@ pub mod outside;
 pub mod quality;
 pub mod sood;
 mod store;
+pub mod tidal;
+mod vault;
 
 use std::sync::Arc;
 
