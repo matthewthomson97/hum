@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { inApp } from "./api";
 import { Dot, fetchAhead, Leaving, Menu } from "./bits";
@@ -23,6 +23,7 @@ import { Footer, Quality, Queue, Rooms, Sleep } from "./Player";
 import { Settings } from "./Settings";
 import { NAV, Side } from "./Side";
 import { Stats } from "./Stats";
+import { useGuard } from "./screens";
 import { ahead, ask, back, control, get, go, nudge, save, seek, set, setting, showNow, use, useRoute, useSetting } from "./store";
 import { checkIfDue, installUpdate, useUpdates } from "./updates";
 
@@ -179,22 +180,21 @@ const place = (n: number) => {
   const at = (n - 3) % 24, side = Math.floor(((at + 3) % 24) / 6), along = ((at + 3) % 6) - 3;
   return [[3, along], [-along, 3], [-3, -along], [along, -3]][side];
 };
-/** Looks after the screen when nobody touches Hum: in now playing the controls fade, everything
- *  moves over by a pixel now and then, and Drift can open by itself. */
+/** Looks after the screen when nobody touches hum: in now playing the controls fade and what stays
+ *  bright moves over by a pixel now and then. Nothing moves anywhere else. Drift can open by itself. */
 function useAlone() {
-  const guard = useSetting("guard", true), after = Number(useSetting("drift.after", "0"));
+  const now = use((s) => s.now), guard = useGuard().on, after = Number(useSetting("drift.after", "0"));
   useEffect(() => {
     const root = document.documentElement;
     let waited = 0;
     const look = async () => {
-      const s = get(), long = guard && alone() >= 60 && !s.drift && !s.popup && !s.menu;
+      const s = get(), long = guard && s.now && alone() >= 60 && !s.drift && !s.popup && !s.menu;
       root.dataset.alone = long ? "yes" : "";
       // Every 20 seconds, as this looks every 5.
       if (long && !asleep() && ++waited % 4 === 0) {
         const [x, y] = place(++steps);
         root.style.setProperty("--shift", `${x}px ${y}px`);
       }
-      if (!guard) root.style.removeProperty("--shift");
       // Only over Hum itself: someone at work in another window shouldn't lose it.
       if (after && !s.drift && s.zone?.state === "playing" && document.hasFocus() && !s.popup && !s.menu && alone() > after * 60 && (await idle()) > after * 60) openDrift("itself");
     };
@@ -207,6 +207,11 @@ function useAlone() {
       for (const e of ["pointermove", "pointerdown", "keydown", "wheel"]) removeEventListener(e, back);
     };
   }, [guard, after]);
+  // Back in the middle while one view makes way for the other, when it can't be seen to move. Turned off, it stays where it is.
+  useLayoutEffect(() => {
+    steps = 0;
+    document.documentElement.style.removeProperty("--shift");
+  }, [now]);
 }
 
 function useKeys() {

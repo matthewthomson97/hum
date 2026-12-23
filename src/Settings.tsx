@@ -7,6 +7,7 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 import { call, inApp } from "./api";
 import { LAYOUTS, type Layout } from "./Front";
 import { Icon } from "./Icon";
+import { useGuard } from "./screens";
 import { Dot, Fold, Segments, Slider, Toggle, useGlide } from "./bits";
 import { QualityMark } from "./Mark";
 import { TITLES } from "./Library";
@@ -143,9 +144,10 @@ function LookPage() {
   );
 }
 
+const PROTECTS = "For OLED screens. After a minute alone in now playing, the controls fade and the rest moves over by a pixel now and then. The other pages stay still. The small screen at the top of now playing turns it on and off too";
 /** For screens that remember what stood still on them. */
 function Resting() {
-  const guard = useSetting("guard", true), after = useSetting("drift.after", "0"), awake = useSetting("drift.awake", true);
+  const guard = useGuard(), after = useSetting("drift.after", "0"), awake = useSetting("drift.awake", true);
   return (
     <Part title="Drift, and looking after the screen" note="Drift is a dark, full screen view to leave running, with the cover and title always on the move. Pick it in now playing, or press D. Esc leaves it.">
       <Line title="Open Drift by itself" note="When music plays, hum is in front and nobody has touched the PC for a while. Moving the mouse brings hum back">
@@ -154,7 +156,8 @@ function Resting() {
         </select>
       </Line>
       <Toggle on={awake} label="Keep the screen on in Drift" note="Only while music plays. Off, Windows turns the screen off when it always does" onChange={(v) => save("drift.awake", v)} />
-      <Toggle on={guard} label="Protect the screen in the other views" note="After a minute alone, the controls in now playing fade and everything moves over by a few pixels now and then" onChange={(v) => save("guard", v)} />
+      {guard.screens.length ? <Line title="Burn-in protection" note={`${PROTECTS}. Each monitor keeps its own choice`}>{null}</Line> : <Toggle on={guard.on} label="Burn-in protection" note={PROTECTS} onChange={(v) => guard.turn(v)} />}
+      {guard.screens.map((s) => <Toggle key={s.id} on={guard.at(s)} label={s.name} note={s.here ? "hum is on this one" : undefined} onChange={(v) => guard.turn(v, s)} />)}
     </Part>
   );
 }

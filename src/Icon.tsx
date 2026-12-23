@@ -33,6 +33,8 @@ const LINES = {
   close: "M6 6l12 12M18 6 6 18",
   expand: "M5 14.5 12 8l7 6.5",
   collapse: "M5 9.5 12 16l7-6.5",
+  guard: "M4 5h16v11H4zM9 20h6M12 8v5M9.5 10.5h5",
+  unguard: "M4 5h16v11H4zM9 20h6",
   grid: "M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z",
   list: "M4 6h16M4 12h16M4 18h16",
   shelf: "M5 4v16M9 4v16M13 4v16M16 4.5l4 15.3",

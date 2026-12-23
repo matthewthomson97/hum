@@ -85,3 +85,6 @@ export type MoodState = { stage: "missing" | "getting" | "checking" | "ready"; d
 /** What a part of hum takes: bytes, and percent of the whole. Whatever Windows doesn't say is left out. */
 type Takes = { memory?: number | null; cpu?: number | null; card?: number | null; load?: number | null };
 export type Usage = { app: Takes; model: Takes | null; disk: { covers: number; model: number; window: number; rest: number } | null };
+
+/** A monitor, and whether the window is on it. */
+export type Screen = { id: string; name: string; here: boolean };
