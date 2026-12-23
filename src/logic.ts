@@ -188,7 +188,7 @@ function hueOf(r: number, g: number, b: number) {
 }
 /** Bright enough to show on dark glass. */
 function lift([r, g, b]: number[]) {
-  const t = Math.max(0, 0.62 - (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255);
+  const t = Math.max(0, 0.75 - (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255);
   return `rgb(${[r, g, b].map((c) => Math.round(c + (255 - c) * t)).join(" ")})`;
 }
 

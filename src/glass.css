@@ -5,7 +5,8 @@
   --soft: #e4e6ea;
   --glow: #dfe6f2;
   color-scheme: dark;
-  font: 14px/1.4 "Segoe UI Variable Display", "Segoe UI", "Open Sans", system-ui, sans-serif;
+  --display: "DM Sans", "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
+  font: 14px/1.4 Inter, "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
   color: #fff;
   background: #15171c;
 }
@@ -15,9 +16,12 @@ body { overflow: hidden; user-select: none; cursor: default; }
 button, input, select { font: inherit; color: inherit; border: 0; background: none; }
 button { padding: 0; text-align: inherit; }
 button:disabled { opacity: 0.4; }
-h1 { font-size: 28px; font-weight: 600; line-height: 1.15; }
-h2 { font-size: 17px; font-weight: 600; }
-h3 { font-size: 15px; font-weight: 600; }
+/* The two typefaces from Kal, used the way it uses them: DM Sans, bold and tight, for the wordmark,
+   titles and names of things; Inter for controls, lists and small print. */
+h1, h2, h3, .tile b, .spine b, .nextup b, .giant .artist { font-family: var(--display); font-weight: 700; letter-spacing: -0.01em; }
+h1 { font-size: 28px; line-height: 1.05; letter-spacing: -0.03em; }
+h2 { font-size: 18px; letter-spacing: -0.02em; }
+h3 { font-size: 15px; }
 b { font-weight: 600; }
 small { font-size: 13px; color: var(--soft); }
 hr { border: 0; border-top: 1px solid var(--edge); margin: 4px 0; }
@@ -44,9 +48,11 @@ time, .count, .level { font-variant-numeric: tabular-nums; }
 .solid { background: #262a33; border: 1px solid rgba(255, 255, 255, 0.16); border-radius: 8px; box-shadow: 0 12px 40px rgba(0, 0, 0, 0.45); }
 
 /* ---- The window ---- */
-.titlebar { height: 38px; flex: none; display: flex; align-items: center; }
-.brand { font-weight: 700; font-size: 16px; padding: 0 12px 2px 18px; }
-.tb { width: 44px; height: 38px; display: grid; place-items: center; }
+.titlebar { height: 44px; flex: none; display: flex; align-items: center; }
+.brand { font: 800 30px/1 var(--display); letter-spacing: -0.05em; padding: 0 14px 5px 18px; }
+/* The full stop takes its colour from the cover that's playing. */
+.brand i { display: inline-block; width: 0.19em; height: 0.19em; margin-left: 0.06em; border-radius: 50%; background: var(--glow); pointer-events: none; }
+.tb { width: 44px; height: 44px; display: grid; place-items: center; }
 .tb.nav { width: 32px; height: 28px; border-radius: 5px; }
 .tb:hover:not(:disabled) { background: rgba(255, 255, 255, 0.14); }
 .tb.close:hover { background: #c42b1c; }
@@ -61,14 +67,14 @@ main { grid-area: main; }
 .lib { display: flex; flex-direction: column; overflow: hidden; }
 
 /* ---- Controls ---- */
-.field { display: flex; align-items: center; gap: 8px; height: 40px; min-width: 0; padding: 0 12px; background: rgba(0, 0, 0, 0.28); border-bottom: 2px solid rgba(255, 255, 255, 0.5); border-radius: 5px; }
-.field:focus-within { border-color: #fff; background: rgba(0, 0, 0, 0.4); }
+.field { display: flex; align-items: center; gap: 8px; height: 40px; min-width: 0; padding: 0 12px; background: rgba(0, 0, 0, 0.28); border-radius: 8px; }
+.field:focus-within { background: rgba(0, 0, 0, 0.42); box-shadow: 0 0 0 2px #fff; }
 .field input { flex: 1; min-width: 0; height: 100%; user-select: text; outline: none; }
 .field input::placeholder { color: #cfd3da; opacity: 1; }
 .field button { width: 24px; height: 24px; display: grid; place-items: center; border-radius: 4px; }
 .field button:hover { background: rgba(255, 255, 255, 0.15); }
 
-.btn, select { height: 40px; padding: 0 14px; border-radius: 5px; background: rgba(255, 255, 255, 0.14); display: inline-flex; align-items: center; justify-content: center; gap: 7px; white-space: nowrap; }
+.btn, select { height: 40px; padding: 0 14px; border-radius: 8px; background: rgba(255, 255, 255, 0.14); display: inline-flex; align-items: center; justify-content: center; gap: 7px; white-space: nowrap; }
 .btn:hover:not(:disabled), select:hover { background: rgba(255, 255, 255, 0.22); }
 .btn.main { background: #fff; color: #15171c; font-weight: 600; }
 .btn.main:hover:not(:disabled) { background: #e3e6ec; }
@@ -91,6 +97,11 @@ option { background: #262a33; color: #fff; }
 .segments button:has(.icon) { padding: 0; }
 .segments button:hover { background: rgba(255, 255, 255, 0.1); }
 .segments .on { background: rgba(255, 255, 255, 0.24) !important; }
+/* Kal's tabs: bold words, the current one underlined. */
+.segments.tabs { background: none; gap: 18px; padding: 0 4px; }
+.segments.tabs button { position: relative; min-width: 0; padding: 0; font-weight: 600; color: var(--soft); }
+.segments.tabs button:hover, .segments.tabs .on { background: none !important; color: #fff; }
+.segments.tabs .on::after { content: ""; position: absolute; left: 0; right: 0; bottom: 2px; height: 2px; background: #fff; }
 
 .slider { appearance: none; width: 100%; min-width: 0; height: 20px; background: none; }
 .slider::-webkit-slider-runnable-track { height: 4px; border-radius: 2px; background: linear-gradient(90deg, #fff var(--at), rgba(255, 255, 255, 0.3) var(--at)); }
@@ -121,7 +132,7 @@ option { background: #262a33; color: #fff; }
 .navb.on { background: rgba(255, 255, 255, 0.18); font-weight: 600; }
 .playingnow { margin-top: auto; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 /* As big as fits under the buttons. */
-.playingnow .big { width: 100%; max-width: calc(100vh - 672px); }
+.playingnow .big { width: 100%; max-width: calc(100vh - 680px); }
 .playingnow > div { min-width: 0; display: flex; flex-direction: column; align-items: flex-start; }
 .playingnow h2 { font-size: 24px; line-height: 1.15; max-width: 100%; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
 .playingnow .artist { font-size: 15px; color: #fff; }
@@ -135,7 +146,7 @@ option { background: #262a33; color: #fff; }
 
 /* ---- Lists ---- */
 .tools { display: flex; align-items: center; gap: 8px; padding: 14px 16px 12px 20px; flex-wrap: wrap; }
-.tools h1 { font-size: 26px; }
+.tools h1 { font-size: 34px; padding-bottom: 3px; }
 .tools .count { padding-left: 4px; }
 .tools .field { flex: 1 1 130px; max-width: 240px; }
 .lib > .tools > .count { margin-right: auto; }
@@ -188,7 +199,7 @@ option { background: #262a33; color: #fff; }
 .hero > .cover { width: clamp(130px, 17vw, 230px); }
 .hero > div { min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
 .hero .link { flex: none; }
-.hero h1 { font-size: 38px; font-weight: 700; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; padding-bottom: 2px; }
+.hero h1 { font-size: 46px; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; padding-bottom: 2px; }
 .link.big { font-size: 18px; }
 .acts { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .hero .acts { margin-top: 10px; }
@@ -208,7 +219,7 @@ option { background: #262a33; color: #fff; }
 .spine .wash { position: absolute; inset: 0; width: auto; height: 100%; aspect-ratio: auto; border-radius: 3px; }
 .spine .wash img { filter: blur(16px) brightness(0.5) saturate(1.2); transform: scale(1.8); }
 .spine .foot { position: absolute; left: 0; bottom: 0; border-radius: 0 0 3px 3px; }
-.spine b { position: absolute; left: 0; width: 100%; top: 16px; bottom: 80px; writing-mode: vertical-rl; font-size: 23px; font-weight: 700; line-height: 68px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.spine b { position: absolute; left: 0; width: 100%; top: 16px; bottom: 80px; writing-mode: vertical-rl; font-size: 25px; letter-spacing: -0.02em; line-height: 68px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pulled { display: flex; align-items: center; justify-content: center; gap: 8px; padding: 0 24px; }
 .pulled > div { min-width: 0; margin-right: 20px; }
 .pulled h2 { font-size: clamp(26px, 3vw, 44px); font-weight: 700; line-height: 1.12; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding-bottom: 3px; }
@@ -307,7 +318,7 @@ option { background: #262a33; color: #fff; }
 
 .giant { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 8px 44px 36px; gap: 24px; }
 .titlebox { flex: 1; min-height: 0; display: flex; align-items: center; }
-.giant h1 { font-weight: 800; line-height: 0.98; letter-spacing: -0.02em; padding-bottom: 0.12em; color: transparent; background: linear-gradient(90deg, #fff var(--at), rgba(255, 255, 255, 0.44) var(--at)); background-clip: text; }
+.giant h1 { font-weight: 800; line-height: 0.98; letter-spacing: -0.045em; padding-bottom: 0.14em; color: transparent; background: linear-gradient(90deg, #fff var(--at), rgba(255, 255, 255, 0.44) var(--at)); background-clip: text; }
 .giant .line { display: flex; align-items: flex-end; gap: 24px; }
 .giant .cover { width: clamp(110px, 21vh, 190px); }
 .giant .line > div { min-width: 0; flex: 1; }

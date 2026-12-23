@@ -65,7 +65,7 @@ export function Toggle({ on, label, note, onChange }: { on: boolean; label: stri
 
 export function Segments<T extends string>({ value, options, label, onChange }: { value: T; options: [T, string, IconName?][]; label: string; onChange: (v: T) => void }) {
   return (
-    <span className="segments" role="radiogroup" aria-label={label}>
+    <span className={`segments ${options[0][2] ? "" : "tabs"}`} role="radiogroup" aria-label={label}>
       {options.map(([v, text, icon]) => (
         <button key={v} role="radio" aria-checked={v === value} aria-label={text} title={text} className={v === value ? "on" : ""} onClick={() => onChange(v)}>
           {icon ? <Icon name={icon} size={18} /> : text}

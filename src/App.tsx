@@ -98,7 +98,7 @@ export function TitleBar() {
   }, []);
   return (
     <div className="titlebar" data-tauri-drag-region>
-      <span className="brand" data-tauri-drag-region>hum.</span>
+      <span className="brand" aria-label="Hum" data-tauri-drag-region>hum<i /></span>
       <button className="tb nav" aria-label="Back" title="Back" disabled={!canBack} onClick={back}><Icon name="back" size={16} /></button>
       <button className="tb nav" aria-label="Forward" title="Forward" disabled={!canGo} onClick={ahead}><Icon name="ahead" size={16} /></button>
       <span className="grow" data-tauri-drag-region />
