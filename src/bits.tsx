@@ -15,6 +15,8 @@ export function Cover({ k, size, className = "", now }: { k?: string; size: numb
     sizes.push(size);
     return () => void sizes.splice(sizes.indexOf(size), 1);
   }, [now, size]);
+  // Playlists without a cover have four from inside: "one+two+three+four".
+  if (k?.includes("+")) return <span className={`cover collage ${className}`} data-k={k}>{k.split("+").map((x) => <Cover key={x} k={x} size={size / 2} />)}</span>;
   return (
     <span className={`cover ${className}`} data-k={k} data-melt={now ? `cover ${k}` : undefined}>
       {src && !bad.has(src) ? <img key={src} ref={arrive} data-of={k} src={src} alt="" draggable={false} loading="lazy" onError={() => (bad.add(src), setTimeout(() => bad.delete(src), 60000), redraw((n) => n + 1))} /> : <i className="nocover" />}

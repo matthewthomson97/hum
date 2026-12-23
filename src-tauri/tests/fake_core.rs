@@ -21,7 +21,7 @@ fn core(port: u16, speed: &str) -> Core {
     Core(
         Command::new("node")
             .arg(script)
-            .envs([("FAKE_PORT", port.to_string()), ("FAKE_ALBUMS", "250".into()), ("FAKE_SPEED", speed.into()), ("FAKE_APPROVE", "50".into())])
+            .envs([("FAKE_PORT", port.to_string()), ("FAKE_ALBUMS", "250".into()), ("FAKE_SPEED", speed.into()), ("FAKE_APPROVE", "50".into()), ("FAKE_LONG", if port == 19360 { "6475" } else { "0" }.into())])
             .stdout(Stdio::null())
             .spawn()
             .expect("Node starts"),
@@ -228,6 +228,7 @@ async fn dates_from_tidal() {
     for k in ["HUM_TIDAL_LOGIN", "HUM_TIDAL_AUTH", "HUM_TIDAL_API"] {
         unsafe { std::env::set_var(k, "http://127.0.0.1:19360") };
     }
+    unsafe { std::env::set_var("HUM_TIDAL_APART", "5") };
     let (_core, hub, mut rx, dir) = start(19360).await;
     until(&mut rx, "radio index", |n, v| n == "library" && v["kind"] == "radio").await;
     assert!(hub.call("list", json!({ "kind": "albums" })).await.unwrap()["added"].is_null());
@@ -245,7 +246,7 @@ async fn dates_from_tidal() {
     assert_eq!(wrong.status(), 404);
     let page = web.get(url).send().await.unwrap().text().await.unwrap();
     assert!(page.contains("TIDAL is connected"), "{page}");
-    let done = until(&mut rx, "dates", |n, v| n == "tidal" && v["on"] == true && v["reading"].is_null() && v["playlists"] == 16).await;
+    let done = until(&mut rx, "dates", |n, v| n == "tidal" && v["on"] == true && v["reading"].is_null() && v["playlists"] == 17).await;
     assert!(done["error"].is_null(), "{done}");
 
     let l = hub.call("list", json!({ "kind": "albums" })).await.unwrap();
@@ -285,11 +286,64 @@ async fn dates_from_tidal() {
     assert_eq!(hub.call("tidal_has", json!({ "t": p["t"], "s": p["s"] })).await.unwrap(), true);
     let songs = hub.call("open", json!({ "ref": { "h": "playlists", "path": [step(p)] } })).await.unwrap();
     let items = &songs["items"].as_array().unwrap()[1..];
-    let when = hub.call("tidal_inside", json!({ "t": p["t"], "s": p["s"], "items": items })).await.unwrap();
-    let when = when.as_array().unwrap();
+    assert_eq!(hub.call("tidal_read", json!({ "t": p["t"], "s": p["s"] })).await.unwrap(), json!({ "done": items.len(), "total": items.len(), "whole": true }));
+    let got = hub.call("tidal_inside", json!({ "t": p["t"], "s": p["s"], "items": items })).await.unwrap();
+    assert!(got["best"].as_array().unwrap().iter().all(|b| b.as_str().unwrap().contains("LOSSLESS")));
+    let when = got["dates"].as_array().unwrap();
     assert_eq!(when.len(), items.len());
     assert!(items.len() > 20 && when.iter().all(|d| d.is_u64()));
     assert_eq!(when[0].as_u64().unwrap() - when[1].as_u64().unwrap(), 7 * 86400);
+
+    // Roon has no picture for this one, so it's TIDAL's, and the other one has covers from inside.
+    let k = p["k"].as_str().unwrap();
+    assert!(k.starts_with("tidal_"), "{k}");
+    let (small, large) = (hub.cover(k, 120).await.unwrap(), hub.cover(k, 1200).await.unwrap());
+    assert!(String::from_utf8(small.0).unwrap().contains("TIDAL 160") && String::from_utf8(large.0).unwrap().contains("TIDAL 1080"));
+    assert!(hub.cover("tidal_nope_1", 120).await.is_none());
+    let mut late = Value::Null;
+    for _ in 0..50 {
+        let l = hub.call("list", json!({ "kind": "playlists" })).await.unwrap();
+        late = l["items"].as_array().unwrap().iter().find(|x| x["t"] == "Late").unwrap()["k"].clone();
+        if !late.is_null() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert_eq!(late.as_str().unwrap().split('+').count(), 4, "{late}");
+
+    // A very long one is there in two goes.
+    let long = lists["items"].as_array().unwrap().last().unwrap();
+    let about = json!({ "t": long["t"], "s": long["s"] });
+    let page = hub.call("open", json!({ "ref": { "h": "playlists", "path": [step(long)] } })).await.unwrap();
+    let rest = hub.call("rest", json!({ "ref": page["ref"], "from": 1000 })).await.unwrap();
+    assert_eq!((page["items"].as_array().unwrap().len(), page["total"].as_u64(), rest["items"].as_array().unwrap().len()), (1000, Some(6476), 5476));
+    assert_eq!(rest["items"][0]["i"], 1000);
+    let all: Vec<Value> = [&page, &rest].iter().flat_map(|p| p["items"].as_array().unwrap().clone()).skip(1).collect();
+    // Its dates come newest first. Broken off, the next reading goes on from there.
+    let (me, ask) = (hub.clone(), about.clone());
+    let reading = tokio::spawn(async move { me.call("tidal_read", ask).await });
+    let far = until(&mut rx, "a part of it", |n, v| n == "tidallist" && v["t"] == "Holy Moly" && v["far"]["done"].as_u64().unwrap() >= 700).await;
+    reading.abort();
+    assert_eq!((&far["far"]["total"], &far["far"]["whole"]), (&json!(6475), &json!(false)));
+    let got = hub.call("tidal_inside", json!({ "t": long["t"], "s": long["s"], "items": all })).await.unwrap();
+    assert!(got["dates"][6474].is_u64() && got["dates"][6000].is_u64() && got["dates"][0].is_null());
+    let kept: Value = serde_json::from_slice(&std::fs::read(dir.join("tidal.json")).unwrap()).unwrap();
+    assert!(kept["lists"].as_object().unwrap().values().any(|l| l["part"].as_array().unwrap().len() >= 500));
+    while rx.try_recv().is_ok() {}
+    let (me, ask) = (hub.clone(), about.clone());
+    let reading = tokio::spawn(async move { me.call("tidal_read", ask).await });
+    let on = until(&mut rx, "going on", |n, v| n == "tidallist" && v["t"] == "Holy Moly").await;
+    assert!(on["far"]["done"].as_u64() > far["far"]["done"].as_u64(), "{on} after {far}");
+    assert_eq!(reading.await.unwrap().unwrap(), json!({ "done": 6475, "total": 6475, "whole": true }));
+    let got = hub.call("tidal_inside", json!({ "t": long["t"], "s": long["s"], "items": all })).await.unwrap();
+    assert!(got["dates"].as_array().unwrap().iter().all(Value::is_u64));
+    // Once it's changed, only what's new is read, a page of it.
+    reqwest::Client::new().post("http://127.0.0.1:19360/fake/add").send().await.unwrap();
+    while rx.try_recv().is_ok() {}
+    hub.call("refresh", json!({ "kind": "genres" })).await.unwrap();
+    until(&mut rx, "the change", |n, v| n == "tidal" && v["reading"].is_object()).await;
+    until(&mut rx, "the change read", |n, v| n == "tidal" && v["reading"].is_null()).await;
+    assert_eq!(hub.call("tidal_read", about).await.unwrap(), json!({ "done": 6476, "total": 6476, "whole": true }));
 
     // TIDAL's mixes: their names, then their songs, then where those are in Roon.
     assert_eq!(done["recommends"], true);

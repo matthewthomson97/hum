@@ -129,6 +129,13 @@ export function sort(items: Item[], by: Sort, back: boolean, more: { kind: Kind 
 /** The songs of a page, without "Play Album" and the like. */
 export const isPlayAll = (i: Item) => i.h === "action_list" && /^play (album|artist|playlist|genre|composer|all|composition|tag|work)\b/i.test(i.t);
 
+/** Four covers out of a list in place of one of its own, or one when there aren't four. */
+export function four(items: Item[]): string | undefined {
+  const k = new Set<string>();
+  for (const i of items) if (i.k && k.size < 4) k.add(i.k);
+  return k.size === 4 ? [...k].join("+") : [...k][0];
+}
+
 // ---- Rooms ----
 
 export function pickZone(zones: Zone[], output: unknown): Zone | undefined {

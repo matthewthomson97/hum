@@ -5,8 +5,10 @@ import { inApp } from "./api";
 import { Cover, IconButton } from "./bits";
 import { colours } from "./logic";
 import { useAsleep } from "./awake";
-import { pixels, win } from "./look";
+import { eachDot, pattern, pixels, win } from "./look";
+import { night, plainNight, sway, type Night } from "./night";
 import { playhead } from "./playhead";
+import { useGuard } from "./screens";
 import { control, get, set, use, useSetting } from "./store";
 
 /** Steps a second for the words and cover; the colours behind them change half as often. */
@@ -18,14 +20,34 @@ let leave: (() => void) | null = null;
 export const openDrift = (how: "asked" | "itself" = "asked") => get().drift || set({ drift: how, menu: null, popup: null });
 export const closeDrift = () => leave?.();
 
-/** From 0 to 1 and back at an even pace, turning gently: a sine would linger at the ends. */
-const sway = (t: number, seconds: number, from: number) => 0.5 + Math.asin(0.985 * Math.sin((t / seconds + from) * 2 * Math.PI)) / (2 * Math.asin(0.985));
+/** Whether it closed a moment ago. Clicks and keys meant for Drift must not reach what comes up from under it. */
+let quiet = 0;
+export const justLeft = () => performance.now() < quiet;
+const hush = () => {
+  const eat = (e: Event) => {
+    if (!justLeft()) return stop();
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    // Someone who's still clicking hasn't seen yet that it's gone.
+    if (e.type === "pointerdown") quiet = Math.max(quiet, performance.now() + 400);
+  };
+  const ALL = ["pointerdown", "pointerup", "mousedown", "mouseup", "click", "dblclick", "keydown"];
+  const stop = () => ALL.forEach((t) => removeEventListener(t, eat, true));
+  quiet = performance.now() + 500;
+  ALL.forEach((t) => addEventListener(t, eat, true));
+  setTimeout(() => justLeft() || stop(), 4000);
+};
+/** Waits for something, but not for ever: Windows could be slow to answer about the window. */
+const within = (ms: number, p: Promise<unknown>) => Promise.race([p.catch(() => {}), new Promise((r) => setTimeout(r, ms))]);
 
 export function Drift() {
   const how = use((s) => s.drift), z = use((s) => s.zone), n = z?.now_playing, playing = z?.state === "playing";
   const root = useRef<HTMLDivElement>(null), group = useRef<HTMLDivElement>(null), canvas = useRef<HTMLCanvasElement>(null), bar = useRef<HTMLElement>(null);
-  const [lit, setLit] = useState(false), [touched, setTouched] = useState(false), [rest, setRest] = useState<"" | "dim" | "dark">("");
+  const [lit, setLit] = useState(false), [leaving, setLeaving] = useState(false), [touched, setTouched] = useState(false), [rest, setRest] = useState<"" | "dim" | "dark">("");
   const awake = useSetting("drift.awake", true);
+  // With burn-in protection off for this monitor, the cover and words stay in the middle and only the colours move.
+  const roams = useGuard().on, roam = useRef(roams);
+  roam.current = roams;
 
   // In: the window goes black first, so its jump to full screen can't be seen. Out: the same back.
   useEffect(() => {
@@ -38,13 +60,18 @@ export function Drift() {
       if (mine) await w.setFullscreen(on);
     };
     const black = veil.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 420, easing: "ease-in", fill: "backwards" });
-    const ready = black.finished.then(() => full(true)).catch(() => {}).then(() => going || setLit(true));
+    const ready = black.finished.then(() => (going ? undefined : full(true))).catch(() => {});
+    within(2500, ready).then(() => going || setLit(true));
+    const end = () => (hush(), set({ drift: "" }));
     leave = () => {
       if (going) return;
       going = true;
-      setLit(false);
-      ready.then(() => new Promise((r) => setTimeout(r, 420))).then(() => full(false)).catch(() => {}).then(() => {
-        veil.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 420, easing: "ease-out", fill: "forwards" }).onfinish = () => set({ drift: "" });
+      setLeaving(true);
+      if (black.playState === "running") return black.reverse(), void black.finished.then(end, end);
+      // Even if it answers too late to wait for, it's put back.
+      const back = ready.then(() => full(false));
+      Promise.all([new Promise((r) => setTimeout(r, 200)), within(900, back)]).then(() => {
+        veil.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 300, easing: "ease-out", fill: "forwards" }).finished.then(end, end);
       });
     };
     return () => void (leave = null);
@@ -54,17 +81,23 @@ export function Drift() {
   useEffect(() => {
     let t = 0, from: [number, number] | null = null;
     const born = performance.now();
+    const show = () => {
+      setTouched(true);
+      clearTimeout(t);
+      // Longer while the mouse is on them.
+      t = window.setTimeout(() => setTouched(false), root.current?.querySelector(".driftbar:hover") ? 8000 : 2500);
+    };
+    const press = () => (how === "itself" ? closeDrift() : show());
     const move = (e: PointerEvent) => {
       from ??= [e.screenX, e.screenY];
       if (Math.hypot(e.screenX - from[0], e.screenY - from[1]) < 6 || performance.now() - born < 1500) return;
       from = [e.screenX, e.screenY];
       if (how === "itself") return closeDrift();
-      setTouched(true);
-      clearTimeout(t);
-      t = window.setTimeout(() => setTouched(false), 2500);
+      show();
     };
     addEventListener("pointermove", move);
-    return () => (removeEventListener("pointermove", move), clearTimeout(t));
+    addEventListener("pointerdown", press);
+    return () => (removeEventListener("pointermove", move), removeEventListener("pointerdown", press), clearTimeout(t));
   }, [how]);
 
   useEffect(() => {
@@ -99,9 +132,9 @@ export function Drift() {
       }, 1300);
     };
     let t = key !== shown.key ? swap() : undefined;
-    const every = setInterval(() => (t = swap()), SHUFFLE * 1000);
+    const every = roams ? setInterval(() => (t = swap()), SHUFFLE * 1000) : undefined;
     return () => (clearInterval(every), clearTimeout(t), setHere(true));
-  }, [key, shown.key]);
+  }, [key, shown.key, roams]);
 
   const tints = useRef(colours([]));
   useEffect(() => {
@@ -110,11 +143,32 @@ export function Drift() {
     return () => void (old = true);
   }, [n?.image_key]);
 
+  // The canvas has a dot for each of the screen's. The graphics card can lose what it was given, and says when it's back.
+  const painter = useRef<Night>(undefined), level = useRef(1);
+  useLayoutEffect(() => {
+    const c = canvas.current!;
+    let over = false, sizes = () => {};
+    const start = () => pattern().then((fine) => {
+      if (over) return;
+      const by = night(c, fine);
+      sizes();
+      if (by) sizes = eachDot(c, (w, h) => ([c.width, c.height] = [w, h]));
+      painter.current = by ?? plainNight(c);
+    }, () => over || (painter.current = plainNight(c)));
+    const lost = (e: Event) => (e.preventDefault(), (painter.current = undefined));
+    start();
+    c.addEventListener("webglcontextlost", lost);
+    c.addEventListener("webglcontextrestored", start);
+    return () => ((over = true), sizes(), c.removeEventListener("webglcontextlost", lost), c.removeEventListener("webglcontextrestored", start));
+  }, []);
+  const goal = useRef(1);
+  goal.current = rest ? 0.35 : 1;
+
   // One slow clock moves everything, and stops when there's nothing to see.
   const away = useAsleep(), dark = rest === "dark" || away;
   useLayoutEffect(() => {
     if (dark) return;
-    const now = tints.current.map((c) => [...c]), x = canvas.current!.getContext("2d")!;
+    const now = tints.current.map((c) => [...c]);
     let id = 0, last = 0, odd = false;
     const step = (t: number) => {
       id = requestAnimationFrame(step);
@@ -123,13 +177,16 @@ export function Drift() {
       const s = t / 1000, el = group.current, w = innerWidth, h = innerHeight;
       if (el) {
         const [a, b] = place.current, edge = 0.04 * Math.min(w, h);
-        const left = edge + sway(s, 390, a) * Math.max(0, w - el.offsetWidth - 2 * edge), top = edge + sway(s, 270, b) * Math.max(0, h - el.offsetHeight - 2 * edge);
+        const left = edge + (roam.current ? sway(s, 390, a) : 0.5) * Math.max(0, w - el.offsetWidth - 2 * edge), top = edge + (roam.current ? sway(s, 270, b) : 0.5) * Math.max(0, h - el.offsetHeight - 2 * edge);
         el.style.transform = `translate3d(${left.toFixed(2)}px, ${top.toFixed(2)}px, 0)`;
         const len = get().zone?.now_playing?.length;
         if (bar.current && len) bar.current.style.transform = `scaleX(${Math.min(1, playhead.at(t) / len).toFixed(4)})`;
       }
       if (bar.current) bar.current.parentElement!.style.visibility = get().zone?.now_playing?.length ? "" : "hidden";
-      if ((odd = !odd)) paint(x, s, now, tints.current);
+      if ((odd = !odd)) return;
+      now.forEach((c, i) => c.forEach((v, j) => (c[j] = v + (tints.current[i][j] - v) * 0.02)));
+      level.current += (goal.current - level.current) * (goal.current < level.current ? 0.05 : 0.15);
+      painter.current?.(s, now, level.current);
     };
     id = requestAnimationFrame(step);
     return () => cancelAnimationFrame(id);
@@ -137,10 +194,10 @@ export function Drift() {
 
   const line = shown.n?.three_line;
   return (
-    <div ref={root} className={`drift ${touched ? "touched" : ""} ${lit && !dark ? "lit" : ""} ${rest}`} role="dialog" aria-label="Drift" onDoubleClick={closeDrift}>
-      <canvas ref={canvas} width={192} height={108} />
+    <div ref={root} className={`drift ${touched ? "touched" : ""} ${lit && !dark && !leaving ? "lit" : ""} ${rest} ${leaving ? "leaving-now" : ""}`} role="dialog" aria-label="Drift" onDoubleClick={closeDrift}>
+      <canvas ref={canvas} />
       <div className="adrift" ref={group}>
-        <div className={`mate turn${shown.turn % 4} ${here ? "" : "away"}`}>
+        <div className={`mate turn${roams ? shown.turn % 4 : 0} ${here ? "" : "away"}`}>
           {line ? (
             <>
               <Cover k={shown.n!.image_key} size={700} />
@@ -149,7 +206,7 @@ export function Drift() {
           ) : <b className="brand">hum<i /></b>}
         </div>
       </div>
-      <div className="driftbar" inert={!touched}>
+      <div className="driftbar" inert={!touched || leaving} onDoubleClick={(e) => e.stopPropagation()}>
         <IconButton icon="prev" label="Previous" onClick={() => control("previous")} />
         <IconButton icon={playing ? "pause" : "play"} label={playing ? "Pause" : "Play"} onClick={() => control("playpause")} />
         <IconButton icon="next" label="Next" onClick={() => control("next")} />
@@ -157,31 +214,4 @@ export function Drift() {
       </div>
     </div>
   );
-}
-
-/** Pools of the cover's colours that wander across black, and a band of light that sweeps over. */
-function paint(x: CanvasRenderingContext2D, s: number, now: number[][], goal: number[][]) {
-  const { width: w, height: h } = x.canvas;
-  now.forEach((c, i) => c.forEach((v, j) => (c[j] = v + (goal[i][j] - v) * 0.02)));
-  const ink = (c: number[], a: number) => `rgba(${c.map(Math.round).join()},${a})`;
-  x.globalCompositeOperation = "source-over";
-  x.fillStyle = "#000";
-  x.fillRect(0, 0, w, h);
-  x.globalCompositeOperation = "lighter";
-  now.forEach((c, i) => {
-    const px = (sway(s, 97 + i * 31, i * 0.37) * 1.3 - 0.15) * w, py = (sway(s, 71 + i * 23, i * 0.61) * 1.3 - 0.15) * h, r = w * (0.3 + 0.07 * i);
-    const g = x.createRadialGradient(px, py, 0, px, py, r);
-    g.addColorStop(0, ink(c, 0.3));
-    g.addColorStop(0.35, ink(c, 0.16));
-    g.addColorStop(0.7, ink(c, 0.04));
-    g.addColorStop(1, ink(c, 0));
-    x.fillStyle = g;
-    x.fillRect(0, 0, w, h);
-  });
-  const at = (((s / 46) % 1) * 1.8 - 0.4) * w, slope = h * 0.5, g = x.createLinearGradient(at - w * 0.16, slope - h * 0.12, at + w * 0.16, slope + h * 0.12);
-  g.addColorStop(0, ink(now[0], 0));
-  g.addColorStop(0.5, ink(now[0], 0.13));
-  g.addColorStop(1, ink(now[0], 0));
-  x.fillStyle = g;
-  x.fillRect(0, 0, w, h);
 }

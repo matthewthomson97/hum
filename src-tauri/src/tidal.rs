@@ -10,6 +10,7 @@
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use base64::Engine;
@@ -22,7 +23,7 @@ use tokio::net::{TcpListener, TcpStream};
 use tokio::time::Instant;
 use unicode_normalization::{UnicodeNormalization, char::is_combining_mark};
 
-use crate::{store, vault};
+use crate::{art, store, vault};
 
 /// Where TIDAL sends the browser after signing in. It has to be registered in exactly this form.
 pub const PORT: u16 = 47863;
@@ -63,6 +64,49 @@ struct Playlist {
     n: u64,
     at: u64,
     changed: String,
+    /// Its cover on TIDAL: an id that changes with it, and where each size of it is, by width.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    art: Option<(String, Vec<(u32, String)>)>,
+}
+/// What's been read of a playlist's songs, the ones added last first.
+#[derive(Clone, Default, Serialize, Deserialize, PartialEq, Debug)]
+#[serde(default)]
+struct Songs {
+    /// The playlist's `changed` and `n` when `all` was read.
+    changed: String,
+    n: u64,
+    /// When all of it was read from the start.
+    read: u64,
+    all: Vec<One>,
+    /// Something was taken out since, which may still be in `all`.
+    loose: bool,
+    /// A reading that isn't finished, the `changed` it began at, and where it goes on.
+    part: Vec<One>,
+    began: String,
+    cursor: Option<String>,
+}
+impl Songs {
+    fn known(&self) -> &[One] {
+        if self.read > 0 { &self.all } else { &self.part }
+    }
+    /// Puts what's new in front. Where something was taken out as well, a song that's there again
+    /// was moved, not added twice.
+    fn add(&mut self, new: Vec<One>, list: &Playlist) {
+        if self.n + new.len() as u64 != list.n {
+            self.loose = true;
+            let ids: HashSet<&str> = new.iter().map(|o| o.id.as_str()).collect();
+            self.all.retain(|o| !ids.contains(o.id.as_str()));
+        }
+        self.all.splice(0..0, new);
+        (self.changed, self.n) = (list.changed.clone(), list.n);
+    }
+}
+/// How far the reading of a playlist is.
+#[derive(Clone, Copy, Serialize, PartialEq, Debug)]
+pub struct Far {
+    pub done: usize,
+    pub total: u64,
+    pub whole: bool,
 }
 /// One of the mixes TIDAL makes for its listener.
 #[derive(Clone, Serialize, PartialEq, Debug)]
@@ -107,9 +151,9 @@ struct Kept {
     homes: HashMap<String, One>,
     #[serde(default)]
     playlists: Vec<Playlist>,
-    /// The songs of playlists that were asked about, with the `changed` they were read at.
+    /// The songs of playlists, by the playlist's id.
     #[serde(default)]
-    inside: HashMap<String, (String, Vec<One>)>,
+    lists: HashMap<String, Songs>,
 }
 
 impl Kept {
@@ -149,9 +193,17 @@ pub struct Tidal {
     last: tokio::sync::Mutex<Option<Instant>>,
     /// Held while asking for a new access token, so two askers don't both use the refresh token.
     renewing: tokio::sync::Mutex<()>,
+    /// Held while reading a playlist. `wanted` is how many are being waited for by someone, and
+    /// `latest` the one asked for last: the others make way for it.
+    reading: tokio::sync::Mutex<()>,
+    wanted: AtomicUsize,
+    latest: Mutex<String>,
+    covers: PathBuf,
+    few: tokio::sync::Semaphore,
     login: String,
     auth: String,
     api: String,
+    apart: Duration,
 }
 
 /// A sign-in that's waiting for the browser to come back.
@@ -185,10 +237,16 @@ impl Tidal {
                 .unwrap_or_default(),
             last: Default::default(),
             renewing: Default::default(),
+            reading: Default::default(),
+            wanted: Default::default(),
+            latest: Default::default(),
+            covers: dir.join("tidal-art"),
+            few: tokio::sync::Semaphore::new(4),
             // Tests point these at the pretend server.
             login: base("HUM_TIDAL_LOGIN", "https://login.tidal.com"),
             auth: base("HUM_TIDAL_AUTH", "https://auth.tidal.com"),
             api: base("HUM_TIDAL_API", "https://openapi.tidal.com"),
+            apart: std::env::var("HUM_TIDAL_APART").ok().and_then(|n| n.parse().ok()).map_or(APART, Duration::from_millis),
         }
     }
 
@@ -204,6 +262,7 @@ impl Tidal {
         self.songs.lock().unwrap().clear();
         let _ = std::fs::remove_file(&self.token_file);
         let _ = std::fs::remove_file(&self.file);
+        let _ = std::fs::remove_dir_all(&self.covers);
     }
 
     /// Drops a copy that couldn't be brought up to date for a week.
@@ -212,6 +271,7 @@ impl Tidal {
         if k.checked > 0 && now > k.checked + WEEK {
             *k = Kept { scope: std::mem::take(&mut k.scope), ..Kept::default() };
             let _ = std::fs::remove_file(&self.file);
+            let _ = std::fs::remove_dir_all(&self.covers);
         }
     }
 
@@ -347,7 +407,7 @@ impl Tidal {
             let r = {
                 let mut last = self.last.lock().await;
                 if let Some(t) = *last {
-                    tokio::time::sleep_until(t + APART).await;
+                    tokio::time::sleep_until(t + self.apart).await;
                 }
                 let r = self.http.get(url.clone()).bearer_auth(&token).header("Accept", "application/vnd.api+json").send().await;
                 *last = Some(Instant::now());
@@ -431,7 +491,7 @@ impl Tidal {
         let full = {
             let mut k = self.kept.lock().unwrap();
             if k.form != FORM {
-                k.inside.clear();
+                k.lists.clear();
             }
             k.form != FORM || now > k.full + WEEK
         };
@@ -457,21 +517,29 @@ impl Tidal {
             r?;
         }
         let mut playlists: Vec<Playlist> = Vec::new();
-        let mut add = |p: &Value, own: bool| {
-            for l in lists(p, own) {
-                if !playlists.iter().any(|x| x.id == l.id) {
-                    playlists.push(l);
+        let saved: [(&str, &str); 2] = [("collectionView", "FLAT"), ("include", "items.coverArt")];
+        let owned = [("filter[owners.id]", "me"), ("include", "coverArt")];
+        for (path, query, plainer, own) in [("/userCollectionPlaylists/me/relationships/items", saved, [saved[0], ("include", "items")].to_vec(), false), ("/playlists", owned, vec![owned[0]], true)] {
+            let mut add = |p: &Value| {
+                for l in lists(p, own) {
+                    if !playlists.iter().any(|x| x.id == l.id) {
+                        playlists.push(l);
+                    }
                 }
+                true
+            };
+            match self.pages(id, path, &query, &mut add).await {
+                // Better without covers than without playlists.
+                Err(e) if e == REFUSED => self.pages(id, path, &plainer, &mut add).await?,
+                r => r?,
             }
-            true
-        };
-        self.pages(id, "/userCollectionPlaylists/me/relationships/items", &[("include", "items"), ("collectionView", "FLAT")], |p| add(p, false)).await?;
-        self.pages(id, "/playlists", &[("filter[owners.id]", "me")], |p| add(p, true)).await?;
+        }
         if !self.on() {
             return Err(OFF.into());
         }
         let mut k = self.kept.lock().unwrap();
-        k.inside.retain(|id, (changed, _)| playlists.iter().any(|p| p.id == *id && p.changed == *changed));
+        k.lists.retain(|id, _| playlists.iter().any(|p| p.id == *id));
+        self.sweep(&playlists);
         (k.playlists, k.checked) = (playlists, now);
         if full {
             k.full = now;
@@ -559,45 +627,195 @@ impl Tidal {
         find(&self.kept.lock().unwrap().playlists, t, s).is_some()
     }
 
-    /// When each song of a playlist was added to it.
-    pub async fn inside(&self, id: &str, t: &str, s: Option<&str>, items: &[(&str, Option<&str>)]) -> Result<Vec<Option<u64>>, String> {
-        Ok(dates(&self.playlist(id, t, s).await?, items))
+    /// When each song of a playlist was added to it and the best it comes in, from what's been read
+    /// so far, and how far that is.
+    pub fn inside(&self, t: &str, s: Option<&str>, items: &[(&str, Option<&str>)]) -> Option<(Vec<Option<u64>>, Vec<Option<String>>, Far)> {
+        let (ones, far) = {
+            let k = self.kept.lock().unwrap();
+            let l = find(&k.playlists, t, s)?;
+            // Oldest first, as in most playlists: a song that's in it twice gets the right date each time.
+            (k.lists.get(&l.id).map(|x| x.known().iter().rev().cloned().collect::<Vec<_>>()).unwrap_or_default(), far(&k, l))
+        };
+        let n = matched(&ones, items);
+        let dates = n.iter().map(|n| n.map(|n| ones[n].at).filter(|d| *d > 0)).collect();
+        Some((dates, n.iter().map(|n| n.map(|n| ones[n].q.join(" ")).filter(|q| !q.is_empty())).collect(), far))
     }
 
-    async fn playlist(&self, id: &str, t: &str, s: Option<&str>) -> Result<Vec<One>, String> {
-        let (list, kept) = {
-            let k = self.kept.lock().unwrap();
-            let l = find(&k.playlists, t, s).cloned().ok_or("TIDAL has no playlist with this name.")?;
-            let kept = k.inside.get(&l.id).filter(|(changed, songs)| *changed == l.changed && songs.len() as u64 >= l.n.min(1)).map(|x| x.1.clone());
-            (l, kept)
-        };
-        match kept {
-            Some(l) => Ok(l),
-            None => {
-                let mut l = Vec::new();
-                // In the playlist's own order, so that a song that's in it twice gets the right date each time.
-                self.pages(id, &format!("/playlists/{}/relationships/items", list.id), &[("include", "items.artists"), ("sort", "itemIndex")], |p| {
-                    l.extend(ones(p));
-                    true
-                })
-                .await?;
-                if !self.on() {
-                    return Err(OFF.into());
+    /// Reads all of a playlist someone is looking at. `step` hears about each page.
+    pub async fn read_list(&self, id: &str, t: &str, s: Option<&str>, now: u64, step: impl Fn(Far)) -> Result<Far, String> {
+        let list = find(&self.kept.lock().unwrap().playlists, t, s).map(|l| l.id.clone()).ok_or("TIDAL has no playlist with this name.")?;
+        *self.latest.lock().unwrap() = list.clone();
+        struct Wants<'a>(&'a AtomicUsize);
+        impl Drop for Wants<'_> {
+            fn drop(&mut self) {
+                self.0.fetch_sub(1, Ordering::SeqCst);
+            }
+        }
+        self.wanted.fetch_add(1, Ordering::SeqCst);
+        let _wants = Wants(&self.wanted);
+        self.songs_of(id, &list, now, step, || *self.latest.lock().unwrap() == list).await
+    }
+
+    /// Reads what's new in every playlist, slowly, and only while nobody is waiting for one.
+    pub async fn read_lists(&self, id: &str, now: u64) -> Result<(), String> {
+        let mut all: Vec<(String, String)> = self.kept.lock().unwrap().playlists.iter().map(|l| (l.changed.clone(), l.id.clone())).collect();
+        all.sort_by(|a, b| b.cmp(a));
+        for (_, list) in all {
+            if let Some(s) = self.kept.lock().unwrap().lists.get_mut(&list)
+                && s.loose
+                && now > s.read + WEEK
+            {
+                *s = Songs::default();
+            }
+            loop {
+                while self.wanted.load(Ordering::SeqCst) > 0 {
+                    tokio::time::sleep(Duration::from_secs(2)).await;
                 }
+                if self.songs_of(id, &list, now, |_| {}, || self.wanted.load(Ordering::SeqCst) == 0).await?.whole {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_secs(1)).await;
+            }
+        }
+        Ok(())
+    }
+
+    /// Brings the songs of a playlist up to date, newest first, for as long as `go_on` says. Every
+    /// page is kept as it comes, so the next reading goes on where this one stopped.
+    async fn songs_of(&self, id: &str, list: &str, now: u64, step: impl Fn(Far), go_on: impl Fn() -> bool) -> Result<Far, String> {
+        let _one = self.reading.lock().await;
+        let path = format!("/playlists/{list}/relationships/items");
+        let (mut pages, mut again) = (0, false);
+        let r = loop {
+            let (l, had, cursor, began) = {
+                let k = self.kept.lock().unwrap();
+                let Some(l) = k.playlists.iter().find(|l| l.id == list).cloned() else { return Ok(Far { done: 0, total: 0, whole: true }) };
+                let far = far(&k, &l);
+                if far.whole || !go_on() {
+                    break Ok(far);
+                }
+                let s = k.lists.get(list);
+                let had: Option<HashSet<(String, u64)>> = s.filter(|s| s.read > 0).map(|s| s.all.iter().map(|o| (o.id.clone(), o.at)).collect());
+                (l, had, s.and_then(|s| s.cursor.clone()), s.map(|s| s.began.clone()).unwrap_or_default())
+            };
+            if let Some(known) = had {
+                let is_new = |o: &One| !known.contains(&(o.id.clone(), o.at));
+                let mut new = Vec::new();
+                let r = self
+                    .pages(id, &path, &[("include", "items.artists"), ("sort", "-addedAt")], |p| {
+                        let some = ones(p);
+                        let more = some.is_empty() || some.iter().any(is_new);
+                        new.extend(some.into_iter().filter(is_new));
+                        more
+                    })
+                    .await;
+                if r.is_ok()
+                    && self.on()
+                    && let Some(s) = self.kept.lock().unwrap().lists.get_mut(list)
+                {
+                    pages += 1;
+                    s.add(new, &l);
+                }
+                match r {
+                    Ok(()) if self.on() => continue,
+                    Ok(()) => break Err(OFF.into()),
+                    Err(e) => break Err(e),
+                }
+            }
+            let mut q = vec![("include", "items.artists"), ("sort", "-addedAt")];
+            if let Some(c) = &cursor {
+                q.push(("page[cursor]", c));
+            }
+            let page = match self.get(id, &path, &q).await {
+                Ok(p) => p,
+                // The place it stopped at isn't good for ever.
+                Err(e) if e == REFUSED && cursor.is_some() && !again => {
+                    again = true;
+                    if let Some(s) = self.kept.lock().unwrap().lists.get_mut(list) {
+                        (s.cursor, s.part) = (None, vec![]);
+                    }
+                    continue;
+                }
+                Err(e) => break Err(e),
+            };
+            if !self.on() {
+                break Err(OFF.into());
+            }
+            pages += 1;
+            let next = next(&page).filter(|n| Some(n) != cursor.as_ref());
+            let far = {
                 let mut k = self.kept.lock().unwrap();
-                k.inside.insert(list.id, (list.changed, l.clone()));
-                store::write(&self.file, &*k);
-                Ok(l)
+                let s = k.lists.entry(list.into()).or_default();
+                if cursor.is_none() {
+                    (s.part, s.began) = (vec![], l.changed.clone());
+                }
+                s.part.extend(ones(&page));
+                s.cursor = next;
+                if s.cursor.is_none() {
+                    // Edited halfway, it's still the old one until what's new is read too.
+                    s.changed = if cursor.is_none() { l.changed.clone() } else { began };
+                    (s.all, s.n, s.read) = (std::mem::take(&mut s.part), l.n, now);
+                }
+                // Not after every page: with everything in it, the file is some megabytes.
+                if pages % 25 == 0 {
+                    store::write(&self.file, &*k);
+                }
+                far(&k, &l)
+            };
+            step(far);
+        };
+        if pages > 0 && self.on() {
+            store::write(&self.file, &*self.kept.lock().unwrap());
+        }
+        r
+    }
+
+    // ---- Covers of playlists ----
+
+    /// The name of a playlist's cover, to ask `cover` for it by.
+    pub fn covers(&self, items: &[(&str, Option<&str>)]) -> Vec<Option<String>> {
+        let k = self.kept.lock().unwrap();
+        items.iter().map(|(t, s)| find(&k.playlists, t, *s).and_then(cover_key)).collect()
+    }
+
+    /// A playlist's cover in the size that fits best, kept on disk for as long as it's the cover.
+    pub async fn cover(&self, key: &str, size: u32) -> Option<(Vec<u8>, String)> {
+        let (width, url) = {
+            let k = self.kept.lock().unwrap();
+            let (_, sizes) = k.playlists.iter().find(|l| cover_key(l).as_deref() == Some(key))?.art.as_ref()?;
+            sizes.iter().filter(|s| s.0 >= size).min_by_key(|s| s.0).or(sizes.iter().max_by_key(|s| s.0))?.clone()
+        };
+        let file = self.covers.join(format!("{key}_{width}"));
+        if let Ok(b) = tokio::fs::read(&file).await {
+            return Some((b.clone(), art::kind(&b)));
+        }
+        let _slot = self.few.acquire().await.ok()?;
+        // The pictures are open to all, so the sign-in stays out of it.
+        let r = self.http.get(url).send().await.ok().filter(|r| r.status().is_success())?;
+        let b = r.bytes().await.ok()?.to_vec();
+        if self.on() && tokio::fs::create_dir_all(&self.covers).await.is_ok() {
+            let part = self.covers.join(format!("{key}_{width}.{}", uuid::Uuid::new_v4()));
+            if tokio::fs::write(&part, &b).await.is_ok() {
+                let _ = tokio::fs::rename(&part, &file).await;
+            }
+        }
+        let t = art::kind(&b);
+        Some((b, t))
+    }
+
+    /// Drops covers no playlist has any more.
+    fn sweep(&self, playlists: &[Playlist]) {
+        let now: HashSet<String> = playlists.iter().filter_map(cover_key).collect();
+        for f in std::fs::read_dir(&self.covers).into_iter().flatten().flatten() {
+            if !f.file_name().to_string_lossy().rsplit_once('_').is_some_and(|(key, _)| now.contains(key)) {
+                let _ = std::fs::remove_file(f.path());
             }
         }
     }
 
-    /// The best each song of an album or playlist comes in on TIDAL, in its own words, such as
+    /// The best each song of an album comes in on TIDAL, in its own words, such as
     /// "HIRES_LOSSLESS DOLBY_ATMOS". Of an album that's there more than once, the best one counts.
-    pub async fn best(&self, id: &str, kind: &str, t: &str, s: Option<&str>, items: &[(&str, Option<&str>)]) -> Result<Vec<Option<String>>, String> {
-        if kind == "playlists" {
-            return Ok(if self.has_playlist(t, s) { best(&self.playlist(id, t, s).await?, items) } else { vec![None; items.len()] });
-        }
+    pub async fn best(&self, id: &str, t: &str, s: Option<&str>, items: &[(&str, Option<&str>)]) -> Result<Vec<Option<String>>, String> {
         let found = {
             let k = self.kept.lock().unwrap();
             let (t, by) = (base(t), names(s.unwrap_or("")));
@@ -653,7 +871,7 @@ impl Tidal {
         };
         fill(&k.tracks, false);
         fill(&k.all_albums(), true);
-        k.inside.values().for_each(|(_, l)| fill(l, false));
+        k.lists.values().for_each(|l| fill(l.known(), false));
         read.values().for_each(|l| fill(l, false));
         out
     }
@@ -759,19 +977,44 @@ fn albums_of(page: &Value) -> HashMap<String, One> {
     about.iter().filter(|((kind, _), _)| *kind == "albums").filter_map(|((_, id), x)| Some((id.to_string(), one(&about, x, 0)?))).collect()
 }
 
+fn far(k: &Kept, l: &Playlist) -> Far {
+    let s = k.lists.get(&l.id);
+    let whole = s.is_some_and(|s| s.read > 0 && s.changed == l.changed && s.cursor.is_none());
+    Far { done: s.map_or(0, |s| if s.cursor.is_some() { s.part.len() } else { s.known().len() }), total: l.n, whole }
+}
+
+fn cover_key(l: &Playlist) -> Option<String> {
+    let plain: String = l.id.chars().filter(char::is_ascii_alphanumeric).collect();
+    Some(format!("tidal_{plain}_{}", l.art.as_ref()?.0))
+}
+
+/// The first picture among a playlist's covers; some also have one that moves.
+fn cover_of(about: &About, x: &Value) -> Option<(String, Vec<(u32, String)>)> {
+    let ids = x["relationships"]["coverArt"]["data"].as_array()?;
+    ids.iter().find_map(|d| {
+        let id = d["id"].as_str()?;
+        let a = &about.get(&("artworks", id))?["attributes"];
+        let files = a["files"].as_array().filter(|_| a["mediaType"] != "VIDEO")?;
+        let sizes: Vec<(u32, String)> = files.iter().filter_map(|f| Some((f["meta"]["width"].as_u64().unwrap_or(0) as u32, f["href"].as_str()?.into()))).collect();
+        // Ids can have any sign in them, and this ends up in a file's name.
+        let short = Sha256::digest(id.as_bytes()).iter().take(6).map(|b| format!("{b:02x}")).collect();
+        (!sizes.is_empty()).then_some((short, sizes))
+    })
+}
+
 /// The playlists of a page: saved ones come with a date beside them, one's own with the day they were made.
 fn lists(page: &Value, own: bool) -> Vec<Playlist> {
+    let about = about(page);
     let of = |x: &Value, at: Option<u64>| {
         let a = &x["attributes"];
         let n = a["numberOfTrackItems"].as_u64().or_else(|| a["numberOfItems"].as_u64()).unwrap_or(0);
-        Some(Playlist { id: x["id"].as_str()?.into(), t: a["name"].as_str()?.into(), n, at: at?, changed: a["lastModifiedAt"].as_str().unwrap_or("").into() })
+        Some(Playlist { id: x["id"].as_str()?.into(), t: a["name"].as_str()?.into(), n, at: at?, changed: a["lastModifiedAt"].as_str().unwrap_or("").into(), art: cover_of(&about, x) })
     };
     let data = page["data"].as_array().into_iter().flatten();
     if own {
         return data.filter_map(|x| of(x, x["attributes"]["createdAt"].as_str().and_then(seconds))).collect();
     }
-    let about: HashMap<&str, &Value> = page["included"].as_array().into_iter().flatten().filter(|x| x["type"] == "playlists").filter_map(|x| Some((x["id"].as_str()?, x))).collect();
-    data.filter_map(|d| of(about.get(d["id"].as_str()?)?, d["meta"]["addedAt"].as_str().and_then(seconds))).collect()
+    data.filter_map(|d| of(about.get(&("playlists", d["id"].as_str()?))?, d["meta"]["addedAt"].as_str().and_then(seconds))).collect()
 }
 
 /// "2024-05-01T12:00:00.000Z", or with an offset such as +0200, as seconds since 1970.
@@ -850,6 +1093,9 @@ fn names(s: &str) -> Vec<String> {
             out.push(p);
         }
     }
+    // Some names have a comma in them: "Tyler, The Creator, Kali Uchis".
+    let parts: Vec<&str> = s.split(" / ").flat_map(|p| p.split(", ")).collect();
+    out.extend(parts.windows(2).map(|p| plain(&p.join(" "))).filter(|_| parts.len() > 2));
     out
 }
 
@@ -965,6 +1211,7 @@ mod tests {
         assert_eq!(ask("Kind of Blue", "Miles Davis"), Some(2));
         assert_eq!(ask("Rumours (Super Deluxe)", "Fleetwood Mac"), Some(3));
         assert_eq!(ask("Rumours (Live)", "Fleetwood Mac"), Some(4));
+        assert_eq!(dates(&[one("See You Again", "Tyler, The Creator", 3)], &[("See You Again", Some("Someone, Tyler, The Creator, Kali Uchis"))]), [Some(3)]);
         // Another recording isn't the same album, nor is another artist's.
         assert_eq!(ask("Red", "Taylor Swift"), None);
         assert_eq!(ask("Homogenic", "Someone Else"), None);
@@ -983,7 +1230,7 @@ mod tests {
             let mut k = t.kept.lock().unwrap();
             k.tracks = vec![with("Undertow", "Low Tide", "HIRES_LOSSLESS")];
             k.albums = vec![with("Salt", "Low Tide", "LOSSLESS")];
-            k.inside.insert("x".into(), ("".into(), vec![with("Fuse", "Someone", "DOLBY_ATMOS")]));
+            k.lists.insert("x".into(), Songs { part: vec![with("Fuse", "Someone", "DOLBY_ATMOS")], ..Songs::default() });
         }
         let l = [("Undertow", Some("Low Tide, A Writer"), Some("Salt")), ("Carousel", Some("A Writer, Low Tide"), Some("Salt")), ("Fuse", Some("Someone"), None), ("Fuse", Some("Nobody"), Some("Salt"))];
         assert_eq!(t.best_songs(&l), [Some("HIRES_LOSSLESS".into()), Some("LOSSLESS".into()), Some("DOLBY_ATMOS".into()), None]);
@@ -1001,6 +1248,22 @@ mod tests {
         };
         // The newest song counts, but not over the day the album itself was saved.
         assert_eq!(dates(&k.all_albums(), &[("Saved", Some("J")), ("Blue", Some("J")), ("Other", Some("J"))]), [Some(5), Some(70), None]);
+    }
+
+    #[test]
+    fn what_changed_in_a_playlist() {
+        let l = |n| Playlist { id: "a".into(), t: "Late".into(), n, at: 1, changed: "b".into(), art: None };
+        let song = |id: &str, at| One { id: id.into(), ..one("Song", "J", at) };
+        let was = Songs { n: 2, read: 1, all: vec![song("x", 20), song("y", 10)], ..Songs::default() };
+        let at = |s: &Songs| s.all.iter().map(|o| o.at).collect::<Vec<_>>();
+        // Added a second time, and there twice from then on.
+        let mut twice = was.clone();
+        twice.add(vec![song("y", 30)], &l(3));
+        assert_eq!((at(&twice), twice.n, twice.changed.as_str()), (vec![30, 20, 10], 3, "b"));
+        // Taken out and put back.
+        let mut moved = was;
+        moved.add(vec![song("y", 30)], &l(2));
+        assert_eq!(at(&moved), [30, 20]);
     }
 
     #[test]
@@ -1023,7 +1286,7 @@ mod tests {
 
     #[test]
     fn the_playlist_with_as_many_songs() {
-        let l = |id: &str, n| Playlist { id: id.into(), t: "Late".into(), n, at: 1, changed: "".into() };
+        let l = |id: &str, n| Playlist { id: id.into(), t: "Late".into(), n, at: 1, changed: "".into(), art: None };
         let all = [l("a", 3), l("b", 1200)];
         assert_eq!(find(&all, "late", Some("1,200 Tracks")).unwrap().id, "b");
         assert_eq!(find(&all, "Late", Some("4 Tracks")).unwrap().id, "a");
