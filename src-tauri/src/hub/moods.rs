@@ -495,7 +495,7 @@ impl Hub {
             let mut r = at.clone();
             r.path.push(Step { i: Some(s.i), t: s.t.clone(), s: s.s.clone() });
             Song {
-                v: json!({ "t": bare(&s.t), "s": s.s, "al": "", "k": s.k, "of": format!("{}\u{1}{by}", s.t), "e": energy, "new": why, "who": [words(by)], "ref": r }),
+                v: json!({ "t": bare(&s.t), "s": s.s.as_deref().unwrap_or(by), "al": "", "k": s.k, "of": format!("{}\u{1}{by}", s.t), "e": energy, "new": why, "who": [words(by)], "ref": r }),
                 name: format!("{} by {}", mood::line(&bare(&s.t)), mood::line(by)),
                 who: vec![words(by)],
                 fits: 0,
@@ -505,18 +505,23 @@ impl Hub {
         let mut had = HashSet::new();
         if self.setting("newmusic") != false {
             // Only the name of an artist goes out, as on the Discover page.
-            // Somebody is waiting: a slow server gets this long, and then it's up to the model.
-            let by = tokio::time::Instant::now() + std::time::Duration::from_secs(12);
-            for seed in like.into_iter().collect::<HashSet<_>>().into_iter().take(4) {
+            // Somebody is waiting: slow servers get this long, and then it's up to the model.
+            let by = tokio::time::Instant::now() + std::time::Duration::from_secs(20);
+            'seeds: for seed in like.into_iter().collect::<HashSet<_>>().into_iter().take(4) {
                 let Ok(near) = tokio::time::timeout_at(by, self.outside.near(&seed, &self.titles_by(&seed), now())).await else { break };
-                let near = near.unwrap_or_default();
-                for a in near.into_iter().map(|x| x.name).filter(|a| is_new(a)).take(n.div_ceil(3) + 1) {
-                    if !had.insert(plain(&a)) {
+                for x in near.unwrap_or_default().into_iter().filter(|x| is_new(&x.name)).take(n.div_ceil(3) + 1) {
+                    if !had.insert(plain(&x.name)) {
                         continue;
                     }
-                    let Ok(Some((at, l))) = self.browser.songs(conn, &a, 20).await else { continue };
-                    let names: Vec<&Item> = l.iter().filter(|s| s.s.as_deref().is_some_and(|s| words(s).starts_with(&words(&a)))).take(6).collect();
-                    out.extend(names.into_iter().map(|s| song(&at, s, &a, &seed)));
+                    // Others may have the same name, so only songs from an album that's surely theirs.
+                    let Ok(album) = tokio::time::timeout_at(by, self.album_by(&x.name, &x.id)).await else { break 'seeds };
+                    let Some(at) = album.ok().flatten().and_then(|v| Ref::deserialize(&v["at"]).ok()) else { continue };
+                    let Ok(page) = self.browser.open(conn, "hum-mood", at, (0, 60), |_, _| {}).await else { continue };
+                    let l: Vec<Item> = page.items.into_iter().filter(|s| s.h.as_deref() == Some("action_list") && !s.t.to_lowercase().starts_with("play ")).take(OF_ALBUM).collect();
+                    out.extend(shuffle(l).into_iter().take(6).map(|mut s| {
+                        s.k = s.k.or(page.image.clone());
+                        song(&page.at, &s, &x.name, &seed)
+                    }));
                 }
             }
         }

@@ -1,9 +1,10 @@
 import { beforeEach, expect, test, vi } from "vitest";
 const state = { ready: true, status: { status: "connected" }, indexing: {}, job: null as unknown }, hand = { now: 0, at: -Infinity };
 let game = false;
+const said: boolean[] = [];
 vi.stubGlobal("document", { hasFocus: () => true });
 vi.mock("./store", () => ({ get: () => state }));
-vi.mock("./api", () => ({ byHand: hand, call: async () => (game ? "game" : null) }));
+vi.mock("./api", () => ({ byHand: hand, call: async (cmd: string, a: { on: boolean }) => (cmd === "doing" ? said.push(a.on) : game ? "game" : null) }));
 const { hurry, slowly } = await import("./background");
 
 beforeEach(() => void vi.useFakeTimers());
@@ -35,4 +36,7 @@ test("one at a time once it's quiet, and at once for the page that's open", asyn
   expect(log).toHaveLength(6);
   await pass(2000);
   expect(log.slice(6)).toEqual(["4", "4 done"]);
+  // The graphs in Usage show two stretches: what followed soon after is in the same one.
+  await pass(6000);
+  expect(said).toEqual([true, false, true, false]);
 });
