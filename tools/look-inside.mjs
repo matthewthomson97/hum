@@ -53,6 +53,10 @@ await js(`(document.querySelector(".playingnow .big") ?? document.querySelector(
 await check("now playing", `!!document.querySelector(".recordbox .disc.out")`);
 await wait(1500);
 await shot("record");
+// The next song, by the button: everything changes over, and nothing of the last one stays behind.
+await js(`window.was = document.querySelector(".now h1").textContent; document.querySelector('.player [aria-label="Next"]').click()`);
+await check("the next song comes on", `!document.querySelector(".now .ghost") && document.querySelector(".now h1").textContent !== window.was`);
+await check("on a record that turns", `document.querySelector(".vinyl .turns")?.getAnimations()[0]?.playState === "running"`);
 await js(`window.before = innerWidth * innerHeight; document.querySelector('.now [aria-label="Drift"]').click()`);
 await check("Drift, over the whole screen", `!!document.querySelector(".drift.lit") && innerWidth === screen.width && innerHeight === screen.height`);
 await check("Windows says how long nobody was here", `window.__TAURI_INTERNALS__.invoke("idle").then((n) => Number.isInteger(n) && n < 86400)`);
@@ -83,6 +87,18 @@ for (const [name, there] of [["Discover", `document.querySelector("main h1")?.te
   await wait(1200);
   await shot(name.toLowerCase());
 }
+await nav("TIDAL");
+await check("TIDAL's page, in rows of covers", `document.querySelector("main h1")?.textContent === "TIDAL" && document.querySelectorAll(".service .disc-row .tile img").length > 3`);
+await wait(1200);
+await shot("tidal");
+await nav("Tracks");
+await check("songs", `document.querySelectorAll(".lib .sel .row").length > 5`);
+await js(`[...document.querySelectorAll(".lib .sel .row")].slice(1, 3).forEach((r) => r.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, ctrlKey: true })))`);
+await check("two of them selected", `/^2 songs selected/.test(document.querySelector(".selbar.open")?.textContent ?? "")`);
+await wait(600);
+await shot("tracks");
+await js(`document.querySelector('.selbar [aria-label^="Clear selection"]').click()`);
+await check("and let go again", `!document.querySelector(".selbar.open")`);
 await check("TIDAL and mood playlists answer", `Promise.all(["tidal", "mood_state"].map((cmd) => window.__TAURI_INTERNALS__.invoke("call", { cmd, args: {} }))).then(([t, m]) => !!t && m.stage === "missing", () => false)`);
 // What only Windows can say: the monitors, and what hum takes from the PC.
 const invoke = (what) => js(`window.__TAURI_INTERNALS__.invoke(${what}).then((v) => JSON.stringify(v), String)`);
