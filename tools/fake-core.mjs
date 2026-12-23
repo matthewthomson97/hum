@@ -250,12 +250,12 @@ const transport = {
   control({ zone_or_output_id, control }) {
     const z = findZone(zone_or_output_id);
     if (!z) return "ZoneNotFound";
-    if (control === "next") { z.queue.shift(); z.pos = 0; if (!z.queue.length) z.state = "stopped"; }
-    else if (control === "previous") { if (!STUBBORN || z.state === "playing") z.pos = 0; }
+    if (control === "next") { (z.past ??= []).push(z.queue.shift()); z.pos = 0; if (!z.queue.length) z.state = "stopped"; }
+    else if (control === "previous") { if (z.state === "playing" && z.pos < 3 && z.past?.length) z.queue.unshift(z.past.pop()); if (!STUBBORN || z.state === "playing") z.pos = 0; }
     else if (control === "stop") z.state = "stopped";
     else if (control === "pause" || (control === "playpause" && z.state === "playing")) z.state = "paused";
     else if (z.queue.length) begin(z);
-    changed(z, control === "next");
+    changed(z, control === "next" || control === "previous");
   },
   seek({ zone_or_output_id, how, seconds }) { const z = findZone(zone_or_output_id); if (STUBBORN && z.state !== "playing") return changed(z); z.pos = Math.max(0, how === "relative" ? z.pos + seconds : seconds); changed(z); },
   change_volume({ output_id, how, value }) {

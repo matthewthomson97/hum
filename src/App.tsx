@@ -16,6 +16,7 @@ import { backdrop, PLAIN, type Backdrop } from "./logic";
 import { asleep } from "./awake";
 import { alone, idle, pixels, washed, win } from "./look";
 import { across } from "./motion";
+import { useScene } from "./scene";
 import { MoodPage } from "./Mood";
 import { Now } from "./Now";
 import { History, Page, Search } from "./Pages";
@@ -77,22 +78,18 @@ export function App() {
 
 /** The cover of what's playing, blurred across the whole window. */
 export function Glass() {
-  const plain = useSetting<string>("glass", "cover") === "plain", key = use((s) => (plain ? undefined : s.zone?.now_playing?.image_key));
-  const [layers, setLayers] = useState<{ key: string; url: string; b: Backdrop }[]>([]);
-  useEffect(() => {
-    if (!key) return setLayers([]);
-    let stop = false;
-    pixels(key).then(({ img, px }) => {
-      const b = px ? backdrop(px) : PLAIN, url = washed(img, b);
-      if (!stop) setLayers((l) => [...l.filter((y) => y.key !== key).slice(-1), { key, url, b }]);
-    }, () => !stop && setLayers([]));
-    return () => void (stop = true);
-  }, [key]);
-  const top = layers[layers.length - 1]?.b ?? PLAIN;
-  useEffect(() => {
-    document.documentElement.style.setProperty("--glow", top.glow);
-    set({ glow: top.glow });
-  }, [top.glow]);
+  const plain = useSetting<string>("glass", "cover") === "plain";
+  const [layers, setLayers] = useState<{ key: string; url: string }[]>([]);
+  useScene(async (key) => {
+    const got = key && !plain ? await pixels(key).catch(() => undefined) : undefined, b: Backdrop = got?.px ? backdrop(got.px) : PLAIN, url = got && washed(got.img, b);
+    return () => {
+      setLayers((l) => (!key || !url ? [] : l[l.length - 1]?.key === key ? l : [...l.filter((y) => y.key !== key).slice(-1), { key, url }]));
+      set({ glow: b.glow });
+    };
+  }, plain);
+  // Along with the rest of the page, so that the old song's pictures keep their colour.
+  const glow = use((x) => x.glow);
+  useLayoutEffect(() => document.documentElement.style.setProperty("--glow", glow), [glow]);
   return (
     <div className="glass" aria-hidden="true">
       {layers.map((l) => <div key={l.key} className="wash"><i style={{ backgroundImage: `url("${l.url}")` }} /></div>)}

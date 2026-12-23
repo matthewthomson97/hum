@@ -1,9 +1,10 @@
 // Picking the vinyl and the label of the album that's playing, from everything there is.
+import { useShown } from "./scene";
 import { useEffect, useRef } from "react";
 import { Cover, Popup } from "./bits";
 import { useDye } from "./Disc";
 import { albumKey, GAP, INNER, KINDS, OUTER, paleness, PAPERS, pour, press, pressingOf, print, type Chosen, type Kind, type Paper } from "./pressing";
-import { save, set, use, useSetting } from "./store";
+import { save, set, useSetting } from "./store";
 
 const NONE = {}, SIZE = 128;
 type Tints = number[][];
@@ -23,7 +24,7 @@ function Label({ id, paper, tints, title, artist }: { id: string; paper: Paper; 
 }
 
 export function Records() {
-  const n = use((s) => s.zone?.now_playing), all = useSetting<Record<string, Chosen>>("pressings", NONE), mixed = useSetting("records", "mixed") === "mixed", dye = useDye(n?.image_key);
+  const n = useShown(), all = useSetting<Record<string, Chosen>>("pressings", NONE), mixed = useSetting("records", "mixed") === "mixed", dye = useDye(n?.image_key);
   const close = () => set({ popup: null });
   if (!n) return <Popup title="Pick a record" className="records" onClose={close}><p className="note">Play something first.</p></Popup>;
   const { line1, line2 = "", line3 = "" } = n.three_line, key = albumKey(line3, line1), chosen = all[key], now = pressingOf(key, !!dye?.colourful, chosen, mixed);

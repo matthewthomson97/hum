@@ -66,7 +66,8 @@ time, .count, .level { font-variant-numeric: tabular-nums; }
 
 /* ---- Behind everything ---- */
 .glass { position: fixed; inset: 0; z-index: -1; overflow: hidden; background: #151516; }
-.glass .wash { position: absolute; inset: 0; animation: arrive 0.9s ease both; background: #151516; }
+.ghost, .ghost * { animation: none !important; transition: none !important; }
+.glass .wash { position: absolute; inset: 0; animation: arrive 0.6s ease both; background: #151516; }
 .glass i { position: absolute; inset: -160px; background-size: cover; background-position: center; }
 .glass .nothing { inset: 0; background: linear-gradient(140deg, #24344f, #191c26 55%, #2a2538); }
 @keyframes arrive { from { opacity: 0; } }
@@ -611,6 +612,9 @@ button.dup:hover { background: rgba(255, 255, 255, 0.3); }
 .edges { fill: none; pointer-events: none; animation: arrive 0.14s ease-out; }
 .edges circle { stroke: rgba(0, 0, 0, 0.6); stroke-width: 2.8; }
 .edges circle:nth-child(even) { stroke: rgba(255, 255, 255, 0.92); stroke-width: 1.1; }
+@property --in { syntax: "<percentage>"; inherits: false; initial-value: 47%; }
+@property --out { syntax: "<percentage>"; inherits: false; initial-value: 47%; }
+.edges.now circle { transition: r 0.46s var(--ease); }
 .edges.now circle:nth-child(even) { stroke: color-mix(in srgb, var(--glow) 80%, #fff); }
 .records { width: 520px; }
 .presses { display: grid; grid-template-columns: repeat(auto-fill, minmax(88px, 1fr)); gap: 4px; }

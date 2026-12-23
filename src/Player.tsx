@@ -11,6 +11,8 @@ import { Clock, SongString } from "./Wave";
 import { Best, Credits, lineMenu, whoOf } from "./things";
 import { Ring } from "./Ring";
 import { ask, control, pick, playFrom, save, say, seek, set, showNow, setting, transport, use, useSetting, useStarting } from "./store";
+import { Gliding, Melting } from "./melt";
+import { idOf, useShown } from "./scene";
 import type { Output, SignalPath, Zone } from "./types";
 
 const LOOPS = { disabled: "loop", loop: "loop_one", loop_one: "disabled" } as const;
@@ -89,7 +91,7 @@ export function Footer() {
   const ref = useRef<HTMLElement>(null), top = useRef(0);
   const rooms = useRooms();
   const z = use((s) => s.zone), popup = use((s) => s.popup), queueOpen = use((s) => s.queueOpen), sleep = use((s) => s.sleep), now = use((s) => s.now);
-  const s = z?.settings, one = z?.outputs[0], n = z?.now_playing, at = useCoverAt(), low = useLow();
+  const s = z?.settings, one = z?.outputs[0], n = useShown(), at = useCoverAt(), low = useLow();
   // Another height moves its upper edge, so it slides there from where it was. That starts once the
   // cover's flight has been measured, which needs the place it ends up in.
   useLayoutEffect(() => {
@@ -100,9 +102,10 @@ export function Footer() {
   return (
     <footer ref={ref} className={`player ${now ? "tall" : at === "bar" ? "covered" : ""}`}>
       <SongString tall={now} />
+      <Melting k={idOf(n)} box={() => ref.current} />
       <div className="nowon" onContextMenu={(e) => n && lineMenu(e, n.three_line, n.image_key)}>
-        {!now && n && at === "bar" && <button className="playingnow" aria-label={low ? "Open now playing" : "Move the cover to the side"} title={low ? "Full view" : "Bigger cover"} onClick={() => (low ? showNow(true) : putCover("side"))}><Cover k={n.image_key} size={200} /></button>}
-        {!now && n && <div className="words" key={n.three_line.line1}><SongTitle title={n.three_line.line1} /><p className="byline"><Credits artist={n.three_line.line2} album={n.three_line.line3} /></p><Badge /></div>}
+        {!now && n && at === "bar" && <button className="playingnow" aria-label={low ? "Open now playing" : "Move the cover to the side"} title={low ? "Full view" : "Bigger cover"} onClick={() => (low ? showNow(true) : putCover("side"))}><Cover k={n.image_key} size={200} now /></button>}
+        {!now && n && <div className="words" data-melt={idOf(n)} key={n.three_line.line1}><SongTitle title={n.three_line.line1} /><p className="byline"><Credits artist={n.three_line.line2} album={n.three_line.line3} /></p><Badge /></div>}
         {(now || !n) && <Badge />}
       </div>
       <div className="middle">
@@ -344,12 +347,13 @@ export function Sleep() {
 // ---- The queue ----
 
 export function QueueList({ limit }: { limit?: number }) {
-  const q = use((s) => s.queue), z = use((s) => s.zone);
-    // What's playing is the first in the queue.
+  const q = use((s) => s.line), playing = use((s) => !!s.shown), ref = useRef<HTMLOListElement>(null), some = q.slice(0, limit ?? 500);
+  // What's playing is the first in the queue.
   return (
-    <ol className="queue">
-      {q.slice(0, limit ?? 500).map((i, n) => (
-        <li key={i.queue_item_id} className={n === 0 && z?.now_playing ? "playing" : ""}>
+    <ol className="queue" ref={ref}>
+      <Gliding k={some.map((i) => i.queue_item_id).join()} box={() => ref.current} />
+      {some.map((i, n) => (
+        <li key={i.queue_item_id} data-id={i.queue_item_id} className={n === 0 && playing ? "playing" : ""}>
           <button onClick={() => playFrom(i.queue_item_id)} title={`Play from ${i.two_line.line1}`} onContextMenu={(e) => lineMenu(e, i.three_line, i.image_key)}>
             <Cover k={i.image_key} size={36} />
             <span><b>{i.two_line.line1}</b><small title={i.two_line.line2}>{whoOf({ t: i.three_line.line1, a: i.three_line.line2 ?? "", al: i.three_line.line3, k: i.image_key })}</small></span>

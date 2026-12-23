@@ -27,6 +27,7 @@ export const RELEASES: Release[] = [
       "Sorting albums by when you added them now also works for albums you only saved songs from on TIDAL: they go by the newest of those songs. Those albums show their best quality too",
       "An album with only some of its songs in your library has a button to its full version",
       "The wave bends much less under the mouse, and not at all when the mouse only passes by. It can be turned off in Settings, under Look",
+      "Going to another song is one smooth movement in every view: the pictures, the record and the colours change together, the queue glides up, and skipping quickly goes straight to the last one",
     ],
   },
   {
