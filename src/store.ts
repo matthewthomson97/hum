@@ -141,11 +141,13 @@ export function nudge(by: 1 | -1) {
 }
 
 const DONE: Record<Act, string> = { now: "", next: "Playing next", queue: "Added to end of queue", shuffle: "", radio: "Radio started" };
+/** Goes up whenever something else is put on, so that nothing is added behind the wrong thing. */
+export const putOn = { n: 0 };
 export async function play(refs: Ref[], act: Act = "now", quiet = false): Promise<boolean> {
   const z = state.zone;
   if (!z) return say("Pick a room to play in first.", true), false;
   if (!refs.length) return false;
-  if (act !== "next" && act !== "queue") begin(z);
+  if (act !== "next" && act !== "queue") (begin(z), putOn.n++);
   // If the copies can't be read, the one that was asked for still plays.
   const all = await spread(refs, act).catch(() => refs);
   const r = await ask<{ missed?: number; stopped?: boolean }>("play", { refs: all, act, zone: z.zone_id });

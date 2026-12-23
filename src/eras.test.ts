@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { familiar, gone, lost, placed, spanOf, travel, type Era } from "./eras";
+import { familiar, gone, lost, placed, spanOf, sure, travel, type Era } from "./eras";
 import type { Item, Play } from "./types";
 
 const at = (y: number, m: number) => y * 12 + m - 1;
@@ -36,9 +36,9 @@ test("albums lost sight of, the ones that say when first", () => {
   const secs = now.getTime() / 1000, added = [0, 0, 0, new Date(2019, 5, 1).getTime() / 1000, 0, secs - 86400, 0];
   const l = lost(albums, { eras, history: plays, last: new Map([[6, secs - 9]]), fam, known: new Set(), added, now, seed: 1 });
   expect(l.map((x) => [x.album.t, x.why, x.year])).toEqual([
-    ["B", "From JAN-JUN 2023", undefined],
-    ["C", "Artist from JAN-JUN 2021", undefined],
-    ["D", "Added in 2019", 2019],
+    ["B", "From JAN-JUN 2023", 2023],
+    ["C", "Artist from JAN-JUN 2021", 2021],
+    ["D", "", 2019],
     ["E", "Not played in hum yet", undefined],
   ]);
 });
@@ -55,6 +55,19 @@ test("hundreds of albums added on one day say nothing about when", () => {
   const l = lost(albums, { eras: [], history: [], last: new Map(), fam: new Set(), known: new Set(), added: albums.map((_, i) => (i ? t : t + 9e6)), now, seed: 1 });
   expect(l).toHaveLength(50);
   expect(l.filter((x) => x.year).map((x) => x.album.i)).toEqual([0]);
+});
+
+test("a month is only said when it's sure", () => {
+  const on = (y: number, m: number, d = 3) => new Date(y, m - 1, d).getTime() / 1000;
+  const e = (name: string, ...added: number[]): Era => ({ name, ...spanOf(name)!, songs: added.map((a, i) => ({ ...song(i, `${name} ${i}`, "Low", `${name} ${i}`), added: a })) });
+  const spread = [1, 2, 3, 4, 5, 6].map((m) => on(2021, m)), brought = Array.from({ length: 30 }, () => on(2022, 9));
+  const l = sure([e("JAN-JUN 2021", ...spread, on(2025, 1)), e("JUL-DEC 2022", ...brought), e("JAN-JUN 2019", ...brought)]);
+  expect(l[0].songs.map((s) => s.added)).toEqual([...spread, undefined]);
+  expect([...l[1].songs, ...l[2].songs].some((s) => s.added)).toBe(false);
+  // The tile, its year and the playlist agree.
+  const albums = [song(0, "A", "Low", "JAN-JUN 2021 2"), song(1, "B", "Low", "JUL-DEC 2022 1"), song(2, "C", "Low", "JAN-JUN 2021 6")];
+  const x = lost(albums, { eras: l, history: [], last: new Map(), fam: new Set(), known: new Set(), added: [0, on(2019, 2), on(2021, 4)], now, seed: 1 }).sort((a, b) => a.album.i - b.album.i);
+  expect(x.map((y) => [y.added, y.why, y.year])).toEqual([["Added Mar 2021", "From JAN-JUN 2021", 2021], [undefined, "From JUL-DEC 2022", 2022], ["Added Apr 2021", "From JAN-JUN 2021", 2021]]);
 });
 
 test("travelling goes from the oldest on", () => {

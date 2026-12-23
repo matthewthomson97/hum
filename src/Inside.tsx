@@ -1,24 +1,17 @@
 // Ways into the library that start from what's playing or what has been played.
 import { useEffect, useMemo, useState, type CSSProperties } from "react";
 import { call } from "./api";
+import { useHurry } from "./background";
 import { Cover } from "./bits";
-import { nowEras, readDiary } from "./diary";
-import { alike, begun, credits, lastOn, mixed, taste, today, together } from "./finding";
-import { isNow } from "./eras";
+import { againCuts, dealCuts, moreCuts, named, tracks, useCuts } from "./cuts";
+import { alike, begun, credits, lastOn, mixed, today, together } from "./finding";
 import { useGenres } from "./Genres";
 import { Icon } from "./Icon";
-import { plain, song } from "./logic";
+import { plain } from "./logic";
 import { openArtist, play, use, useSetting } from "./store";
-import { Append, openItem, playable, Row, Tile, under } from "./things";
-import type { Item, Near, Page, Ref } from "./types";
-import { AlbumGrid, albumRef, Grid, none } from "./ways";
-
-/** An album's songs, read from Roon in the background. */
-async function tracks(a: Item): Promise<{ item: Item; at: Ref }[]> {
-  const p = await call<Page>("peek", { ref: albumRef(a) });
-  return p.items.filter((i) => playable(i) && !/^play album$/i.test(i.t)).map((item) => ({ item, at: under(p.ref, item) }));
-}
-const named = (t: string) => plain(song(t).t);
+import { Append, openItem, Tile } from "./things";
+import type { Item, Near, Ref } from "./types";
+import { AlbumGrid, albumRef, Grid, none, SongGrid } from "./ways";
 
 /** Around the artist that's playing, within the library: those played by the same people first,
  *  then the ones in the same genres. Without `look`, nothing is looked up online for it. */
@@ -47,7 +40,7 @@ export function useLike(albums: Item[], look: boolean): { who: string; now: bool
       const by = credits(a.s ?? "", known).map(plain);
       if (by.some((x) => seen.has(x))) continue;
       by.forEach((x) => seen.add(x));
-      if (out.push(a) === 12) break;
+      if (out.push(a) === 40) break;
     }
     return out;
   }, [who, album, albums, genres, near, known]);
@@ -60,45 +53,25 @@ export function MoreLikeThis({ albums }: { albums: Item[] }) {
   return (
     <>
       <p className="note">{now ? `Because ${who} is playing.` : `Because you played ${who} last.`}</p>
-      {l.length ? <AlbumGrid id="like" l={l} /> : <p className="note">Nothing else in your library is close to this.</p>}
-      {l.length > 1 && <p className="acts"><button className="btn main" onClick={() => play(l.map(albumRef))}>Play these</button><button className="btn" onClick={() => play(l.map(albumRef), "queue")}>Add to end of queue</button></p>}
+      {l.length ? <AlbumGrid id="like" l={l} fill={l.length} /> : <p className="note">Nothing else in your library is close to this.</p>}
+      {l.length > 1 && <p className="acts"><button className="btn main" onClick={() => play(l.slice(0, 12).map(albumRef))}>Play these</button><button className="btn" onClick={() => play(l.slice(0, 12).map(albumRef), "queue")}>Add to end of queue</button></p>}
     </>
   );
 }
 
-type Song = { item: Item; at: Ref };
-/** Songs never played, from the artists played most: a few albums of each are looked through. */
-export function DeepCuts({ albums }: { albums: Item[] }) {
-  const history = use((s) => s.history), artists = use((s) => s.lists.artists?.items) ?? none, [deal, again] = useState(0);
-  const [l, setL] = useState<Song[]>([]), [busy, setBusy] = useState(true);
-  useEffect(() => {
-    let stop = false;
-    (async () => {
-      setBusy(true);
-      setL([]);
-      const known = new Set(artists.map((a) => plain(a.t))), heard = new Set(history.map((p) => `${plain(p.t)}\u0001${plain(p.al)}`)), out: Song[] = [];
-      await readDiary();
-      const now = nowEras().filter((e) => isNow(e, new Date())).map((e) => e.songs), listed = new Set(now.flat().map((x) => `${named(x.t)}\u0001${plain(x.s ?? "")}`));
-      const top = [...taste(history, now, artists, Date.now() / 1000).values()].sort((a, b) => b.w - a.w).slice(0, 40);
-      for (const t of mixed(top.map((x, i) => ({ i, t: x.name })), today() + deal)) {
-        if (stop || out.length >= 10) break;
-        const a = mixed(albums.filter((x) => credits(x.s ?? "", known).some((c) => plain(c) === plain(t.t))), today() + deal)[0];
-        if (!a) continue;
-        const songs = (await tracks(a).catch(() => [])).filter((x) => !heard.has(`${named(x.item.t)}\u0001${plain(a.t)}`) && !listed.has(`${named(x.item.t)}\u0001${plain(x.item.s ?? a.s ?? "")}`));
-        const picks = mixed(songs.map((x, i) => ({ ...x.item, i, x })), today() + deal).slice(0, 2);
-        out.push(...picks.map(({ x }) => ({ at: x.at, item: { ...x.item, k: x.item.k ?? a.k, s: x.item.s ?? a.s } })));
-        if (!stop) setL([...out]);
-      }
-      if (!stop) setBusy(false);
-    })();
-    return () => void (stop = true);
-    // Not again for each song that's played.
-  }, [albums, deal, history.length > 0]);
+/** Songs never played, from the artists played most: big covers, and more of them further down. */
+export function DeepCuts() {
+  const { songs, busy } = useCuts(), refs = songs.slice(0, 60).map((x) => x.at);
+  useHurry("cuts");
+  useEffect(() => void dealCuts(), []);
   return (
     <>
-      <div className="cuts">{l.map((x) => <Row key={`${x.item.t}|${x.item.s}`} item={x.item} at={x.at} cover />)}</div>
-      {!l.length && <p className="note">{busy ? "Looking through albums by the artists you play most…" : "You’ve heard it all. Play some more, and this fills up again."}</p>}
-      {l.length > 0 && <p className="acts"><button className="btn main" disabled={busy} onClick={() => play(l.map((x) => x.at))}>Play these</button><button className="btn" disabled={busy} onClick={() => again(deal + 1)}>Deal again</button></p>}
+      <p className="acts wrap offline">
+        <button className="btn main" disabled={!refs.length} onClick={() => play(refs)}>Play these</button>
+        <button className="btn" disabled={!refs.length} onClick={againCuts}>Deal again</button>
+        <span role="status">{songs.length ? "" : busy ? "Looking through albums by the artists you play most…" : "You’ve heard it all. Play some more, and this fills up again."}</span>
+      </p>
+      {songs.length > 0 && <SongGrid id="cuts" l={songs} fill={40} more={moreCuts} />}
     </>
   );
 }

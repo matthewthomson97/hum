@@ -128,7 +128,7 @@ export function MoodPage() {
       <div className="moodlists">
         {l.map((x) => (
           <button key={x.id} title={x.q} onClick={() => show(x)}>
-            <span className="four" aria-hidden="true">{[0, 1, 2, 3].map((i) => <Cover key={i} k={x.songs[i]?.k} size={24} />)}</span>
+            <span className="four" aria-hidden="true">{[0, 1, 2, 3].map((i) => <Cover key={i} k={x.songs[i]?.k} size={Math.min(84, innerWidth * 0.024)} />)}</span>
             <span><b>{x.q}</b><small>{shown(x).length} songs{x.at ? `, ${ago(x.at)}` : ""}</small></span>
           </button>
         ))}

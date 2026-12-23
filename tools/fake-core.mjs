@@ -67,7 +67,9 @@ if (REAL) {
   });
 }
 // What TIDAL would have and the library doesn't: only search finds these.
-const OUTSIDE = ["Paper Lions", "Orla Finnegan", "The Slow Clocks", "Mira Tan", "Copper Coast", "Juno Abbey", "Dust & Daughters", "Hal Verity", "Sea Legs", "Ines Marchetti", "Tall Weeds", "Nine Mile Radio", "Fable House", "Rosa Quint"];
+const OUTSIDE = ["Paper Lions", "Orla Finnegan", "The Slow Clocks", "Mira Tan", "Copper Coast", "Juno Abbey", "Dust & Daughters", "Hal Verity", "Sea Legs", "Ines Marchetti", "Tall Weeds", "Nine Mile Radio", "Fable House", "Rosa Quint", "Dan Smith"];
+/** Several artists have this name. */
+const NAMESAKE = "Dan Smith";
 const beyond = OUTSIDE.map((a, i) => ({ title: `${W1[(i * 3) % 20]} ${W2[(i * 7) % 20]}`, artist: a, key: `c${90000 + i * 7}` }))
   .concat(artists.slice(0, 7).map((a, i) => ({ title: `${W1[(i * 5 + 2) % 20]} ${W2[(i * 3 + 1) % 20]} II`, artist: a, key: `c${91000 + i * 11}` })))
   .map((a) => ({ ...a, tracks: [1, 2, 3, 4].map((n) => ({ title: pick(W3), artist: a.artist, album: a.title, key: a.key, len: 200 + n, format: FORMATS[0] })) }));
@@ -87,7 +89,11 @@ const playlists = ["Sunday, slowly", "Loud ones", "Driving after dark", "Dinner"
   return { title, tracks };
 });
 // Named after a time, and brought into TIDAL together except for the newest.
-const times = ["JUL-DEC 2026", "JAN-JUN 2026", "JUL-DEC 2025", "JAN-JUN 2025", "Jul - Dec 2023", "JAN-JUN 2021"].map((title, i) => ({ title, tracks: Array.from({ length: 24 + i * 6 }, (_, n) => { const a = albums[(i * 397 + n * 53) % albums.length]; return a.tracks[n % a.tracks.length]; }) }));
+// FAKE_LONG=1 is an account that goes back years: playlists for every half year since 2018, those
+// up to the middle of 2022 brought in on one day, few saved albums, a saved song of nearly every one, and ten mixes.
+const LONG = !!process.env.FAKE_LONG, halves = Array.from({ length: 18 }, (_, i) => ({ y: 2026 - (i >> 1), h: 1 - (i % 2) }));
+const times = (LONG ? halves.map(({ y, h }) => `${h ? "Jul-Dec" : "Jan-Jun"} ${y % 100}`) : ["JUL-DEC 2026", "JAN-JUN 2026", "JUL-DEC 2025", "JAN-JUN 2025", "Jul - Dec 2023", "JAN-JUN 2021"]).map((title, i) => ({ title, tracks: Array.from({ length: LONG ? 90 : 24 + i * 6 }, (_, n) => { const a = albums[(i * 397 + n * 53) % albums.length]; return a.tracks[n % a.tracks.length]; }) }));
+const BROUGHT = Date.UTC(2022, 8, 14, 5), added = (i, n) => { const { y, h } = halves[i % 18]; return new Date(y < 2022 || (y === 2022 && !h) ? BROUGHT + n * 1000 : Date.UTC(y, h * 6 + (n % 6), 1 + (n % 27))).toISOString(); };
 playlists.push(...times);
 const stations = ["Radio Paradise", "FIP", "KEXP", "Double J", "BBC Radio 6 Music"];
 
@@ -298,9 +304,15 @@ function databases(u) {
   if (u.pathname === "/ws/2/artist") return { artists: [...artists, ...OUTSIDE].flatMap((a, i) => (a === name ? [{ id: `mb-${i}`, name: a, score: 100 }] : [])) };
   if (u.pathname === "/similar-artists/json") {
     const n = Number(/\d+/.exec(u.searchParams.get("artist_mbids"))[0]);
-    return [artists[(n + 1) % artists.length], ...[0, 1, 2, 3, 4].map((k) => OUTSIDE[(n + k * 3) % OUTSIDE.length])].map((a, k) => ({ artist_mbid: `x${k}`, name: a, score: 900 - k * 120 }));
+    const all = [...artists, ...OUTSIDE], id = (a) => `mb-${all.indexOf(a)}`;
+    // The namesake is played by the same people, but what Roon has by that name is somebody else's.
+    return [...[artists[(n + 1) % artists.length], ...[0, 1, 2, 3, 4].map((k) => OUTSIDE[(n + k * 3) % (OUTSIDE.length - 1)])].map((a, k) => ({ artist_mbid: id(a), name: a, score: 900 - k * 120 })), { artist_mbid: "other", name: NAMESAKE, score: 850 }];
   }
-  if (u.pathname === "/1/explore/fresh-releases/") return { payload: { releases: beyond.map((a, i) => ({ release_name: a.title, artist_credit_name: a.artist, release_date: new Date(Date.now() - i * 864e5).toISOString().slice(0, 10), release_group_primary_type: "Album" })) } };
+  if (u.pathname === "/ws/2/release-group") {
+    const id = u.searchParams.get("artist"), a = [...artists, ...OUTSIDE][+id.slice(3)], l = id === "other" ? [{ title: "On Somebody Else's Record", "primary-type": "Album" }] : [...albums, ...beyond].filter((x) => x.artist === a).map((x) => ({ title: x.title, "primary-type": "Album" }));
+    return { "release-group-count": l.length, "release-groups": l.slice(0, 100) };
+  }
+  if (u.pathname === "/1/explore/fresh-releases/") return { payload: { releases: beyond.map((a, i) => ({ release_name: a.title, artist_credit_name: a.artist, artist_mbids: [a.artist === NAMESAKE ? "other" : `mb-${artists.length + OUTSIDE.indexOf(a.artist)}`], release_date: new Date(Date.now() - i * 864e5).toISOString().slice(0, 10), release_group_primary_type: "Album" })) } };
 }
 // ---- TIDAL, as far as hum asks it (point HUM_TIDAL_LOGIN, HUM_TIDAL_AUTH and HUM_TIDAL_API here) ----
 // Strict where TIDAL is: 20 to a page, a sign-in code works once and only with its verifier, and
@@ -310,11 +322,11 @@ let scope = "collection.read playlists.read recommendations.read";
 const codes = new Map(), tokens = new Map();
 let busyOnce = true, signedIn = process.env.FAKE_TIDAL_REVOKED ? null : "refresh-1";
 const day = (n) => new Date(Date.UTC(2026, 11, 20) - n * 864e5).toISOString();
-const tAlbums = albums.map((a, i) => ({ a, i })).filter(({ i }) => i % 3).reverse().map(({ a, i }, n) => ({ type: "albums", id: `al${i}`, title: a.title.replace(" (Remastered)", ""), artist: a.artist, at: day(n) }));
-const tTracks = albums.slice(0, 30).map((a, i) => ({ type: "tracks", id: `tr${i}`, title: a.tracks[0].title, artist: a.artist, at: day(i * 2), album: { id: `al${i}`, title: a.title, artist: a.artist } }));
-const tLists = [...playlists.slice(0, 10), ...times].map((p, i) => ({ type: "playlists", id: `pl${i}`, p, at: day(i * 9), edited: day(i === 10 ? 2 : i > 10 ? 400 : i * 9), items: p.tracks.map((t, n) => ({ type: "tracks", id: `t${i}-${n}`, title: t.title, artist: t.artist, at: day((n * 7) % p.tracks.length) })) }));
-const tMixes = [["Daily", "My Mix 1"], ["Daily", "My Mix 2"], ["Daily", "My Mix 3"], ["Discovery", "My Daily Discovery"], ["NewRelease", "My New Arrivals"]].map(([of, name], i) => {
-  const from = albums.slice(i * 30, i * 30 + 24), items = from.map((a, n) => ({ type: "tracks", id: `m${i}-${n}`, title: n === 2 ? `${a.tracks[1].title} (2011 Remaster)` : a.tracks[1].title, artist: a.artist }));
+const tAlbums = albums.map((a, i) => ({ a, i })).filter(({ i }) => (LONG ? i % 52 === 1 : i % 3)).reverse().map(({ a, i }, n) => ({ type: "albums", id: `al${i}`, title: a.title.replace(" (Remastered)", ""), artist: a.artist, at: LONG ? added((n * 7) % 18, n) : day(n) }));
+const tTracks = albums.slice(0, LONG ? 3600 : 30).map((a, i) => ({ type: "tracks", id: `tr${i}`, title: a.tracks[0].title, artist: a.artist, at: LONG ? added((i * 5) % 18, i) : day(i * 2), album: { id: `al${i}`, title: a.title, artist: a.artist } }));
+const tLists = [...playlists.slice(0, 10), ...times].map((p, i) => ({ type: "playlists", id: `pl${i}`, p, at: day(i * 9), edited: LONG && i > 9 ? added(i - 10, 5) : day(i === 10 ? 2 : i > 10 ? 400 : i * 9), items: p.tracks.map((t, n) => ({ type: "tracks", id: `t${i}-${n}`, title: t.title, artist: t.artist, at: LONG && i > 9 ? added(i - 10, n) : day((n * 7) % p.tracks.length) })) }));
+const tMixes = [...Array.from({ length: LONG ? 8 : 3 }, (_, i) => ["Daily", `My Mix ${i + 1}`]), ["Discovery", "My Daily Discovery"], ["NewRelease", "My New Arrivals"]].map(([of, name], i) => {
+  const from = albums.filter((a) => a.tracks[1]).slice(i * 30 + (LONG ? 700 : 0), i * 30 + (LONG ? 740 : 24)), items = from.map((a, n) => ({ type: "tracks", id: `m${i}-${n}`, title: n === 2 ? `${a.tracks[1].title} (2011 Remaster)` : a.tracks[1].title, artist: a.artist }));
   items[1] = { type: "tracks", id: `m${i}-x`, title: "Not In Roon", artist: "Nobody At All" };
   return { type: "playlists", id: `mix${i}`, of, name, sub: [...new Set(from.slice(0, 3).map((a) => a.artist))].join(", ") + " and more", items };
 });

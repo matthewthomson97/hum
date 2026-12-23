@@ -27,7 +27,22 @@ function bridge() {
   }));
 }
 
+/** What only happens because somebody asked for it: how many of those are under way, and when the
+ *  last one was done. Work in the background keeps out of their way. */
+export const byHand = { now: 0, at: -Infinity };
+const HAND = new Set(["open", "search", "play", "transport", "refresh", "mood_make", "tidal_connect"]);
+
 export async function call<T = unknown>(cmd: string, args: object = {}): Promise<T> {
+  if (!HAND.has(cmd)) return send<T>(cmd, args);
+  byHand.now++;
+  try {
+    return await send<T>(cmd, args);
+  } finally {
+    byHand.now--;
+    byHand.at = performance.now();
+  }
+}
+async function send<T>(cmd: string, args: object): Promise<T> {
   if (inApp) return invoke<T>("call", { cmd, args });
   const ws = await bridge();
   return new Promise<T>((ok, no) => {

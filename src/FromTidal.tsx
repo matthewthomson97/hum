@@ -1,34 +1,139 @@
 // TIDAL's own mixes, in its order and under its names. Its terms ask for a link to it, for its picks
 // to stay apart from everything else that's suggested, and for nothing of them to be stored: they're
 // kept only while hum is open.
-import { useEffect, useState } from "react";
+import { useEffect, useSyncExternalStore } from "react";
 import { call } from "./api";
-import { today } from "./finding";
+import { insist, slowly, useHurry } from "./background";
+import { plain, song } from "./logic";
 import { showSettings, visit } from "./Settings";
-import { go, play, use } from "./store";
-import { Append, Row } from "./things";
+import { get, go, play, putOn, use } from "./store";
+import { Append } from "./things";
 import type { Item, Ref } from "./types";
+import { SongGrid } from "./ways";
 
 type Mix = { id: string; title: string; sub?: string; kind: "mix" | "discovery" | "new"; songs?: number };
 type Song = { t: string; s?: string };
 type Found = { item: Item; at: Ref };
-/** The songs of a mix as TIDAL names them, and the ones Roon has. `n` is how many were looked up. */
-type Inside = { songs: Song[]; found: Found[]; n: number };
 
-type Kept = { day: number; mixes?: Mix[]; inside: Map<string, Inside>; id?: string };
-let kept: Kept = { day: 0, inside: new Map() };
-const fresh = (): Kept => (kept.day === today() ? kept : (kept = { day: today(), inside: new Map() }));
+type Kept = {
+  mixes?: Mix[]; /** When TIDAL was last asked for them. */ at: number;
+  /** The songs of each mix as TIDAL names them, and those whose list has to be read again. */
+  songs: Map<string, Song[]>; stale: Set<string>;
+  /** What Roon has each song as, or null when it doesn't have it. */
+  found: Map<string, Found | null>;
+  id?: string; error: string;
+};
+const blank = (): Kept => ({ at: 0, songs: new Map(), stale: new Set(), found: new Map(), error: "" });
+let kept = blank(), going = false, version = 0;
+const heard = new Set<() => void>(), listen = (f: () => void) => (heard.add(f), () => void heard.delete(f));
+const tell = () => (version++, heard.forEach((f) => f()));
+const useKept = () => (useSyncExternalStore(listen, () => version), kept);
 /** Nothing of TIDAL's stays behind once it's disconnected. */
-const forget = () => (kept = { day: 0, inside: new Map() });
+const forget = () => ((kept = blank()), (adding = []), insist("tidal", false), tell());
+const nameOf = (s: Song) => `${s.t}\u0001${s.s ?? ""}`;
+/** The songs from the first on that have been looked up, and what was found of them. */
+function inside(id: string) {
+  const songs = kept.songs.get(id), n = songs?.findIndex((s) => !kept.found.has(nameOf(s))) ?? 0, upTo = n < 0 ? songs!.length : n;
+  return songs && { songs, n: upTo, found: songs.slice(0, upTo).flatMap((s) => kept.found.get(nameOf(s)) ?? []) };
+}
 
 /** Covers of the songs found so far, for its tile on Discover. */
-export const tidalCovers = (): string[] => [...new Set([...kept.inside.values()].flatMap((x) => x.found.flatMap((f) => f.item.k ?? [])))].slice(0, 9);
+export const tidalCovers = (): string[] => [...new Set([...kept.found.values()].flatMap((f) => f?.item.k ?? []))].slice(0, 9);
+export const useTidalCovers = () => (useKept(), tidalCovers());
+
+/** TIDAL makes new ones now and then; asking is cheap, and only what changed is looked up again. */
+const HOUR = 3600e3;
+/** The next thing to find out: the mixes, the songs of one, or one song in Roon. The mix that's
+ *  open or being played comes first. */
+async function next(k: Kept): Promise<boolean> {
+  if (!k.mixes || Date.now() - k.at > HOUR) {
+    const l = await call<Mix[]>("tidal_mixes");
+    [k.mixes, k.at, k.stale] = [l, Date.now(), new Set(l.map((m) => m.id))];
+    return true;
+  }
+  const first = [adding[0]?.id, k.id], order = [...k.mixes].sort((a, b) => +first.includes(b.id) - +first.includes(a.id));
+  for (const m of order) {
+    const songs = k.songs.get(m.id);
+    if (!songs || k.stale.has(m.id)) {
+      k.songs.set(m.id, await call<Song[]>("tidal_mix", { id: m.id }));
+      k.stale.delete(m.id);
+      return true;
+    }
+    const s = songs.find((x) => !k.found.has(nameOf(x)));
+    if (s) return k.found.set(nameOf(s), await call<Found | null>("find_song", { t: s.t, s: s.s ?? "" })), true;
+  }
+  // What's in none of them any more goes.
+  const all = new Set([...k.mixes.flatMap((m) => k.songs.get(m.id) ?? []), ...adding.flatMap((a) => a.songs)].map(nameOf)), still = new Set(k.mixes.map((m) => m.id));
+  for (const x of k.found.keys()) if (!all.has(x)) k.found.delete(x);
+  for (const x of k.songs.keys()) if (!still.has(x)) k.songs.delete(x);
+  return false;
+}
+/** Gets all of them ready, a step at a time. */
+export async function readMixes() {
+  const t = get().tidal;
+  if (t && !t.on && kept.at) forget();
+  if (going || !t?.on || !t.recommends) return;
+  going = true;
+  const k = kept;
+  k.error = "";
+  try {
+    while (k === kept && (await slowly("tidal", () => next(k)))) (tell(), void feed());
+  } catch (e) {
+    k.error = String(e);
+  } finally {
+    going = false;
+    tell();
+  }
+  if (k !== kept) void readMixes();
+}
+
+// ---- Playing one that isn't all there yet ----
+
+type Adding = { id: string; songs: Song[]; at: number; zone: string; since: number; n: number; names: Set<string> };
+/** Mixes being played whose other songs join the queue as they're found, in TIDAL's order. */
+let adding: Adding[] = [], feeding = false;
+/** Whether something else was put on since, here or in another app. */
+function replaced(a: Adding) {
+  const s = get();
+  if (a.n !== putOn.n) return true;
+  return s.zone?.zone_id === a.zone && s.queue.length > 0 && Date.now() - a.since > 15000 && !s.queue.some((q) => a.names.has(plain(song(q.two_line.line1).t)));
+}
+async function feed() {
+  if (feeding) return;
+  feeding = true;
+  while (adding.length) {
+    const [a] = adding, s = a.songs[a.at];
+    if (!s || replaced(a)) {
+      adding = adding.slice(1);
+      if (!adding.length) insist("tidal", false);
+      tell();
+      continue;
+    }
+    const f = kept.found.get(nameOf(s));
+    if (f === undefined) break;
+    a.at++;
+    if (!f) continue;
+    a.names.add(plain(song(f.item.t).t));
+    await call("play", { refs: [f.at], act: "queue", zone: a.zone }).catch(() => {});
+  }
+  feeding = false;
+}
+/** Plays or adds what's there, and sees to the rest. */
+async function playMix(id: string, act: "now" | "queue"): Promise<boolean> {
+  const x = inside(id), zone = get().zone?.zone_id;
+  if (!x) return false;
+  const ok = await play(x.found.map((f) => f.at), act);
+  if (ok && zone && x.n < x.songs.length) {
+    adding = [...adding.filter((a) => a.id !== id || a.zone !== zone), { id, songs: x.songs, at: x.n, zone, since: Date.now(), n: putOn.n, names: new Set(x.found.map((f) => plain(song(f.item.t).t))) }];
+    insist("tidal", true);
+    void readMixes();
+    void feed();
+  }
+  return ok;
+}
 
 export function FromTidal() {
   const t = use((s) => s.tidal), ready = !!t?.on && t.recommends;
-  useEffect(() => {
-    if (t && !t.on) forget();
-  }, [t?.on]);
   const settings = <button className="btn" onClick={() => (showSettings("library"), go({ at: "settings" }))}>Open Settings</button>;
   if (!t) return null;
   if (!t.on) return <p className="acts wrap offline"><span>Connect hum to TIDAL to see the mixes it makes for you.</span>{settings}</p>;
@@ -42,58 +147,35 @@ export function FromTidal() {
 }
 
 function Mixes() {
-  const [mixes, setMixes] = useState(fresh().mixes), [id, setId] = useState(kept.id), [error, setError] = useState(""), [turn, again] = useState(0);
-  useEffect(() => {
-    if (mixes) return;
-    let stop = false;
-    setError("");
-    call<Mix[]>("tidal_mixes").then((l) => !stop && setMixes((fresh().mixes = l)), (e) => !stop && setError(String(e)));
-    return () => void (stop = true);
-  }, [turn]);
-  if (error) return <Failed error={error} again={() => again(turn + 1)} />;
-  if (!mixes) return <p className="note looking">Asking TIDAL for your mixes…</p>;
+  const { mixes, id, error } = useKept();
+  useHurry("tidal");
+  useEffect(() => void readMixes(), []);
+  const failed = error && <p className="acts wrap offline"><span>{error}</span><button className="btn" onClick={() => void readMixes()}>Try again</button></p>;
+  if (!mixes) return failed || <p className="note looking">Asking TIDAL for your mixes…</p>;
   const mix = mixes.find((m) => m.id === id) ?? mixes[0];
   if (!mix) return <p className="note looking">TIDAL has no mixes for you yet. It makes them once you’ve played enough there.</p>;
+  kept.id = mix.id;
   return (
     <>
-      <p className="acts wrap finer">{mixes.map((m) => <button key={m.id} className={`btn small ${m === mix ? "on" : ""}`} aria-pressed={m === mix} title={m.sub} onClick={() => setId((kept.id = m.id))}><span>{m.title}</span>{!!m.songs && <small>{m.songs}</small>}</button>)}</p>
+      <p className="acts wrap finer">{mixes.map((m) => <button key={m.id} className={`btn small ${m === mix ? "on" : ""}`} aria-pressed={m === mix} title={m.sub} onClick={() => ((kept.id = m.id), tell())}><span>{m.title}</span>{!!m.songs && <small>{m.songs}</small>}</button>)}</p>
       <Songs key={mix.id} mix={mix} />
+      {failed}
     </>
   );
 }
 
-const Failed = ({ error, again }: { error: string; again: () => void }) => <p className="acts wrap offline"><span>{error}</span><button className="btn" onClick={again}>Try again</button></p>;
-
 function Songs({ mix }: { mix: Mix }) {
-  const [now, setNow] = useState(fresh().inside.get(mix.id)), [error, setError] = useState(""), [turn, again] = useState(0);
-  useEffect(() => {
-    let stop = false;
-    const { inside } = fresh();
-    (async () => {
-      setError("");
-      let i = inside.get(mix.id) ?? { songs: await call<Song[]>("tidal_mix", { id: mix.id }), found: [], n: 0 };
-      const keep = (x: Inside) => (inside.set(mix.id, (i = x)), !stop && setNow(x));
-      keep(i);
-      // One at a time, as each is a search in Roon. Left halfway, it carries on from there the next time.
-      while (!stop && i.n < i.songs.length) {
-        const f = await call<Found | null>("find_song", i.songs[i.n]);
-        if (!stop) keep({ ...i, found: f ? [...i.found, f] : i.found, n: i.n + 1 });
-      }
-    })().catch((e) => !stop && setError(String(e)));
-    return () => void (stop = true);
-  }, [turn]);
-  const failed = error && <Failed error={error} again={() => again(turn + 1)} />;
-  if (!now) return failed || <p className="note looking">Reading {mix.title}…</p>;
-  const { songs, found, n } = now, busy = n < songs.length, refs = found.map((f) => f.at), missing = n - found.length;
+  const now = inside(mix.id);
+  if (!now) return kept.error ? null : <p className="note looking">Reading {mix.title}…</p>;
+  const { songs, found, n } = now, busy = n < songs.length, missing = n - found.length, more = adding.some((a) => a.id === mix.id);
   return (
     <>
       <p className="acts wrap offline">
-        <button className="btn main" disabled={busy || !refs.length} onClick={() => play(refs)}>Play all</button>
-        {!busy && refs.length > 0 && <Append what={mix.title} add={() => play(refs, "queue")} />}
-        <span role="status">{busy ? (error ? "" : `Finding the songs in Roon, ${n} of ${songs.length}`) : !songs.length ? "TIDAL has nothing in this one right now." : !found.length ? "Roon has none of these songs. Is TIDAL signed in there?" : missing ? `${missing} ${missing === 1 ? "song isn’t" : "songs aren’t"} in Roon` : mix.sub}</span>
+        <button className="btn main" title={busy ? "Starts with the songs found so far. The others follow as they’re found" : undefined} disabled={!found.length} onClick={() => void playMix(mix.id, "now")}>Play all</button>
+        {found.length > 0 && <Append what={mix.title} add={() => playMix(mix.id, "queue")} />}
+        <span role="status">{busy ? (kept.error ? "" : `Finding the songs in Roon, ${n} of ${songs.length}${more ? ". They join the queue as they’re found" : ""}`) : !songs.length ? "TIDAL has nothing in this one right now." : !found.length ? "Roon has none of these songs. Is TIDAL signed in there?" : missing ? `${missing} ${missing === 1 ? "song isn’t" : "songs aren’t"} in Roon` : mix.sub}</span>
       </p>
-      {failed}
-      <div className="cuts">{found.map((f, i) => <Row key={i} item={f.item} at={f.at} cover />)}</div>
+      <SongGrid id={mix.id} l={found} fill={songs.length} />
     </>
   );
 }

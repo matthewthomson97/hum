@@ -203,15 +203,27 @@ async fn genres_time_heard_and_new_music() {
 
     let artist = hub.call("list", json!({ "kind": "artists" })).await.unwrap()["items"][0]["t"].clone();
     let near = hub.call("near", json!({ "artist": artist })).await.unwrap();
-    assert_eq!(near.as_array().unwrap().len(), 6);
+    assert_eq!(near.as_array().unwrap().len(), 7);
     assert_eq!(near[0]["score"], 1.0);
     assert_eq!(hub.call("near", json!({ "artist": "Nobody At All" })).await.unwrap(), json!([]));
+    // Roon finds the album of each by name, but a namesake's isn't it.
+    let l = near.as_array().unwrap();
+    let whose = |x: &Value| hub.call("album_by", json!({ "name": x["name"], "id": x["id"] }));
+    let some = l.iter().find(|x| x["name"] != "Dan Smith" && x["score"] != 1.0).unwrap();
+    assert_eq!(whose(some).await.unwrap()["item"]["s"], some["name"]);
+    let dan = l.iter().find(|x| x["name"] == "Dan Smith").unwrap();
+    assert!(hub.call("search", json!({ "q": "Dan Smith" })).await.unwrap()["groups"].as_array().unwrap().iter().any(|g| g["title"] == "Albums"));
+    assert!(whose(dan).await.unwrap().is_null());
     let fresh = hub.call("fresh", json!({})).await.unwrap();
     let n = fresh.as_array().unwrap().len();
     assert!(n > 0);
     // Names from outside the library can be asked for as well.
     let more = hub.call("fresh", json!({ "names": ["Paper Lions"] })).await.unwrap();
     assert!(more.as_array().unwrap().iter().any(|r| r["a"] == "Paper Lions") && more.as_array().unwrap().len() > n);
+    let lions = more.as_array().unwrap().iter().find(|r| r["a"] == "Paper Lions").unwrap();
+    assert_eq!(hub.call("release_by", json!({ "release": lions, "id": lions["by"][0] })).await.unwrap()["item"]["t"], lions["t"]);
+    assert!(hub.call("release_by", json!({ "release": lions, "id": "another" })).await.unwrap().is_null());
+    assert!(hub.call("release_by", json!({ "release": lions })).await.unwrap().is_null(), "not in the library, so nobody can tell");
     hub.call("set", json!({ "key": "newmusic", "value": false })).await.unwrap();
     assert!(hub.call("fresh", json!({})).await.unwrap_err().contains("switched off"));
     let _ = std::fs::remove_dir_all(dir);

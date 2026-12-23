@@ -34,8 +34,9 @@ export type Zone = {
 };
 export type QueueItem = { queue_item_id: number; length: number; image_key?: string; two_line: Lines; three_line: Lines };
 export type Play = { t: string; a: string; al: string; k?: string; z: string; at: number; /** Seconds of it heard. */ s?: number; /** What Roon played it from, such as "FLAC 96kHz 24bit 2ch". */ q?: string };
-export type Near = { name: string; score: number };
-export type Release = { t: string; a: string; on: string };
+/** `id` tells artists with the same name apart. */
+export type Near = { id: string; name: string; score: number };
+export type Release = { t: string; a: string; on: string; /** Who made it, by the same ids. */ by: string[] };
 
 export type PathStep = { kind: string; quality?: unknown; details: Record<string, unknown> };
 export type SignalPath = { quality?: unknown; steps: PathStep[] };

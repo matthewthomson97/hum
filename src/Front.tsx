@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNod
 import { Cover, Dot, Segments, useSize } from "./bits";
 import { useDiary } from "./diary";
 import { day, latest, mixed, offers, remember, today, type Offer } from "./finding";
-import { tidalCovers } from "./FromTidal";
+import { useTidalCovers } from "./FromTidal";
 import { useGenres } from "./Genres";
 import { Icon } from "./Icon";
 import { useLike } from "./Inside";
@@ -104,7 +104,7 @@ function Now({ tall, rows }: { tall?: boolean; rows?: number }) {
   const l = useMemo(() => {
     const was = setting("offered", NONE), held = new Set(albums.filter((a) => (was[nameOf(a)] ?? day()) < day()).map((a) => a.i));
     const why = (x: Lost): Offer => ({ album: x.album, why: `${x.say}, and not heard in hum lately.` }), told = found.filter((x) => x.say);
-    const out = offers(albums, history, new Date(), seen, { first: [told.filter((x) => !x.year).map(why), told.filter((x) => x.year).map(why)], held }), keep = shown && albums.find((a) => nameOf(a) === nameOf(shown!.album));
+    const out = offers(albums, history, new Date(), seen, { first: [told.filter((x) => x.why).map(why), told.filter((x) => !x.why).map(why)], held }), keep = shown && albums.find((a) => nameOf(a) === nameOf(shown!.album));
     return keep ? [{ ...shown!, album: keep }, ...out.filter((o) => o.album.i !== keep.i)] : out;
   }, [albums, eras, history.length > 0, seen, list?.added, hour]);
   // A new list begins with the one that's there.
@@ -145,14 +145,14 @@ function At({ k, x, y, w, turn = 0, z, round, ring }: { k?: string; x: number; y
 }
 
 function usePictures(): Pictures {
-  const { albums, unplayed, rest } = useSorted(), genres = useGenres(albums), like = useLike(albums, false), found = useFound(), gone = useLost(albums);
+  const { albums, unplayed, rest } = useSorted(), genres = useGenres(albums), like = useLike(albums, false), found = useFound(), tidal = useTidalCovers(), gone = useLost(albums);
   const playing = use((s) => s.zone?.now_playing);
   return useMemo(() => {
     const some = (n: number, from = albums) => mixed(from.length ? from : albums, today() + n).filter((a) => a.k);
     const pile = some(0, unplayed), old = some(1, rest), back = gone.filter((x) => x.album.k), of = (g: string) => (a: Item) => genres.of.get(a.i)?.includes(g), any = some(2);
     // One from each of the largest genres.
     const kinds = genres.names.filter((g) => !genres.up.has(g)).slice(0, 5).map((g, i) => any.find(of(g)) ?? any[i]), kind = [0, 1, 2, 3, 4].map((i) => (kinds[i] ?? any[i])?.k);
-    const near = [playing?.image_key, ...like.l.map((a) => a.k), ...any.slice(5).map((a) => a.k)].filter(Boolean), t = tidalCovers();
+    const near = [playing?.image_key, ...like.l.map((a) => a.k), ...any.slice(5).map((a) => a.k)].filter(Boolean), t = tidal;
     return {
       dig: { bg: pile[0]?.k, pic: [[22, 46, -13], [78, 46, 13], [35, 52, -6], [65, 52, 6], [50, 60, 0]].map(([x, w, turn], i, l) => <At key={i} k={pile[l.length - 1 - i]?.k} x={x} y={i === 4 ? 45 : i > 1 ? 47 : 50} w={w} turn={turn} z={i} />) },
       mix: { bg: kind[0], pic: [[32, 40, 48], [71, 32, 34], [70, 66, 30], [28, 76, 22], [48, 74, 17]].map(([x, y, w], i) => <At key={i} k={kind[i]} x={x} y={y} w={w} round ring={i < 2} />) },
@@ -164,5 +164,5 @@ function usePictures(): Pictures {
       artists: { bg: found.picks[0], pic: [[16, 30, 26], [86, 28, 24], [16, 72, 22], [85, 68, 28], [50, 42, 48]].map(([x, y, w], i) => <At key={i} k={found.picks[(i + 1) % 5]} x={x} y={y} w={w} round />) },
       tidal: { bg: t[0], pic: Array.from({ length: 9 }, (_, i) => <At key={i} k={t[i]} x={19 + (i % 3) * 31} y={20 + Math.floor(i / 3) * 31} w={29} />) },
     };
-  }, [albums, unplayed.length, genres, like.l, playing?.image_key, playing?.three_line.line3, found.fresh.join(), found.picks.join(), gone]);
+  }, [albums, unplayed.length, genres, like.l, playing?.image_key, playing?.three_line.line3, found.fresh.join(), found.picks.join(), tidal.join(), gone]);
 }
