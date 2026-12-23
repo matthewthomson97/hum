@@ -26,6 +26,7 @@ export const RELEASES: Release[] = [
       "Mood playlists have one song per artist. Somebody only comes back when there are too few others that fit, and then far apart. Ask for an artist by name and you get as many as suit",
       "Sorting albums by when you added them now also works for albums you only saved songs from on TIDAL: they go by the newest of those songs. Those albums show their best quality too",
       "The wave bends much less under the mouse, and not at all when the mouse only passes by. It can be turned off in Settings, under Look",
+      "The background is smooth, without the steps and stripes dark covers used to give it",
     ],
   },
   {

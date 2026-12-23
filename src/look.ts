@@ -2,30 +2,35 @@
 import { invoke } from "@tauri-apps/api/core";
 import { art, inApp } from "./api";
 import type { Backdrop } from "./logic";
+import { COARSE, COVER, washed, type Grid } from "./wash";
+import type { Ask } from "./wash.worker";
 
 export const win = () => import("@tauri-apps/api/window").then((m) => m.getCurrentWindow());
 
-/** What's behind the glass: the cover blurred and dimmed. Done once, on a small picture: left to the
- *  page, the blur is worked out again for every frame anything moves on top of it. */
-export function washed(img: HTMLImageElement, { dim, tint, pools }: Backdrop) {
-  const c = document.createElement("canvas"), x = c.getContext("2d")!, size = 160, out = 40;
-  c.width = c.height = size;
-  x.filter = `blur(9px) saturate(1.25) brightness(${dim})`;
+/** What's behind the glass: the cover blurred and dimmed, or nothing if it can't be read. */
+export function wash(img: HTMLImageElement, b: Backdrop): Grid | undefined {
+  const c = document.createElement("canvas"), x = c.getContext("2d", { willReadFrequently: true })!, out = (COARSE - COVER) / 2;
+  c.width = c.height = COARSE;
+  x.imageSmoothingQuality = "high";
   // The first is larger, so that the blur has something to take in past the edges.
-  x.drawImage(img, -out, -out, size + 2 * out, size + 2 * out);
-  x.drawImage(img, 0, 0, size, size);
-  x.filter = "none";
-  x.fillStyle = tint;
-  x.fillRect(0, 0, size, size);
-  x.globalCompositeOperation = "screen";
-  // One low on the right and one high on the left, where a wide window shows them too.
-  pools.forEach((colour, n) => {
-    const [a, b, r] = n ? [14, 50, 46] : [138, 106, 66], g = x.createRadialGradient(a, b, 0, a, b, r);
-    for (let i = 0; i <= 8; i++) g.addColorStop(i / 8, colour.replace(/[\d.]+\)$/, (v) => `${(parseFloat(v) * (1 + Math.cos((Math.PI * i) / 8))) / 2})`));
-    x.fillStyle = g;
-    x.fillRect(0, 0, size, size);
+  x.drawImage(img, 0, 0, COARSE, COARSE);
+  x.drawImage(img, out, out, COVER, COVER);
+  try { return washed(x.getImageData(0, 0, COARSE, COARSE).data, b); } catch { return; }
+}
+
+let painter: Worker | undefined, asked = 0;
+/** Has it painted, once for each cover and window size: then it only lies there. */
+export function paint(grid: Grid, w: number, h: number, scale: number) {
+  painter ??= new Worker(new URL("./wash.worker.ts", import.meta.url), { type: "module" });
+  const id = ++asked, p = painter;
+  return new Promise<ImageBitmap>((ok, no) => {
+    const done = (f: () => void) => (p.removeEventListener("message", heard), p.removeEventListener("error", failed), f());
+    const heard = ({ data }: MessageEvent<{ id: number; picture: ImageBitmap }>) => data.id === id && done(() => ok(data.picture));
+    const failed = () => done(no);
+    p.addEventListener("message", heard);
+    p.addEventListener("error", failed);
+    p.postMessage({ id, grid, w, h, scale } satisfies Ask);
   });
-  try { return c.toDataURL("image/png"); } catch { return ""; }
 }
 
 /** A cover as 12 by 12 pixels, to tell its colours by. */

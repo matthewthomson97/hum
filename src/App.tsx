@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { inApp } from "./api";
 import { Dot, fetchAhead, Leaving, Menu } from "./bits";
@@ -14,7 +14,8 @@ import { Icon } from "./Icon";
 import { Library } from "./Library";
 import { backdrop, PLAIN, type Backdrop } from "./logic";
 import { asleep } from "./awake";
-import { alone, idle, pixels, washed, win } from "./look";
+import { alone, idle, paint, pixels, wash, win } from "./look";
+import { nothing, type Grid } from "./wash";
 import { across } from "./motion";
 import { MoodPage } from "./Mood";
 import { Now } from "./Now";
@@ -78,14 +79,36 @@ export function App() {
 /** The cover of what's playing, blurred across the whole window. */
 export function Glass() {
   const plain = useSetting<string>("glass", "cover") === "plain", key = use((s) => (plain ? undefined : s.zone?.now_playing?.image_key));
-  const [layers, setLayers] = useState<{ key: string; url: string; b: Backdrop }[]>([]);
+  const box = useRef<HTMLDivElement>(null), size = useRef({ w: 0, h: 0 });
+  const [layers, setLayers] = useState<{ key: string; grid: Grid; picture: ImageBitmap; b: Backdrop }[]>([]);
+  const last = useRef(layers);
+  last.current = layers;
+  // As many dots as the screen has there: one more or less, and the fine pattern would smear.
+  useLayoutEffect(() => {
+    let later = 0;
+    const o = new ResizeObserver(([e]) => {
+      const d = e.devicePixelContentBoxSize?.[0], was = size.current;
+      size.current = { w: d?.inlineSize ?? Math.round(innerWidth * devicePixelRatio), h: d?.blockSize ?? Math.round(innerHeight * devicePixelRatio) };
+      const { w, h } = size.current;
+      clearTimeout(later);
+      // While the window is being pulled, the picture stretches along.
+      if (was.w && w && h) later = window.setTimeout(() => {
+        const top = last.current[last.current.length - 1];
+        if (top) paint(top.grid, w, h, devicePixelRatio).then((picture) => setLayers((l) => l.map((y) => (y.grid === top.grid ? { ...y, picture } : y))), () => {});
+      }, 180);
+    });
+    try { o.observe(box.current!, { box: "device-pixel-content-box" }); } catch { o.observe(box.current!); }
+    return () => (clearTimeout(later), o.disconnect());
+  }, []);
   useEffect(() => {
-    if (!key) return setLayers([]);
     let stop = false;
-    pixels(key).then(({ img, px }) => {
-      const b = px ? backdrop(px) : PLAIN, url = washed(img, b);
-      if (!stop) setLayers((l) => [...l.filter((y) => y.key !== key).slice(-1), { key, url, b }]);
-    }, () => !stop && setLayers([]));
+    const show = async (key: string, grid: Grid | undefined, b: Backdrop) => {
+      const { w, h } = size.current;
+      const picture = grid && (await paint(grid, w || Math.round(innerWidth * devicePixelRatio) || 1, h || Math.round(innerHeight * devicePixelRatio) || 1, devicePixelRatio));
+      if (!stop) setLayers((l) => (grid && picture ? [...l.filter((y) => y.key !== key).slice(-1), { key, grid, picture, b }] : []));
+    };
+    const none = () => show("", nothing(), PLAIN);
+    (key ? pixels(key).then(({ img, px }) => show(key, wash(img, px ? backdrop(px) : PLAIN), px ? backdrop(px) : PLAIN), none) : none()).catch(() => !stop && setLayers([]));
     return () => void (stop = true);
   }, [key]);
   const top = layers[layers.length - 1]?.b ?? PLAIN;
@@ -94,11 +117,20 @@ export function Glass() {
     set({ glow: top.glow });
   }, [top.glow]);
   return (
-    <div className="glass" aria-hidden="true">
-      {layers.map((l) => <div key={l.key} className="wash"><i style={{ backgroundImage: `url("${l.url}")` }} /></div>)}
-      {!layers.length && <div className="wash"><i className="nothing" /></div>}
+    <div className="glass" aria-hidden="true" ref={box}>
+      {layers.map((l) => <Wash key={l.key} picture={l.picture} />)}
     </div>
   );
+}
+function Wash({ picture }: { picture: ImageBitmap }) {
+  const ref = useRef<HTMLCanvasElement>(null);
+  useLayoutEffect(() => {
+    const c = ref.current!;
+    if (!picture.width) return;
+    [c.width, c.height] = [picture.width, picture.height];
+    c.getContext("bitmaprenderer", { alpha: false })!.transferFromImageBitmap(picture);
+  }, [picture]);
+  return <canvas ref={ref} className="wash" />;
 }
 
 type Win = Awaited<ReturnType<typeof win>>;
