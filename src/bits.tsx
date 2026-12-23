@@ -68,7 +68,7 @@ export function Leaving({ children }: { children: ReactNode }) {
   return <div className="leaving" ref={box} inert={!here}>{here ? children : kept}</div>;
 }
 
-/** The full stop from the name, after hum.'s own headings, in the colour of the cover. */
+/** The full stop from the name, after hum's own headings, in the colour of the cover. */
 export const Dot = () => <i className="dot" aria-hidden="true" />;
 
 /** Opens and closes smoothly, whatever is in it. */

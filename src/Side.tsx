@@ -22,7 +22,7 @@ function Nav({ on, icon, children, to }: { on: boolean; icon: IconName; children
   return <button className={`navb ${on ? "on" : ""}`} aria-current={on ? "page" : undefined} onClick={to}><Icon name={icon} size={18} />{children}</button>;
 }
 
-/** A line of what an entry unfolds to: something from the library, or a page of hum.'s own. */
+/** A line of what an entry unfolds to: something from the library, or a page of hum's own. */
 type Line = { key: string; name: string; hint?: string; pic: ReactNode; here: boolean; open: () => void; play?: () => void; menu?: () => MenuItem[] };
 type Part = { what?: string; lines: Line[] };
 /** A page an entry can lead to. */

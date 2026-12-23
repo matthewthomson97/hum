@@ -1,5 +1,5 @@
 // What playlists named after a time, like "JUL-DEC 2026", say about what was listened to then: a
-// record from before hum. was there. Kept apart from the screens so it can be tested.
+// record from before hum was there. Kept apart from the screens so it can be tested.
 import { credits, mixed } from "./finding";
 import { plain, song } from "./logic";
 import type { Item, Play } from "./types";
@@ -67,7 +67,7 @@ export function familiar(eras: Era[], history: Play[], known: Set<string>, now: 
   return out;
 }
 
-/** The songs of an older playlist that aren't on the newest ones and weren't played since hum. has
+/** The songs of an older playlist that aren't on the newest ones and weren't played since hum has
  *  been there. Those by artists who are gone from them altogether come first. */
 export function gone(e: Era, eras: Era[], history: Play[], fam: Set<string>, known: Set<string>, now: Date, seed: number): Item[] {
   const since = new Set(eras.filter((x) => isNow(x, now)).flatMap((x) => x.songs.map(nameOf)));
@@ -78,7 +78,7 @@ export function gone(e: Era, eras: Era[], history: Play[], fam: Set<string>, kno
 
 export type Lost = { album: Item; /** In a few words, and as a sentence would have it when there's something to go by. */ why: string; say?: string; /** The year it was added, if that's known. */ year?: number };
 /** Albums not heard for a long time, as far as can be told: on an older playlist but not on the
- *  newest, or added more than a year ago, and not played in hum. for half a year. Artists who are
+ *  newest, or added more than a year ago, and not played in hum for half a year. Artists who are
  *  still played a lot are left for last; so are albums that nothing is known about. */
 export function lost(albums: Item[], o: { eras: Era[]; history: Play[]; last: Map<number, number>; fam: Set<string>; known: Set<string>; added?: number[]; now: Date; seed: number }): Lost[] {
   const { eras, last, fam, known, added = [], now } = o, secs = now.getTime() / 1000;
@@ -107,7 +107,7 @@ export function lost(albums: Item[], o: { eras: Era[]; history: Play[]; last: Ma
       ranked[usual ? 2 : 0].push({ album, why: `Added in ${year}`, say: `Added on TIDAL in ${year}`, year });
     } else if (when > secs - 365 * DAY) continue;
     else if (had && !usual) ranked[1].push({ album, why: `Artist from ${who.get(plain(had))!.name}`, say: `By ${had}, from your ${who.get(plain(had))!.name} playlist` });
-    else ranked[usual ? 4 : 3].push({ album, why: at ? "Not played in the last six months" : "Not played in hum. yet" });
+    else ranked[usual ? 4 : 3].push({ album, why: at ? "Not played in the last six months" : "Not played in hum yet" });
   }
   return ranked.flat();
 }

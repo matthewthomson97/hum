@@ -286,7 +286,7 @@ function databases(u) {
   }
   if (u.pathname === "/1/explore/fresh-releases/") return { payload: { releases: beyond.map((a, i) => ({ release_name: a.title, artist_credit_name: a.artist, release_date: new Date(Date.now() - i * 864e5).toISOString().slice(0, 10), release_group_primary_type: "Album" })) } };
 }
-// ---- TIDAL, as far as hum. asks it (point HUM_TIDAL_LOGIN, HUM_TIDAL_AUTH and HUM_TIDAL_API here) ----
+// ---- TIDAL, as far as hum asks it (point HUM_TIDAL_LOGIN, HUM_TIDAL_AUTH and HUM_TIDAL_API here) ----
 // Strict where TIDAL is: 20 to a page, a sign-in code works once and only with its verifier, and
 // access tokens run out. Two in three albums are there, the last in the list added most recently.
 const TIDAL_LIFE = Number(process.env.FAKE_TIDAL_LIFE ?? 86400);

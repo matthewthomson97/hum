@@ -1,6 +1,6 @@
 //! The language model behind mood playlists. It's optional: Settings fetches it, and can throw it
 //! away again. It runs on this PC as a program of its own (llama.cpp's server, open to nobody but
-//! hum.), and it's only ever given the names of albums, artists, genres and songs as Roon lists
+//! hum), and it's only ever given the names of albums, artists, genres and songs as Roon lists
 //! them. Nothing from TIDAL's own API may go in here: its terms don't allow that with AI.
 //!
 //! Every answer is held to a grammar, so it can only be numbers that stand for real things.
@@ -261,7 +261,7 @@ impl Mood {
                 return Ok(());
             }
         }
-        Err("Some of the model's files are still in use. Restart hum. and remove it again.".into())
+        Err("Some of the model's files are still in use. Restart hum and remove it again.".into())
     }
 
     // ---- Running ----

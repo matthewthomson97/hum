@@ -22,7 +22,7 @@ export const LAYOUTS: [Layout, string][] = [["wall", "Wall of tiles"], ["front",
 
 export function Front() {
   const { albums } = useSorted(), layout = useSetting<Layout>("discover", "wall"), scroll = useScroll(`discover ${layout}`);
-  if (!albums.length) return <div className="empty"><p>Your albums show up here once hum. has read them from Roon.</p></div>;
+  if (!albums.length) return <div className="empty"><p>Your albums show up here once hum has read them from Roon.</p></div>;
   return (
     <div className={`rows discover ${layout}`} ref={scroll}>
       <header className="fronthead">
@@ -57,7 +57,7 @@ function Page() {
   return (
     <>
       <Now />
-      {fresh.length > 0 && <Shelf title="Recently added" note={list?.added ? "By when you added them on TIDAL" : "Since hum. first read your library"}><Albums l={fresh} /></Shelf>}
+      {fresh.length > 0 && <Shelf title="Recently added" note={list?.added ? "By when you added them on TIDAL" : "Since hum first read your library"}><Albums l={fresh} /></Shelf>}
       <Part title="Your library" l={l.filter((f) => !f.out)} pictures={pictures} />
       <Part title="Something new" l={l.filter((f) => f.out)} pictures={pictures} />
     </>
@@ -98,12 +98,12 @@ const NONE: Record<string, number> = {}, nameOf = (a: Item) => `${a.t}\u0001${a.
 
 function Now({ tall, rows }: { tall?: boolean; rows?: number }) {
   const { albums } = useSorted(), history = use((s) => s.history), list = use((s) => s.lists.albums), found = useLost(albums), [{ n, of }, setTurn] = useState<{ n: number; of?: Offer[] }>({ n: 0 });
-  // TIDAL's dates are only for sorting by them, so what's new here goes by hum.'s own record.
+  // TIDAL's dates are only for sorting by them, so what's new here goes by hum's own record.
   const seen = list?.added ? undefined : list?.seen, hour = new Date().getHours(), eras = useDiary();
   // It holds still while playing changes the history, until the hour or the library does.
   const l = useMemo(() => {
     const was = setting("offered", NONE), held = new Set(albums.filter((a) => (was[nameOf(a)] ?? day()) < day()).map((a) => a.i));
-    const why = (x: Lost): Offer => ({ album: x.album, why: `${x.say}, and not heard in hum. lately.` }), told = found.filter((x) => x.say);
+    const why = (x: Lost): Offer => ({ album: x.album, why: `${x.say}, and not heard in hum lately.` }), told = found.filter((x) => x.say);
     const out = offers(albums, history, new Date(), seen, { first: [told.filter((x) => !x.year).map(why), told.filter((x) => x.year).map(why)], held }), keep = shown && albums.find((a) => nameOf(a) === nameOf(shown!.album));
     return keep ? [{ ...shown!, album: keep }, ...out.filter((o) => o.album.i !== keep.i)] : out;
   }, [albums, eras, history.length > 0, seen, list?.added, hour]);

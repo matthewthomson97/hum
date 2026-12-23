@@ -129,7 +129,7 @@ function Welcome() {
     <main className="panel welcome">
       {s.status === "approve" ? (
         <>
-          <h1>Let hum. in<Dot /></h1>
+          <h1>Let hum in<Dot /></h1>
           <p>Found <b>{s.core?.name}</b>. Roon asks you to approve each new player once:</p>
           <ol className="guide"><li>Open Roon's own app, on this PC, a phone or a tablet.</li><li>Go to <b>Settings</b>, then <b>Extensions</b>.</li><li>Press <b>Enable</b> next to <b>Hum</b>.</li></ol>
           <p>This screen moves on by itself.</p>

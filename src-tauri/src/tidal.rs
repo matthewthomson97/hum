@@ -36,8 +36,8 @@ const WEEK: u64 = 7 * 24 * 60 * 60;
 /// TIDAL doesn't say how much it allows, so this is gentle, and slower when told so.
 const APART: Duration = Duration::from_millis(400);
 const SIGN_IN: Duration = Duration::from_secs(5 * 60);
-const GONE: &str = "TIDAL has signed hum. out. Connect again in Settings, Library.";
-pub const OFF: &str = "hum. isn't connected to TIDAL.";
+const GONE: &str = "TIDAL has signed hum out. Connect again in Settings, Library.";
+pub const OFF: &str = "hum isn't connected to TIDAL.";
 
 /// An album or song, and when it was added, in seconds since 1970.
 #[derive(Clone, Serialize, Deserialize, PartialEq, Debug)]
@@ -235,7 +235,7 @@ impl Tidal {
     }
 
     fn keep(&self, r: &Value) -> Result<(), String> {
-        let access = r["access_token"].as_str().ok_or("TIDAL gave an answer hum. can't read.")?;
+        let access = r["access_token"].as_str().ok_or("TIDAL gave an answer hum can't read.")?;
         let life = Duration::from_secs(r["expires_in"].as_u64().unwrap_or(3600).saturating_sub(60));
         let mut g = self.grant.lock().unwrap();
         g.access = Some((access.into(), Instant::now() + life));
@@ -267,7 +267,7 @@ impl Tidal {
             c => return Err(Refused::Later(format!("TIDAL's sign-in isn't working right now ({c})."))),
         }
         let b = r.bytes().await.map_err(|_| Refused::Later("TIDAL's answer broke off.".into()))?;
-        serde_json::from_slice(&b).map_err(|_| Refused::Later("TIDAL gave an answer hum. can't read.".into()))
+        serde_json::from_slice(&b).map_err(|_| Refused::Later("TIDAL gave an answer hum can't read.".into()))
     }
 
     async fn access(&self, id: &str) -> Result<String, String> {
@@ -318,7 +318,7 @@ impl Tidal {
             match r.status().as_u16() {
                 200 => {
                     let b = r.bytes().await.map_err(|_| "TIDAL's answer broke off.".to_string())?;
-                    return serde_json::from_slice(&b).map_err(|_| "TIDAL gave an answer hum. can't read.".into());
+                    return serde_json::from_slice(&b).map_err(|_| "TIDAL gave an answer hum can't read.".into());
                 }
                 401 if !renewed => {
                     renewed = true;
@@ -332,7 +332,7 @@ impl Tidal {
                 c => return Err(format!("TIDAL said no ({c}).")),
             }
         }
-        Err("TIDAL is busy. hum. will try again later.".into())
+        Err("TIDAL is busy. hum will try again later.".into())
     }
 
     /// Goes through a list page by page, until it ends or `each` has had enough.
@@ -579,7 +579,7 @@ async fn request(s: &mut TcpStream) -> Option<String> {
 }
 
 async fn say(s: &mut TcpStream, code: &str, text: &str) {
-    let page = format!("<!doctype html><meta charset=utf-8><title>hum.</title><body style=\"background:#14161b;color:#ead8b6;font:600 20px system-ui;display:grid;place-items:center;height:95vh\"><p>{text}</p>");
+    let page = format!("<!doctype html><meta charset=utf-8><title>hum</title><body style=\"background:#14161b;color:#ead8b6;font:600 20px system-ui;display:grid;place-items:center;height:95vh\"><p>{text}</p>");
     let head = format!("HTTP/1.1 {code}\r\nContent-Type: text/html\r\nContent-Length: {}\r\nReferrer-Policy: no-referrer\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n", page.len());
     let _ = s.write_all(format!("{head}{page}").as_bytes()).await;
     let _ = s.shutdown().await;

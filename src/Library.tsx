@@ -24,7 +24,7 @@ export function Library({ kind }: { kind: Kind }) {
   const history = use((s) => s.history);
   const look = useSetting<string>(`view.${kind}`, kind === "tracks" || kind === "genres" ? "list" : "grid");
   const want = useSetting<Sort>(`sort.${kind}`, "roon");
-  // Only TIDAL knows when songs and playlists were added. For albums hum. keeps a record of its own.
+  // Only TIDAL knows when songs and playlists were added. For albums hum keeps a record of its own.
   const when = list?.added ?? list?.seen, by = want === "added" && !when ? "roon" : want;
   const back = useSetting(`back.${kind}`, false);
   const tiles = useSetting("tiles", 170);

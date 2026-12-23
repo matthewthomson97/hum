@@ -170,7 +170,7 @@ impl Hub {
             if !go() {
                 return Ok(());
             }
-            let got = mood::feels(&answer?, l.len()).ok_or("The model gave an answer hum. can't read.")?;
+            let got = mood::feels(&answer?, l.len()).ok_or("The model gave an answer hum can't read.")?;
             let mut m = self.moods.lock().unwrap();
             m.error = None;
             m.feels.extend(l.iter().map(|a| a.key.clone()).zip(got));
@@ -186,7 +186,7 @@ impl Hub {
         let feels = self.moods.lock().unwrap().feels.clone();
         let rated: Vec<(Album, Feel)> = albums.into_iter().filter_map(|a| feels.get(&a.key).copied().map(|f| (a, f))).collect();
         if rated.is_empty() {
-            return Err("hum. hasn't got to know your albums yet. Give it a few minutes.".into());
+            return Err("hum hasn't got to know your albums yet. Give it a few minutes.".into());
         }
 
         step("Working out the mood");
@@ -198,7 +198,7 @@ impl Hub {
             l.into_iter().take(70).map(|x| x.0.to_string()).collect()
         };
         let (text, grammar) = mood::want_question(q, &genres);
-        let want = mood::want(&self.mood.ask(&text, &grammar, 40).await?).ok_or("The model gave an answer hum. can't read. Try again.")?;
+        let want = mood::want(&self.mood.ask(&text, &grammar, 40).await?).ok_or("The model gave an answer hum can't read. Try again.")?;
         let wanted: HashSet<&str> = want.genres.iter().filter_map(|i| genres.get(*i)).map(String::as_str).collect();
 
         let said = words(q);

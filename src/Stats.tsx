@@ -22,7 +22,7 @@ export function Stats() {
         <h1>Stats<Dot /></h1><span className="grow" />
         <Segments label="Time" value={span} onChange={(v) => setSpan((lastSpan = v))} options={[["week", "Week"], ["month", "Month"], ["year", "Year"], ["all", "All time"]]} />
       </header>
-      {!s.songs ? <div className="empty"><p>{history.length ? "Nothing played in this time." : "What you play from now on is counted here, in every room, while hum. is running."}</p></div> : (
+      {!s.songs ? <div className="empty"><p>{history.length ? "Nothing played in this time." : "What you play from now on is counted here, in every room, while hum is running."}</p></div> : (
         <>
           <dl className="figures">
             <div><dt>listened</dt><dd>{hoursText(s.seconds)}</dd></div>
@@ -30,7 +30,7 @@ export function Stats() {
             <div><dt>different albums</dt><dd>{s.albums.toLocaleString()}</dd></div>
             <div><dt>albums for the first time</dt><dd>{s.first.toLocaleString()}</dd></div>
           </dl>
-          {s.untimed > 0 && <p className="note">Listening time leaves out {plural(s.untimed, "song")} played before hum. kept the time.</p>}
+          {s.untimed > 0 && <p className="note">Listening time leaves out {plural(s.untimed, "song")} played before hum kept the time.</p>}
         </>
       )}
       {albums.length > 0 && (

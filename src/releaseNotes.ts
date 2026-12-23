@@ -39,7 +39,7 @@ export const RELEASES: Release[] = [
           "Switch it on in Settings, Mood playlists, and download the model there: 6.7 GB, and you can remove it again",
           "The model runs on this PC and sees only the names and genres of your music",
           "It rates how each of your albums sounds first, once, in the background. You can start before it's done",
-          "Ask for different songs, take songs out, and save the ones you like. Saved playlists stay in hum., because Roon doesn't let other apps make playlists",
+          "Ask for different songs, take songs out, and save the ones you like. Saved playlists stay in hum, because Roon doesn't let other apps make playlists",
         ],
       },
       {
@@ -47,7 +47,7 @@ export const RELEASES: Release[] = [
         gist: "Unfolds to what you played last",
         notes: [
           "Albums, artists, playlists, genres and live radio unfold in the left menu to the last five you played, to open or play from there",
-          "The cover below makes room, and hum. remembers what you left open",
+          "The cover below makes room, and hum remembers what you left open",
         ],
       },
       {
@@ -68,10 +68,10 @@ export const RELEASES: Release[] = [
       },
       {
         title: "By the clock",
-        gist: "Controls without opening hum.",
+        gist: "Controls without opening hum",
         notes: [
           "Click the icon by the clock for the cover, controls, volume and room. Click anywhere else and it's gone",
-          "Double click the icon to open hum., or right click it for the menu",
+          "Double click the icon to open hum, or right click it for the menu",
         ],
       },
       {

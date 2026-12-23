@@ -65,7 +65,7 @@ export function MoodPage() {
         <Segments label="How many songs" value={n} options={LENGTHS.map(([v, t]) => [v, `${t} songs`])} onChange={(v) => save("mood.n", v)} />
         {making ? <button type="button" className="btn" onClick={stop}>Stop</button> : <button className="btn main" disabled={!text.trim() || !mood.enough}>Make a playlist</button>}
       </form>
-      {making ? <p className="note" role="status">{making}…</p> : !mood.enough ? <p className="note">hum. is getting to know your albums. You can start in a few minutes. {mood.rated.toLocaleString()} so far.</p> : mood.rated < mood.albums && <p className="note">It picks from the {mood.rated.toLocaleString()} albums hum. knows so far, out of {mood.albums.toLocaleString()}.</p>}
+      {making ? <p className="note" role="status">{making}…</p> : !mood.enough ? <p className="note">hum is getting to know your albums. You can start in a few minutes. {mood.rated.toLocaleString()} so far.</p> : mood.rated < mood.albums && <p className="note">It picks from the {mood.rated.toLocaleString()} albums hum knows so far, out of {mood.albums.toLocaleString()}.</p>}
       {!list && <p className="acts wrap">{IDEAS.map((t) => <button key={t} className="btn small" disabled={!!making || !mood.enough} onClick={() => make(t)}>{t}</button>)}</p>}
       {kept.length > 0 && (
         <p className="acts wrap finer"><span>Saved</span>{kept.map((k, i) => <button key={i} className={`btn small ${list && same(k, list) ? "on" : ""}`} aria-pressed={!!list && same(k, list)} title={`${k.q}, ${k.songs.length} songs`} onClick={() => (type(k.q), (last.seen = []), show(k))}><span>{k.q}</span></button>)}</p>
@@ -120,7 +120,7 @@ export function MoodSettings() {
             {stage === "ready" && (sure ? <><button className="btn" onClick={() => setSure(false)}>Keep it</button><button className="btn main" onClick={() => (setSure(false), ask("mood_remove"))}>Remove it</button></> : <button className="btn" onClick={() => setSure(true)}>Remove</button>)}
           </div>
           {stage === "getting" && <progress aria-label="Download" value={done} max={size} />}
-          {sure && stage === "ready" && <p className="note">Frees {gb(size)}. Saved playlists stay, and so does what hum. learned about your albums.</p>}
+          {sure && stage === "ready" && <p className="note">Frees {gb(size)}. Saved playlists stay, and so does what hum learned about your albums.</p>}
           {error && <p className="note bad" role="alert">{error} {stage === "ready" && <button className="link" onClick={() => ask("mood_try")}>Try again</button>}</p>}
         </section>
       )}
@@ -135,7 +135,7 @@ export function MoodSettings() {
             {left > 0 && <button className="btn" onClick={() => save("mood.pause", !pause)}>{pause ? "Carry on" : "Pause"}</button>}
           </div>
           {left > 0 && <progress aria-label="Albums rated" value={rated} max={albums} />}
-          {left > 0 && !rating && !pause && !error && <p className="note">Waiting to start. hum. reads your genres from Roon first.</p>}
+          {left > 0 && !rating && !pause && !error && <p className="note">Waiting to start. hum reads your genres from Roon first.</p>}
         </section>
       )}
     </>

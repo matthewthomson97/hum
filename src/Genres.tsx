@@ -73,7 +73,7 @@ export function Mixer() {
     return [...l.filter(chosen), ...l.filter((g) => !chosen(g))].slice(0, 40);
   }, [q, mix, genres]);
   const seldom = useMemo(() => rare(genres.of, played, today()).slice(0, 6), [genres, played]);
-  if (!genres.names.length) return <div className="rows mixer" ref={page}><ToDiscover /><div className="empty"><p>{albums.length ? "hum. is still reading your genres from Roon. This takes a minute the first time." : "Your albums show up here once hum. has read them from Roon."}</p></div></div>;
+  if (!genres.names.length) return <div className="rows mixer" ref={page}><ToDiscover /><div className="empty"><p>{albums.length ? "hum is still reading your genres from Roon. This takes a minute the first time." : "Your albums show up here once hum has read them from Roon."}</p></div></div>;
   return (
     <div className="rows mixer" ref={page}>
       <ToDiscover />

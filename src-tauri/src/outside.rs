@@ -108,7 +108,7 @@ impl Outside {
             });
         }
         let b = r.bytes().await.map_err(|_| (true, "The music database's answer broke off.".to_string()))?;
-        serde_json::from_slice(&b).map_err(|_| (false, "The music database gave an answer hum. can't read.".into()))
+        serde_json::from_slice(&b).map_err(|_| (false, "The music database gave an answer hum can't read.".into()))
     }
 
     /// Who is played by the same people as `name`, closest first. Empty when nobody knows them.

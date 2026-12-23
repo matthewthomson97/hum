@@ -410,7 +410,7 @@ impl Hub {
             }
         };
         if r.name != "Registered" {
-            return Err(format!("Roon didn't accept hum. ({}).", r.name));
+            return Err(format!("Roon didn't accept hum ({}).", r.name));
         }
         {
             let mut s = self.saved.lock().unwrap();
@@ -686,7 +686,7 @@ impl Hub {
         if matches!(kind, "albums" | "tracks" | "playlists") && self.tidal.on() {
             let names: Vec<_> = i.items.iter().map(|x| (x.t.as_str(), x.s.as_deref())).collect();
             let seen = out["seen"].as_array().cloned();
-            // What TIDAL doesn't know, such as files of one's own, has the day hum. first saw it, if any.
+            // What TIDAL doesn't know, such as files of one's own, has the day hum first saw it, if any.
             let when = self.tidal.dates(kind, &names).into_iter().enumerate();
             out["added"] = when.map(|(n, d)| d.or_else(|| seen.as_ref()?.get(n)?.as_u64()).unwrap_or(0)).collect();
             if kind == "playlists" {
@@ -849,7 +849,7 @@ impl Hub {
         }
     }
 
-    /// Looks for new additions when hum. opens, every hour, and whenever the library is read again.
+    /// Looks for new additions when hum opens, every hour, and whenever the library is read again.
     async fn tidal_loop(self: Arc<Self>) {
         loop {
             if self.tidal.on() {
@@ -926,7 +926,7 @@ impl Hub {
                     let empty = me.state.lock().unwrap().quality == json!({});
                     blank = if playing && empty { blank + 2 } else { 0 };
                     if blank == 16 {
-                        let note = "Roon answered, but hum. can't read what it sends. It may be a newer version than hum. knows.";
+                        let note = "Roon answered, but hum can't read what it sends. It may be a newer version than hum knows.";
                         me.state.lock().unwrap().quality_note = Some(note.into());
                         me.tell("quality", json!({ "paths": {}, "note": note }));
                     }

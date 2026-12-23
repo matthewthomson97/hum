@@ -47,7 +47,7 @@ export function Popout() {
         )}
         <div className="foot">
           <button className={`btn room ${choosing ? "on" : ""}`} aria-expanded={choosing} disabled={!zones.length} title="Rooms" onClick={() => setChoosing(!choosing)}><Icon name="room" size={18} /><span>{z?.display_name ?? "No room"}</span></button>
-          <button className="btn" onClick={() => inApp && invoke("mini", { on: false })}>Open hum.</button>
+          <button className="btn" onClick={() => inApp && invoke("mini", { on: false })}>Open hum</button>
         </div>
       </main>
     </>

@@ -97,7 +97,7 @@ export function offers(albums: Item[], history: Play[], now: Date, seen: number[
     rightNow(albums, history, now).map((album) => ({ album, why: "You tend to play this around now." })),
     forgotten(albums, history, secs).map((album) => ({ album, why: `You haven’t played this since ${month(last.get(album.i)!)}.` })),
     latest(albums, seen).filter((a) => seen[a.i] > secs - 60 * DAY && !last.has(a.i)).map((album) => ({ album, why: "New in your library, and not played yet." })),
-    mixed(albums.filter((a) => !last.has(a.i)), seed).map((album) => ({ album, why: "hum. hasn’t heard you play this one yet." })),
+    mixed(albums.filter((a) => !last.has(a.i)), seed).map((album) => ({ album, why: "hum hasn’t heard you play this one yet." })),
     mixed(onlyOnes(albums), seed + 1).map((album) => ({ album, why: `The only album you have by ${album.s}.` })),
   ];
   const out: Offer[] = [], has = new Set<number>();

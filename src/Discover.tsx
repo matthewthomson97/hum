@@ -20,7 +20,7 @@ import { AlbumGrid, albumRef, radio, ToDiscover, useScroll, useSorted } from "./
 export function Discover({ way }: { way?: Way }) {
   const albums = use((s) => s.lists.albums?.items.length);
   if (!way) return <Front />;
-  if (!albums) return <div className="empty"><p>Your albums show up here once hum. has read them from Roon.</p></div>;
+  if (!albums) return <div className="empty"><p>Your albums show up here once hum has read them from Roon.</p></div>;
   return <Feature key={way} way={way} />;
 }
 
@@ -47,14 +47,14 @@ function usePages(): Record<Way, Tab[]> {
   const old = useMemo(() => forgotten(albums, history, Date.now() / 1000), [albums, history]), single = useMemo(() => mixed(onlyOnes(albums), today() + 1), [albums]);
   const like: Tab[] = [{ name: "What’s playing", note: "Albums in your library close to what’s playing, or was played last", page: <MoreLikeThis albums={albums} /> }];
   if (shared) like.push({ name: "Played together", note: "Hop from one artist to the next through the albums they share", page: <Together albums={albums} /> });
-  const again: Tab[] = [{ name: "Lost albums", note: "Not on your newest playlists, not played in hum. lately, and in a new order every day. Artists you hear a lot come last.", page: <LostAlbums albums={albums} /> }];
+  const again: Tab[] = [{ name: "Lost albums", note: "Not on your newest playlists, not played in hum lately, and in a new order every day. Artists you hear a lot come last.", page: <LostAlbums albums={albums} /> }];
   if (dated.length) again.push({ name: "Old playlists", note: "Songs that didn’t make it onto your newer playlists", page: <OldPlaylists /> });
   if (history.length) again.push({ name: "Left halfway", note: "Albums you started and didn’t get to the end of", page: <Unfinished albums={albums} /> });
-  if (old.length) again.push({ name: "Not lately", note: "Ones you played a lot in hum., but not in the last two months", page: <AlbumGrid id="old" l={old} /> });
+  if (old.length) again.push({ name: "Not lately", note: "Ones you played a lot in hum, but not in the last two months", page: <AlbumGrid id="old" l={old} /> });
   return {
     again,
     unplayed: [
-      { name: "All of them", note: "Albums hum. hasn’t heard you play, in a new order every day", page: <Chance id="unplayed" l={unplayed} /> },
+      { name: "All of them", note: "Albums hum hasn’t heard you play, in a new order every day", page: <Chance id="unplayed" l={unplayed} /> },
       { name: "One-album artists", note: "You have a single album by each of these", page: <Chance id="single" l={single} /> },
     ],
     like,
@@ -119,7 +119,7 @@ export function Dig() {
     const by = new Map(albums.map((a) => [`${a.t}\u0001${a.s ?? ""}`, a]));
     return aside.flatMap((s) => by.get(`${s.t}\u0001${s.s ?? ""}`) ?? []);
   }, [aside, albums]);
-  if (!cur) return <div className="empty"><p>{albums.length ? "No albums in this mix." : "Your albums show up here once hum. has read them from Roon."}</p>{some && <p className="acts"><button className="btn" onClick={() => go({ at: "mix" })}>Change the mix</button><button className="btn" onClick={() => one("")}>Every genre</button></p>}</div>;
+  if (!cur) return <div className="empty"><p>{albums.length ? "No albums in this mix." : "Your albums show up here once hum has read them from Roon."}</p>{some && <p className="acts"><button className="btn" onClick={() => go({ at: "mix" })}>Change the mix</button><button className="btn" onClick={() => one("")}>Every genre</button></p>}</div>;
   return (
     <div className="dig">
       <ToDiscover />

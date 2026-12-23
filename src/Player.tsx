@@ -175,7 +175,7 @@ export function Badge() {
   );
 }
 
-export const ABOUT_QUALITY = "Format, sample rate and every step on the way to the speaker. Roon has no official way to share this, so hum. reads it from the connection Roon's own apps use. It only reads, it hangs up two minutes after the music stops, and it swaps the connection for a fresh one now and then so nothing builds up on your server. A Roon update can still break it.";
+export const ABOUT_QUALITY = "Format, sample rate and every step on the way to the speaker. Roon has no official way to share this, so hum reads it from the connection Roon's own apps use. It only reads, it hangs up two minutes after the music stops, and it swaps the connection for a fresh one now and then so nothing builds up on your server. A Roon update can still break it.";
 export function Quality() {
   const on = useSetting("quality", false), path = usePath(), note = use((s) => s.quality.note), z = use((s) => s.zone);
   return (

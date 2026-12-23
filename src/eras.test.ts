@@ -39,7 +39,7 @@ test("albums lost sight of, the ones that say when first", () => {
     ["B", "From JAN-JUN 2023", undefined],
     ["C", "Artist from JAN-JUN 2021", undefined],
     ["D", "Added in 2019", 2019],
-    ["E", "Not played in hum. yet", undefined],
+    ["E", "Not played in hum yet", undefined],
   ]);
 });
 

@@ -75,7 +75,7 @@ for (const [name, there] of [["Discover", `document.querySelector("main h1")?.te
 }
 await check("TIDAL and mood playlists answer", `Promise.all(["tidal", "mood_state"].map((cmd) => window.__TAURI_INTERNALS__.invoke("call", { cmd, args: {} }))).then(([t, m]) => !!t && m.stage === "missing", () => false)`);
 await nav("Settings");
-await check("settings, with updates", `!!document.querySelector(".settabs") && /Check for updates/.test(document.querySelector(".setfoot").textContent) && /hum\\. \\d/.test(document.querySelector(".setfoot").textContent)`);
+await check("settings, with updates", `!!document.querySelector(".settabs") && /Check for updates/.test(document.querySelector(".setfoot").textContent) && /hum \\d/.test(document.querySelector(".setfoot").textContent)`);
 await wait(600);
 await shot("settings");
 // The popout by the clock, opened as a click on the icon would.
@@ -93,6 +93,6 @@ if (small) {
   ws.close();
   ws = big;
 } else bad++;
-await check("and goes when hum. is opened", `${seen}.then((v) => !v)`);
+await check("and goes when hum is opened", `${seen}.then((v) => !v)`);
 if (bad) console.log((await js("document.body.innerText"))?.slice(0, 1500));
 process.exit(bad ? 1 : 0);

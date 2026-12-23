@@ -218,7 +218,7 @@ export function History() {
           <IconButton icon="more" label="More" onClick={(e) => menuAt(e, [{ label: "Clear history on this PC", run: () => clearHistory().then(() => say("History cleared")) }])} />
         </header>
       }
-      empty={<div className="empty"><p>{history.length ? "Nothing matches." : "What you play from now on shows up here, in every room, while hum. is running."}</p></div>}>
+      empty={<div className="empty"><p>{history.length ? "Nothing matches." : "What you play from now on shows up here, in every room, while hum is running."}</p></div>}>
       {(n) => {
         const p = rows[n], songs = look === "recent" || look === "songs", goto = () => (look === "artists" ? openArtist(p.a) : look === "albums" ? openAlbum(p.al, p.a) : playSong(p));
         return (

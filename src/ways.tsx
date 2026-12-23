@@ -77,7 +77,7 @@ export function radio(l: Item[], shuffle: boolean) {
   play([...l].sort(() => Math.random() - 0.5).slice(0, 10).map(albumRef));
 }
 
-/** Albums never played while hum. was listening come first, then the rest, each in a new order
+/** Albums never played while hum was listening come first, then the rest, each in a new order
  *  daily. Among the unplayed, artists who are around a lot anyway wait until last. */
 export function useSorted() {
   const albums = use((s) => s.lists.albums?.items) ?? none, history = use((s) => s.history), fam = useFamiliar(), known = useKnown();

@@ -1,6 +1,6 @@
 // TIDAL's own mixes, in its order and under its names. Its terms ask for a link to it, for its picks
 // to stay apart from everything else that's suggested, and for nothing of them to be stored: they're
-// kept only while hum. is open.
+// kept only while hum is open.
 import { useEffect, useState } from "react";
 import { call } from "./api";
 import { today } from "./finding";
@@ -31,8 +31,8 @@ export function FromTidal() {
   }, [t?.on]);
   const settings = <button className="btn" onClick={() => (showSettings("library"), go({ at: "settings" }))}>Open Settings</button>;
   if (!t) return null;
-  if (!t.on) return <p className="acts wrap offline"><span>Connect hum. to TIDAL to see the mixes it makes for you.</span>{settings}</p>;
-  if (!ready) return <p className="acts wrap offline"><span>TIDAL hasn’t let hum. see your mixes. Switch on <code>recommendations.read</code> for your app at TIDAL, then disconnect and connect again.</span>{settings}</p>;
+  if (!t.on) return <p className="acts wrap offline"><span>Connect hum to TIDAL to see the mixes it makes for you.</span>{settings}</p>;
+  if (!ready) return <p className="acts wrap offline"><span>TIDAL hasn’t let hum see your mixes. Switch on <code>recommendations.read</code> for your app at TIDAL, then disconnect and connect again.</span>{settings}</p>;
   return (
     <>
       <Mixes />
