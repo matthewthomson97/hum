@@ -10,6 +10,7 @@ import { night, plainNight, sway, type Night } from "./night";
 import { playhead } from "./playhead";
 import { useGuard } from "./screens";
 import { control, get, set, use, useSetting } from "./store";
+import { whoOf } from "./things";
 
 /** Steps a second for the words and cover; the colours behind them change half as often. */
 const RATE = 30;
@@ -201,7 +202,7 @@ export function Drift() {
           {line ? (
             <>
               <Cover k={shown.n!.image_key} size={700} />
-              <div className="words"><b>{line.line1}</b><span>{line.line2}</span><i className="so-far"><i ref={bar} /></i></div>
+              <div className="words"><b>{line.line1}</b><span>{line.line2 && whoOf({ t: line.line1, a: line.line2, al: line.line3, k: shown.n!.image_key })}</span><i className="so-far"><i ref={bar} /></i></div>
             </>
           ) : <b className="brand">hum<i /></b>}
         </div>

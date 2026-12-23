@@ -2,7 +2,7 @@
 // from the library. The model and its settings are in Settings, Mood playlists.
 import { useMemo, useState } from "react";
 import { call } from "./api";
-import { Cover, Dot, Field, Rows, Segments, Toggle } from "./bits";
+import { Cover, Dot, Field, Rows, Segments, SONGS, Toggle } from "./bits";
 import { Wave } from "./Mark";
 import { Icon } from "./Icon";
 import { ago } from "./logic";
@@ -177,7 +177,7 @@ export function MoodPage() {
     </div>
   );
   return (
-    <Rows id="mood" n={songs.length} height={() => 56} top={top}>
+    <Rows id="mood" n={songs.length} {...SONGS} height={() => 56} top={top}>
       {(i) => {
         const s = songs[i];
         return tick(keyOf(s), <Row item={{ i, t: s.t, s: s.s, k: s.k, h: "action_list" }} at={s.ref} al={s.al || undefined} by={s.of.split("\u0001")[1]} cover fresh={s.new === undefined ? undefined : s.new ? `New to you, like ${s.new}` : "New to you, something different"} extra={[...(s.new !== undefined && list!.spare?.length ? [{ label: "Swap for another new one", run: () => put(swapped(list!, s)) }] : []), { label: "Play from here", run: () => play(refs.slice(i)) }, { label: "Take it out", run: () => drop(s) }]} />);

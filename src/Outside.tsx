@@ -9,8 +9,9 @@ import { credits, day, ideas, mixed, seeds, remember, since, suited, taste, toda
 import { isNow } from "./eras";
 import { Icon } from "./Icon";
 import { plain } from "./logic";
+import { Wave } from "./Mark";
 import { get, play, save, set, setting, use, useSetting } from "./store";
-import { Append, openItem, step, Tile } from "./things";
+import { Append, menuFor, openItem, step, Tile } from "./things";
 import type { Item, Near, Page, Ref, Release, Step } from "./types";
 import { Grid, none } from "./ways";
 
@@ -29,7 +30,7 @@ function useSources(): Sources {
   return s.lists.length ? s : USUAL;
 }
 
-type News = { picks: Pick[]; fresh: Pick[]; busy: boolean; error: string };
+type News = { picks: Pick[]; fresh: Pick[]; busy: boolean; error: string; /** What it's going through, and how far it is. */ far?: string };
 const BLANK: News = { picks: [], fresh: [], busy: false, error: "" };
 /** What was found, by what it was built from. */
 const news = new Map<string, News>();
@@ -77,31 +78,37 @@ async function seek(who: string, src: Sources, again = false) {
       }
     };
     let failed = "", misses = 0;
-    for (const [n, name] of seeds(liked, src.lists.length ? [] : mine, 16, today()).entries()) {
+    const from = seeds(liked, src.lists.length ? [] : mine, 16, today());
+    for (const [n, name] of from.entries()) {
       if (!going()) return;
+      say({ far: `Finding artists like ${name}, ${n + 1} of ${from.length}` });
       // One that fails is left out; it matters only when none of them work.
       const l = await slow(() => call<Near[]>("near", { artist: name })).catch((e) => ((failed = String(e)), misses++, [] as Near[]));
       if (misses > 2 && !near.size) throw failed;
       if (l.length) near.set(name, l);
       if (n === 3) await find(4);
     }
+    say({ far: "Checking which of them Roon can play" });
     await find(15);
     // The reasons can have grown since the first few were found.
     const now = all(), whole = new Map(now.map((x) => [x.id, x]));
     say({ picks: got().picks.map((p) => ({ ...p, idea: whole.get(p.idea!.id) ?? p.idea })) });
+    say({ far: "Reading this month’s releases" });
     const out = await slow(() => call<Release[]>("fresh", { names: [...[...liked.values()].map((l) => l.name), ...now.map((x) => x.name)] })).catch((e) => {
       if (!got().picks.length) throw e;
       return [] as Release[];
     });
-    for (const r of suited(out, liked, now, src.plays ? mine : [], hidden()).slice(0, 40)) {
+    const some = suited(out, liked, now, src.plays ? mine : [], hidden()).slice(0, 40);
+    for (const [n, r] of some.entries()) {
       if (got().fresh.length >= 30 || !going()) break;
+      say({ far: `Looking for new releases in Roon, ${n + 1} of ${some.length}` });
       const f = await slow(() => call<Found | null>("release_by", { release: r, id: r.id })).catch(() => null);
       if (f) say({ fresh: [...got().fresh, { ...f, why: `${since(r.on)}${r.like ? `, like ${r.like}` : ""}` }] });
     }
   } catch (e) {
     say({ error: String(e) });
   } finally {
-    say({ busy: false });
+    say({ busy: false, far: undefined });
     // Stopped halfway: begin again the next time.
     if (!going()) news.delete(key);
   }
@@ -174,7 +181,7 @@ export function Online({ children }: { children: ReactNode }) {
 }
 function State({ n, some, waiting, nothing }: { n: ReturnType<typeof useNews>; some: boolean; waiting: string; nothing: string }) {
   if (n.error) return <p className="acts wrap offline"><span>{n.error}</span><button className="btn" onClick={n.again}>Try again</button></p>;
-  if (n.busy) return <p className="note looking">{some ? "Still looking…" : waiting}</p>;
+  if (n.busy) return <p className="note looking" role="status">{!some && <Wave on />}{some ? "Still looking." : waiting}{n.far && <small>{n.far}</small>}</p>;
   return some ? null : <p className="note looking">{nothing}</p>;
 }
 const NOTHING = "Nothing found that Roon can play. This needs TIDAL or Qobuz in Roon.";
@@ -252,7 +259,7 @@ export function StartFrom() {
           : <><span>Or start with</span>{likely.map((n) => <button key={n} className="btn small" onClick={() => to([n])}><span>{n}</span></button>)}</>}
       </p>
       {l.length > 0 && <section className="picks">{l.map((x) => (
-        <article key={x.name}>
+        <article key={x.name} onContextMenu={(e) => menuFor(e, x.at, x.item)}>
           <button aria-label={`Open ${x.item.t}`} onClick={() => openItem(x.at, x.item)}><Cover k={x.item.k} size={120} /></button>
           <div><b title={x.name}>{x.name}</b><span>{x.mine ? "In your library" : x.item.t}</span><small>{x.mine ? "" : "New to you"}</small>
             <p className="acts"><button className="btn main" aria-label={`Play ${x.name}`} onClick={() => play([x.at])}>Play</button><Append what={x.name} add={() => play([x.at], "queue")} /><button className="btn" title={`Find artists like ${x.name}`} onClick={() => to([...path.filter((p) => p !== x.name), x.name])}>Go from here</button></p>
@@ -273,7 +280,7 @@ export function NewArtists() {
       <BuiltFrom />
       {n.picks.length > 0 && <section className="picks">
         {n.picks.map((p) => (
-          <article key={p.idea!.name}>
+          <article key={p.idea!.name} onContextMenu={(e) => menuFor(e, p.at, p.item, [{ label: `Don’t suggest ${p.idea!.name} again`, run: () => save("notforme", [...hidden, p.idea!.name]) }])}>
             <button aria-label={`Open ${p.item.t}`} onClick={() => openItem(p.at, p.item)}><Cover k={p.item.k} size={120} /></button>
             <div>
               <b title={p.item.t}>{p.item.t}</b><span>{p.idea!.name}</span><small>{why(p.idea!)}</small>

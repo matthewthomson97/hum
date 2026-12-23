@@ -144,7 +144,7 @@ main { grid-area: main; }
 .field { display: flex; align-items: center; gap: 8px; height: 40px; min-width: 0; padding: 0 12px; background: rgba(0, 0, 0, 0.28); border-radius: 8px; }
 .field:focus-within { background: rgba(0, 0, 0, 0.42); box-shadow: 0 0 0 2px var(--accent); }
 .field input { flex: 1; min-width: 0; height: 100%; user-select: text; outline: none; }
-.field input::placeholder { color: #cfd3da; opacity: 1; }
+.field input::placeholder { color: #cfd3da; opacity: 1; text-overflow: ellipsis; }
 .field button { width: 24px; height: 24px; display: grid; place-items: center; border-radius: 4px; }
 .field button:hover { background: rgba(255, 255, 255, 0.15); }
 
@@ -229,6 +229,7 @@ option { background: #272727; color: #fff; }
 .sizes .ib { border-radius: 50%; background: rgba(21, 23, 28, 0.86); }
 .sizes .ib:hover { background: #15171c; }
 @media (max-height: 1060px) { .side nav { gap: 0; } .navb { height: 32px; } }
+@media (max-height: 920px) { .side nav .navb { height: 30px; } }
 @media (max-height: 640px) { .side nav .navb { height: 27px; } }
 
 /* With lists unfolded the menu can outgrow its place. It then scrolls, and fades where there's more. */
@@ -314,6 +315,8 @@ option { background: #272727; color: #fff; }
 .row:hover .lead:has(> .icon) > i { opacity: 0; }
 .row:hover .lead:has(> .icon) .cover img { filter: brightness(0.45); }
 .found .row, .group .row { height: 56px; }
+.songlist { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(760px, 100%), 1fr)); }
+.songlist > h3 { grid-column: 1 / -1; }
 .row .append { opacity: 0; margin-right: -8px; }
 .row:hover .append, .append:focus-visible, .append.busy, .append.done { opacity: 1; }
 .append.done { color: var(--accent); }
@@ -357,7 +360,7 @@ button.dup:hover { background: rgba(255, 255, 255, 0.3); }
 .group .link { font-size: 13px; font-weight: 400; }
 
 /* ---- The shelf ---- */
-.shelfbox { flex: 1; min-height: 0; display: flex; flex-direction: column; justify-content: center; gap: 14px; }
+.shelfbox { container: shelf / size; flex: 1; min-height: 0; display: flex; flex-direction: column; justify-content: center; gap: 14px; }
 .shelf { overflow: auto hidden; padding-top: 14px; flex: none; }
 .shelf > div { background: linear-gradient(transparent 88%, rgba(0, 0, 0, 0.22)); }
 /* The edge of the board they stand on. */
@@ -385,6 +388,7 @@ button.dup:hover { background: rgba(255, 255, 255, 0.3); }
 .pulled > div { min-width: 0; margin-right: 20px; }
 .pulled h2 { font-size: clamp(26px, 3vw, 44px); font-weight: 700; line-height: 1.12; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding-bottom: 3px; }
 .pulled p { font-size: 17px; color: var(--soft); }
+@container shelf (max-height: 420px) { .spine b { top: 12px; bottom: 10px; font-size: 18px; } .pulled h2 { font-size: 22px; } .pulled p { font-size: 14px; } }
 
 /* ---- Along the bottom ---- */
 .player { grid-area: foot; position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 28px; padding: var(--wave) 26px 14px; min-width: 0; }
@@ -406,7 +410,8 @@ button.dup:hover { background: rgba(255, 255, 255, 0.3); }
 .words h2.two { white-space: normal; line-height: 1.05; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 .byline { display: flex; gap: 0.5em; font-size: var(--by); line-height: 1.5; min-width: 0; }
 .byline .link { flex: 0 1 auto; min-width: 0; }
-.byline .artist { color: #fff; font-weight: 600; }
+/* A long album gives way before the artist does. */
+.byline .artist { flex: none; max-width: 60%; color: #fff; font-weight: 600; }
 .player .badge { min-height: 26px; max-width: 100%; margin-left: -8px; padding: 0 8px; }
 .player .badge > span { display: flex; align-items: baseline; gap: 8px; }
 .middle { display: flex; align-items: center; gap: 8px; }
@@ -467,11 +472,11 @@ button.dup:hover { background: rgba(255, 255, 255, 0.3); }
 .mark.none { stroke-dasharray: 0.1 4.3; }
 @media (max-width: 1280px) { .player { gap: 16px; padding-inline: 18px; } .where { gap: 2px; } .vol { width: 150px; } .player .level { display: none; } }
 @media (max-width: 1160px) { .player .vol .slider { display: none; } .player .level { display: block; text-align: center; } .vol { width: auto; } .room { max-width: 118px; padding: 0 10px; } .middle { gap: 2px; } .where > .ib { width: 32px; } .middle time { min-width: 36px; } }
-@media (max-width: 1000px) { .where .room span { display: none; } }
+@media (max-width: 1000px) { .where .room span, .player .badge small { display: none; } }
 
 .queuebox { grid-area: queue; margin-top: 6px; width: var(--queue); display: flex; flex-direction: column; overflow: hidden; }
 .queuebox header { display: flex; align-items: center; gap: 10px; padding: 12px 10px 8px 16px; }
-.queuebox header small { flex: 1; }
+.queuebox header small { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .queuebox > .note { padding: 8px 16px 14px; font-size: 13px; }
 .queue { list-style: none; padding: 0 8px 8px; overflow: hidden auto; flex: 1; min-height: 0; }
 .queue button { width: 100%; display: flex; align-items: center; gap: 10px; padding: 6px 8px; border-radius: 5px; }
@@ -493,6 +498,7 @@ button.dup:hover { background: rgba(255, 255, 255, 0.3); }
 .within { min-height: 0; overflow: auto; padding: 3px 16px 16px; display: flex; flex-direction: column; gap: 12px; }
 .popup > header { flex: none; padding: 0 16px; display: flex; justify-content: space-between; align-items: center; }
 .within > .btn { align-self: flex-start; }
+.popup .field { flex: none; }
 /* Over what opens it. */
 .popup.quality { left: 18px; right: auto; width: 460px; transform-origin: bottom left; font-size: 15px; }
 .zone { padding: 8px; border-radius: 6px; background: rgba(255, 255, 255, 0.05); display: flex; flex-direction: column; gap: 6px; }
@@ -582,7 +588,7 @@ button.dup:hover { background: rgba(255, 255, 255, 0.3); }
 .bigcover .artist { font-size: clamp(20px, 3cqh, 32px); }
 .bigcover .album { font-size: clamp(16px, 2.2cqh, 24px); }
 /* The album, with the song that's on marked. */
-.bigcover .songs { flex: 0 1 auto; align-self: stretch; width: 100%; max-width: 640px; min-height: 0; margin: min(28px, 4cqh) 0 0 -10px; padding: 0; list-style: none; overflow: hidden auto; scrollbar-width: none; font-size: clamp(14px, 2cqh, 18px); }
+.songs { flex: 0 1 auto; align-self: stretch; width: 100%; max-width: 640px; min-height: 0; margin: min(28px, 4cqh) 0 0 -10px; padding: 0; list-style: none; overflow: hidden auto; scrollbar-width: none; font-size: clamp(14px, 2cqh, 18px); }
 .songs button { width: 100%; display: flex; align-items: center; gap: 14px; padding: 0.42em 10px; border-radius: 6px; color: var(--soft); }
 .songs button:hover { background: rgba(255, 255, 255, 0.1); color: #fff; }
 .songs i { flex: none; width: 1.6em; font-style: normal; text-align: right; font-variant-numeric: tabular-nums; opacity: 0.7; }
@@ -598,7 +604,8 @@ button.dup:hover { background: rgba(255, 255, 255, 0.3); }
 
 .recordbox { flex: 1; min-height: 0; display: flex; gap: 48px; padding: 0 40px 36px; container-type: size; }
 .deck { position: relative; align-self: center; flex: none; width: min(62cqw, 157cqh); aspect-ratio: 1.575; }
-.sleeve { position: absolute; left: 0; top: 0; width: 63.5%; box-shadow: 0 14px 44px rgba(0, 0, 0, 0.4), 5px 0 9px rgba(0, 0, 0, 0.55), 16px 0 34px rgba(0, 0, 0, 0.5); }
+/* Never see-through, or the record shows where a cover is missing. */
+.sleeve { background: #24262b; position: absolute; left: 0; top: 0; width: 63.5%; box-shadow: 0 14px 44px rgba(0, 0, 0, 0.4), 5px 0 9px rgba(0, 0, 0, 0.55), 16px 0 34px rgba(0, 0, 0, 0.5); }
 .disc { position: absolute; right: 0; top: 0.9%; width: 62.4%; aspect-ratio: 1; transform: translateX(-46%); transition: transform 1.1s cubic-bezier(0.3, 0, 0.2, 1); }
 .disc.out { transform: none; }
 .vinyl { position: relative; width: 100%; height: 100%; border-radius: 50%; box-shadow: 0 18px 50px rgba(0, 0, 0, 0.45); }
@@ -645,10 +652,10 @@ button.dup:hover { background: rgba(255, 255, 255, 0.3); }
 .vinyl > .said.seen { opacity: 1; }
 .said b, .said small { display: block; }
 .said i { font-style: normal; color: var(--soft); margin-right: 8px; }
-.acts.whole { min-height: 34px; margin-top: 12px; opacity: 0; transition: opacity 0.25s ease-out; }
+.acts.whole { max-width: 100%; min-height: 34px; margin-top: 12px; opacity: 0; transition: opacity 0.25s ease-out; }
 .acts.whole.seen { opacity: 1; }
-.also { max-width: 100%; overflow: hidden; }
-.also span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.whole .btn { max-width: 100%; }
+.whole .btn span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .moreby { flex: none; align-self: stretch; margin: 0 0 0 -8px; }
 .moreby .row { height: 52px; }
 /* A paper label, pressed in around the hole, under the same still light. */
@@ -671,15 +678,21 @@ button.dup:hover { background: rgba(255, 255, 255, 0.3); }
 }
 @keyframes spin { to { transform: rotate(360deg); } }
 div.side { flex: 1; min-width: 0; margin-left: -8px; padding: 0 0 0 8px; overflow: hidden auto; gap: 0; justify-content: safe center; align-items: flex-start; }
+/* With nothing below to fill it, it would move up when the rest arrives. */
+div.side.steady { justify-content: flex-start; }
 div.side h1 { font-weight: 700; line-height: 1; margin-bottom: 6px; padding-bottom: 0.12em; max-width: 100%; }
 div.side > * { flex: none; }
 div.side h3 { margin: 26px 0 6px; }
-div.side .queue { flex: 0 1 auto; width: calc(100% + 8px); margin-left: -8px; padding: 0; min-height: 116px; }
+div.side > .listed { flex: 0 1 auto; align-self: stretch; min-height: 158px; display: flex; flex-direction: column; animation: arrive 0.3s ease-out; }
+.listed .queue { flex: 0 1 auto; width: calc(100% + 8px); margin-left: -8px; padding: 0; min-height: 0; }
+.listed { container-type: inline-size; }
+@container (max-width: 260px) { .songs .best { display: none; } }
+.listed .songs { margin: 0 0 0 -10px; font-size: 15px; }
 
 /* ---- Settings, and the first start ---- */
 .settings { flex: 1; min-height: 0; display: flex; }
 .setside { flex: 0 0 212px; display: flex; flex-direction: column; gap: 12px; padding: 14px 12px; border-right: 1px solid; border-image: linear-gradient(var(--edge) calc(100% - 60px), transparent) 1; overflow: hidden auto; }
-.setside h1 { font-size: 40px; padding: 0 8px 6px; }
+.setside h1 { font-size: 38px; padding: 0 8px 6px; white-space: nowrap; }
 .settabs { flex: 1; display: flex; flex-direction: column; gap: 2px; }
 .settabs .on { color: var(--ink); }
 .fresh, .dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--glow); }
@@ -687,12 +700,18 @@ div.side .queue { flex: 0 1 auto; width: calc(100% + 8px); margin-left: -8px; pa
 .setfoot { display: flex; flex-direction: column; gap: 8px; }
 .setfoot p, .setfoot .link { margin: 0 8px; font-size: 13px; color: var(--soft); overflow-wrap: anywhere; }
 .setfoot p:empty { display: none; }
-.setbody { flex: 1; min-width: 0; overflow: hidden auto; padding: 18px 28px 40px; animation: ease-up 0.24s var(--ease), over linear both, under linear both; animation-timeline: auto, scroll(self), scroll(self); animation-range: normal, 0px var(--top), calc(100% - var(--fade)) 100%; }
+.setbody { container: setbody / inline-size; flex: 1; min-width: 0; overflow: hidden auto; padding: 18px 28px 40px; animation: ease-up 0.24s var(--ease), over linear both, under linear both; animation-timeline: auto, scroll(self), scroll(self); animation-range: normal, 0px var(--top), calc(100% - var(--fade)) 100%; }
 .setbody > h2 { font-size: 30px; line-height: 1.05; letter-spacing: -0.03em; }
 :is(h1, h2) .dot { width: 0.19em; height: 0.19em; margin-left: 0.06em; }
 .lead-in { color: var(--soft); padding: 4px 0 6px; }
 .part { padding: 18px 0; max-width: 780px; display: flex; flex-direction: column; gap: 14px; }
 .part + .part { border-top: 1px solid var(--edge); }
+/* Two parts beside each other where there's room. Row by row, so folding one doesn't move the rest across. */
+@container setbody (min-width: 1500px) {
+  .setpage:has(> .part ~ .part) { display: grid; grid-template-columns: repeat(2, minmax(0, 780px)); column-gap: 72px; align-items: start; }
+  .setpage:has(> .part ~ .part) > :not(.part) { grid-column: 1 / -1; }
+  .setpage > .part { border-top: 1px solid var(--edge); }
+}
 .part h3 { font-size: 17px; }
 .part h3 + .note { margin-top: -10px; }
 .line { display: flex; align-items: center; gap: 12px; }
@@ -846,6 +865,8 @@ div.side .queue { flex: 0 1 auto; width: calc(100% + 8px); margin-left: -8px; pa
 .picks .acts { margin-top: 8px; }
 .picks .btn { height: 34px; }
 .looking { padding: 6px 0; }
+.looking small { display: block; margin-top: 4px; }
+.looking .waves { margin-bottom: 8px; }
 
 .popup.sources { top: 60px; bottom: auto; transform-origin: top right; }
 .pick { overflow: auto; min-height: 0; }

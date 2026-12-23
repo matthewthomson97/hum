@@ -11,7 +11,7 @@ import { NewArtists, NewReleases, Online, StartFrom } from "./Outside";
 import { FEATURES } from "./places";
 import { LostAlbums, OldPlaylists } from "./Rediscover";
 import { go, openArtist, play, save, use, useSetting } from "./store";
-import { openItem } from "./things";
+import { menuFor, openItem } from "./things";
 import type { Item, Step, Way } from "./types";
 import { AlbumGrid, albumRef, none, radio, ToDiscover, useScroll, useSorted } from "./ways";
 
@@ -131,7 +131,7 @@ export function Dig() {
           </>
         )}
       </header>
-      <section className="crate">
+      <section className="crate" onContextMenu={(e) => menuFor(e, albumRef(cur), cur)}>
         <div className="sleeves">
           {[2, 1].map((d) => n > d && <span key={d} className={`under u${d}`}><Cover k={pile[(i + d) % n].k} size={420} /></span>)}
           <button key={cur.i} className={`top-sleeve ${way}`} aria-label={`Open ${cur.t}`} title="Open the album" onClick={() => openItem(albumRef(cur), cur)}><Cover k={cur.k} size={520} /></button>
@@ -154,7 +154,7 @@ export function Dig() {
       </section>
       <section className="aside">
         <header><h2>Put aside</h2><small>{put.length ? `${put.length} to come back to` : "Keep sleeves here that you want to come back to"}</small></header>
-        <div>{put.map((a) => <button key={a.i} aria-label={`Open ${a.t}`} title={`${a.t}, ${a.s ?? ""}`} onClick={() => openItem(albumRef(a), a)}><Cover k={a.k} size={58} /></button>)}</div>
+        <div>{put.map((a) => <button key={a.i} aria-label={`Open ${a.t}`} title={`${a.t}, ${a.s ?? ""}`} onContextMenu={(e) => menuFor(e, albumRef(a), a)} onClick={() => openItem(albumRef(a), a)}><Cover k={a.k} size={58} /></button>)}</div>
       </section>
     </div>
   );

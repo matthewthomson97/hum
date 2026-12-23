@@ -115,7 +115,7 @@ function Giant() {
       </div>
       <Cover k={n.image_key} size={700} now />
       <Melting k={idOf(n)} box={() => all.current} stay=".giant > *" />
-      <div className="credit" data-melt={`${n.three_line.line2} ${n.three_line.line3}`}><Credits artist={n.three_line.line2} album={n.three_line.line3} /></div>
+      <div className="credit" data-melt={`${n.three_line.line2} ${n.three_line.line3}`}><Credits t={n.three_line.line1} artist={n.three_line.line2} album={n.three_line.line3} /></div>
       {alone ? null : wide ? <Soon /> : <Next />}
     </div></div>
   );
@@ -127,7 +127,7 @@ function Fitted({ title, most, share = 1 }: { title: string; most: number; share
   useLayoutEffect(() => {
     const h1 = ref.current!, col = h1.parentElement!;
     const fit = () => {
-      const rest = [...col.children].reduce((n, el) => (el === h1 || el.matches(".queue, .songs, .ghost") ? n : n + (el as HTMLElement).offsetHeight + parseFloat(getComputedStyle(el).marginTop)), 0);
+      const rest = [...col.children].reduce((n, el) => (el === h1 || el.matches(".listed, .songs, .ghost") ? n : n + (el as HTMLElement).offsetHeight + parseFloat(getComputedStyle(el).marginTop)), 0);
       setSize(giant(words, space, col.clientWidth - parseFloat(getComputedStyle(col).paddingLeft), Math.min((col.clientHeight - rest - 14) * share, most * 6), most));
     };
     fit();
@@ -145,7 +145,7 @@ function Big() {
     <div className="bigbox" ref={box}><div className="bigcover">
       <Melting k={`${idOf(n)} ${album && rec.title}`} box={() => box.current} stay=".bigcover > div > *" />
       <Cover k={n.image_key} size={1100} now />
-      <div><Fitted title={n.three_line.line1} most={Math.max(38, Math.min(130, innerWidth * 0.042, innerHeight * 0.1))} share={album ? 0.45 : 1} /><Credits melts artist={n.three_line.line2} album={n.three_line.line3} />{album ? <Songs rec={rec} t={n.three_line.line1} /> : <Next />}</div>
+      <div><Fitted title={n.three_line.line1} most={Math.max(38, Math.min(130, innerWidth * 0.042, innerHeight * 0.1))} share={album ? 0.45 : 1} /><Credits melts t={n.three_line.line1} artist={n.three_line.line2} album={n.three_line.line3} />{album ? <Songs rec={rec} t={n.three_line.line1} /> : <Next />}</div>
     </div></div>
   );
 }
@@ -178,6 +178,8 @@ function Record() {
   const box = useRef<HTMLDivElement>(null), n = useShown()!, next = useNext(), line = lineOf(n);
   const rec = useRecord(line, next && lineOf(next)), [cut, setCut] = useState<Rec>(), few = !!rec && cut === rec;
   const spinning = useSpinning(), less = few ? rec?.less : undefined, shown = less ?? rec, single = shown?.kind === "single";
+  // The queue's own panel shows it already, so the album's songs take its place here.
+  const queue = use((s) => s.queueOpen);
   const what = less?.of === "mine" ? "these" : shown?.kind === "songs" ? (shown.tracks.length > 1 ? "songs" : "song") : single ? "single" : "album";
   return (
     <div className="recordbox" ref={box}>
@@ -186,20 +188,20 @@ function Record() {
         <div className={`disc ${spinning ? "out" : ""} ${single ? "seven" : ""}`}><Disc have={less ? undefined : rec?.have} tracks={shown?.tracks ?? none} on={shown ? placeOf(shown.tracks, line.t) : 0} title={line.t} len={n.length} k={n.image_key} spinning={spinning} small={single} album={line.al} artist={shown?.artist || line.a} /></div>
         <Cover k={n.image_key} size={600} className="sleeve" now />
       </div>
-      <div className="side">
+      <div className={`side ${queue ? "steady" : ""}`}>
         <Fitted title={n.three_line.line1} most={Math.max(28, Math.min(46, innerWidth * 0.03))} share={0.5} />
-        <Credits melts artist={n.three_line.line2} album={n.three_line.line3} />
+        <Credits melts t={n.three_line.line1} artist={n.three_line.line2} album={n.three_line.line3} />
         {/* Its place is kept, so the queue doesn't move down once the record is known. */}
         <p className={`acts wrap whole ${shown ? "seen" : ""}`} data-melt={shown && `acts ${shown.title} ${what}`}>
           {shown && <>
-            <button className="btn small" title={`All ${shown.tracks.length} songs of ${shown.title}`} onClick={() => play(shown.whole, "next")}>Add {what} next</button>
-            <button className="btn small" title={`All ${shown.tracks.length} songs of ${shown.title}`} onClick={() => play(shown.whole, "queue")}>Add {what} to end of queue</button>
-            {rec?.less && <button className="btn small also" title={few ? `All of ${rec.title} on the record` : rec.less.of === "mine" ? "Only the songs in your library on the record" : "Only the single on the record"} onClick={() => setCut(few ? undefined : rec)}><span>{few ? "Full album" : rec.less.of === "mine" ? "Only my songs" : "Only the single"}</span></button>}
+            <button className="btn small" title={shown.tracks.length > 1 ? `All ${shown.tracks.length} songs of ${shown.title}` : shown.title} onClick={() => play(shown.whole, "next")}><span>Add {what} next</span></button>
+            <button className="btn small" title={shown.tracks.length > 1 ? `All ${shown.tracks.length} songs of ${shown.title}` : shown.title} onClick={() => play(shown.whole, "queue")}><span>Add {what} to end of queue</span></button>
+            {rec?.less && <button className="btn small" title={few ? `All of ${rec.title} on the record` : rec.less.of === "mine" ? "Only the songs in your library on the record" : "Only the single on the record"} onClick={() => setCut(few ? undefined : rec)}><span>{few ? "Full album" : rec.less.of === "mine" ? "Only my songs" : "Only the single"}</span></button>}
           </>}
         </p>
         {!!rec?.more?.length && <><h3 data-melt={`by ${rec.artist}`}>More by {rec.artist || line.a}</h3><div className="moreby" data-melt={`more ${rec.title}`}>{rec.more.map((i) => <Row key={i.i} item={i} at={i.at!} cover />)}</div></>}
-        <h3>In the queue</h3>
-        <QueueList limit={60} />
+        {!queue ? <div className="listed" key="queue"><h3>In the queue</h3><QueueList limit={60} /></div>
+          : shown && shown.tracks.length > 1 && <div className="listed" key="songs"><h3>On this record</h3><Songs rec={shown} t={line.t} /></div>}
       </div>
     </div>
   );

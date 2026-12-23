@@ -12,7 +12,7 @@ import { usePlaces, type Feature } from "./places";
 import { useLost } from "./Rediscover";
 import type { Lost } from "./eras";
 import { go, openArtist, play, save, setting, use, useSetting } from "./store";
-import { Append, openItem } from "./things";
+import { Append, menuFor, openItem } from "./things";
 import type { Item } from "./types";
 import { Albums, albumRef, Shelf, useScroll, useSorted } from "./ways";
 
@@ -115,7 +115,7 @@ function Now({ tall, rows }: { tall?: boolean; rows?: number }) {
   if (!cur) return null;
   const { album: a, why } = cur, others = [1, 2, 3].map((k) => l[(i + k) % l.length]);
   return (
-    <section className={`now-pick ${tall ? "tall" : ""}`} style={tall ? { gridRow: `1 / span ${rows}` } : undefined} aria-label={`For ${part(hour)}`}>
+    <section className={`now-pick ${tall ? "tall" : ""}`} style={tall ? { gridRow: `1 / span ${rows}` } : undefined} aria-label={`For ${part(hour)}`} onContextMenu={(e) => menuFor(e, albumRef(a), a)}>
       <Cover k={a.k} size={60} className="blurred" />
       <div className="front-of"><button key={a.i} aria-label={`Open ${a.t}`} title="Open the album" onClick={() => openItem(albumRef(a), a)}><Cover k={a.k} size={tall ? 560 : 320} /></button></div>
       <div className="what">
@@ -129,7 +129,7 @@ function Now({ tall, rows }: { tall?: boolean; rows?: number }) {
           {l.length > 1 && <button className="btn" onClick={() => setTurn({ n: (i + 1) % l.length, of: l })}>Something else</button>}
         </p>
       </div>
-      {!tall && l.length > 3 && <div className="others"><p>Or one of these</p>{others.map(({ album: o }) => <button key={o.i} title={o.t} onClick={() => openItem(albumRef(o), o)}><Cover k={o.k} size={220} /><b>{o.t}</b><small>{o.s}</small></button>)}</div>}
+      {!tall && l.length > 3 && <div className="others"><p>Or one of these</p>{others.map(({ album: o }) => <button key={o.i} title={o.t} onContextMenu={(e) => (e.stopPropagation(), menuFor(e, albumRef(o), o))} onClick={() => openItem(albumRef(o), o)}><Cover k={o.k} size={220} /><b>{o.t}</b><small>{o.s}</small></button>)}</div>}
     </section>
   );
 }

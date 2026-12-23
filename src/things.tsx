@@ -46,6 +46,9 @@ export function itemMenu(ref: Ref, i: Item, extra: MenuItem[] = [], al?: string 
   return more.length ? [...acts, null, ...more] : acts;
 }
 
+/** The same menu, where something is shown in a way of its own. */
+export const menuFor = (e: MouseEvent, ref: Ref, i: Item, extra?: MenuItem[]) => menuAt(e, itemMenu(ref, i, extra));
+
 const none: Item[] = [];
 type Song = { t: string; a: string };
 /** A song that's only known by its name, from the queue or the history. Songs have no address of
@@ -168,7 +171,7 @@ export function Row({ item, at, n, cover, extra, onPlay, meta, best, by, al, hom
   const { t } = song(item.t), isSong = playable(item) && item.h !== "action", albums = use((s) => s.lists.albums?.items), artists = use((s) => s.lists.artists?.items);
   const mine = useMemo(() => (isSong && !home ? albumOf({ t, a: item.s ?? "", al, k: item.k }) : undefined), [albums, isSong, home, t, item.s, al, item.k]);
   const who = useMemo(() => (isSong && item.s ? whoOf({ t, a: item.s }, by ?? mine?.s) : item.s), [artists, mine, isSong, t, item.s, by]), on = al ?? mine?.t;
-  const now = usePlaying(isSong && { t, a: item.s ?? by, al: on, k: item.k });
+  const album = !isSong && at.h === "albums" && at.path.length === 1, heard = usePlaying(isSong && { t, a: item.s ?? by, al: on, k: item.k }), now = use((s) => album && isOn(item, s.shown?.image_key)) || heard;
   const go = onPlay ?? (() => openItem(at, item));
   const menu = (e: MouseEvent) => menuAt(e, itemMenu(at, item, extra, home ? false : al, by));
   return (
@@ -190,11 +193,14 @@ export function Row({ item, at, n, cover, extra, onPlay, meta, best, by, al, hom
   );
 }
 
-/** The song playing: its artist and album open their pages. */
-export function Credits({ artist, album, melts }: { artist?: string; album?: string; melts?: boolean }) {
+/** The song playing: its artist and album open their pages. Named are those who play on it, as in
+ *  the lists, and not its writers and producers; the tooltip has them all. */
+export function Credits({ t, artist, album, melts }: { t: string; artist?: string; album?: string; melts?: boolean }) {
+  const albums = use((s) => s.lists.albums?.items), artists = use((s) => s.lists.artists?.items);
+  const who = useMemo(() => (artist ? whoOf({ t, a: artist, al: album }) : ""), [t, artist, album, albums, artists]);
   return (
     <>
-      {artist && <button className="link artist" data-melt={melts ? `artist ${artist}` : undefined} title={artist} onClick={() => openArtist(artist, album)}>{artist}</button>}
+      {artist && <button className="link artist" data-melt={melts ? `artist ${artist}` : undefined} title={artist} onClick={() => openArtist(who, album)}>{who}</button>}
       {album && <button className="link album" data-melt={melts ? `album ${album}` : undefined} title={album} onClick={() => void openAlbum({ t: "", a: artist ?? "", al: album })}>{album}</button>}
     </>
   );

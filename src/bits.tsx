@@ -247,6 +247,9 @@ export function Popup({ title, children, className = "", onClose }: { title: str
 
 // ---- Long lists ----
 
+/** The narrowest a column of songs gets. A wide window has several, so its lists use all of it. */
+export const SONGS = { min: 760, gap: 0 };
+
 export function useSize(ref: RefObject<HTMLElement | null>) {
   const [size, setSize] = useState({ w: 0, h: 0 });
   useLayoutEffect(() => {
@@ -263,8 +266,9 @@ export function useSize(ref: RefObject<HTMLElement | null>) {
 
 const scrolls = new Map<string, number>();
 /** Draws only the rows on screen. `min` is the narrowest a column may get; 0 means one column.
- *  `top` scrolls along above the rows. `id` remembers how far down it was. */
-export function Rows(p: { id: string; n: number; height: (w: number) => number; min?: number; gap?: number; top?: ReactNode; empty?: ReactNode; className?: string; children: (i: number, w: number) => ReactNode }) {
+ *  `top` scrolls along above the rows. `id` remembers how far down it was. `down` fills one column
+ *  after the other, for a short list with an order, and only as many as it's long enough for. */
+export function Rows(p: { id: string; n: number; height: (w: number) => number; min?: number; gap?: number; down?: boolean; top?: ReactNode; empty?: ReactNode; className?: string; children: (i: number, w: number) => ReactNode }) {
   const ref = useRef<HTMLDivElement>(null), head = useRef<HTMLDivElement>(null);
   const { w, h } = useSize(ref), headH = useSize(head).h;
   const [y, setY] = useState(0);
@@ -272,7 +276,7 @@ export function Rows(p: { id: string; n: number; height: (w: number) => number; 
   const inner = Math.max(0, w - pad * 2);
   const cols = p.min ? Math.max(1, Math.floor((inner + gap) / (p.min + gap))) : 1;
   const cw = (inner - gap * (cols - 1)) / cols, rh = p.height(cw) + gap;
-  const rows = Math.ceil(p.n / cols);
+  const used = p.down ? Math.min(cols, Math.max(1, Math.ceil(p.n / 6))) : cols, rows = Math.ceil(p.n / used);
   useLayoutEffect(() => {
     if (!h || !ref.current) return;
     ref.current.scrollTop = scrolls.get(p.id) ?? 0;
@@ -281,8 +285,9 @@ export function Rows(p: { id: string; n: number; height: (w: number) => number; 
   const from = Math.max(0, Math.floor((y - headH) / rh) - 2), to = Math.min(rows, Math.ceil((y - headH + h) / rh) + 2);
   const cells = [];
   for (let r = from; r < to && w; r++)
-    for (let c = 0; c < cols && r * cols + c < p.n; c++) {
-      const i = r * cols + c;
+    for (let c = 0; c < used; c++) {
+      const i = p.down ? c * rows + r : r * used + c;
+      if (i >= p.n) break;
       cells.push(<div key={i} className="cell" style={{ transform: `translate(${pad + c * (cw + gap)}px, ${r * rh}px)`, width: cw, height: rh - gap }}>{p.children(i, cw)}</div>);
     }
   return (

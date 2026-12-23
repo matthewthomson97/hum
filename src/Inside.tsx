@@ -9,8 +9,8 @@ import { alike, begun, credits, lastOn, mixed, today, together } from "./finding
 import { useGenres } from "./Genres";
 import { Icon } from "./Icon";
 import { plain } from "./logic";
-import { openArtist, play, use, useSetting } from "./store";
-import { Append, openItem, Tile } from "./things";
+import { go, openArtist, play, use, useSetting } from "./store";
+import { Append, menuFor, openItem, Tile } from "./things";
 import type { Item, Near, Ref } from "./types";
 import { AlbumGrid, albumRef, Grid, none, SongGrid } from "./ways";
 
@@ -55,7 +55,7 @@ export function MoreLikeThis({ albums }: { albums: Item[] }) {
   return (
     <>
       <p className="note">{now ? `Because ${who} is playing.` : `Because you played ${who} last.`}</p>
-      {l.length ? <AlbumGrid id="like" l={l} fill={l.length} /> : <p className="note">Nothing else in your library is close to this.</p>}
+      {l.length ? <AlbumGrid id="like" l={l} fill={l.length} /> : <p className="acts wrap offline"><span>Nothing else in your library is close to this.</span><button className="btn" onClick={() => go({ at: "discover", way: "artists" })}>Look for new artists</button><button className="btn" onClick={() => go({ at: "discover", way: "unplayed" })}>Albums you haven’t played</button></p>}
       {l.length > 1 && <p className="acts"><button className="btn main" onClick={() => play(l.slice(0, 12).map(albumRef))}>Play these</button><button className="btn" onClick={() => play(l.slice(0, 12).map(albumRef), "queue")}>Add to end of queue</button></p>}
     </>
   );
@@ -106,7 +106,7 @@ export function Unfinished({ albums }: { albums: Item[] }) {
   const a = first.album, n = first.left.length;
   return (
     <>
-      <section className="now-pick">
+      <section className="now-pick" onContextMenu={(e) => menuFor(e, albumRef(a), a)}>
         <Cover k={a.k} size={60} className="blurred" />
         <div className="front-of"><button aria-label={`Open ${a.t}`} title="Open the album" onClick={() => openItem(albumRef(a), a)}><Cover k={a.k} size={260} /></button></div>
         <div className="what">

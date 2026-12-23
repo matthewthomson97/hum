@@ -4,7 +4,7 @@ import { Sounds } from "./Sounds";
 import { useEffect, useMemo, useState } from "react";
 import { call } from "./api";
 import { once as oneEach, peopleIn } from "./artists";
-import { Cover, Dot, Field, IconButton, menuAt, Rows, Segments } from "./bits";
+import { Cover, Dot, Field, IconButton, menuAt, Rows, Segments, SONGS } from "./bits";
 import { Copies } from "./Copies";
 import { mixed, today } from "./finding";
 import { useGenres } from "./Genres";
@@ -90,7 +90,7 @@ export function Page({ route }: { route: Extract<Route, { at: "page" }> }) {
       <div className="hero">
         {(image || songs) && <Cover k={image} size={220} />}
         <div>
-          <h1>{title}</h1>
+          <h1 title={title}>{title}</h1>
           {sub && (at.h === "albums" || numbered ? <button className="link big" onClick={() => openArtist(sub, title)}>{sub}</button> : <p>{sub}</p>)}
           {several && <Copies a={several} />}
           {person && <Namesakes a={person} />}
@@ -144,7 +144,7 @@ export function Page({ route }: { route: Extract<Route, { at: "page" }> }) {
       {(n, w) => pick(shown[n].i, service ? <Offered item={shown[n]} at={under(page!.ref, shown[n])} w={w} /> : <Tile item={shown[n]} at={under(page!.ref, shown[n])} w={w} />)}
     </Rows>
   ) : (
-    <Rows key={id} id={id} n={shown.length} height={() => (isPlaylist || !numbered ? 56 : 48)} top={head} empty={empty}>
+    <Rows key={id} id={id} n={shown.length} {...SONGS} down={numbered && by === "roon"} height={() => (isPlaylist || !numbered ? 56 : 48)} top={head} empty={empty}>
       {(n) => {
         const i = shown[n], h = plays.get(heardKey(i, "songs"));
         if (!i.h || i.h === "header") return <h3 className="divider">{i.t}</h3>;
@@ -226,7 +226,7 @@ export function Search({ q }: { q: string }) {
         const tracks = g.items.some(playable), here = { ...root, path: [g.step] };
         const alone = some.length === 1, round = /artist|composer/i.test(g.title);
         return (
-          <section key={g.title} className="group">
+          <section key={g.title} className={`group ${tracks && alone ? "songlist" : ""}`}>
             <h3>{g.title}{g.total > (alone ? g.items.length : 4) && <button className="link" onClick={() => openItem(here, { i: g.step.i ?? 0, t: g.title, s: g.step.s, h: "list" })}>See all {g.total.toLocaleString()}</button>}</h3>
             {tracks && alone ? g.items.map((i) => pick(`${g.title}|${i.i}`, <Row item={i} at={under(here, i)} cover />)) : ((draw) => (alone ? <Grid id={`${g.title} ${got!.q}`} n={g.items.length}>{draw}</Grid> : <Strip n={g.items.length} min={tiles - 20} most={24} fits={tracks ? setFits : undefined}>{draw}</Strip>))(
               (n: number, w: number) => ((i) => (tracks ? pick(`${g.title}|${i.i}`, <SongTile item={i} at={under(here, i)} w={w} />) : <Tile key={i.i} item={i} at={under(here, i)} w={w} round={round} />))(g.items[n]),
@@ -259,7 +259,7 @@ export function History() {
   const named = look === "recent" || look === "songs", keyOf = (p: (typeof rows)[0]) => (look === "recent" ? `${p.at}|${p.t}` : p.t + p.a);
   const pick = usePicks(`history|${look}`, useMemo(() => (named ? rows.map((p) => ({ k: keyOf(p), at: { h: "named", path: [{ t: p.t, s: p.a }] } })) : []), [rows, look]));
   return (
-    <Rows id={`history|${look}|${q}`} key={look} n={rows.length} {...(look === "albums" || look === "artists" ? { min: tiles, gap: 8, height: (w: number) => w + 66 } : { height: () => 56 })}
+    <Rows id={`history|${look}|${q}`} key={look} n={rows.length} {...(look === "albums" || look === "artists" ? { min: tiles, gap: 8, height: (w: number) => w + 66 } : { ...SONGS, height: () => 56 })}
       top={
         <header className="tools">
           <h1>History<Dot /></h1>
@@ -274,7 +274,7 @@ export function History() {
         const p = rows[n], songs = look === "recent" || look === "songs", goto = () => (look === "artists" ? openArtist(p.a, p.al) : look === "albums" ? openAlbum({ ...p, t: "" }) : playSong(p));
         if (!songs)
           return (
-            <div className={`tile ${look === "artists" ? "round" : ""}`} onContextMenu={(e) => menuAt(e, [{ label: `Go to ${p.a}`, run: () => openArtist(p.a, p.al) }])}>
+            <div className={`tile ${look === "artists" ? "round" : ""}`} onContextMenu={(e) => menuAt(e, [{ label: "Open", run: () => void goto() }, look === "albums" && { label: `Go to ${p.a}`, run: () => openArtist(p.a, p.al) }].filter((x) => !!x))}>
               <button className="open" aria-label={`Open ${p.t}`} onClick={() => void goto()}><Cover k={p.k} size={w - 20} /><b title={p.t}>{p.t}</b>{p.s && <small title={p.s}>{p.s}</small>}<small>{p.n} play{p.n === 1 ? "" : "s"}</small></button>
             </div>
           );

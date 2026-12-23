@@ -106,7 +106,7 @@ export function Footer() {
       <Melting k={idOf(n)} box={() => ref.current} />
       <div className="nowon" onContextMenu={(e) => n && lineMenu(e, n.three_line, n.image_key)}>
         {!now && n && at === "bar" && <button className="playingnow" aria-label={low ? "Open now playing" : "Move the cover to the side"} title={low ? "Full view" : "Bigger cover"} onClick={() => (low ? showNow(true) : putCover("side"))}><Cover k={n.image_key} size={200} now /></button>}
-        {!now && n && <div className="words" data-melt={idOf(n)} key={n.three_line.line1}><SongTitle title={n.three_line.line1} /><p className="byline"><Credits artist={n.three_line.line2} album={n.three_line.line3} /></p><Badge /></div>}
+        {!now && n && <div className="words" data-melt={idOf(n)} key={n.three_line.line1}><SongTitle title={n.three_line.line1} /><p className="byline"><Credits t={n.three_line.line1} artist={n.three_line.line2} album={n.three_line.line3} /></p><Badge /></div>}
         {(now || !n) && <Badge />}
       </div>
       <div className="middle">
@@ -281,7 +281,7 @@ export function Badge() {
   const on = useSetting("quality", false), path = usePath(), playing = use((s) => s.zone?.state === "playing");
   const src = path && sourceText(path);
   return (
-    <button className={`badge q-${on && path ? path.quality : "off"}`} title="Stream quality" onClick={() => set({ popup: "quality" })}>
+    <button className={`badge q-${on && path ? path.quality : "off"}`} title={src ? `Stream quality: ${src}, ${qualityName(path!.quality)}` : "Stream quality"} onClick={() => set({ popup: "quality" })}>
       <QualityMark q={on && path ? path.quality : undefined} moves />{!on ? <span>Stream quality</span> : path ? <span><b>{src || qualityName(path.quality)}</b>{src && <small>{qualityName(path.quality)}</small>}</span> : <span>{playing ? "Reading quality…" : "Stream quality"}</span>}
     </button>
   );

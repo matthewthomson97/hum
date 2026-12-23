@@ -1,7 +1,7 @@
 // The library: covers, a shelf of spines or a plain list, filtered and sorted any way you like.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { art, call } from "./api";
-import { Cover, Dot, Field, IconButton, Leaving, Rows, Segments, menuAt, useSize } from "./bits";
+import { Cover, Dot, Field, IconButton, Leaving, Rows, Segments, SONGS, menuAt, useSize } from "./bits";
 import { useGenreCovers, useGenres } from "./Genres";
 import { heardBy } from "./artists";
 import { Icon } from "./Icon";
@@ -100,7 +100,7 @@ export function Library({ kind }: { kind: Kind }) {
     </header>
   );
 
-  const empty = found.length ? null : <Empty kind={kind} busy={!!busy} error={error} filtered={total > 0} clear={() => (setQ(""), setGenre(undefined))} />;
+  const empty = found.length ? null : <Empty kind={kind} busy={!!busy || (!all && !error)} error={error} filtered={total > 0} clear={() => (setQ(""), setGenre(undefined))} />;
   if (look === "shelf" && shown.length)
     return <>{tools}<Shelf key={id} items={shown} kind={kind} /></>;
   return (
@@ -116,7 +116,7 @@ export function Library({ kind }: { kind: Kind }) {
         </div>
       )}
       {look === "list" ? (
-        <Rows key={id} id={id} n={shown.length} height={() => 56} empty={empty}>
+        <Rows key={id} id={id} n={shown.length} {...SONGS} height={() => 56} empty={empty}>
           {(n) => pick(shown[n].i, <Row item={shown[n]} at={at(kind, shown[n])} cover={kind !== "genres"} meta={meta(shown[n], kind, by, when, plays)} best={list?.best?.[shown[n].i]} />)}
         </Rows>
       ) : (
@@ -257,8 +257,8 @@ function Shelf({ items, kind }: { items: Item[]; kind: Kind }) {
   const [x, setX] = useState(0);
   const playing = use((s) => s.zone?.now_playing?.image_key);
   const [out, setOut] = useState(() => Math.max(0, items.findIndex((i) => isOn(i, playing))));
-  // Text under the shelf needs about 170 pixels.
-  const tall = Math.max(220, Math.min(560, h - 190));
+  // The text under the shelf needs about 170 pixels, and less in a low window, where it's smaller.
+  const tall = Math.max(110, Math.min(560, h - (h < 420 ? 122 : 190)));
   const it = items[out];
   useEffect(() => {
     const el = box.current?.firstElementChild;

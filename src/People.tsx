@@ -2,11 +2,11 @@
 // can be put right by hand.
 import { useMemo, useState } from "react";
 import { entries, namesakes } from "./artists";
-import { Cover, Dot, Field, Popup, Rows } from "./bits";
+import { Cover, Dot, Field, Popup, Rows, SONGS } from "./bits";
 import { Icon } from "./Icon";
 import { filter } from "./logic";
 import { sayArtists, set, use } from "./store";
-import { openItem, step } from "./things";
+import { menuFor, openItem, step } from "./things";
 import type { Item } from "./types";
 
 const none: Item[] = [];
@@ -78,13 +78,13 @@ export function SamePeople() {
 export function NamesakeList() {
   const artists = use((s) => s.lists.artists?.items) ?? none, l = useMemo(() => groups(artists).sort((a, b) => b.length - a.length).flat(), [artists]);
   return (
-    <Rows id="namesakes" n={l.length} height={() => 56}
+    <Rows id="namesakes" n={l.length} {...SONGS} height={() => 56}
       top={<header className="tools"><h1>Same name<Dot /></h1><small className="count">{l.length === 1 ? "1 artist" : `${l.length} artists`}</small></header>}
       empty={<div className="empty"><p>No two artists in your library have the same name.</p></div>}>
       {(i) => {
         const a = l[i], show = () => openItem({ h: "artists", path: [step(a)] }, a);
         return (
-          <div className="row" onDoubleClick={show}>
+          <div className="row" onDoubleClick={show} onContextMenu={(e) => menuFor(e, { h: "artists", path: [step(a)] }, a)}>
             <button className="lead" aria-label={`Open ${a.t}`} onClick={show}><Cover k={a.k} size={40} /></button>
             <span className="name" onClick={show}><b>{a.t}</b><small title={a.al?.join("\n")}>{[a.s, a.al?.slice(0, 3).join(", ")].filter(Boolean).join(": ")}</small></span>
             <button className="btn small" onClick={() => open(a)}>{a.same ? `${a.same.length} shown as one` : "Shown separately"}</button>
