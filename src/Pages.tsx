@@ -1,5 +1,6 @@
 // Everything opened from a list: an album, an artist, a playlist, a genre, any folder in Roon.
 // Also Roon's own search, and what was played before.
+import { Sounds } from "./Sounds";
 import { useEffect, useMemo, useState } from "react";
 import { call } from "./api";
 import { Cover, Dot, Field, IconButton, menuAt, Rows, Segments } from "./bits";
@@ -242,6 +243,8 @@ export function History() {
     }
     return filter([...top.values()].filter((o) => o.t).sort((a, b) => b.n - a.n), q);
   }, [history, look, q]);
+  // The history writes songs down as Roon says them. Only the last time it was played is this time.
+  const line = use((s) => s.shown?.three_line), on = useMemo(() => (line && (look === "recent" || look === "songs") ? rows.findIndex((p) => p.t === line.line1 && p.a === (line.line2 ?? "") && (look === "songs" || p.al === (line.line3 ?? ""))) : -1), [rows, line, look]);
   return (
     <Rows id={`history|${look}|${q}`} key={look} n={rows.length} height={() => 56}
       top={
@@ -256,9 +259,10 @@ export function History() {
       empty={<div className="empty"><p>{history.length ? "Nothing matches." : "What you play from now on shows up here, in every room, while hum is running."}</p></div>}>
       {(n) => {
         const p = rows[n], songs = look === "recent" || look === "songs", goto = () => (look === "artists" ? openArtist(p.a) : look === "albums" ? openAlbum({ ...p, t: "" }) : playSong(p));
+        const now = n === on;
         return (
-          <div className="row" onDoubleClick={goto} onContextMenu={(e) => menuAt(e, [...(songs ? songMenu(p) : []), { label: "Go to album", more: p.al, run: () => openAlbum({ ...p, t: songs ? p.t : "" }) }, { label: `Go to ${p.a}`, run: () => openArtist(p.a) }])}>
-            <button className="lead" aria-label={`${songs ? "Play" : "Open"} ${p.t}`} onClick={goto}><Cover k={p.k} size={40} />{songs && <Icon name="play" size={16} />}</button>
+          <div className={`row ${now ? "playing" : ""}`} onDoubleClick={goto} onContextMenu={(e) => menuAt(e, [...(songs ? songMenu(p) : []), { label: "Go to album", more: p.al, run: () => openAlbum({ ...p, t: songs ? p.t : "" }) }, { label: `Go to ${p.a}`, run: () => openArtist(p.a) }])}>
+            <button className="lead" aria-label={`${songs ? "Play" : "Open"} ${p.t}`} onClick={goto}><Cover k={p.k} size={40}><Sounds on={now} /></Cover>{songs && <Icon name="play" size={16} />}</button>
             <span className="name"><b title={p.t}>{p.t}</b><small title={p.s}>{songs ? whoOf({ t: p.t, a: p.a, al: p.al, k: p.k }) : p.s}</small></span>
             {songs && <span className="from">{p.al && <button className="link" title={p.al} onClick={() => void openAlbum(p)}>{p.al}</button>}</span>}
             {songs && <Best t={p.t} a={p.a} al={p.al} />}

@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import type { Item } from "./types";
-import { combine, complete, doubles, fold, judge, once, songsOf, kindOf } from "./versions";
+import { combine, complete, doubles, fold, isSame, judge, once, songsOf, kindOf } from "./versions";
 
 const album = (i: number, t: string, s: string, k = `k${i}`): Item => ({ i, t, s, k, h: "list" });
 const l = [album(0, "Honest", "Future"), album(1, "Honestly, Nevermind", "Drake"), album(2, "Honestly, Nevermind", "Drake"), album(3, "Honestly,  nevermind", "Drake"), album(4, "Honey", "Robyn"), album(5, "Honey (Remix EP)", "Robyn")];
@@ -69,4 +69,13 @@ test("one added song doesn't make an album a single", () => {
   expect(kindOf(["1. Gone"], { t: "Gone", al: "Gone" })).toBe("single");
   expect(kindOf(["1. Slide (feat. Frank Ocean & Migos)"], { t: "Slide (feat. Frank Ocean & Migos)", al: "Slide - Single" })).toBe("single");
   expect(kindOf(["1. A", "2. B", "3. C", "4. D"], { t: "A", al: "A" })).toBe("album");
+});
+
+test("only the song that's playing is marked, not others by its name", () => {
+  const l = { line1: "Lovely Day", line2: "Bill Withers, Skip Scarborough", line3: "Menagerie" };
+  const on = (t: string, a?: string, al?: string, cover = false) => isSame(l, { t, a, al }, cover);
+  expect([on("Lovely Day", "Bill Withers"), on("7. Lovely Day", "Bill Withers", "Menagerie"), on("Lovely Day"), on("Lovely Day [Explicit]", "Skip Scarborough, Bill Withers")]).toEqual([true, true, true, true]);
+  // The same cover is the same album, whatever that copy is called, and so is another edition.
+  expect([on("Lovely Day", "Bill Withers", "Another name", true), on("Lovely Day", "Bill Withers", "Menagerie (Deluxe Edition)")]).toEqual([true, true]);
+  expect([on("Lovely Day", "Alt-J"), on("Lovely Day", "Bill Withers", "Live at Carnegie Hall"), on("Lovely Day (Live)", "Bill Withers"), on("Lovely Days", "Bill Withers")]).toEqual([false, false, false, false]);
 });
