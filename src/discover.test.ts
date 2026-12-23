@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { hoursText, ideas, onlyOnes, playedAlbums, seeds, since, stats, suited, taste, today } from "./discover";
+import { alike, begun, counts, fits, forgotten, hoursText, ideas, mixName, onlyOnes, pack, PLAIN, playedAlbums, rare, rightNow, seeds, since, stats, suited, taste, today, together, turn } from "./discover";
 import type { Item, Play } from "./types";
 
 const albums: Item[] = [["Greatest Hits", "Queen"], ["Greatest Hits", "ABBA"], ["Low", "Bowie"], ["Heroes", "Bowie"]].map(([t, s], i) => ({ i, t, s }));
@@ -80,4 +80,80 @@ test("stats", () => {
   expect(stats(h, albums, "all", now).songs).toBe(5);
   expect(stats([], albums, "all", now).songs).toBe(0);
   expect([hoursText(1500), hoursText(5400), hoursText(40000)]).toEqual(["25 min", "1 hr 30 min", "11 hr"]);
+});
+
+const up = new Map([["Fusion", "Jazz"], ["Hard Bop", "Jazz"], ["House", "Electronic"]]);
+const crates = [["Jazz"], ["Jazz", "Fusion"], ["Jazz", "Hard Bop", "Folk"], ["Folk"], ["Electronic", "House"], ["Jazz", "Fusion", "Electronic"]];
+const which = (add: string[], not: string[] = [], all = false) => crates.flatMap((c, i) => (fits({ add, not, all }, up)(c) ? [i] : []));
+
+test("genres added together, left out, any or all", () => {
+  expect(which([])).toEqual([0, 1, 2, 3, 4, 5]);
+  expect(which(["Jazz", "Folk"])).toEqual([0, 1, 2, 3, 5]);
+  expect(which(["Jazz", "Folk"], [], true)).toEqual([2]);
+  expect(which(["Jazz"], ["Electronic"])).toEqual([0, 1, 2]);
+  expect(which([], ["Jazz"])).toEqual([3, 4]);
+  expect(which(["Jazz", "Fusion"])).toEqual([1, 5]);
+  expect(which(["Jazz", "Fusion", "Folk"])).toEqual([1, 2, 3, 5]);
+});
+
+test("a genre says how many it could still bring", () => {
+  const n = (add: string[], not: string[], all: boolean) => Object.fromEntries(counts({ add, not, all }, up, crates));
+  expect(n(["Folk"], [], false).Jazz).toBe(4);
+  expect(n(["Folk"], [], true)).toEqual({ Jazz: 1, "Hard Bop": 1, Folk: 2 });
+  expect(n([], ["Electronic"], false)).toMatchObject({ Jazz: 3, Fusion: 1, Electronic: 2 });
+});
+
+test("a click adds, the next leaves out, the third clears", () => {
+  const a = turn(PLAIN, "Jazz"), b = turn(a, "Jazz");
+  expect([a.add, a.not, b.add, b.not]).toEqual([["Jazz"], [], [], ["Jazz"]]);
+  expect(turn(b, "Jazz")).toEqual(PLAIN);
+  expect(mixName({ add: ["Jazz", "Folk", "House"], not: ["Fusion"], all: false }, up)).toBe("Jazz, Folk or House without Fusion");
+  expect([mixName(b, up), mixName(PLAIN, up)]).toEqual(["Everything without Jazz", "Everything"]);
+});
+
+test("bubbles fit the box, never overlap, and larger ones hold more", () => {
+  const genres = Array.from({ length: 40 }, (_, i) => ({ name: ["Pop/Rock", "Electronic", "International", "Folk", "Stage & Screen"][i % 5] + (i > 4 ? ` ${i}` : ""), n: Math.ceil(1800 / (i + 1) ** 1.4) }));
+  for (const [w, h, least] of [[590, 220, 6], [1080, 420, 15], [2900, 620, 30], [590, 600, 12]]) {
+    const l = pack(genres, w, h);
+    expect(l.length).toBeGreaterThanOrEqual(least);
+    for (const [i, a] of l.entries()) {
+      expect(Math.min(a.x - a.r, a.y - a.r, w - a.x - a.r, h - a.y - a.r)).toBeGreaterThan(-0.5);
+      for (const b of l.slice(0, i)) expect(Math.hypot(a.x - b.x, a.y - b.y)).toBeGreaterThan(a.r + b.r);
+    }
+    expect(l[0].r).toBeGreaterThan(l.at(-1)!.r);
+  }
+  expect(pack([], 500, 500)).toEqual([]);
+});
+
+test("forgotten albums were played, but not lately", () => {
+  const h = [p("a", "Bowie", "Low", 200), p("a", "Bowie", "Heroes", 90), p("b", "Bowie", "Heroes", 80), p("c", "Queen", "Greatest Hits", 100), p("c", "Queen", "Greatest Hits", 3)];
+  expect(forgotten(albums, h, secs).map((a) => a.t)).toEqual(["Heroes", "Low"]);
+});
+
+test("genres hardly played come first, tiny ones not at all", () => {
+  const of = new Map(Array.from({ length: 20 }, (_, i) => [i, i < 10 ? ["Jazz"] : i < 18 ? ["Folk"] : ["Polka"]]));
+  expect(rare(of, new Set([0, 1, 2, 10]), 1)).toEqual(["Folk", "Jazz"]);
+});
+
+test("right now goes by the hour, and waits for enough plays", () => {
+  const h = [...Array.from({ length: 12 }, (_, i) => p("x", "Bowie", "Low", i, 200, 15)), ...Array.from({ length: 30 }, (_, i) => p("y", "Queen", "Greatest Hits", i, 200, 8)), ...Array.from({ length: 6 }, (_, i) => p("y", "Queen", "Greatest Hits", i, 200, 14))];
+  expect(rightNow(albums, h, now).map((a) => a.s)).toEqual(["Bowie", "Queen"]);
+  expect(rightNow(albums, h.slice(0, 12), now)).toEqual([]);
+});
+
+test("begun albums have two songs heard, the latest first", () => {
+  const h = [p("a", "Bowie", "Low", 9), p("B", "Bowie", "Low", 9), p("b", "Bowie", "Low", 8), p("c", "Bowie", "Heroes", 1), p("a", "ABBA", "Greatest Hits", 3), p("b", "ABBA", "Greatest Hits", 3)];
+  expect(begun(albums, h).map((b) => [b.album.s, b.heard.size])).toEqual([["ABBA", 2], ["Bowie", 2]]);
+});
+
+test("who shares albums, and whole names stay whole", () => {
+  const l: Item[] = [["One", "Miles, Coltrane"], ["Two", "Coltrane / Duke"], ["Three", "Earth, Wind & Fire"], ["Four", "Miles"]].map(([t, s], i) => ({ i, t, s }));
+  const w = together(l, artist("Earth, Wind & Fire"));
+  expect([...w.keys()].sort()).toEqual(["coltrane", "duke", "miles"]);
+  expect([...w.get("coltrane")!.with].map(([n, a]) => [n, a[0].t])).toEqual([["Miles", "One"], ["Duke", "Two"]]);
+});
+
+test("albums alike: a small genre in common says more", () => {
+  const m = alike(["Jazz", "Fusion"], new Map([[0, ["Jazz"]], [1, ["Jazz", "Fusion"]], [2, ["Fusion"]], [3, ["Folk"]]]), new Map([["Jazz", 900], ["Fusion", 30]]));
+  expect([...m].sort((a, b) => b[1] - a[1]).map(([i]) => i)).toEqual([1, 2, 0]);
 });

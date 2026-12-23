@@ -180,10 +180,16 @@ async fn genres_time_heard_and_new_music() {
     let (_core, hub, mut rx, dir) = start(19350).await;
     until(&mut rx, "genres", |n, _| n == "genremap").await;
     let g = hub.call("genremap", json!({})).await.unwrap();
-    assert_eq!(g["names"].as_array().unwrap().len(), 8);
+    let names: Vec<&str> = g["names"].as_array().unwrap().iter().map(|n| n.as_str().unwrap()).collect();
+    assert_eq!(g["up"].as_array().unwrap().len(), names.len());
+    let at = |n: &str| names.iter().position(|x| *x == n).unwrap();
+    assert_eq!(g["up"].as_array().unwrap().iter().filter(|u| u.is_null()).count(), 8);
+    assert_eq!(g["up"][at("Fusion")], at("Jazz"));
     let of = g["of"].as_array().unwrap();
     assert_eq!(of.len(), 250);
     assert!(of.iter().all(|a| !a.as_array().unwrap().is_empty()));
+    let has = |a: &Value, n: &str| a.as_array().unwrap().contains(&json!(at(n)));
+    assert!(of.iter().any(|a| has(a, "Fusion")) && of.iter().all(|a| !has(a, "Fusion") || has(a, "Jazz")));
 
     // How long a song was heard is known once the next one starts.
     let album = hub.call("list", json!({ "kind": "albums" })).await.unwrap()["items"][0].clone();

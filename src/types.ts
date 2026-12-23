@@ -46,6 +46,7 @@ export type Route =
   | { at: "search"; q: string }
   | { at: "discover" }
   | { at: "dig" }
+  | { at: "mix" }
   | { at: "new" }
   | { at: "stats" }
   | { at: "history" }

@@ -37,6 +37,88 @@ export function playedAlbums(albums: Item[], history: Play[]): Set<number> {
   return out;
 }
 
+/** Albums played before, but not for a while: the most played first. */
+export function forgotten(albums: Item[], history: Play[], now: number, days = 60): Item[] {
+  const find = finder(albums), m = new Map<Item, { n: number; last: number }>();
+  for (const p of history) {
+    const a = find(p);
+    if (a) m.set(a, { n: (m.get(a)?.n ?? 0) + 1, last: Math.max(m.get(a)?.last ?? 0, p.at) });
+  }
+  return [...m].filter(([, x]) => x.last < now - days * DAY).sort((a, b) => b[1].n - a[1].n || a[1].last - b[1].last).map(([a]) => a);
+}
+
+/** What tends to be played around this time of day, on days like this one if there's enough of
+ *  that. Empty until there's something to go on. */
+export function rightNow(albums: Item[], history: Play[], now: Date, enough = 15): Item[] {
+  const find = finder(albums), end = (d: Date) => d.getDay() % 6 === 0;
+  const near = history.filter((p) => {
+    const h = Math.abs(new Date(p.at * 1000).getHours() - now.getHours());
+    return Math.min(h, 24 - h) <= 1;
+  });
+  const alike = near.filter((p) => end(new Date(p.at * 1000)) === end(now)), l = alike.length >= enough ? alike : near;
+  if (l.length < enough) return [];
+  // By how much of an album's playing happens now, so what's played all day long doesn't win.
+  const all = new Map<Item, number>(), here = new Map<Item, number>();
+  const add = (m: Map<Item, number>, p: Play) => {
+    const a = find(p);
+    if (a) m.set(a, (m.get(a) ?? 0) + 1);
+  };
+  history.forEach((p) => add(all, p));
+  l.forEach((p) => add(here, p));
+  const by = (a: Item) => (here.get(a)! * here.get(a)!) / all.get(a)!;
+  return [...here.keys()].sort((a, b) => by(b) - by(a));
+}
+
+export type Begun = { album: Item; heard: Set<string>; at: number };
+/** Albums with at least two songs heard, the latest first. Whether that's all of them takes
+ *  looking at the album. */
+export function begun(albums: Item[], history: Play[]): Begun[] {
+  const find = finder(albums), m = new Map<Item, Begun>();
+  for (const p of history) {
+    const a = find(p);
+    if (!a) continue;
+    const o = m.get(a) ?? { album: a, heard: new Set<string>(), at: 0 };
+    o.heard.add(plain(p.t));
+    o.at = Math.max(o.at, p.at);
+    m.set(a, o);
+  }
+  return [...m.values()].filter((o) => o.heard.size > 1).sort((a, b) => b.at - a.at);
+}
+
+/** Who shares an album with whom, going by the names on the albums. */
+export function together(albums: Item[], artists: Item[]): Map<string, { name: string; with: Map<string, Item[]> }> {
+  const known = new Set(artists.map((a) => plain(a.t))), out = new Map<string, { name: string; with: Map<string, Item[]> }>();
+  for (const a of albums) {
+    const l = [...new Set(credits(a.s ?? "", known))];
+    if (l.length < 2 || l.length > 8) continue;
+    for (const x of l)
+      for (const y of l) {
+        if (x === y) continue;
+        const o = out.get(plain(x)) ?? { name: x, with: new Map<string, Item[]>() };
+        o.with.set(y, [...(o.with.get(y) ?? []), a]);
+        out.set(plain(x), o);
+      }
+  }
+  return out;
+}
+
+/** Albums in the most of the same genres as those given; smaller genres say more than large ones. */
+export function alike(from: string[], of: Map<number, string[]>, size: Map<string, number>): Map<number, number> {
+  const out = new Map<number, number>();
+  for (const [i, l] of of) {
+    const w = l.reduce((a, g) => a + (from.includes(g) ? 1 / Math.sqrt(size.get(g) ?? 1) : 0), 0);
+    if (w > 0) out.set(i, w);
+  }
+  return out;
+}
+
+/** Genres there's a fair amount of, by how little of it was played. The order among equals changes daily. */
+export function rare(of: Map<number, string[]>, played: Set<number>, seed: number, least = 6): string[] {
+  const m = new Map<string, { n: number; p: number }>();
+  for (const [i, l] of of) for (const g of l) m.set(g, { n: (m.get(g)?.n ?? 0) + 1, p: (m.get(g)?.p ?? 0) + (played.has(i) ? 1 : 0) });
+  return [...m].filter(([, x]) => x.n >= least).map(([g, x], i) => ({ g, by: x.p / x.n, d: scatter(i, seed) })).sort((a, b) => a.by - b.by || a.d - b.d).map((x) => x.g);
+}
+
 /** Albums by someone there's only that one album of. */
 export function onlyOnes(albums: Item[]): Item[] {
   const n = new Map<string, number>();
@@ -45,10 +127,102 @@ export function onlyOnes(albums: Item[]): Item[] {
   return albums.filter((a) => who(a) && who(a) !== "various artists" && n.get(who(a)) === 1);
 }
 
+// ---- Genres ----
+
+/** Genres added together, and ones left out. `all` asks for albums in every added one. */
+export type Mix = { add: string[]; not: string[]; all: boolean };
+export const PLAIN: Mix = { add: [], not: [], all: false };
+export const mixing = (m: Mix) => m.add.length + m.not.length > 0;
+/** The larger genre each one is part of. */
+export type Up = Map<string, string>;
+
+function inside(g: string, big: string, up: Up): boolean {
+  for (let x = up.get(g), n = 0; x && n < 9; x = up.get(x), n++) if (x === big) return true;
+  return false;
+}
+/** Adding Fusion to Jazz means the fusion part of it, not all of jazz. */
+export const wanted = (m: Mix, up: Up) => m.add.filter((g) => !m.add.some((x) => inside(x, g, up)));
+
+export function fits(m: Mix, up: Up): (genres: string[]) => boolean {
+  const add = wanted(m, up);
+  return (l) => !m.not.some((g) => l.includes(g)) && (!add.length || (m.all ? add.every((g) => l.includes(g)) : add.some((g) => l.includes(g))));
+}
+
+/** How many albums each genre could still bring: for one not chosen, those there'd be of it. */
+export function counts(m: Mix, up: Up, albums: string[][]): Map<string, number> {
+  const out = new Map<string, number>(), ok = fits(m.all ? m : { ...m, add: [] }, up);
+  for (const l of albums) if (ok(l)) for (const g of l) out.set(g, (out.get(g) ?? 0) + 1);
+  // One left out shows what it takes away.
+  for (const g of m.not) out.set(g, albums.filter((l) => l.includes(g)).length);
+  return out;
+}
+
+/** Round and round: in, out, neither. */
+export function turn(m: Mix, g: string): Mix {
+  if (m.add.includes(g)) return { ...m, add: m.add.filter((x) => x !== g), not: [...m.not, g] };
+  if (m.not.includes(g)) return { ...m, not: m.not.filter((x) => x !== g) };
+  return { ...m, add: [...m.add, g] };
+}
+
+export function mixName(m: Mix, up: Up): string {
+  const line = (l: string[], and: string) => (l.length < 2 ? (l[0] ?? "") : `${l.slice(0, -1).join(", ")} ${and} ${l[l.length - 1]}`);
+  return (line(wanted(m, up), m.all ? "and" : "or") || "Everything") + (m.not.length ? ` without ${line(m.not, "or")}` : "");
+}
+
+export type Bubble = { name: string; n: number; x: number; y: number; r: number; font: number };
+const FONT = 12, WIDE = 0.54, HALVE = 11;
+/** Words that would make a small bubble large get a place to break. */
+export const breakable = (s: string) => s.replace(/[^\s/-]+/g, (x) => (x.length < HALVE ? x : `${x.slice(0, Math.ceil(x.length / 2))}\u00ad${x.slice(Math.ceil(x.length / 2))}`));
+/** Circles sized by how much is in each, packed around the middle of a box, the largest first.
+ *  When they can't all be readable, the smallest are left out. */
+export function pack(genres: { name: string; n: number }[], w: number, h: number): Bubble[] {
+  const l = [...genres].sort((a, b) => b.n - a.n), gap = 5;
+  if (!l.length || w < 80 || h < 80) return [];
+  const word = (s: string) => Math.max(...s.split(/[\s/-]+/).map((x) => (x.length < HALVE ? x.length : Math.ceil(x.length / 2) + 1)));
+  const least = l.map((g) => Math.max(27, (word(g.name) * FONT * WIDE) / 2 + 4));
+  // Fewer, bigger bubbles read better than a cloud of specks.
+  let many = Math.min(l.length, 36);
+  const room = (n: number) => least.slice(0, n).reduce((a, r) => a + Math.PI * (r + gap / 2) ** 2, 0);
+  while (many > 1 && room(many) > w * h * 0.55) many--;
+  let size = Math.sqrt((w * h * 0.8) / Math.PI / l.slice(0, many).reduce((a, g) => a + g.n, 0));
+  for (let go = 0; go < 80; go++) {
+    const out: Bubble[] = [];
+    for (let i = 0; i < many; i++) {
+      const r = Math.min(h * 0.36, Math.max(least[i], size * Math.sqrt(l[i].n))), at = place(out, r + gap / 2, w / h, gap / 2);
+      out.push({ name: l[i].name, n: l[i].n, ...at, r, font: Math.max(FONT, Math.min(24, r * 0.3, (2 * r - 14) / (word(l[i].name) * WIDE))) });
+    }
+    const [x0, x1, y0, y1] = [Math.min(...out.map((b) => b.x - b.r)), Math.max(...out.map((b) => b.x + b.r)), Math.min(...out.map((b) => b.y - b.r)), Math.max(...out.map((b) => b.y + b.r))];
+    if (x1 - x0 <= w && y1 - y0 <= h) return out.map((b) => ({ ...b, x: b.x - (x0 + x1) / 2 + w / 2, y: b.y - (y0 + y1) / 2 + h / 2 }));
+    size *= 0.94;
+    if (go % 8 === 7 && many > 1) many--;
+  }
+  return [];
+}
+/** The spot nearest the middle that touches two others and overlaps none. */
+function place(out: Bubble[], r: number, wide: number, pad: number): { x: number; y: number } {
+  if (!out.length) return { x: 0, y: 0 };
+  let best = { x: 0, y: 0 }, far = Infinity;
+  const test = (x: number, y: number) => {
+    const d = (x / wide) ** 2 + y * y;
+    if (d < far && out.every((b) => Math.hypot(b.x - x, b.y - y) >= b.r + pad + r - 0.01)) (far = d), (best = { x, y });
+  };
+  for (let i = 0; i < out.length; i++) {
+    const a = out[i], ra = a.r + pad + r;
+    for (let k = 0; k < 12; k++) test(a.x + ra * Math.cos((k * Math.PI) / 6), a.y + ra * Math.sin((k * Math.PI) / 6));
+    for (let j = 0; j < i; j++) {
+      const b = out[j], rb = b.r + pad + r, dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy);
+      if (d > ra + rb) continue;
+      const m = (d * d + ra * ra - rb * rb) / (2 * d), hh = Math.sqrt(Math.max(0, ra * ra - m * m));
+      for (const s of [1, -1]) test(a.x + (m * dx - s * hh * dy) / d, a.y + (m * dy + s * hh * dx) / d);
+    }
+  }
+  return best;
+}
+
 // ---- New music ----
 
 /** The people in a line of artists. A name the library has, like "Earth, Wind & Fire", stays whole. */
-function credits(line: string, known: Set<string>): string[] {
+export function credits(line: string, known: Set<string>): string[] {
   return known.has(plain(line)) ? [line] : line.split(/, | \/ /).map((x) => x.trim()).filter((x) => x && plain(x) !== "various artists");
 }
 

@@ -77,6 +77,9 @@ impl Hearing {
 struct Genres {
     at: u64,
     names: Vec<String>,
+    /// The larger genre each one is part of.
+    #[serde(default)]
+    up: Vec<Option<u16>>,
     of: HashMap<String, Vec<u16>>,
 }
 
@@ -148,6 +151,14 @@ fn root(kind: &str) -> Result<Ref, String> {
         },
         _ => return Err(format!("unknown list: {kind}")),
     })
+}
+
+/// The number in "12 Artists, 34 Albums".
+fn albums_in(s: Option<&str>) -> Option<u64> {
+    let s = s?.to_lowercase();
+    let before = s[..s.find("album")?].trim_end();
+    let digits: String = before.rsplit(|c: char| !c.is_ascii_digit() && c != ',').next()?.chars().filter(char::is_ascii_digit).collect();
+    digits.parse().ok()
 }
 
 fn album_key(t: &str, s: Option<&str>) -> String {
@@ -332,7 +343,10 @@ impl Hub {
             for k in ["albums", "playlists", "artists", "genres", "radio"] {
                 let _ = me.refresh(k).await;
             }
-            let old = me.genres.lock().unwrap().at + 24 * 60 * 60 < now();
+            let old = {
+                let g = me.genres.lock().unwrap();
+                g.at + 24 * 60 * 60 < now() || g.up.len() != g.names.len()
+            };
             if old {
                 let _ = me.read_genres().await;
             }
@@ -570,26 +584,52 @@ impl Hub {
         let r = async {
             let conn = self.conn()?;
             let mut g = Genres { at: now(), ..Genres::default() };
-            for i in genres {
+            let mut of: Vec<Vec<String>> = vec![];
+            // Smaller genres sit on the page of the larger one, as deep as it goes.
+            let mut todo: Vec<(Ref, Option<u16>)> = vec![];
+            for i in genres.iter().rev() {
                 let mut at = root("genres")?;
                 at.path.push(Step { i: Some(i.i), t: i.t.clone(), s: i.s.clone() });
-                let page = self.browser.open(&conn, "hum-genres", at, 200, |_, _| {}).await?;
-                let albums = page.items.iter().find(|x| x.t.eq_ignore_ascii_case("albums"));
-                let items = match albums {
-                    Some(a) => {
-                        let mut at = page.at.clone();
-                        at.path.push(Step { i: Some(a.i), t: a.t.clone(), s: a.s.clone() });
-                        self.browser.open(&conn, "hum-genres", at, 200_000, |_, _| {}).await?.items
+                todo.push((at, None));
+            }
+            let mut failed = 0;
+            while let Some((at, up)) = todo.pop() {
+                let name = at.path.last().map(|p| p.t.clone()).unwrap_or_default();
+                // Some sit in two places; once is enough.
+                if g.names.contains(&name) {
+                    continue;
+                }
+                let got = self.genre(&conn, at).await;
+                let (albums, inside) = match got {
+                    Ok(r) => r,
+                    // One that can't be read is left out, but what's read must be most of it.
+                    Err(e) if up.is_none() || conn.is_closed() || failed == 5 => return Err(e),
+                    Err(_) => {
+                        failed += 1;
+                        continue;
                     }
-                    None => page.items.into_iter().filter(|x| x.h.as_deref() == Some("list") && x.k.is_some()).collect(),
                 };
-                if items.is_empty() {
+                if albums.is_empty() {
                     continue;
                 }
                 let n = g.names.len() as u16;
-                g.names.push(i.t);
-                for a in items {
-                    g.of.entry(album_key(&a.t, a.s.as_deref())).or_default().push(n);
+                g.names.push(name);
+                g.up.push(up);
+                of.push(albums);
+                todo.extend(inside.into_iter().rev().map(|r| (r, Some(n))));
+            }
+            for (n, albums) in of.into_iter().enumerate() {
+                let n = n as u16;
+                for a in albums {
+                    let l = g.of.entry(a).or_default();
+                    // What's in a smaller genre is in the larger ones around it.
+                    let mut up = Some(n);
+                    while let Some(x) = up {
+                        if !l.contains(&x) {
+                            l.push(x);
+                        }
+                        up = g.up[x as usize];
+                    }
                 }
             }
             store::write(&self.dir.join("genres.json"), &g);
@@ -600,6 +640,27 @@ impl Hub {
         self.busy.lock().unwrap().remove("genremap");
         self.tell("genremap", Value::Null);
         r
+    }
+
+    /// The albums of one genre, and the smaller genres on its page.
+    async fn genre(&self, conn: &Conn, at: Ref) -> Result<(Vec<String>, Vec<Ref>), String> {
+        let depth = at.path.len();
+        let page = self.browser.open(conn, "hum-genres", at, 1000, |_, _| {}).await?;
+        let key = |x: &Item| album_key(&x.t, x.s.as_deref());
+        let below = |x: &Item| {
+            let mut at = page.at.clone();
+            at.path.push(Step { i: Some(x.i), t: x.t.clone(), s: x.s.clone() });
+            at
+        };
+        let is = |x: &Item, w: &str| x.t.eq_ignore_ascii_case(w);
+        let Some(a) = page.items.iter().find(|x| is(x, "albums")) else {
+            return Ok((page.items.iter().filter(|x| x.h.as_deref() == Some("list") && x.k.is_some()).map(key).collect(), vec![]));
+        };
+        let albums = self.browser.open(conn, "hum-genres", below(a), 200_000, |_, _| {}).await?.items.iter().map(key).collect();
+        // One with an album or two is no use for finding things, and there are a lot of those.
+        let tiny = |x: &Item| albums_in(x.s.as_deref()).is_some_and(|n| n < 3);
+        let inside = page.items.iter().filter(|x| depth < 4 && x.h.as_deref() == Some("list") && !is(x, "albums") && !is(x, "artists") && !tiny(x));
+        Ok((albums, inside.map(below).collect()))
     }
 
     /// Plays several things in the order given: the first starts, the rest join the queue.
@@ -908,7 +969,7 @@ impl Hub {
                 let g = self.genres.lock().unwrap();
                 let ix = self.index.lock().unwrap();
                 let of: Vec<&[u16]> = ix.get("albums").map_or(vec![], |l| l.items.iter().map(|x| g.of.get(&album_key(&x.t, x.s.as_deref())).map_or(&[][..], |v| v)).collect());
-                Ok(json!({ "names": g.names, "of": of }))
+                Ok(json!({ "names": g.names, "up": g.up, "of": of }))
             }
             // Outside help, unless it's been switched off.
             "near" | "fresh" if self.setting("newmusic") == false => Err("Looking for new music is switched off in Settings.".into()),
@@ -1025,6 +1086,15 @@ mod tests {
         h.look(150.0, after(12));
         h.look(160.0, after(22));
         assert_eq!(h.heard, 22.0);
+    }
+
+    #[test]
+    fn how_many_albums_a_genre_says_it_has() {
+        assert_eq!(albums_in(Some("12 Artists, 34 Albums")), Some(34));
+        assert_eq!(albums_in(Some("1,204 Albums")), Some(1204));
+        assert_eq!(albums_in(Some("1 Album")), Some(1));
+        assert_eq!(albums_in(Some("12 Artists")), None);
+        assert_eq!(albums_in(None), None);
     }
 
     #[test]
