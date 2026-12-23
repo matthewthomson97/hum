@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { alike, begun, counts, fits, forgotten, hoursText, ideas, mixName, onlyOnes, pack, PLAIN, playedAlbums, rare, rightNow, seeds, since, stats, suited, taste, today, together, turn } from "./discover";
+import { alike, begun, counts, fits, forgotten, hoursText, ideas, latest, mixName, onlyOnes, pack, PLAIN, playedAlbums, rare, rightNow, seeds, since, stats, suited, taste, today, together, turn } from "./discover";
 import type { Item, Play } from "./types";
 
 const albums: Item[] = [["Greatest Hits", "Queen"], ["Greatest Hits", "ABBA"], ["Low", "Bowie"], ["Heroes", "Bowie"]].map(([t, s], i) => ({ i, t, s }));
@@ -156,4 +156,9 @@ test("who shares albums, and whole names stay whole", () => {
 test("albums alike: a small genre in common says more", () => {
   const m = alike(["Jazz", "Fusion"], new Map([[0, ["Jazz"]], [1, ["Jazz", "Fusion"]], [2, ["Fusion"]], [3, ["Folk"]]]), new Map([["Jazz", 900], ["Fusion", 30]]));
   expect([...m].sort((a, b) => b[1] - a[1]).map(([i]) => i)).toEqual([1, 2, 0]);
+});
+
+test("the latest additions first, without those of unknown date", () => {
+  expect(latest(albums, [5, 0, 9, 7]).map((a) => a.t)).toEqual(["Low", "Heroes", "Greatest Hits"]);
+  expect(latest(albums)).toEqual([]);
 });

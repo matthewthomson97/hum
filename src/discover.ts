@@ -37,6 +37,9 @@ export function playedAlbums(albums: Item[], history: Play[]): Set<number> {
   return out;
 }
 
+/** The latest additions first, by a date for each album in the list's own order; 0 is unknown. */
+export const latest = (albums: Item[], when: number[] = []): Item[] => albums.filter((a) => when[a.i]).sort((a, b) => when[b.i] - when[a.i]);
+
 /** Albums played before, but not for a while: the most played first. */
 export function forgotten(albums: Item[], history: Play[], now: number, days = 60): Item[] {
   const find = finder(albums), m = new Map<Item, { n: number; last: number }>();

@@ -1,7 +1,7 @@
 // Ways into the music: Discover, with a section to unfold for each, and Dig, one sleeve at a time.
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Cover, Dot } from "./bits";
-import { fits, forgotten, mixed, mixing, mixName, onlyOnes, PLAIN, rare, rightNow, today } from "./discover";
+import { fits, forgotten, latest, mixed, mixing, mixName, onlyOnes, PLAIN, rare, rightNow, today } from "./discover";
 import { dig, digging, MixTeaser, useGenres } from "./Genres";
 import { Icon } from "./Icon";
 import { DeepCuts, MoreLikeThis, Together, Unfinished, usePlayed, useShared } from "./Inside";
@@ -14,6 +14,7 @@ import { Albums, albumRef, radio, useSorted, Way } from "./ways";
 export function Discover() {
   const { albums, played, unplayed } = useSorted(), history = use((s) => s.history);
   const single = useMemo(() => mixed(onlyOnes(albums), today() + 1), [albums]);
+  const list = use((s) => s.lists.albums), fresh = useMemo(() => latest(albums, list?.added ?? list?.seen), [albums, list]);
   const old = useMemo(() => forgotten(albums, history, Date.now() / 1000), [albums, history]);
   const usual = useMemo(() => rightNow(albums, history, new Date()), [albums, history]), some = usePlayed(albums), shared = useShared(albums);
   const pile = unplayed.length > 2 ? unplayed : albums;
@@ -33,6 +34,7 @@ export function Discover() {
           </div>
         </Way>
         <Way id="mix" title="Mix genres" note="Add some together, leave others out"><MixTeaser albums={albums} /></Way>
+        {fresh.length > 0 && <Way id="added" title="Recently added" note={list?.added ? "By when you added them on TIDAL" : "Albums that came in since hum. first read your library"} peek={fresh}><Albums l={fresh} /></Way>}
         {unplayed.length > 0 && <Way id="unplayed" title="Not played yet" note="Albums hum. hasn’t heard you play, new picks each day" peek={unplayed}><Albums l={unplayed} /></Way>}
         <Way id="like" title="More like this" note="Albums close to what’s playing now"><MoreLikeThis albums={albums} /></Way>
         {usual.length > 0 && <Way id="now" title="Right now" note="What you tend to play at this time of day" peek={usual}><Albums l={usual} /></Way>}
