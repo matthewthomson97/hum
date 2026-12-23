@@ -3,42 +3,76 @@
 // and grooves that aren't quite even or in the middle. The graphics card turns them by itself.
 import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent } from "react";
 import { Cover, useSize } from "./bits";
-import { song } from "./logic";
+import { colourful, colours, song } from "./logic";
+import { pixels } from "./look";
 import { still } from "./motion";
-import { usePlayhead } from "./playhead";
-import { playKeeping } from "./record";
-import { play, seek, set, use } from "./store";
+import { usePlayhead } from "./usePlayhead";
+import { albumKey, GAP, INNER, INNER7, KINDS, LABEL, LABEL7, OUTER, EDGE, paleness, pour, press, pressingOf, print, rgb, type Chosen } from "./pressing";
+import { useAsleep } from "./awake";
+import { playKeeping, SINGLE } from "./record";
+import { play, seek, set, use, useSetting } from "./store";
 import type { Item } from "./types";
 
-/** Sizes are out of 600, the record's width. A single has a large label and room for a song or three. */
-const EDGE = 298, OUTER = 287, INNER = 122, LABEL = 102, GAP = 3, INNER7 = 172, LABEL7 = 150;
+const NONE = {}, LABELLED = -2;
+type Dye = { k?: string; tints: number[][]; colourful: boolean };
+const dyes = new Map<string, Dye>();
+/** The colours of a cover, for vinyl and labels to match. Undefined until they're there. */
+export function useDye(k?: string): Dye | undefined {
+  const [, redraw] = useState(0);
+  useEffect(() => {
+    if (!k || dyes.has(k)) return;
+    let stop = false;
+    const keep = (px?: ArrayLike<number>) => (dyes.size > 300 && dyes.clear(), dyes.set(k, { k, tints: colours(px ?? []), colourful: !!px && colourful(px) }), !stop && redraw((n) => n + 1));
+    pixels(k).then(({ px }) => keep(px), () => keep());
+    return () => void (stop = true);
+  }, [k]);
+  return k ? dyes.get(k) : GREY;
+}
+const GREY: Dye = { tints: colours([]), colourful: false };
 
 /** `tracks` are the album's, all bands alike since Roon doesn't say how long they are; `on` is the
  *  one playing, if it's among them. Without any the record is plain: one band, for the song. */
-export function Disc({ tracks, on, title, len, k, spinning, small, album }: { tracks: Item[]; on: number; title: string; len?: number; k?: string; spinning: boolean; small: boolean; /** Tells records apart: each is worn in its own way. */ album: string }) {
+export function Disc({ tracks, on, title, len, k, spinning, small, album, artist }: { tracks: Item[]; on: number; title: string; len?: number; k?: string; spinning: boolean; small: boolean; album: string; artist: string }) {
   const box = useRef<HTMLDivElement>(null), vinyl = useRef<HTMLCanvasElement>(null), lit = useRef<HTMLDivElement>(null), said = useRef<HTMLDivElement>(null);
   const inner = small ? INNER7 : INNER, label = small ? LABEL7 : LABEL;
   const count = Math.max(1, tracks.length), wide = (OUTER - inner) / count, gap = Math.min(GAP, wide * 0.25);
   const bands = Array.from({ length: count }, (_, i) => OUTER - i * wide);
-  const { w } = useSize(box), glow = use((s) => s.glow), looks = `${count} ${small} ${glow}`, drawn = useRef("");
+  const { w } = useSize(box), glow = use((s) => s.glow),  drawn = useRef("");
+  // Which record it is. Until the cover's colours are in, the one before stays on.
+  const key = albumKey(album, title), dye = useDye(k), chosen = useSetting<Record<string, Chosen>>("pressings", NONE)[key], mixed = useSetting("records", "mixed") === "mixed";
+  const { kind, paper } = pressingOf(key, !!dye?.colourful, chosen, mixed), tints = dye?.tints ?? GREY.tints, pale = paleness(kind, tints);
+  const side = tracks.length > SINGLE && on >= Math.ceil(tracks.length / 2) ? "B" : "A";
+  const looks = `${count} ${small} ${glow} ${kind} ${dye?.k}`, body = useRef<HTMLCanvasElement>(null), printed = useRef<HTMLCanvasElement>(null);
   const worn = useRef<HTMLCanvasElement>(null), shone = useRef<HTMLCanvasElement>(null);
   useTurning(box, spinning);
   useEffect(() => {
     if (!w) return;
     const t = setTimeout(() => {
-      wear(worn.current!, Math.min(1200, Math.round(w * devicePixelRatio)), album, inner);
+      wear(worn.current!, Math.min(1200, Math.round(w * devicePixelRatio)), key, inner);
       const c = shone.current!;
       c.width = c.height = worn.current!.width;
       c.getContext("2d")!.drawImage(worn.current!, 0, 0);
     }, drawn.current ? 60 : 0);
     return () => clearTimeout(t);
-  }, [w, album, inner]);
+  }, [w, key, inner]);
+  useEffect(() => {
+    if (!w || !dye || !printed.current) return;
+    const c = printed.current, draw = () => print(c, Math.min(640, Math.round((w * devicePixelRatio * label) / 300)), key, paper, tints, { title: album || title, artist, side, small });
+    draw();
+    // Its typefaces can still be on their way the first time.
+    let stop = false;
+    document.fonts.load('800 14px "DM Sans"').then(() => !stop && draw(), () => {});
+    return () => void (stop = true);
+  }, [w, key, paper, dye, side, small, artist]);
   const [over, setOver] = useState(-1);
   useEffect(() => {
-    if (!w) return;
+    if (!w || !dye) return;
     const draw = () => {
       drawn.current = looks;
-      press(vinyl.current!, Math.min(1500, Math.round(w * devicePixelRatio)), bands.map((r) => r - wide), gap, inner, rgb(glow));
+      const size = Math.min(1500, Math.round(w * devicePixelRatio));
+      pour(body.current!, Math.min(1200, size), key, kind, tints);
+      press(vinyl.current!, size, bands.map((r) => r - wide), gap, inner, rgb(glow), kind === "black" ? undefined : pale);
+      box.current!.style.setProperty("--pale", String(pale));
     };
     // Another record shows at once; while the window is being resized the old drawing just stretches.
     if (drawn.current !== looks) return draw();
@@ -80,6 +114,7 @@ export function Disc({ tracks, on, title, len, k, spinning, small, album }: { tr
   };
   return (
     <div className="vinyl" ref={box} onMouseMove={follow} onMouseLeave={() => setOver(-1)}>
+      <canvas ref={body} className="turns" />
       <canvas ref={vinyl} />
       <canvas ref={worn} className="worn turns" />
       <div className="shine"><canvas ref={shone} className="turns" /></div>
@@ -90,9 +125,10 @@ export function Disc({ tracks, on, title, len, k, spinning, small, album }: { tr
             onMouseEnter={() => setOver(i)} onClick={(e) => pick(e, i)} onContextMenu={(e) => pick(e, i)} />
         ))}
       </svg>
-      <div className="label turns" style={{ inset: `${(1 - label / 300) * 50}%` }}><Cover k={k} size={300} /></div>
-      <div className="paper" style={{ inset: `${(1 - label / 300) * 50}%` }} />
-      <div className={`said ${over >= 0 ? "seen" : ""}`} ref={said} aria-hidden="true">
+      <div className="label turns" style={{ inset: `${(1 - label / 300) * 50}%` }}>{paper === "cover" ? <Cover k={k} size={300} /> : <canvas ref={printed} />}</div>
+      <button className="paper" style={{ inset: `${(1 - label / 300) * 50}%` }} aria-label="Pick another record" onMouseEnter={() => setOver(LABELLED)} onClick={() => set({ popup: "records" })} />
+      <div className={`said ${over !== -1 ? "seen" : ""}`} ref={said} aria-hidden="true">
+        {over === LABELLED && <><b>{KINDS.find(([v]) => v === kind)![1]}</b><small>Click for another record</small></>}
         {over >= 0 && <><b>{tracks.length > 0 && <i>{over + 1}</i>}{name(over)}</b>{over === playing && <small>Playing. Click to jump to a part of it</small>}</>}
       </div>
     </div>
@@ -104,14 +140,30 @@ function useTurning(box: React.RefObject<HTMLDivElement | null>, spinning: boole
   const all = useRef<Animation[]>([]), rate = useRef(0);
   useEffect(() => {
     all.current = [...box.current!.querySelectorAll(".turns")].map((el) => {
-      const a = el.animate([{ transform: "rotate(0deg)" }, { transform: "rotate(360deg)" }], { duration: 7000, iterations: Infinity });
+      const a = el.animate([{ transform: "rotate(0deg)" }, { transform: "rotate(360deg)" }], { duration: 7000, iterations: Infinity, easing: `steps(${Math.round(7 * 60)})` });
       a.pause();
       a.currentTime = 0;
       return a;
     });
     rate.current = 0;
-    return () => all.current.forEach((a) => a.cancel());
+    // A fast screen would have the whole window put together up to 240 times a second. About 60 look
+    // the same on a record, as long as each of its steps lasts a whole number of the screen's.
+    let id = 0, seen = 0, first = 0;
+    id = requestAnimationFrame(function count(t) {
+      if (!seen++) first = t;
+      if (seen <= 30) return void (id = requestAnimationFrame(count));
+      const hz = (30 * 1000) / (t - first), each = hz / Math.max(1, Math.round(hz / 60));
+      all.current.forEach((a) => a.effect?.updateTiming({ easing: `steps(${Math.max(210, Math.round(7 * each))})` }));
+    });
+    return () => (cancelAnimationFrame(id), all.current.forEach((a) => a.cancel()));
   }, []);
+  const away = useAsleep();
+  useEffect(() => {
+    if (!away) return;
+    const l = all.current, ran = l.filter((a) => a.playState === "running");
+    ran.forEach((a) => a.pause());
+    return () => ran.forEach((a) => l === all.current && a.play());
+  }, [away]);
   useEffect(() => {
     const goal = spinning && !still() ? 1 : 0, from = rate.current, t0 = performance.now();
     if (goal === from) return;
@@ -199,55 +251,4 @@ function wear(canvas: HTMLCanvasElement, size: number, album: string, inner: num
     x.bezierCurveTo(px + between(-6, 6), py + between(-6, 6), px + between(-9, 9), py + between(-9, 9), px + between(-10, 10), py + between(-10, 10));
     x.stroke();
   }
-}
-
-const rgb = (c: string) => {
-  const hex = /^#(..)(..)(..)$/.exec(c);
-  return hex ? hex.slice(1).map((h) => parseInt(h, 16)) : (c.match(/\d+/g) ?? [223, 230, 242]).slice(0, 3).map(Number);
-};
-
-/** Draws the vinyl: near black, with grooves too fine to count that catch two lights. */
-function press(canvas: HTMLCanvasElement, size: number, edges: number[], GAP: number, INNER: number, glow: number[]) {
-  const half = size / 2, unit = half / 300, x = canvas.getContext("2d")!, img = x.createImageData(size, size), px = img.data;
-  canvas.width = canvas.height = size;
-  let seed = 7;
-  const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
-
-  // What each distance from the middle is like: how much light it catches, how wide it spreads
-  // it, and how far to the side.
-  const n = Math.ceil(half) + 2, shine = new Float32Array(n), dull = new Float32Array(n), lean = new Float32Array(n);
-  let loud = 0.7, goal = 0.7;
-  for (let i = 0; i < n; i++) {
-    const r = i / unit;
-    // Loud and quiet passages leave slightly different grooves.
-    if (random() < 0.05 / unit) goal = 0.45 + random() * 0.5;
-    loud += (goal - loud) * 0.18;
-    const groove = r < OUTER && r > INNER, gap = groove && edges.some((e) => Math.abs(r - e) < GAP / 2);
-    if (!groove || gap) [shine[i], dull[i], lean[i]] = [gap ? 0.5 : 0.42, gap ? 0.9 : 0.8, 0];
-    else [shine[i], dull[i], lean[i]] = [loud * (0.62 + random() * 0.38), 0, (loud - 0.7) * 0.22 + (random() - 0.5) * 0.05];
-    if (Math.abs(r - 295.5) < 1.1) [shine[i], dull[i]] = [1.5, 1];
-  }
-  // The lights, by angle. Grooves throw each one back as a streak on both sides of the middle.
-  const TURN = 4096, sharp = new Float32Array(TURN), soft = new Float32Array(TURN);
-  const lobe = (a: number, at: number, tight: number) => Math.exp(tight * (Math.cos(2 * (a - at)) - 1));
-  for (let i = 0; i < TURN; i++) {
-    const a = (i / TURN) * 2 * Math.PI;
-    sharp[i] = 0.62 * lobe(a, -0.86, 9) + 0.3 * lobe(a, -0.62, 60) + 0.26 * lobe(a, 0.42, 22);
-    soft[i] = 0.4 * lobe(a, -0.86, 2.2) + 0.12 * lobe(a, 0.42, 4);
-  }
-  const tint = glow.map((c) => 0.55 * 255 + 0.45 * c);
-  for (let j = 0, o = 0; j < size; j++)
-    for (let i = 0; i < size; i++, o += 4) {
-      const dx = i + 0.5 - half, dy = j + 0.5 - half, d = Math.sqrt(dx * dx + dy * dy), over = EDGE * unit - d;
-      if (over < -0.5) continue;
-      const q = d | 0, f = d - q, s = shine[q] + (shine[q + 1] - shine[q]) * f, m = dull[q];
-      const t = ((Math.atan2(dy, dx) + lean[q]) / (2 * Math.PI) + 2) * TURN & (TURN - 1);
-      // Streaks fade a little towards the middle, where the grooves bend more.
-      const light = s * (sharp[t] * (1 - m) + soft[t] * m) * (0.62 + 0.38 * (d / half)) * 0.62, base = 9 + 7 * s * (1 - m);
-      px[o] = base + tint[0] * light;
-      px[o + 1] = base + tint[1] * light;
-      px[o + 2] = base + 2 + tint[2] * light;
-      px[o + 3] = 255 * Math.min(1, over + 0.5);
-    }
-  x.putImageData(img, 0, 0);
 }

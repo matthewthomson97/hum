@@ -4,10 +4,11 @@ import { inApp } from "./api";
 import { Glass } from "./App";
 import { Cover, IconButton } from "./bits";
 import { Buttons, Seek } from "./Player";
+import { useRooms } from "./Speaker";
 import { use } from "./store";
 
 export function Mini() {
-  const n = use((s) => s.zone?.now_playing), room = use((s) => s.zone?.display_name);
+  const n = use((s) => s.zone?.now_playing), room = useRooms().room(use((s) => s.zone));
   return (
     <>
       <Glass />

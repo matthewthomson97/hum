@@ -46,6 +46,9 @@ pub struct One {
     t: String,
     a: Vec<String>,
     at: u64,
+    /// What it comes in: "LOSSLESS", "HIRES_LOSSLESS", "DOLBY_ATMOS".
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    q: Vec<String>,
 }
 #[derive(Clone, Serialize, Deserialize, PartialEq, Debug)]
 struct Playlist {
@@ -86,6 +89,9 @@ struct Kept {
     full: u64,
     #[serde(default)]
     checked: u64,
+    /// Whether it was read since hum also keeps what things come in.
+    #[serde(default)]
+    tagged: bool,
     #[serde(default)]
     albums: Vec<One>,
     #[serde(default)]
@@ -110,6 +116,8 @@ pub struct Tidal {
     grant: Mutex<Grant>,
     kept: Mutex<Kept>,
     mixes: Mutex<Mixes>,
+    /// The songs of albums that were opened, by album.
+    songs: Mutex<HashMap<String, Vec<One>>>,
     /// When the last question went out. Holding it keeps them one at a time.
     last: tokio::sync::Mutex<Option<Instant>>,
     /// Held while asking for a new access token, so two askers don't both use the refresh token.
@@ -138,6 +146,7 @@ impl Tidal {
             grant: Mutex::new(Grant { refresh: vault::read(&token_file), access: None }),
             kept: Mutex::new(store::read(&file)),
             mixes: Mutex::default(),
+            songs: Mutex::default(),
             token_file,
             file,
             http: reqwest::Client::builder()
@@ -165,6 +174,7 @@ impl Tidal {
         *self.grant.lock().unwrap() = Grant::default();
         *self.kept.lock().unwrap() = Kept::default();
         *self.mixes.lock().unwrap() = Mixes::default();
+        self.songs.lock().unwrap().clear();
         let _ = std::fs::remove_file(&self.token_file);
         let _ = std::fs::remove_file(&self.file);
     }
@@ -378,7 +388,13 @@ impl Tidal {
     /// what's new is read, except once a week, to notice what was removed.
     pub async fn sync(&self, id: &str, now: u64, step: impl Fn(&str, usize)) -> Result<(), String> {
         self.expire(now);
-        let full = now > self.kept.lock().unwrap().full + WEEK;
+        let full = {
+            let mut k = self.kept.lock().unwrap();
+            if !k.tagged {
+                k.inside.clear();
+            }
+            !k.tagged || now > k.full + WEEK
+        };
         for (kind, name) in [("Albums", "albums"), ("Tracks", "songs")] {
             let known = {
                 let k = self.kept.lock().unwrap();
@@ -414,6 +430,7 @@ impl Tidal {
         (k.playlists, k.checked) = (playlists, now);
         if full {
             k.full = now;
+            k.tagged = true;
         }
         store::write(&self.file, &*k);
         Ok(())
@@ -499,14 +516,18 @@ impl Tidal {
 
     /// When each song of a playlist was added to it.
     pub async fn inside(&self, id: &str, t: &str, s: Option<&str>, items: &[(&str, Option<&str>)]) -> Result<Vec<Option<u64>>, String> {
+        Ok(dates(&self.playlist(id, t, s).await?, items))
+    }
+
+    async fn playlist(&self, id: &str, t: &str, s: Option<&str>) -> Result<Vec<One>, String> {
         let (list, kept) = {
             let k = self.kept.lock().unwrap();
             let l = find(&k.playlists, t, s).cloned().ok_or("TIDAL has no playlist with this name.")?;
-            let kept = k.inside.get(&l.id).filter(|(changed, songs)| *changed == l.changed && songs.len() >= items.len()).map(|x| x.1.clone());
+            let kept = k.inside.get(&l.id).filter(|(changed, songs)| *changed == l.changed && songs.len() as u64 >= l.n.min(1)).map(|x| x.1.clone());
             (l, kept)
         };
-        let songs = match kept {
-            Some(l) => l,
+        match kept {
+            Some(l) => Ok(l),
             None => {
                 let mut l = Vec::new();
                 // In the playlist's own order, so that a song that's in it twice gets the right date each time.
@@ -521,10 +542,52 @@ impl Tidal {
                 let mut k = self.kept.lock().unwrap();
                 k.inside.insert(list.id, (list.changed, l.clone()));
                 store::write(&self.file, &*k);
+                Ok(l)
+            }
+        }
+    }
+
+    /// The best each song of an album or playlist comes in on TIDAL, in its own words, such as
+    /// "HIRES_LOSSLESS DOLBY_ATMOS". Of an album that's saved more than once, the best one counts.
+    pub async fn best(&self, id: &str, kind: &str, t: &str, s: Option<&str>, items: &[(&str, Option<&str>)]) -> Result<Vec<Option<String>>, String> {
+        if kind == "playlists" {
+            return Ok(if self.has_playlist(t, s) { best(&self.playlist(id, t, s).await?, items) } else { vec![None; items.len()] });
+        }
+        let found = {
+            let k = self.kept.lock().unwrap();
+            let (t, by) = (base(t), names(s.unwrap_or("")));
+            let same = k.albums.iter().filter(|o| base(&o.t) == t && o.a.iter().any(|a| by.contains(&plain(a))));
+            same.max_by_key(|o| o.q.iter().any(|q| q.starts_with("HI"))).map(|o| o.id.clone())
+        };
+        let Some(album) = found else { return Ok(vec![None; items.len()]) };
+        let known = self.songs.lock().unwrap().get(&album).cloned();
+        let songs = match known {
+            Some(l) => l,
+            None => {
+                let mut l = Vec::new();
+                self.pages(id, &format!("/albums/{album}/relationships/items"), &[("include", "items.artists")], |p| {
+                    l.extend(ones(p));
+                    true
+                })
+                .await?;
+                if !self.on() {
+                    return Err(OFF.into());
+                }
+                let mut all = self.songs.lock().unwrap();
+                if all.len() > 300 {
+                    all.clear();
+                }
+                all.insert(album, l.clone());
                 l
             }
         };
-        Ok(dates(&songs, items))
+        Ok(best(&songs, items))
+    }
+
+    /// The same for the lists of the library.
+    pub fn best_of(&self, kind: &str, items: &[(&str, Option<&str>)]) -> Vec<Option<String>> {
+        let k = self.kept.lock().unwrap();
+        best(if kind == "albums" { &k.albums } else { &k.tracks }, items)
     }
 }
 
@@ -610,7 +673,8 @@ fn ones(page: &Value) -> Vec<One> {
         };
         let artists = x["relationships"]["artists"]["data"].as_array().into_iter().flatten();
         let a = artists.filter_map(|a| about.get(&("artists", a["id"].as_str()?))?["attributes"]["name"].as_str().map(str::to_string)).collect();
-        out.push(One { id: id.into(), t, a, at });
+        let q = x["attributes"]["mediaTags"].as_array().into_iter().flatten().filter_map(|q| q.as_str().map(str::to_string)).collect();
+        out.push(One { id: id.into(), t, a, at, q });
     }
     out
 }
@@ -711,7 +775,7 @@ fn names(s: &str) -> Vec<String> {
 
 /// First by the whole title, then what's left by the title without its pressing. A song that's
 /// there twice gets TIDAL's dates in turn, and the last one again when TIDAL has fewer.
-fn dates(ones: &[One], items: &[(&str, Option<&str>)]) -> Vec<Option<u64>> {
+fn matched(ones: &[One], items: &[(&str, Option<&str>)]) -> Vec<Option<usize>> {
     let mut out = vec![None; items.len()];
     let mut used = vec![false; ones.len()];
     let mut taken = vec![false; ones.len()];
@@ -732,11 +796,17 @@ fn dates(ones: &[One], items: &[(&str, Option<&str>)]) -> Vec<Option<u64>> {
             let Some(l) = names(s).into_iter().find_map(|a| by.get(&(t.clone(), a))) else { continue };
             let n = l.iter().copied().find(|n| !taken[*n]).unwrap_or(l[l.len() - 1]);
             taken[n] = true;
-            out[i] = Some(ones[n].at);
+            out[i] = Some(n);
         }
         used.clone_from(&taken);
     }
-    out.into_iter().map(|d| d.filter(|d| *d > 0)).collect()
+    out
+}
+fn dates(ones: &[One], items: &[(&str, Option<&str>)]) -> Vec<Option<u64>> {
+    matched(ones, items).into_iter().map(|n| n.map(|n| ones[n].at).filter(|d| *d > 0)).collect()
+}
+fn best(ones: &[One], items: &[(&str, Option<&str>)]) -> Vec<Option<String>> {
+    matched(ones, items).into_iter().map(|n| n.map(|n| ones[n].q.join(" ")).filter(|q| !q.is_empty())).collect()
 }
 
 fn mixes(page: &Value, kind: &'static str) -> Vec<Mix> {
@@ -784,7 +854,7 @@ mod tests {
     use super::*;
 
     fn one(t: &str, a: &str, at: u64) -> One {
-        One { id: format!("{t}{at}"), t: t.into(), a: a.split('|').map(str::to_string).collect(), at }
+        One { id: format!("{t}{at}"), t: t.into(), a: a.split('|').map(str::to_string).collect(), at, q: vec![] }
     }
 
     #[test]

@@ -1,6 +1,5 @@
 // Where the song is, at any moment. Roon says so about once a second; in between, and through the
 // small unevenness of when that arrives, this keeps an even pace, so nothing on screen jumps.
-import { useEffect, useRef } from "react";
 
 export class Playhead {
   private song = "";
@@ -10,6 +9,15 @@ export class Playhead {
   private rate = 1;
   private heard = 0;
   private jumped = -1e9;
+  private heardBy = new Set<() => void>();
+
+  listen(h: () => void) {
+    this.heardBy.add(h);
+    return () => void this.heardBy.delete(h);
+  }
+  moving(t: number) {
+    return this.on && t < this.heard + 4000;
+  }
 
   /** Seconds into the song at `t`, in milliseconds. */
   at(t: number) {
@@ -26,29 +34,20 @@ export class Playhead {
     // A little fast or slow until it agrees again, never backwards.
     this.rate = far ? 1 : 1 + Math.max(-0.25, Math.min(0.25, off / 4));
     [this.song, this.on, this.t0, this.heard] = [song, on, t, t];
+    this.heardBy.forEach((h) => h());
   }
   /** Moved by hand: there at once, without waiting for Roon to agree. */
   jump(pos: number, t: number) {
     [this.base, this.t0, this.heard, this.jumped, this.rate] = [pos, t, t, t, 1];
+    this.heardBy.forEach((h) => h());
   }
 }
 
 export const playhead = new Playhead();
 
-/** Calls `draw` with the place in the song on every frame it has moved. It should write straight
- *  to the page: going through React sixty times a second would be wasteful. */
-export function usePlayhead(draw: (seconds: number) => void) {
-  const latest = useRef(draw);
-  latest.current = draw;
-  const last = useRef(NaN);
-  // Drawn anew whenever the component is, in case what it's drawn on has changed.
-  useEffect(() => latest.current((last.current = playhead.at(performance.now()))));
-  useEffect(() => {
-    let id = requestAnimationFrame(function frame(t) {
-      const at = playhead.at(t);
-      if (at !== last.current) latest.current((last.current = at));
-      id = requestAnimationFrame(frame);
-    });
-    return () => cancelAnimationFrame(id);
-  }, []);
+/** How long until the place is worth drawing again, in milliseconds: when what shows it has moved by
+ *  a pixel's half, or the clock beside it says another second. `speed` is in pixels a second. */
+export function wait(at: number, speed: number) {
+  const second = (1 - (at % 1)) * 1000 + 5;
+  return Math.max(33, Math.min(second, speed > 0 ? 500 / speed : second));
 }

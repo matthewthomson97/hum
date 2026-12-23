@@ -22,6 +22,7 @@ export const RELEASES: Release[] = [
           "Each band is a song of the album that's playing, whether or not it's in your library. Point at one for its name, and click to play it now, add it next or add it to the end of the queue",
           "Play now on the record keeps your queue: the song goes in next and is skipped to",
           "Add the whole album next, or to the end of the queue",
+          "Records come in eleven kinds of vinyl, from plain black to marbled, splattered and see-through, in the colours of the cover, and with four kinds of label. An album always gets the same one. Click the label to pick another, or keep them all black in Settings, Look",
           "A single is a smaller record with a large label. If its song is on an album too, one click puts that album on, and otherwise there are other songs by the artist",
           "Dust, fine scratches and uneven grooves turn with the label, a little different on every album. It gets up to speed and runs down",
         ],
@@ -31,7 +32,15 @@ export const RELEASES: Release[] = [
         gist: "Shown as one, with every song from all the copies",
         notes: [
           "Copies with the same name, artist and songs are one album everywhere, and playing it plays the full list. Different albums that share a name stay apart, and so do remixes and live versions of a song",
-          "An album's page says when a copy has nothing the others don't, and how to remove it in Roon. The menu at the top of Albums lists all of them",
+          "A Duplicates badge marks them on the album's page. Click it for the list of all of them",
+        ],
+      },
+      {
+        title: "Rooms and songs",
+        gist: "A picture for every speaker, and the best quality of each song",
+        notes: [
+          "Every room has a picture of its speaker or DAC from the front. Edit, under Rooms, changes the picture and what hum calls the room",
+          "Songs show the best quality they come in: Hi-Res, CD, Atmos. That's from TIDAL, once it's connected. With stream quality on, hum also learns the exact format, such as 24/96, from songs as you play them",
         ],
       },
       {
@@ -41,6 +50,9 @@ export const RELEASES: Release[] = [
           "Arrows beside the volume change it by 1, and the scroll wheel over it by 5. In decibels that's 1 and 2, and the wheel stops at Roon's comfort limit",
           "Stream quality has a wave with its own shape for each level, and a picture for every step on the way to the speakers",
           "The ripple of the play button also shows when you play from a cover, add something to the queue or make a mood playlist, and when the quality changes",
+          "Much less work for the processor while music plays, and nothing is drawn while hum is minimised or put away",
+          "Behind a black, white or grey cover it's charcoal instead of blue, with the colours the cover does have glowing in it",
+          "The window no longer shifts by a few pixels when you come back to it. That was the protection against burn-in putting everything back at once. It now moves a single pixel at a time and stays where it is",
           "The Mood page shows how far its download is",
           "The cover no longer blinks the first time you open the full view",
           "The beige is deeper, and sentences just say hum",

@@ -6,12 +6,14 @@ import { Glass } from "./App";
 import { Cover } from "./bits";
 import { Icon } from "./Icon";
 import { Buttons, Seek, Volume } from "./Player";
+import { Speaker, useRooms } from "./Speaker";
 import { pick, use } from "./store";
 
 const popout = (on: boolean) => inApp && invoke("popout", { on });
 
 export function Popout() {
   const z = use((s) => s.zone), zones = use((s) => s.zones), up = use((s) => s.status.status === "connected");
+  const rooms = useRooms();
   const [choosing, setChoosing] = useState(false);
   const n = z?.now_playing, o = z?.outputs[0];
   const esc = (e: React.KeyboardEvent) => {
@@ -28,7 +30,8 @@ export function Popout() {
             {zones.map((r) => (
               <li key={r.zone_id}>
                 <button autoFocus={r.zone_id === z?.zone_id} aria-pressed={r.zone_id === z?.zone_id} onClick={() => { pick(r); setChoosing(false); }}>
-                  <span><b>{r.display_name}</b><small>{r.now_playing && r.state !== "stopped" ? `${r.state === "playing" ? "" : "Paused: "}${r.now_playing.two_line.line1}` : "Nothing playing"}</small></span>
+                  <Speaker look={rooms.look(r.outputs[0])} size={30} />
+                  <span><b>{rooms.room(r)}</b><small>{r.now_playing && r.state !== "stopped" ? `${r.state === "playing" ? "" : "Paused: "}${r.now_playing.two_line.line1}` : "Nothing playing"}</small></span>
                   {r.zone_id === z?.zone_id && <Icon name="check" size={18} />}
                 </button>
               </li>
@@ -46,7 +49,7 @@ export function Popout() {
           </>
         )}
         <div className="foot">
-          <button className={`btn room ${choosing ? "on" : ""}`} aria-expanded={choosing} disabled={!zones.length} title="Rooms" onClick={() => setChoosing(!choosing)}><Icon name="room" size={18} /><span>{z?.display_name ?? "No room"}</span></button>
+          <button className={`btn room ${choosing ? "on" : ""}`} aria-expanded={choosing} disabled={!zones.length} title="Rooms" onClick={() => setChoosing(!choosing)}><Speaker look={rooms.look(z?.outputs[0])} size={26} /><span>{rooms.room(z) ?? "No room"}</span></button>
           <button className="btn" onClick={() => inApp && invoke("mini", { on: false })}>Open hum</button>
         </div>
       </main>

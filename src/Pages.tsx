@@ -44,14 +44,15 @@ export function Page({ route }: { route: Extract<Route, { at: "page" }> }) {
   const songs = items.length > 0 && items.every((i) => playable(i) || i.h === "header" || !i.h) && items.some(playable);
   const plays = useMemo(() => heard(history, "songs"), [history]);
   const { dates, has, reading } = useDates(isList ? page : undefined, items, (picked ?? kept) === "added");
+  const at = route.ref, isPlaylist = at.h === "playlists";
+  const image = page?.image ?? route.image, sub = page?.subtitle ?? route.sub, title = page?.title || route.title;
+  const best = useBest(at, title, sub, items, songs);
   // A playlist opens by date again if that's how it was left.
   const by = picked ?? (kept === "added" && has ? "added" : "roon");
   const shown = useMemo(() => sort(filter(items, q), by, back, { kind: "songs", seen: dates, dated: true, heard: plays, seed }), [items, q, by, back, plays, seed, dates]);
   const own = by !== "roon" || back || q.trim() !== "";
   const mine = shown.filter(playable);
   const refs = () => mine.slice(0, 500).map((i) => under(page!.ref, i));
-  const at = route.ref, isPlaylist = at.h === "playlists";
-  const image = page?.image ?? route.image, sub = page?.subtitle ?? route.sub, title = page?.title || route.title;
   const numbered = items.some((i) => song(i.t).n);
   const start = (act: "now" | "shuffle" | "next" | "queue") => play(own && songs ? (act === "shuffle" ? refs().sort(() => Math.random() - 0.5) : refs()) : [everything && !several ? under(page!.ref, everything) : at], act);
   const covers = !songs && items.some((i) => i.k);
@@ -63,6 +64,7 @@ export function Page({ route }: { route: Extract<Route, { at: "page" }> }) {
         <div>
           <h1>{at.h === "browse" && !at.path.length ? <>Browse<Dot /></> : title}</h1>
           {sub && (at.h === "albums" || numbered ? <button className="link big" onClick={() => openArtist(sub)}>{sub}</button> : <p>{sub}</p>)}
+          {several && <Copies a={several} />}
           {(everything || songs) && (
             <p className="acts">
               <button className="btn main" disabled={own && (!mine.length || (by === "added" && reading))} onClick={() => start("now")}><Icon name="play" size={18} />{own && songs ? "Play in this order" : "Play"}</button>
@@ -72,7 +74,6 @@ export function Page({ route }: { route: Extract<Route, { at: "page" }> }) {
               {!own && <button className="btn" onClick={() => play([everything && !several ? under(page!.ref, everything) : at], "radio")}>Start radio</button>}
             </p>
           )}
-          {several && songs && <Copies a={several} />}
           {own && songs && mine.length > 500 && <p className="note">Roon takes these one at a time, so the first 500 are played.</p>}
         </div>
       </div>
@@ -110,12 +111,34 @@ export function Page({ route }: { route: Extract<Route, { at: "page" }> }) {
         const line = numbered && plain(i.s ?? "") === albumArtist ? { ...i, s: undefined } : i;
         const meta = by === "most" && h ? `${h.n} play${h.n === 1 ? "" : "s"}` : by === "last" && h ? ago(h.last) : by === "added" && dates?.[i.i] ? ago(dates[i.i]) : undefined;
         return (
-          <Row item={line} at={under(page!.ref, i)} cover={!!i.k && !numbered} n={song(i.t).n ?? String(n + 1)} meta={meta}
+          <Row item={line} at={under(page!.ref, i)} cover={!!i.k && !numbered} n={song(i.t).n ?? String(n + 1)} meta={meta} best={best?.[i.i]} by={numbered ? sub : undefined}
             extra={songs && mine.length > 1 ? [{ label: "Play from here", run: () => play(mine.slice(mine.indexOf(i), mine.indexOf(i) + 500).map((x) => under(page!.ref, x))) }] : []} />
         );
       }}
     </Rows>
   );
+}
+
+/** The best TIDAL has each song of an album or playlist in, by their place in it. */
+function useBest(at: Ref, t: string, s: string | undefined, items: Item[], songs: boolean) {
+  const on = use((x) => x.tidal?.on), checked = use((x) => x.tidal?.at), album = songs && at.h !== "playlists" && items.some((i) => song(i.t).n);
+  const [got, setGot] = useState<{ of: Item[]; best: (string | null)[] }>();
+  useEffect(() => {
+    if (!on || !songs || !(album || (at.h === "playlists" && at.path.length === 1))) return;
+    let stop = false;
+    const l = items.filter(playable);
+    call<(string | null)[]>("tidal_best", { kind: album ? "albums" : "playlists", t, s, items: l.map((i) => ({ ...i, t: song(i.t).t, s: i.s || (album ? s : undefined) })) }).then(
+      (r) => {
+        const best: (string | null)[] = [];
+        l.forEach((i, n) => (best[i.i] = r[n]));
+        if (!stop) setGot({ of: items, best });
+      },
+      // It's an extra: without it, the rows are as they were.
+      () => {},
+    );
+    return () => void (stop = true);
+  }, [on, checked, items, t, s]);
+  return got?.of === items ? got.best : undefined;
 }
 
 /** When the songs of a playlist were added to it, by their place in it. Read from TIDAL once they're

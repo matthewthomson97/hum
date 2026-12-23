@@ -9,7 +9,7 @@ import { remember, type Recent } from "./recent";
 import { combine, complete, doubles, fold, holds, judge, type Verdicts } from "./versions";
 import type { Act, Item, Kind, List, MoodState, Page, Play, QueueItem, Ref, Route, SignalPath, Start, Status, Tidal, Zone } from "./types";
 
-export type Popup = "rooms" | "quality" | "sleep" | "sources" | "eras" | null;
+export type Popup = "rooms" | "quality" | "sleep" | "sources" | "eras" | "records" | null;
 export type MenuItem = { label: string; run: () => void } | null;
 type State = {
   ready: boolean;

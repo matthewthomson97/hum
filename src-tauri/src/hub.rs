@@ -53,6 +53,9 @@ struct Play {
     /// How many seconds of it were heard. Plays from before 0.3 don't have it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     s: Option<u64>,
+    /// What Roon was playing it from, such as "FLAC 96kHz 24bit 2ch", while stream quality is on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    q: Option<String>,
 }
 
 /// The song a room is on, and how much of it has been heard so far.
@@ -553,7 +556,11 @@ impl Hub {
                     let at = now();
                     h.logged = Some(at);
                     let k = n["image_key"].as_str().map(str::to_string);
-                    add.push(Play { t: title, a, al, k, z: z["display_name"].as_str().unwrap_or("").into(), at, s: Some(h.heard.round() as u64) });
+                    let source = z["outputs"].as_array().into_iter().flatten().find_map(|o| {
+                        let steps = st.quality[o["display_name"].as_str()?]["steps"].as_array()?;
+                        steps.iter().find(|s| s["kind"] == "Source")?["details"]["Format"].as_str().map(str::to_string)
+                    });
+                    add.push(Play { q: source, t: title, a, al, k, z: z["display_name"].as_str().unwrap_or("").into(), at, s: Some(h.heard.round() as u64) });
                 }
             }
         }
@@ -689,6 +696,9 @@ impl Hub {
             // What TIDAL doesn't know, such as files of one's own, has the day hum first saw it, if any.
             let when = self.tidal.dates(kind, &names).into_iter().enumerate();
             out["added"] = when.map(|(n, d)| d.or_else(|| seen.as_ref()?.get(n)?.as_u64()).unwrap_or(0)).collect();
+            if kind != "playlists" {
+                out["best"] = json!(self.tidal.best_of(kind, &names));
+            }
             if kind == "playlists" {
                 out["edited"] = self.tidal.edited(&names).into_iter().map(|d| d.unwrap_or(0)).collect();
             }
@@ -1201,16 +1211,21 @@ impl Hub {
                 at.path.push(Step { i: Some(l[i].i), t: l[i].t.clone(), s: l[i].s.clone() });
                 Ok(json!({ "item": l[i], "at": at }))
             }
-            "tidal_inside" => {
+            "tidal_inside" | "tidal_best" => {
                 let items: Vec<Item> = arg(&a, "items")?;
                 let names: Vec<_> = items.iter().map(|x| (x.t.as_str(), x.s.as_deref())).collect();
-                let r = self.tidal.inside(&self.tidal_id(), &arg::<String>(&a, "t")?, a["s"].as_str(), &names).await;
+                let (id, t, s) = (self.tidal_id(), arg::<String>(&a, "t")?, a["s"].as_str());
+                let r = if cmd == "tidal_best" {
+                    self.tidal.best(&id, a["kind"].as_str().unwrap_or(""), &t, s, &names).await.map(|l| json!(l))
+                } else {
+                    self.tidal.inside(&id, &t, s, &names).await.map(|l| json!(l))
+                };
                 if r.is_err() && !self.tidal.on() {
                     // TIDAL ended the sign-in.
                     self.tell("tidal", self.tidal_value());
                     self.redate();
                 }
-                Ok(json!(r?))
+                r
             }
             "open" => {
                 let conn = self.conn()?;

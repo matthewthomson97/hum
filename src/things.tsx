@@ -2,10 +2,10 @@
 import { useEffect, useState, type MouseEvent } from "react";
 import { Icon, type IconName } from "./Icon";
 import { Cover, menuAt } from "./bits";
-import { plain, song } from "./logic";
+import { bestOf, plain, song } from "./logic";
 import { Ring } from "./Ring";
 import { ask, go, openAlbum, openArtist, play, say, setting, use, useStarting, type MenuItem } from "./store";
-import type { Act, Found, Item, Ref } from "./types";
+import type { Act, Found, Item, Play, Ref } from "./types";
 
 export const step = (i: Item) => ({ i: i.i, t: i.t, s: i.s });
 export const under = (r: Ref, i: Item): Ref => i.at ?? ({ ...r, path: [...r.path, step(i)] });
@@ -88,10 +88,29 @@ export function Tile({ item, at, w, round }: { item: Item; at: Ref; w: number; r
   );
 }
 
+/** The quality a song can be had in, at the end of its row. */
+function Best({ t, a, tidal }: { t: string; a?: string; tidal?: string | null }) {
+  const played = use((s) => formats(s.history).get(`${plain(t)}\u0001${plain(a ?? "")}`));
+  const l = bestOf(tidal, played);
+  return l.length ? <span className="best">{l.map((x) => <small key={x.t} className="tag" title={x.about}>{x.t}</small>)}</span> : null;
+}
+let read: Play[] | undefined;
+const known = new Map<string, string>();
+/** What each song was last played from, by its name and artist, and by its name alone. */
+function formats(history: Play[]) {
+  if (history !== read) {
+    const from = read && history.length > read.length && history[0] === read[0] ? read.length : 0;
+    if (!from) known.clear();
+    for (const p of history.slice(from)) if (p.q) known.set(`${plain(p.t)}\u0001${plain(p.a)}`, p.q);
+    read = history;
+  }
+  return known;
+}
+
 /** For what isn't a song and has no cover: a genre, or a way further in. */
 const sign = (i: Item, at: Ref): IconName => (/^albums$/i.test(i.t) ? "disc" : /^artists$/i.test(i.t) ? "person" : at.h === "genres" ? "tag" : "folder");
 
-export function Row({ item, at, n, cover, extra, onPlay, meta }: { item: Item; at: Ref; n?: string; cover?: boolean; extra?: MenuItem[]; onPlay?: () => void; meta?: string }) {
+export function Row({ item, at, n, cover, extra, onPlay, meta, best, by }: { item: Item; at: Ref; n?: string; cover?: boolean; extra?: MenuItem[]; onPlay?: () => void; meta?: string; /** What TIDAL has it in. */ best?: string | null; /** Whose it is, when that isn't shown. */ by?: string }) {
   const { t } = song(item.t);
   const now = use((s) => {
     const l = s.zone?.now_playing?.three_line;
@@ -109,6 +128,7 @@ export function Row({ item, at, n, cover, extra, onPlay, meta }: { item: Item; a
         <b title={t}>{t}</b>
         {item.s && (playable(item) && item.h !== "action" ? <button className="link" onClick={() => openArtist(item.s!)}>{item.s}</button> : <small>{item.s}</small>)}
       </span>
+      {playable(item) && <Best a={item.s ?? by} t={t} tidal={best} />}
       {meta && <small className="meta">{meta}</small>}
       {(playable(item) ? item.h !== "action" : at.path.length === 1 && /^(albums|playlists)$/.test(at.h)) && <Append what={t} add={() => play([at], "queue")} />}
       <button className="ib" aria-label={`More for ${t}`} title="More" onClick={menu}><Icon name="more" size={18} /></button>

@@ -8,7 +8,7 @@ export type Page = { ref: Ref; title: string; subtitle?: string; image?: string;
 export type Act = "now" | "next" | "queue" | "shuffle" | "radio";
 export type Kind = "albums" | "artists" | "playlists" | "tracks" | "genres" | "composers" | "radio";
 export type Tidal = { on: boolean; waiting: boolean; reading: { kind: string; done: number } | null; error: string | null; albums: number; tracks: number; playlists: number; at: number; /** Whether the sign-in covers TIDAL's own mixes. */ recommends: boolean };
-export type List = { items: Item[]; seen?: number[]; /** When TIDAL says each was added, once connected to it. */ added?: number[]; /** When each playlist was last edited, also from TIDAL. */ edited?: number[]; at: number; total: number };
+export type List = { items: Item[]; seen?: number[]; /** When TIDAL says each was added, once connected to it. */ added?: number[]; /** When each playlist was last edited, also from TIDAL. */ edited?: number[]; /** What each comes in on TIDAL, such as "HIRES_LOSSLESS DOLBY_ATMOS". */ best?: (string | null)[]; at: number; total: number };
 
 export type Volume = { type: string; min?: number; max?: number; value?: number; step?: number; is_muted?: boolean; /** The comfortable limit set in Roon. */ soft_limit?: number };
 export type Output = {
@@ -33,7 +33,7 @@ export type Zone = {
   now_playing?: { seek_position?: number; length?: number; image_key?: string; two_line: Lines; three_line: Lines };
 };
 export type QueueItem = { queue_item_id: number; length: number; image_key?: string; two_line: Lines; three_line: Lines };
-export type Play = { t: string; a: string; al: string; k?: string; z: string; at: number; /** Seconds of it heard. */ s?: number };
+export type Play = { t: string; a: string; al: string; k?: string; z: string; at: number; /** Seconds of it heard. */ s?: number; /** What Roon played it from, such as "FLAC 96kHz 24bit 2ch". */ q?: string };
 export type Near = { name: string; score: number };
 export type Release = { t: string; a: string; on: string };
 

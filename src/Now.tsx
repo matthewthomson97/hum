@@ -6,8 +6,9 @@ import { openDrift } from "./Drift";
 import { Flow, isWide } from "./flow";
 import { giant, time, untilNext } from "./logic";
 import { Badge, QueueList } from "./Player";
-import { usePlayhead } from "./playhead";
+import { usePlayhead } from "./usePlayhead";
 import { placeOf, SINGLE, useNext, useRecord } from "./record";
+import { useRooms } from "./Speaker";
 import { play, playFrom, save, showNow, use, useSetting } from "./store";
 import { Credits, lineMenu, Row } from "./things";
 import type { Item } from "./types";
@@ -17,9 +18,9 @@ export const LOOKS: [Look, string][] = [["record", "Record"], ["title", "Giant t
 
 export function Now() {
   const z = use((s) => s.zone), n = z?.now_playing;
-  const look = useSetting<Look>("look", "record");
+  const look = useSetting<Look>("look", "record"), rooms = useRooms();
   if (!n)
-    return <main className="panel now"><Bar look={look} /><div className="empty"><p>Nothing is playing in {z?.display_name ?? "any room"}.</p><button className="btn" onClick={() => showNow(false)}>Pick something</button></div></main>;
+    return <main className="panel now"><Bar look={look} /><div className="empty"><p>Nothing is playing in {rooms.room(z) ?? "any room"}.</p><button className="btn" onClick={() => showNow(false)}>Pick something</button></div></main>;
   return (
     <main className={`panel now look-${look}`} aria-label="Now playing" onContextMenu={(e) => lineMenu(e, n.three_line)}>
       <Bar look={look} />
@@ -89,7 +90,7 @@ function Giant() {
     if (queue !== alone) queueMicrotask(() => flow.current?.change(() => setAlone(queue), true));
   }, [queue, alone]);
   useLayoutEffect(() => flow.current?.remember());
-  usePlayhead((at) => fill.current?.style.setProperty("--at", `${n.length ? Math.min(100, (at / n.length) * 100) : 100}%`));
+  usePlayhead((at) => fill.current?.style.setProperty("--at", `${n.length ? Math.min(100, (at / n.length) * 100) : 100}%`), () => (n.length ? (w * 1.5) / n.length : 0));
   return (
     <div className="giantbox" ref={all}><div className={`giant ${wide ? "wide" : ""} ${alone ? "alone" : ""}`}>
       <div className="titlebox" ref={box}>
@@ -140,7 +141,7 @@ function Record() {
   return (
     <div className="recordbox">
       <div className="deck">
-        <div className={`disc ${spinning ? "out" : ""} ${single ? "seven" : ""}`}><Disc tracks={shown?.tracks ?? none} on={shown ? placeOf(shown.tracks, line.t) : 0} title={line.t} len={n.length} k={n.image_key} spinning={spinning} small={single} album={`${line.al} ${line.a}`} /></div>
+        <div className={`disc ${spinning ? "out" : ""} ${single ? "seven" : ""}`}><Disc tracks={shown?.tracks ?? none} on={shown ? placeOf(shown.tracks, line.t) : 0} title={line.t} len={n.length} k={n.image_key} spinning={spinning} small={single} album={line.al} artist={shown?.artist || line.a} /></div>
         <Cover k={n.image_key} size={600} className="sleeve" />
       </div>
       <div className="side">
