@@ -122,6 +122,36 @@ pub fn full_screen() -> bool {
     os::full_screen()
 }
 
+/// A game somebody is playing.
+#[derive(Clone, PartialEq, Debug)]
+pub struct Game {
+    pub pid: u32,
+    pub name: String,
+    path: String,
+}
+/// The game in front, in a window or on the whole screen. hum only looks at the window in front,
+/// so what merely runs in the background isn't taken for one.
+pub fn game() -> Option<Game> {
+    os::game()
+}
+impl Game {
+    /// It stays until it's closed, also behind other windows.
+    pub fn runs(&self) -> bool {
+        os::runs(self)
+    }
+}
+
+/// Whether a program lies where the shops put their games. Those that only come along don't count.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn in_shop(path: &str) -> bool {
+    let p = path.to_lowercase().replace('/', "\\");
+    const SHOPS: [&str; 9] =
+        ["\\steamapps\\common\\", "\\epic games\\", "\\gog galaxy\\games\\", "\\gog games\\", "\\xboxgames\\", "\\riot games\\", "\\ea games\\", "\\ubisoft game launcher\\games\\", "\\rockstar games\\"];
+    const NOT: [&str; 11] =
+        ["launcher", "riot client", "crash", "wallpaper_engine", "steamworks shared", "steamvr", "soundpad", "lossless scaling", "obs studio", "blender", "borderless"];
+    SHOPS.iter().any(|s| p.contains(s)) && !NOT.iter().any(|n| p.contains(n))
+}
+
 #[cfg(windows)]
 mod os {
     use std::collections::HashMap;
@@ -134,10 +164,11 @@ mod os {
         PdhCloseQuery, PdhCollectQueryData, PdhGetFormattedCounterArrayW, PdhOpenQueryW,
     };
     use windows_sys::Win32::System::ProcessStatus::{K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS_EX2};
-    use windows_sys::Win32::System::Threading::{GetProcessTimes, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION};
+    use windows_sys::Win32::System::Registry::{HKEY, HKEY_CURRENT_USER, KEY_READ, RRF_RT_REG_SZ, RegCloseKey, RegEnumKeyExW, RegGetValueW, RegOpenKeyExW};
+    use windows_sys::Win32::System::Threading::{GetExitCodeProcess, GetProcessTimes, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW};
     use windows_sys::w;
 
-    use super::{Cards, named};
+    use super::{Cards, Game, in_shop, named};
 
     /// Number, parent and program of everything that runs.
     pub fn processes() -> Vec<(u32, u32, String)> {
@@ -251,34 +282,104 @@ mod os {
         }
     }
 
+    #[link(name = "shell32")]
+    unsafe extern "system" {
+        fn SHQueryUserNotificationState(state: *mut i32) -> i32;
+    }
+    #[link(name = "user32")]
+    unsafe extern "system" {
+        fn GetForegroundWindow() -> isize;
+        fn GetWindowThreadProcessId(window: isize, pid: *mut u32) -> u32;
+        fn GetWindowTextW(window: isize, text: *mut u16, most: i32) -> i32;
+    }
+    const BUSY: i32 = 2;
+    const D3D_FULL_SCREEN: i32 = 3;
+    fn state() -> i32 {
+        let mut s = 0;
+        if unsafe { SHQueryUserNotificationState(&mut s) } == 0 { s } else { 0 }
+    }
+    /// The window in front and whose it is, unless that's hum: it fills the screen itself while its passive view is on.
+    fn front() -> Option<(isize, u32)> {
+        let mut pid = 0;
+        let w = unsafe { GetForegroundWindow() };
+        unsafe { GetWindowThreadProcessId(w, &mut pid) };
+        (pid != 0 && pid != std::process::id()).then_some((w, pid))
+    }
     pub fn full_screen() -> bool {
-        #[link(name = "shell32")]
-        unsafe extern "system" {
-            fn SHQueryUserNotificationState(state: *mut i32) -> i32;
-        }
-        #[link(name = "user32")]
-        unsafe extern "system" {
-            fn GetForegroundWindow() -> isize;
-            fn GetWindowThreadProcessId(window: isize, pid: *mut u32) -> u32;
-        }
-        const BUSY: i32 = 2;
-        const D3D_FULL_SCREEN: i32 = 3;
-        let (mut state, mut pid) = (0, 0);
+        matches!(state(), BUSY | D3D_FULL_SCREEN) && front().is_some()
+    }
+
+    /// Where a program that still runs lies. Some games don't let anybody ask.
+    fn path(pid: u32) -> Option<String> {
+        const STILL_ACTIVE: u32 = 259;
         unsafe {
-            if SHQueryUserNotificationState(&mut state) != 0 || !matches!(state, BUSY | D3D_FULL_SCREEN) {
+            let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+            if h.is_null() {
+                return None;
+            }
+            let (mut b, mut n, mut code) = ([0u16; 1024], 1024, 0);
+            let ok = GetExitCodeProcess(h, &mut code) != 0 && code == STILL_ACTIVE && QueryFullProcessImageNameW(h, 0, b.as_mut_ptr(), &mut n) != 0;
+            CloseHandle(h);
+            ok.then(|| String::from_utf16_lossy(&b[..n as usize]))
+        }
+    }
+    /// Whether Windows itself keeps it as a game, for its game bar.
+    fn known_game(path: &str) -> bool {
+        let mut found = false;
+        unsafe {
+            let mut all: HKEY = null_mut();
+            if RegOpenKeyExW(HKEY_CURRENT_USER, w!("System\\GameConfigStore\\Children"), 0, KEY_READ, &mut all) != 0 {
                 return false;
             }
-            GetWindowThreadProcessId(GetForegroundWindow(), &mut pid);
+            for i in 0.. {
+                let (mut name, mut n) = ([0u16; 256], 256);
+                if found || RegEnumKeyExW(all, i, name.as_mut_ptr(), &mut n, null(), null_mut(), null_mut(), null_mut()) != 0 {
+                    break;
+                }
+                let (mut b, mut size) = ([0u16; 1024], 2048);
+                if RegGetValueW(all, name.as_ptr(), w!("MatchedExeFullPath"), RRF_RT_REG_SZ, null_mut(), b.as_mut_ptr().cast(), &mut size) == 0 {
+                    let end = b.iter().position(|c| *c == 0).unwrap_or(b.len());
+                    found = String::from_utf16_lossy(&b[..end]).eq_ignore_ascii_case(path);
+                }
+            }
+            RegCloseKey(all);
         }
-        // hum fills the screen itself while its passive view is on.
-        pid != std::process::id()
+        found
+    }
+    pub fn game() -> Option<Game> {
+        /// The program that was in front the last time, and whether it's a game: that takes a while to find out.
+        static LAST: std::sync::Mutex<(String, bool)> = std::sync::Mutex::new((String::new(), false));
+        let (window, pid) = front()?;
+        let path = path(pid).unwrap_or_default();
+        let known = !path.is_empty() && {
+            let mut last = LAST.lock().unwrap();
+            if last.0 != path {
+                *last = (path.clone(), in_shop(&path) || known_game(&path));
+            }
+            last.1
+        };
+        // Films don't take the whole screen for themselves like that.
+        if !known && state() != D3D_FULL_SCREEN {
+            return None;
+        }
+        let mut b = [0u16; 128];
+        let n = unsafe { GetWindowTextW(window, b.as_mut_ptr(), b.len() as i32) }.max(0) as usize;
+        let title = String::from_utf16_lossy(&b[..n]).trim().to_string();
+        let file = path.rsplit('\\').next().unwrap_or_default().trim_end_matches(".exe");
+        Some(Game { pid, name: if title.is_empty() { file.into() } else { title }, path })
+    }
+    pub fn runs(g: &Game) -> bool {
+        match path(g.pid) {
+            Some(p) => g.path.is_empty() || p == g.path,
+            None => g.path.is_empty() && processes().iter().any(|p| p.0 == g.pid),
+        }
     }
 }
 
 /// For development and tests, which don't run on Windows.
 #[cfg(not(windows))]
 mod os {
-    use super::Cards;
+    use super::{Cards, Game};
 
     pub fn processes() -> Vec<(u32, u32, String)> {
         vec![]
@@ -299,14 +400,33 @@ mod os {
             Cards::default()
         }
     }
+    /// The file is there while something fills the screen, and has a game's name in it if it's one.
+    fn stand_in() -> Option<String> {
+        std::fs::read_to_string(std::env::var_os("HUM_GAME")?).ok()
+    }
     pub fn full_screen() -> bool {
-        std::env::var_os("HUM_GAME").is_some_and(|f| std::path::Path::new(&f).exists())
+        stand_in().is_some()
+    }
+    pub fn game() -> Option<Game> {
+        stand_in().filter(|n| !n.is_empty()).map(|name| Game { pid: 1, name, path: String::new() })
+    }
+    pub fn runs(g: &Game) -> bool {
+        game().as_ref() == Some(g)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn games_by_where_they_are() {
+        assert!(in_shop(r"D:\SteamLibrary\steamapps\common\Cyberpunk 2077\bin\x64\Cyberpunk2077.exe"));
+        assert!(in_shop(r"C:\Program Files\Epic Games\Fortnite\FortniteGame\Binaries\Win64\FortniteClient-Win64-Shipping.exe"));
+        assert!(!in_shop(r"C:\Program Files (x86)\Epic Games\Launcher\Portal\Binaries\Win64\EpicGamesLauncher.exe"));
+        assert!(!in_shop(r"C:\Program Files (x86)\Steam\steamapps\common\wallpaper_engine\wallpaper64.exe"));
+        assert!(!in_shop(r"C:\Program Files\Google\Chrome\Application\chrome.exe"));
+    }
 
     #[test]
     fn the_busiest_engine_counts() {

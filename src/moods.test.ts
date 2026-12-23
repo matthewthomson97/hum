@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
-import { adopt, keep, known, previous, refreshed, shown, swapped } from "./moods";
-import type { MoodList, MoodSong } from "./types";
+import { adopt, keep, known, previous, refreshed, shown, signOf, swapped } from "./moods";
+import type { MoodList, MoodSong, MoodState } from "./types";
 
 const songs = (...t: string[]) => t.map((x) => ({ t: x, al: "", of: x, ref: { h: "albums", path: [] } }) as MoodSong);
 const list = (id: string, more: Partial<MoodList> = {}): MoodList => ({ id, q: id, n: 2, songs: songs("a", "b", "c"), ...more });
@@ -48,4 +48,21 @@ test("a new song makes way for another", () => {
   const l = list("x", { spare: songs("s") }), one = swapped(l, l.songs[1]);
   expect(names(one.songs)).toBe("asc");
   expect(names(swapped(one, one.songs[1]).songs)).toBe("ac");
+});
+
+test("the sign in the title bar", () => {
+  const m = (more: Partial<MoodState> = {}): MoodState => ({ stage: "ready", done: 0, size: 200, old: false, rated: 10, albums: 20, rating: true, on: true, paused: null, game: null, anyway: false, loaded: true, making: false, enough: true, ...more });
+  const says = (...a: Parameters<typeof signOf>) => signOf(...a)?.text;
+  expect(says(m(), false)).toBe("Rating albums");
+  expect(says(m(), true)).toBe("Making a playlist");
+  expect(says(m(), false, "Calm")).toBe("Playlist ready");
+  expect(says(m({ stage: "getting", done: 87 }), false)).toBe("Model 43%");
+  // A game has the graphics card, until it's told otherwise.
+  expect(signOf(m({ paused: "game", game: "Tide Runner" }), true)).toMatchObject({ text: "Playlist waits", title: "Waiting for Tide Runner", waits: true });
+  expect(says(m({ paused: "game", game: "Tide Runner" }), false)).toBe("Paused for a game");
+  expect(says(m({ game: "Tide Runner", anyway: true }), true)).toBe("Making a playlist");
+  // Nothing to do, or paused by hand.
+  expect(says(m({ rated: 20, game: "Tide Runner" }), false)).toBeUndefined();
+  expect(says(m({ paused: "you" }), false)).toBeUndefined();
+  expect(says(null, true)).toBeUndefined();
 });

@@ -494,6 +494,39 @@ async fn a_playlist_for_a_mood() {
     let refs: Vec<&Value> = songs.iter().map(|s| &s["ref"]).collect();
     assert_eq!(hub.call("play", json!({ "zone": "z1", "act": "now", "refs": refs })).await.unwrap(), json!({ "played": 12, "missed": 0 }));
 
+    // A game that's opened halfway has the graphics card to itself, also behind other windows.
+    let making = |q: &str| {
+        let (hub, q) = (hub.clone(), q.to_string());
+        tokio::spawn(async move { hub.call("mood_make", json!({ "q": q, "n": 12 })).await })
+    };
+    hub.call("set", json!({ "key": "mood.games", "value": true })).await.unwrap();
+    std::fs::write(&game, "Tide Runner").unwrap();
+    let made = making("calm");
+    until(&mut rx, "waiting for Tide Runner", |n, v| n == "mood" && v["making"] == true && v["game"] == "Tide Runner" && v["loaded"] == false).await;
+    tokio::time::sleep(std::time::Duration::from_millis(1500)).await;
+    assert!(!made.is_finished());
+    std::fs::remove_file(&game).unwrap();
+    assert_eq!(made.await.unwrap().unwrap()["songs"].as_array().unwrap().len(), 12);
+    assert!(hub.call("mood_state", json!({})).await.unwrap()["game"].is_null());
+    // Or it's told to carry on, for as long as that game is open.
+    std::fs::write(&game, "Tide Runner").unwrap();
+    while rx.try_recv().is_ok() {}
+    let made = making("calm");
+    until(&mut rx, "waiting again", |n, v| n == "mood" && v["making"] == true && v["game"] == "Tide Runner").await;
+    hub.call("mood_anyway", json!({ "on": true })).await.unwrap();
+    assert!(made.await.unwrap().is_ok());
+    assert_eq!(hub.call("mood_state", json!({})).await.unwrap()["anyway"], true);
+    std::fs::remove_file(&game).unwrap();
+    assert_eq!(hub.call("mood_state", json!({})).await.unwrap()["anyway"], false);
+    // Called off while it waits, it doesn't start once the game is over.
+    std::fs::write(&game, "Tide Runner").unwrap();
+    while rx.try_recv().is_ok() {}
+    let made = making("calm");
+    until(&mut rx, "waiting once more", |n, v| n == "mood" && v["making"] == true && v["paused"] == "game").await;
+    hub.call("mood_call_off", json!({})).await.unwrap();
+    assert!(made.await.unwrap().is_err());
+    std::fs::remove_file(&game).unwrap();
+
     // Asking for different songs leaves those albums out.
     let not: Vec<&Value> = songs.iter().map(|s| &s["of"]).collect();
     let more = hub.call("mood_make", json!({ "q": "calm, for reading", "n": 12, "not": not })).await.unwrap();

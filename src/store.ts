@@ -13,7 +13,7 @@ import { adopt } from "./moods";
 import type { Roon } from "./offer";
 import type { Act, Far, Item, Kind, List, MoodList, MoodState, Page, Play, QueueItem, Ref, Route, Screen, SignalPath, Start, Status, Tidal, Zone } from "./types";
 
-export type Popup = "rooms" | "quality" | "sleep" | "sources" | "eras" | "records" | "people" | null;
+export type Popup = "rooms" | "quality" | "sleep" | "sources" | "eras" | "records" | "people" | "working" | null;
 export type MenuItem = { label: string; /** Said quietly after it. */ more?: string; run: () => void } | null;
 type State = {
   ready: boolean;
@@ -45,6 +45,8 @@ type State = {
   /** Every playlist made for a mood, and which one is open. */
   moods: MoodList[];
   moodOpen: string;
+  /** One that got ready while another page was open, until it's looked at. */
+  moodReady: string;
   /** Goes up each time the genres of the albums have been read. */
   genresRead: number;
   job: { done: number; total: number } | null;
@@ -71,7 +73,7 @@ type State = {
 
 let state: State = {
   ready: false, status: { status: "searching" }, zones: [], queue: [], quality: { paths: {} }, line: [], back: false, waves: {}, settings: {}, lists: {}, indexing: {}, listError: {},
-  history: [], tidal: null, roon: null, reading: null, mood: null, moodStep: "", moods: [], moodOpen: "", genresRead: 0, job: null, sleep: null, toast: null, routes: [{ at: "list", kind: "albums" }], forward: [], starting: null, glow: "#dfe6f2", drift: "", screens: [], now: false, queueOpen: false, popup: null, menu: null,
+  history: [], tidal: null, roon: null, reading: null, mood: null, moodStep: "", moods: [], moodOpen: "", moodReady: "", genresRead: 0, job: null, sleep: null, toast: null, routes: [{ at: "list", kind: "albums" }], forward: [], starting: null, glow: "#dfe6f2", drift: "", screens: [], now: false, queueOpen: false, popup: null, menu: null,
 };
 const listeners = new Set<() => void>();
 export const get = () => state;

@@ -118,6 +118,15 @@ button, .btn, select, .field, .row, .tile, .navb, .lately li, .quick, .ib, .link
 .tb.close:hover { background: #c42b1c; }
 .tb > svg:not(.icon) { fill: none; stroke: currentColor; }
 .update { margin-right: 8px; }
+.working { display: inline-flex; align-items: center; gap: 7px; margin-right: 8px; animation: arrive 0.3s; }
+/* In steps: a smooth one would keep the graphics card drawing for as long as the model works. */
+.working .turning { width: 12px; height: 12px; border: 2px solid rgba(255, 255, 255, 0.3); border-top-color: currentColor; border-radius: 50%; animation: spin 1s steps(8) infinite; }
+[data-still="yes"] .working .turning { animation: none; }
+@media (prefers-reduced-motion: reduce) { .working .turning { animation: none; } }
+.popup.atwork { width: min(480px, calc(100vw - 48px)); }
+.atwork .line { margin: 14px 0 8px; }
+.atwork .line > span { flex: 1; min-width: 0; }
+.atwork progress { width: 100%; }
 
 /* How large what's playing is along the bottom, which the rest of the window makes room for. */
 :root {
@@ -868,7 +877,7 @@ div.side > .listed { flex: 0 1 auto; align-self: stretch; min-height: 158px; dis
 .looking small { display: block; margin-top: 4px; }
 .looking .waves { margin-bottom: 8px; }
 
-.popup.sources { top: 60px; bottom: auto; transform-origin: top right; }
+.popup:is(.sources, .atwork) { top: 60px; bottom: auto; transform-origin: top right; }
 .pick { overflow: auto; min-height: 0; }
 .pick .check span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pick .check small { flex: none; }

@@ -1,5 +1,5 @@
 // The playlists made for a mood. Every one is kept, so asking for the same thing opens it again.
-import type { MoodList, MoodSong } from "./types";
+import type { MoodList, MoodSong, MoodState, Route } from "./types";
 
 /** How many are kept without being saved. */
 const RECENT = 30;
@@ -53,4 +53,25 @@ export const refreshed = (l: MoodList, songs: MoodSong[], all: boolean, at: numb
 export function previous(l: MoodList): MoodList {
   const [songs, ...rest] = l.before ?? [];
   return songs ? { ...l, songs, all: false, before: [...rest, l.songs] } : l;
+}
+
+/** Whether the Mood page is what's looked at. */
+export const onMood = (s: { now: boolean; routes: Route[] }) => !s.now && s.routes[s.routes.length - 1].at === "mood";
+/** Whether the model holds back for a game, or for what else fills the screen. */
+export const leftToGame = (m: MoodState) => m.game !== null && !m.anyway;
+
+export type Sign = { of: "making" | "getting" | "rating" | "ready"; text: string; title: string; waits?: boolean };
+/** What the title bar says about the model on every page, or nothing. `ready` is what was asked for
+ *  when a playlist got done meanwhile. What was paused by hand needs no reminder. */
+export function signOf(m: MoodState | null, making: boolean, ready?: string): Sign | null {
+  if (!m) return null;
+  const waits = leftToGame(m), why = `Waiting for ${m.game || "what fills the screen"}`;
+  if (making) return waits ? { of: "making", text: "Playlist waits", title: why, waits } : { of: "making", text: "Making a playlist", title: "The model is picking songs" };
+  if (ready !== undefined) return { of: "ready", text: "Playlist ready", title: `Open “${ready}”` };
+  if (m.stage === "getting") return { of: "getting", text: `Model ${Math.floor((m.done / m.size) * 100)}%`, title: "Downloading the model for mood playlists" };
+  if (m.stage === "checking") return { of: "getting", text: "Checking the model", title: "The model for mood playlists has been downloaded" };
+  if (!m.on || m.stage !== "ready" || m.rated >= m.albums || m.paused === "you") return null;
+  const n = `${m.rated.toLocaleString()} of ${m.albums.toLocaleString()} albums`;
+  if (waits) return { of: "rating", text: m.game ? "Paused for a game" : "Paused", title: `${why}, ${n} rated`, waits };
+  return m.rating ? { of: "rating", text: "Rating albums", title: `${n} rated` } : null;
 }
