@@ -579,7 +579,7 @@ async fn request(s: &mut TcpStream) -> Option<String> {
 }
 
 async fn say(s: &mut TcpStream, code: &str, text: &str) {
-    let page = format!("<!doctype html><meta charset=utf-8><title>hum</title><body style=\"background:#14161b;color:#ead8b6;font:600 20px system-ui;display:grid;place-items:center;height:95vh\"><p>{text}</p>");
+    let page = format!("<!doctype html><meta charset=utf-8><title>hum</title><body style=\"background:#14161b;color:#f2c48d;font:600 20px system-ui;display:grid;place-items:center;height:95vh\"><p>{text}</p>");
     let head = format!("HTTP/1.1 {code}\r\nContent-Type: text/html\r\nContent-Length: {}\r\nReferrer-Policy: no-referrer\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n", page.len());
     let _ = s.write_all(format!("{head}{page}").as_bytes()).await;
     let _ = s.shutdown().await;
