@@ -311,7 +311,7 @@ const codes = new Map(), tokens = new Map();
 let busyOnce = true, signedIn = process.env.FAKE_TIDAL_REVOKED ? null : "refresh-1";
 const day = (n) => new Date(Date.UTC(2026, 11, 20) - n * 864e5).toISOString();
 const tAlbums = albums.map((a, i) => ({ a, i })).filter(({ i }) => i % 3).reverse().map(({ a, i }, n) => ({ type: "albums", id: `al${i}`, title: a.title.replace(" (Remastered)", ""), artist: a.artist, at: day(n) }));
-const tTracks = albums.slice(0, 30).map((a, i) => ({ type: "tracks", id: `tr${i}`, title: a.tracks[0].title, artist: a.artist, at: day(i * 2) }));
+const tTracks = albums.slice(0, 30).map((a, i) => ({ type: "tracks", id: `tr${i}`, title: a.tracks[0].title, artist: a.artist, at: day(i * 2), album: { id: `al${i}`, title: a.title, artist: a.artist } }));
 const tLists = [...playlists.slice(0, 10), ...times].map((p, i) => ({ type: "playlists", id: `pl${i}`, p, at: day(i * 9), edited: day(i === 10 ? 2 : i > 10 ? 400 : i * 9), items: p.tracks.map((t, n) => ({ type: "tracks", id: `t${i}-${n}`, title: t.title, artist: t.artist, at: day((n * 7) % p.tracks.length) })) }));
 const tMixes = [["Daily", "My Mix 1"], ["Daily", "My Mix 2"], ["Daily", "My Mix 3"], ["Discovery", "My Daily Discovery"], ["NewRelease", "My New Arrivals"]].map(([of, name], i) => {
   const from = albums.slice(i * 30, i * 30 + 24), items = from.map((a, n) => ({ type: "tracks", id: `m${i}-${n}`, title: n === 2 ? `${a.tracks[1].title} (2011 Remaster)` : a.tracks[1].title, artist: a.artist }));
@@ -324,9 +324,17 @@ function tidalPage(u, all, base, doc) {
 }
 // Some in high resolution, some of those in Dolby Atmos as well.
 const tagsOf = (x) => { const n = [...x.title].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 997, 7) % 6; return [n < 3 ? "HIRES_LOSSLESS" : "LOSSLESS", ...(n === 0 ? ["DOLBY_ATMOS"] : [])]; };
+const byArtist = (x) => ({ artists: { data: [{ type: "artists", id: `ar-${x.artist}` }] } });
+// Songs with the albums they're on. The first album isn't saved, but its song is.
+const withAlbums = (some) => {
+  const p = named(some);
+  p.included.forEach((x, i) => some[i] && (x.relationships.albums = { data: [{ type: "albums", id: some[i].album.id }] }));
+  p.included.push(...some.map(({ album: a }) => ({ type: "albums", id: a.id, attributes: { title: a.title, mediaTags: tagsOf(a) }, relationships: byArtist(a) })));
+  return p;
+};
 const named = (some) => ({
   data: some.map((x) => ({ type: x.type, id: x.id, meta: { addedAt: x.at } })),
-  included: [...some.map((x) => ({ type: x.type, id: x.id, attributes: { title: x.title, mediaTags: tagsOf(x) }, relationships: { artists: { data: [{ type: "artists", id: `ar-${x.artist}` }] } } })), ...[...new Set(some.map((x) => x.artist))].map((a) => ({ type: "artists", id: `ar-${a}`, attributes: { name: a } }))],
+  included: [...some.map((x) => ({ type: x.type, id: x.id, attributes: { title: x.title, mediaTags: tagsOf(x) }, relationships: byArtist(x) })), ...[...new Set(some.map((x) => x.artist))].map((a) => ({ type: "artists", id: `ar-${a}`, attributes: { name: a } }))],
 });
 const listed = (l) => ({ type: "playlists", id: l.id, attributes: { name: l.p.title, numberOfItems: l.items.length, createdAt: l.at, lastModifiedAt: l.edited } });
 function tidal(req, u, body) {
@@ -352,7 +360,10 @@ function tidal(req, u, body) {
   if (busyOnce) return (busyOnce = false), [429, { errors: [{ status: "429" }] }, { "Retry-After": "1" }];
   const path = u.pathname.slice(3), page = (all, doc) => [200, tidalPage(u, all, path, doc)];
   if (path === "/userCollectionAlbums/me/relationships/items") return page(tAlbums, named);
-  if (path === "/userCollectionTracks/me/relationships/items") return page(tTracks, named);
+  if (path === "/userCollectionTracks/me/relationships/items") {
+    const more = q.get("include").split(",").includes("items.albums.artists");
+    return more && process.env.FAKE_TIDAL_LITTLE ? [400, { errors: [{ status: "400" }] }] : page(tTracks, more ? withAlbums : named);
+  }
   if (path === "/userCollectionPlaylists/me/relationships/items") return page(tLists.slice(0, 8), (l) => ({ data: l.map((x) => ({ type: "playlists", id: x.id, meta: { addedAt: x.at } })), included: l.map(listed) }));
   if (path === "/playlists") return page(tLists.slice(6), (l) => ({ data: l.map(listed) }));
   // Mixes: mostly songs from the library, one Roon can't find, and one with another pressing named.
@@ -360,7 +371,7 @@ function tidal(req, u, body) {
     if (!scope.includes("recommendations.read")) return [403, { errors: [{ status: "403" }] }];
     return page(tMixes.filter((m) => path.includes(m.of)), (l) => ({ data: l.map((x) => ({ type: "playlists", id: x.id })), included: l.map((m) => ({ type: "playlists", id: m.id, attributes: { name: m.name, description: m.sub, numberOfTrackItems: m.items.length, playlistType: "MIX" } })) }));
   }
-  const of = tAlbums.find((x) => path === `/albums/${x.id}/relationships/items`), songsOf = of && albums.find((a) => a.title === of.title && a.artist === of.artist);
+  const of = [...tAlbums, ...tTracks.map((x) => x.album)].find((x) => path === `/albums/${x.id}/relationships/items`), songsOf = of && albums.find((a) => a.title === of.title && a.artist === of.artist);
   if (songsOf) return page(songsOf.tracks.map((t, n) => ({ type: "tracks", id: `${of.id}-${n}`, title: t.title, artist: songsOf.artist })), named);
   const l = [...tMixes, ...tLists].find((x) => path === `/playlists/${x.id}/relationships/items`);
   return l ? page(l.items, named) : [404, { errors: [{ status: "404" }] }];
