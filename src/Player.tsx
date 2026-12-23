@@ -4,6 +4,7 @@ import { Cover, IconButton, Popup, Slider } from "./bits";
 import { Icon } from "./Icon";
 import { MEANS, qualityName, queueLength, roughly, sourceText, stepText, time, volumeText } from "./logic";
 import { usePlayhead } from "./playhead";
+import { Ring } from "./Ring";
 import { ask, control, pick, playFrom, save, say, seek, set, setting, transport, use, useSetting, useStarting } from "./store";
 import type { Output, SignalPath, Zone } from "./types";
 
@@ -15,10 +16,10 @@ export function Buttons({ big }: { big?: boolean }) {
   const starting = useStarting(), on = z?.state === "playing" || starting;
   return (
     <span className={`buttons ${big ? "big" : ""}`}>
-      <IconButton icon="prev" label="Previous" disabled={!z?.is_previous_allowed} onClick={() => control("previous")} />
+      <IconButton icon="prev" label="Previous" disabled={!z?.is_previous_allowed && !z?.now_playing?.length} onClick={() => control("previous")} />
       <button className={`play ${starting ? "starting" : ""}`} aria-label={on ? "Pause" : "Play"} aria-busy={starting} title={starting ? `Waiting for ${z?.display_name}. Press to stop` : on ? "Pause" : "Play"} disabled={!z?.now_playing && !starting} onClick={() => control("playpause")}>
         <Icon key={String(on)} name={on ? "pause" : "play"} size={22} />
-        {starting && <svg className="ring" viewBox="0 0 60 60" aria-hidden="true"><circle cx="30" cy="30" r="27.5" pathLength="100" /></svg>}
+        <Ring on={starting} playing={z?.state === "playing"} />
       </button>
       <IconButton icon="next" label="Next" disabled={!z?.is_next_allowed} onClick={() => control("next")} />
     </span>

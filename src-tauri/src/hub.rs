@@ -72,6 +72,65 @@ impl Hearing {
     }
 }
 
+/// A paused song was moved to another place. Roon doesn't promise to act on that before it plays
+/// again, so this keeps showing the new place, and asks once more if the music starts at the old one.
+struct Placed {
+    song: String,
+    was: f64,
+    to: f64,
+    /// Asked again: how long the old place may still come by.
+    asked: Option<std::time::Instant>,
+}
+#[derive(Debug, PartialEq)]
+enum Place {
+    /// Roon agrees, or it's another song by now.
+    Done,
+    /// Still the old place: show the new one instead.
+    Show,
+    /// It's playing from the old place.
+    Ask,
+}
+impl Placed {
+    fn look(&self, z: &Value, now: std::time::Instant) -> Place {
+        let pos = z["now_playing"]["seek_position"].as_f64().unwrap_or(0.0);
+        let old = (pos - self.was).abs() < 4.0 && (pos - self.was).abs() < (pos - self.to).abs();
+        match (old && song_of(z) == self.song, z["state"] == "playing", self.asked) {
+            (false, ..) => Place::Done,
+            (true, false, _) => Place::Show,
+            (true, true, None) => Place::Ask,
+            (true, true, Some(t)) if now.duration_since(t) < Duration::from_secs(2) => Place::Show,
+            _ => Place::Done,
+        }
+    }
+}
+
+fn seek_body(zone: &str, to: f64) -> Value {
+    json!({ "zone_or_output_id": zone, "how": "absolute", "seconds": to as i64 })
+}
+
+/// Checks what Roon just said about a room against where its song was put. Gives the place to ask
+/// for again, if that's needed.
+fn put_right(st: &mut State, id: &str) -> Option<(String, f64)> {
+    let now = std::time::Instant::now();
+    let z = st.zones.iter_mut().find(|z| z["zone_id"] == id)?;
+    let p = st.placed.get_mut(id)?;
+    let (what, to) = (p.look(z, now), p.to);
+    if what == Place::Done {
+        st.placed.remove(id);
+        return None;
+    }
+    z["now_playing"]["seek_position"] = json!(to);
+    if what == Place::Show {
+        return None;
+    }
+    p.asked = Some(now);
+    Some((id.to_string(), to))
+}
+
+fn song_of(z: &Value) -> String {
+    z["now_playing"]["three_line"].to_string()
+}
+
 /// Which genres each album is in, as numbers into `names`.
 #[derive(Default, Clone, Serialize, Deserialize)]
 struct Genres {
@@ -100,6 +159,7 @@ struct State {
     quality: Value,
     quality_note: Option<String>,
     hearing: HashMap<String, Hearing>,
+    placed: HashMap<String, Placed>,
     /// The room, and when; no time means at the end of the song.
     sleep: Option<(String, Option<u64>)>,
 }
@@ -352,6 +412,7 @@ impl Hub {
         let list = |k: &str| b[k].as_array().cloned().unwrap_or_default();
         let mut seeks = Vec::new();
         let mut shape = false;
+        let mut again = Vec::new();
         {
             let mut st = self.state.lock().unwrap();
             if name == "Subscribed" {
@@ -369,14 +430,32 @@ impl Hub {
                 }
                 shape = true;
             }
-            for s in list("zones_seek_changed") {
+            // Only what Roon has just said: the rest may be showing a place it hasn't agreed to yet.
+            for z in ["zones", "zones_added", "zones_changed"].into_iter().flat_map(list) {
+                if let Some(id) = z["zone_id"].as_str() {
+                    again.extend(put_right(&mut st, id));
+                }
+            }
+            for mut s in list("zones_seek_changed") {
                 if let Some(z) = st.zones.iter_mut().find(|z| z["zone_id"] == s["zone_id"]) {
                     z["queue_time_remaining"] = s["queue_time_remaining"].clone();
                     if z["now_playing"].is_object() {
                         z["now_playing"]["seek_position"] = s["seek_position"].clone();
                     }
-                    seeks.push(s);
+                } else {
+                    continue;
                 }
+                let id = s["zone_id"].as_str().unwrap_or("").to_string();
+                again.extend(put_right(&mut st, &id));
+                if let Some(z) = st.zones.iter().find(|z| z["zone_id"] == id.as_str() && z["now_playing"].is_object()) {
+                    s["seek_position"] = z["now_playing"]["seek_position"].clone();
+                }
+                seeks.push(s);
+            }
+        }
+        for (zone, to) in again {
+            if let Ok(c) = self.conn() {
+                tokio::spawn(async move { drop(c.call(&format!("{TRANSPORT}/seek"), seek_body(&zone, to)).await) });
             }
         }
         if shape {
@@ -788,14 +867,52 @@ impl Hub {
     /// Play/pause, next and so on for the zone in use, from media keys and the tray.
     pub async fn control(&self, what: &str) -> Result<(), String> {
         let zone = self.current().ok_or("No room picked.")?;
+        if what == "previous" {
+            return self.previous(&zone).await;
+        }
         let body = json!({ "zone_or_output_id": zone["zone_id"], "control": what });
         self.conn()?.call(&format!("{TRANSPORT}/control"), body).await.map(|_| ())
     }
 
     pub async fn seek_to(&self, seconds: f64) -> Result<(), String> {
         let zone = self.current().ok_or("No room picked.")?;
-        let body = json!({ "zone_or_output_id": zone["zone_id"], "how": "absolute", "seconds": seconds as i64 });
-        self.conn()?.call(&format!("{TRANSPORT}/seek"), body).await.map(|_| ())
+        self.place(&zone, seconds).await
+    }
+
+    /// Back to the start of the song, or from there to the one before. Roon does that itself while
+    /// it plays; a paused song is put at its start here, and stays paused.
+    async fn previous(&self, zone: &Value) -> Result<(), String> {
+        let n = &zone["now_playing"];
+        let paused = zone["state"] == "paused" || zone["state"] == "stopped";
+        let within = n["seek_position"].as_f64().unwrap_or(0.0) >= 3.0;
+        if n["length"].as_f64().is_some_and(|l| l > 0.0) && (zone["is_previous_allowed"] == false || (paused && within)) {
+            return self.place(zone, 0.0).await;
+        }
+        let body = json!({ "zone_or_output_id": zone["zone_id"], "control": "previous" });
+        self.conn()?.call(&format!("{TRANSPORT}/control"), body).await.map(|_| ())
+    }
+
+    /// Moves to a place in the song. If it's paused, the new place shows at once.
+    async fn place(&self, zone: &Value, to: f64) -> Result<(), String> {
+        let conn = self.conn()?;
+        let id = zone["zone_id"].as_str().unwrap_or("").to_string();
+        let to = to.max(0.0).round();
+        let shown = {
+            let mut st = self.state.lock().unwrap();
+            // Where Roon thinks it is, which after an earlier move isn't what's shown.
+            let was = st.placed.remove(&id).map(|p| p.was).or(zone["now_playing"]["seek_position"].as_f64()).unwrap_or(0.0);
+            let paused = zone["state"] == "paused" || zone["state"] == "stopped";
+            if paused && let Some(z) = st.zones.iter_mut().find(|z| z["zone_id"] == id.as_str()) {
+                z["now_playing"]["seek_position"] = json!(to);
+                let song = song_of(z);
+                st.placed.insert(id.clone(), Placed { song, was, to, asked: None });
+            }
+            paused.then(|| json!(st.zones))
+        };
+        if let Some(zones) = shown {
+            self.tell("zones", zones);
+        }
+        conn.call(&format!("{TRANSPORT}/seek"), seek_body(&id, to)).await.map(|_| ())
     }
 
     pub fn current(&self) -> Option<Value> {
@@ -859,6 +976,16 @@ impl Hub {
                 ];
                 if !OK.contains(&m.as_str()) {
                     return Err(format!("unknown method: {m}"));
+                }
+                let b = &a["body"];
+                if let Some(z) = b["zone_or_output_id"].as_str().and_then(|id| self.zone(id)) {
+                    if m == "control" && b["control"] == "previous" {
+                        return self.previous(&z).await.map(|_| Value::Null);
+                    }
+                    if m == "seek" {
+                        let from = if b["how"] == "relative" { z["now_playing"]["seek_position"].as_f64().unwrap_or(0.0) } else { 0.0 };
+                        return self.place(&z, from + b["seconds"].as_f64().unwrap_or(0.0)).await.map(|_| Value::Null);
+                    }
                 }
                 self.conn()?.call(&format!("{TRANSPORT}/{m}"), a["body"].clone()).await
             }
@@ -1013,6 +1140,22 @@ mod tests {
         let mut s = SongEnd::default();
         s.look(&zone("b", 98, "playing"), t);
         assert_eq!(s.look(&zone("b", 0, "playing"), after(900)), Ending::Over);
+    }
+
+    #[test]
+    fn a_paused_song_stays_where_it_was_put() {
+        let now = std::time::Instant::now();
+        let at = |state: &str, pos: f64, song: &str| json!({ "state": state, "now_playing": { "seek_position": pos, "three_line": { "line1": song } } });
+        let mut p = Placed { song: song_of(&at("", 0.0, "a")), was: 80.0, to: 0.0, asked: None };
+        assert_eq!(p.look(&at("paused", 80.0, "a"), now), Place::Show);
+        assert_eq!(p.look(&at("loading", 80.0, "a"), now), Place::Show);
+        assert_eq!(p.look(&at("playing", 81.0, "a"), now), Place::Ask);
+        assert_eq!(p.look(&at("paused", 0.0, "a"), now), Place::Done);
+        assert_eq!(p.look(&at("playing", 1.0, "a"), now), Place::Done);
+        assert_eq!(p.look(&at("playing", 80.0, "b"), now), Place::Done);
+        p.asked = Some(now);
+        assert_eq!(p.look(&at("playing", 82.0, "a"), now), Place::Show);
+        assert_eq!(p.look(&at("playing", 83.0, "a"), now + Duration::from_secs(3)), Place::Done);
     }
 
     #[test]
