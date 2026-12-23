@@ -251,6 +251,8 @@ pub struct Hub {
     follow: Notify,
     wants_quality: Notify,
     job: AtomicU64,
+    /// Held by whoever is adding songs, so that a second lot waits for the first.
+    adding: tokio::sync::Mutex<()>,
     sleeping: AtomicU64,
 }
 
@@ -334,6 +336,7 @@ impl Hub {
             follow: Notify::new(),
             wants_quality: Notify::new(),
             job: AtomicU64::new(0),
+            adding: Default::default(),
             sleeping: AtomicU64::new(0),
             dir,
         })
@@ -1012,9 +1015,37 @@ impl Hub {
         Ok((albums, inside.map(below).collect()))
     }
 
-    /// Plays several things in the order given: the first starts, the rest join the queue.
+    /// A song by its name, in what Roon's search has for `q`.
+    async fn find_song(&self, conn: &Conn, q: &str, t: &str, s: &str) -> Result<Option<(Item, Ref)>, String> {
+        let Some((mut at, l)) = self.browser.songs(conn, q, 50).await? else { return Ok(None) };
+        let names: Vec<_> = l.iter().map(|x| (x.t.as_str(), x.s.as_deref())).collect();
+        let Some(i) = crate::tidal::same(t, s, &names) else { return Ok(None) };
+        at.path.push(Step { i: Some(l[i].i), t: l[i].t.clone(), s: l[i].s.clone() });
+        Ok(Some((l[i].clone(), at)))
+    }
+
+    /// Plays, queues… one thing. What's only known by its name ("named", from the history) is looked up first.
+    async fn act(&self, conn: &Conn, r: &Ref, act: Act, zone: &str) -> Result<(), String> {
+        if r.h != "named" {
+            return self.browser.act(conn, r, act, zone).await;
+        }
+        let Some(p) = r.path.first() else { return Err("Nothing to play.".into()) };
+        let (t, s) = (p.t.as_str(), p.s.as_deref().unwrap_or_default());
+        // Some only turn up by the title alone.
+        for q in [&crate::tidal::words(t, s), t] {
+            if let Some((_, at)) = self.find_song(conn, q, t, s).await? {
+                return self.browser.act(conn, &at, act, zone).await;
+            }
+        }
+        Err(format!("Couldn't find \u{201c}{t}\u{201d} in Roon."))
+    }
+
+    /// Plays several things in the order given: the first starts, the rest join the queue. Playing
+    /// something else calls off whatever was still being added; adding more waits its turn.
     async fn many(&self, refs: Vec<Ref>, act: Act, zone: &str) -> Result<Value, String> {
-        let me = self.job.fetch_add(1, Ordering::SeqCst) + 1;
+        let adds = matches!(act, Act::Next | Act::Queue);
+        let me = if adds { self.job.load(Ordering::SeqCst) } else { self.job.fetch_add(1, Ordering::SeqCst) + 1 };
+        let _one = self.adding.lock().await;
         let conn = self.conn()?;
         let total = refs.len().min(MANY_MAX);
         let mut refs: Vec<Ref> = refs.into_iter().take(MANY_MAX).collect();
@@ -1024,23 +1055,24 @@ impl Hub {
         let mut missed = 0;
         for (n, r) in refs.iter().enumerate() {
             if self.job.load(Ordering::SeqCst) != me {
-                return Ok(json!({ "stopped": true }));
+                return Ok(json!({ "stopped": true, "played": n - missed }));
             }
             let a = match act {
                 Act::Now if n > 0 => Act::Queue,
                 Act::Shuffle | Act::Radio => Act::Now,
                 a => a,
             };
-            match self.browser.act(&conn, r, a, zone).await {
+            match self.act(&conn, r, a, zone).await {
                 Ok(()) => {}
                 // Without the first one there's nothing to queue behind.
-                Err(e) if n == 0 || conn.is_closed() => {
+                Err(e) if (n == 0 && !adds) || conn.is_closed() => {
                     self.tell("job", Value::Null);
                     return Err(e);
                 }
                 Err(_) => missed += 1,
             }
-            if total > 1 {
+            // Called off in the meantime, there's nothing to show any more.
+            if total > 1 && self.job.load(Ordering::SeqCst) == me {
                 self.tell("job", if n + 1 < total { json!({ "done": n + 1, "total": total }) } else { Value::Null });
             }
         }
@@ -1504,12 +1536,7 @@ impl Hub {
             "tidal_mix" => Ok(json!(self.tidal.mix(&self.tidal_id(), &arg::<String>(&a, "id")?).await?)),
             "find_song" => {
                 let (t, s): (String, String) = (arg(&a, "t")?, arg(&a, "s")?);
-                let conn = self.conn()?;
-                let Some((mut at, l)) = self.browser.songs(&conn, &crate::tidal::words(&t, &s), 50).await? else { return Ok(Value::Null) };
-                let names: Vec<_> = l.iter().map(|x| (x.t.as_str(), x.s.as_deref())).collect();
-                let Some(i) = crate::tidal::same(&t, &s, &names) else { return Ok(Value::Null) };
-                at.path.push(Step { i: Some(l[i].i), t: l[i].t.clone(), s: l[i].s.clone() });
-                Ok(json!({ "item": l[i], "at": at }))
+                Ok(self.find_song(&*self.conn()?, &crate::tidal::words(&t, &s), &t, &s).await?.map_or(Value::Null, |(item, at)| json!({ "item": item, "at": at })))
             }
             // Only for the label on a song's row; mood playlists never see it.
             "tidal_songs" => {
@@ -1579,7 +1606,7 @@ impl Hub {
                         self.job.fetch_add(1, Ordering::SeqCst);
                         self.tell("job", Value::Null);
                     }
-                    self.browser.act(&*self.conn()?, &refs[0], act, &zone).await?;
+                    self.act(&*self.conn()?, &refs[0], act, &zone).await?;
                     return Ok(json!({ "played": 1, "missed": 0 }));
                 }
                 self.many(refs, act, &zone).await

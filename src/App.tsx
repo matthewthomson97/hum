@@ -26,8 +26,9 @@ import { Footer, Quality, Queue, Rooms, Sleep } from "./Player";
 import { Settings } from "./Settings";
 import { NAV, Side } from "./Side";
 import { Stats } from "./Stats";
+import { clearPicked, pickAll, PickBar, picking } from "./select";
 import { useGuard } from "./screens";
-import { ahead, ask, back, control, get, go, nudge, save, seek, set, setting, showNow, use, useRoute, useSetting } from "./store";
+import { ahead, back, control, get, go, nudge, save, seek, set, setting, showNow, stopJob, use, useRoute, useSetting } from "./store";
 import { checkIfDue, installUpdate, useUpdates } from "./updates";
 
 export function App() {
@@ -37,6 +38,8 @@ export function App() {
   const drift = use((s) => !!s.drift), big = use((s) => s.now || !!s.drift);
   // For the graphs in Settings, Usage.
   useEffect(() => (big ? doing("full") : undefined), [big]);
+  // What's selected is for as long as the page is open.
+  useEffect(clearPicked, [route]);
   useKeys();
   useAlone();
   // The song playing, and the two after it.
@@ -67,6 +70,7 @@ export function App() {
         {waiting && !(route.at === "settings") ? <Welcome /> : now ? <Now /> : (
           <main className="lib">
             {route.at === "list" ? <Library key={route.kind} kind={route.kind} /> : route.at === "page" ? <Page key={JSON.stringify(route.ref)} route={route} /> : route.at === "search" ? <Search q={route.q} /> : route.at === "discover" ? <Discover way={route.way} /> : route.at === "dig" ? <Dig /> : route.at === "mix" ? <Mixer /> : route.at === "mood" ? <MoodPage /> : route.at === "copies" ? <Duplicates /> : route.at === "stats" ? <Stats key={JSON.stringify(route)} cuts={route.cuts} list={route.list} /> : route.at === "history" ? <History /> : <Settings />}
+            <PickBar />
           </main>
         )}
         <Leaving>{queueOpen && <Queue />}</Leaving>
@@ -207,7 +211,7 @@ function Notices() {
   return (
     <div className="notices" role="status">
       {lost && <p className="solid">Not connected to Roon. Trying again…</p>}
-      {job && <p className="solid">Adding {job.done} of {job.total} <button className="link" onClick={() => ask("stop_job")}>Stop</button></p>}
+      {job && <p className="solid">Adding {job.done} of {job.total} <button className="link" onClick={stopJob}>Stop</button></p>}
       {toast && <p key={toast.n} className={`solid ${toast.bad ? "bad" : ""}`}>{toast.text}</p>}
     </div>
   );
@@ -266,6 +270,7 @@ function useKeys() {
         if (s.menu) set({ menu: null });
         else if (s.popup) set({ popup: null });
         else if (s.now) showNow(false);
+        else if (picking()) clearPicked();
         return;
       }
       if (e.key === "F11") return e.preventDefault(), void (inApp && win().then((w) => across(async () => w.setFullscreen(!(await w.isFullscreen())))));
@@ -277,6 +282,7 @@ function useKeys() {
       if (e.altKey && e.key === "ArrowRight") return e.preventDefault(), ahead();
       const typing = el.matches?.("input:not([type=range]):not([type=checkbox]),select,textarea");
       if (typing) return;
+      if (e.ctrlKey && !e.altKey && e.key.toLowerCase() === "a") return void (!s.menu && !s.popup && !s.now && pickAll() && e.preventDefault());
       if (e.ctrlKey) {
         const f = { ArrowRight: () => control("next"), ArrowLeft: () => control("previous"), ArrowUp: () => nudge(1), ArrowDown: () => nudge(-1) }[e.key];
         if (f) e.preventDefault(), f();

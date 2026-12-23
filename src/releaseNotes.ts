@@ -15,6 +15,8 @@ export const RELEASES: Release[] = [
     date: "Dec 2026",
     headline: "Waves as loud as the song",
     notes: [
+      "Select several songs in any list, or albums among the covers: Ctrl+click for one at a time, Shift+click for a range, Ctrl+A for everything the filter shows, Esc to clear. A bar below plays them now, next or after the queue, in the order shown. Up to 500 at a time, or a whole playlist of any length",
+      "Songs being added can wait their turn: adding more no longer cuts off the ones before",
       "With stream quality on, the wave follows how loud the song really is, once Roon has worked that out: tall where it's loud and nearly flat where it's quiet. Until then, and with stream quality off, hum makes one up as before",
       "Pages, menus, lists and popups fade out where there's more to scroll to, where they used to be cut off in a straight line",
       "On a record, the song that's playing and the one under the mouse are easy to see on every kind of vinyl",
