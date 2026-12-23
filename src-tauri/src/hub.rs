@@ -25,6 +25,10 @@ use crate::{quality, sood, store};
 mod moods;
 
 const TRANSPORT: &str = "com.roonlabs.transport:2";
+/// No list is this long; it only keeps a broken answer from going on for ever.
+const ALL: u64 = 1_000_000;
+/// How much of a page is read before it's shown. The rest follows.
+const FIRST: u64 = 1000;
 const QUEUE_MAX: u64 = 500;
 /// Years of listening: about seven at 40 songs a day.
 const HISTORY_MAX: usize = 100_000;
@@ -202,6 +206,8 @@ pub struct Hub {
     genres: Mutex<Genres>,
     outside: Outside,
     tidal: Tidal,
+    /// The covers that stand in for a playlist's own, by its name, as "one+two+three+four".
+    collages: Mutex<HashMap<String, String>>,
     tidal_now: Mutex<TidalNow>,
     /// The sign-in that's waiting for the browser, to call off.
     tidal_wait: Mutex<Option<tokio::task::AbortHandle>>,
@@ -255,6 +261,17 @@ fn album_key(t: &str, s: Option<&str>) -> String {
     format!("{t}\u{1}{}", s.unwrap_or(""))
 }
 
+/// The first four covers in a list, or one when there aren't that many. Empty for none.
+fn four(items: &[Item]) -> String {
+    let mut out: Vec<&str> = Vec::new();
+    for k in items.iter().filter_map(|i| i.k.as_deref()) {
+        if out.len() < 4 && !out.contains(&k) {
+            out.push(k);
+        }
+    }
+    if out.len() == 4 { out.join("+") } else { out.first().copied().unwrap_or("").into() }
+}
+
 impl Hub {
     pub fn new(dir: PathBuf, emit: Emit) -> Arc<Hub> {
         let _ = std::fs::create_dir_all(&dir);
@@ -270,6 +287,7 @@ impl Hub {
             genres: Mutex::new(store::read(&dir.join("genres.json"))),
             outside: Outside::new(&dir),
             tidal: Tidal::new(&dir),
+            collages: Mutex::new(store::read(&dir.join("collages.json"))),
             tidal_now: Mutex::default(),
             tidal_wait: Mutex::default(),
             mood: Mood::new(&dir),
@@ -472,6 +490,7 @@ impl Hub {
             for k in ["albums", "playlists", "artists", "genres", "radio"] {
                 let _ = me.refresh(k).await;
             }
+            me.collages().await;
             let old = {
                 let g = me.genres.lock().unwrap();
                 g.at + 24 * 60 * 60 < now() || g.up.len() != g.names.len()
@@ -686,7 +705,7 @@ impl Hub {
             // Each kind walks in a session of its own, so nothing waits behind a long list.
             let page = self
                 .browser
-                .open(&conn, &format!("hum-list-{kind}"), at, 200_000, |n, total| {
+                .open(&conn, &format!("hum-list-{kind}"), at, (0, ALL), |n, total| {
                     self.tell("indexing", json!({ "kind": kind, "done": n, "total": total }));
                 })
                 .await?;
@@ -741,11 +760,27 @@ impl Hub {
             // What TIDAL doesn't know, such as files of one's own, has the day hum first saw it, if any.
             let when = self.tidal.dates(kind, &names).into_iter().enumerate();
             out["added"] = when.map(|(n, d)| d.or_else(|| seen.as_ref()?.get(n)?.as_u64()).unwrap_or(0)).collect();
+            if kind == "playlists" {
+                let covers = self.tidal.covers(&names);
+                for (n, k) in covers.into_iter().enumerate().filter(|(n, k)| k.is_some() && i.items[*n].k.is_none()) {
+                    out["items"][n]["k"] = json!(k);
+                }
+            }
             if kind != "playlists" {
                 out["best"] = json!(self.tidal.best_of(kind, &names));
             }
             if kind == "playlists" {
                 out["edited"] = self.tidal.edited(&names).into_iter().map(|d| d.unwrap_or(0)).collect();
+            }
+        }
+        if kind == "playlists" {
+            let c = self.collages.lock().unwrap();
+            for (n, x) in i.items.iter().enumerate() {
+                if out["items"][n]["k"].is_null()
+                    && let Some(k) = c.get(&album_key(&x.t, x.s.as_deref())).filter(|k| !k.is_empty())
+                {
+                    out["items"][n]["k"] = json!(k);
+                }
             }
         }
         out
@@ -821,7 +856,7 @@ impl Hub {
     /// The albums of one genre, and the smaller genres on its page.
     async fn genre(&self, conn: &Conn, at: Ref) -> Result<(Vec<String>, Vec<Ref>), String> {
         let depth = at.path.len();
-        let page = self.browser.open(conn, "hum-genres", at, 1000, |_, _| {}).await?;
+        let page = self.browser.open(conn, "hum-genres", at, (0, 1000), |_, _| {}).await?;
         let key = |x: &Item| album_key(&x.t, x.s.as_deref());
         let below = |x: &Item| {
             let mut at = page.at.clone();
@@ -832,7 +867,7 @@ impl Hub {
         let Some(a) = page.items.iter().find(|x| is(x, "albums")) else {
             return Ok((page.items.iter().filter(|x| x.h.as_deref() == Some("list") && x.k.is_some()).map(key).collect(), vec![]));
         };
-        let albums = self.browser.open(conn, "hum-genres", below(a), 200_000, |_, _| {}).await?.items.iter().map(key).collect();
+        let albums = self.browser.open(conn, "hum-genres", below(a), (0, ALL), |_, _| {}).await?.items.iter().map(key).collect();
         // One with an album or two is no use for finding things, and there are a lot of those.
         let tiny = |x: &Item| albums_in(x.s.as_deref()).is_some_and(|n| n < 3);
         let inside = page.items.iter().filter(|x| depth < 4 && x.h.as_deref() == Some("list") && !is(x, "albums") && !is(x, "artists") && !tiny(x));
@@ -914,12 +949,67 @@ impl Hub {
                 // Disconnecting halfway isn't something going wrong.
                 self.tidal_is(|n| (n.reading, n.error) = (None, r.err().filter(|e| e != crate::tidal::OFF)));
                 self.redate();
+                self.collages().await;
             }
+            // Once that's done, the songs of the playlists, for as long as nothing else is wanted.
+            let read = async {
+                if self.tidal.on() {
+                    let _ = self.tidal.read_lists(&self.tidal_id(), now()).await;
+                }
+                tokio::time::sleep(Duration::from_secs(60 * 60)).await;
+            };
             tokio::select! {
-                _ = tokio::time::sleep(Duration::from_secs(60 * 60)) => {}
+                _ = read => {}
                 _ = self.wants_tidal.notified() => {}
             }
         }
+    }
+
+    /// Passes an answer on. If it's that TIDAL ended the sign-in, the screens hear of it.
+    fn signed_out(&self, r: Result<Value, String>) -> Result<Value, String> {
+        if r.is_err() && !self.tidal.on() {
+            self.tell("tidal", self.tidal_value());
+            self.redate();
+        }
+        r
+    }
+
+    /// Playlists without a picture of their own on Roon or TIDAL get four of the covers in them.
+    async fn collages(&self) {
+        // With TIDAL still to be read, most of them wouldn't be needed.
+        if self.tidal.on() && self.tidal.summary()["playlists"] == 0 || !self.busy.lock().unwrap().insert("collages".into()) {
+            return;
+        }
+        let items = self.index.lock().unwrap().get("playlists").map(|i| i.items.clone()).unwrap_or_default();
+        let names: Vec<_> = items.iter().map(|x| (x.t.as_str(), x.s.as_deref())).collect();
+        let theirs = self.tidal.covers(&names);
+        let mut new = false;
+        for (i, _) in items.iter().zip(theirs).filter(|(i, c)| i.k.is_none() && c.is_none()) {
+            let key = album_key(&i.t, i.s.as_deref());
+            if self.collages.lock().unwrap().contains_key(&key) {
+                continue;
+            }
+            let Ok(conn) = self.conn() else { break };
+            let at = Ref { h: "playlists".into(), input: None, path: vec![Step { i: Some(i.i), t: i.t.clone(), s: i.s.clone() }] };
+            let Ok(page) = self.browser.open(&conn, "hum-covers", at, (0, 100), |_, _| {}).await else { continue };
+            self.collages.lock().unwrap().insert(key, four(&page.items));
+            new = true;
+        }
+        if new {
+            {
+                let mut c = self.collages.lock().unwrap();
+                let now: HashSet<String> = items.iter().map(|i| album_key(&i.t, i.s.as_deref())).collect();
+                c.retain(|k, _| now.contains(k));
+                store::write(&self.dir.join("collages.json"), &*c);
+            }
+            self.tell("library", json!({ "kind": "playlists", "error": null }));
+        }
+        self.busy.lock().unwrap().remove("collages");
+    }
+
+    /// A cover: Roon's, or a playlist's from TIDAL.
+    pub async fn cover(&self, key: &str, size: u32) -> Option<(Vec<u8>, String)> {
+        if key.starts_with("tidal_") { self.tidal.cover(key, size).await } else { self.art.get(self.http(), key, size).await }
     }
 
     fn tidal_stop_waiting(&self) {
@@ -1242,7 +1332,12 @@ impl Hub {
             "list" => Ok(self.list(&arg::<String>(&a, "kind")?)),
             "refresh" => {
                 self.wants_tidal.notify_one();
-                self.refresh(&arg::<String>(&a, "kind")?).await.map(|_| Value::Null)
+                let kind: String = arg(&a, "kind")?;
+                self.refresh(&kind).await?;
+                if kind == "playlists" {
+                    self.collages().await;
+                }
+                Ok(Value::Null)
             }
             "tidal" => Ok(self.tidal_value()),
             "tidal_connect" => self.tidal_connect(arg(&a, "id")?, a["mixes"] != false).await,
@@ -1278,31 +1373,40 @@ impl Hub {
                 let ask: Vec<_> = l.iter().map(|x| (x["t"].as_str().unwrap_or(""), x["s"].as_str(), x["al"].as_str())).collect();
                 Ok(json!(if self.tidal.on() { self.tidal.best_songs(&ask) } else { vec![None; ask.len()] }))
             }
-            "tidal_inside" | "tidal_best" => {
+            // Of a playlist's songs, when each was added and the best it comes in, from what's been
+            // read of it so far.
+            "tidal_inside" => {
                 let items: Vec<Item> = arg(&a, "items")?;
                 let names: Vec<_> = items.iter().map(|x| (x.t.as_str(), x.s.as_deref())).collect();
-                let (id, t, s) = (self.tidal_id(), arg::<String>(&a, "t")?, a["s"].as_str());
-                let r = if cmd == "tidal_best" {
-                    self.tidal.best(&id, a["kind"].as_str().unwrap_or(""), &t, s, &names).await.map(|l| json!(l))
-                } else {
-                    self.tidal.inside(&id, &t, s, &names).await.map(|l| json!(l))
-                };
-                if r.is_err() && !self.tidal.on() {
-                    // TIDAL ended the sign-in.
-                    self.tell("tidal", self.tidal_value());
-                    self.redate();
-                }
-                r
+                let got = self.tidal.on().then(|| self.tidal.inside(a["t"].as_str().unwrap_or(""), a["s"].as_str(), &names)).flatten();
+                Ok(got.map_or(Value::Null, |(dates, best, far)| json!({ "dates": dates, "best": best, "far": far })))
+            }
+            // Reads the rest of it, and says so with every page.
+            "tidal_read" => {
+                let (t, s) = (arg::<String>(&a, "t")?, a["s"].as_str());
+                let step = |far| self.tell("tidallist", json!({ "t": t, "s": s, "far": far }));
+                self.signed_out(self.tidal.read_list(&self.tidal_id(), &t, s, now(), step).await.map(|far| json!(far)))
+            }
+            "tidal_best" => {
+                let items: Vec<Item> = arg(&a, "items")?;
+                let names: Vec<_> = items.iter().map(|x| (x.t.as_str(), x.s.as_deref())).collect();
+                self.signed_out(self.tidal.best(&self.tidal_id(), &arg::<String>(&a, "t")?, a["s"].as_str(), &names).await.map(|l| json!(l)))
             }
             "open" => {
                 let conn = self.conn()?;
-                let page = self.browser.open(&conn, "hum-view", arg(&a, "ref")?, a["cap"].as_u64().unwrap_or(5000), |_, _| {}).await?;
+                let page = self.browser.open(&conn, "hum-view", arg(&a, "ref")?, (0, FIRST), |_, _| {}).await?;
+                Ok(json!(page))
+            }
+            // What "open" left out, in a session of its own so that going elsewhere needn't wait for it.
+            "rest" => {
+                let conn = self.conn()?;
+                let page = self.browser.open(&conn, "hum-rest", arg(&a, "ref")?, (arg(&a, "from")?, ALL), |_, _| {}).await?;
                 Ok(json!(page))
             }
             // A second session, for reading playlists in the background while someone browses.
             "peek" => {
                 let conn = self.conn()?;
-                let page = self.browser.open(&conn, "hum-peek", arg(&a, "ref")?, 5000, |_, _| {}).await?;
+                let page = self.browser.open(&conn, "hum-peek", arg(&a, "ref")?, (0, ALL), |_, _| {}).await?;
                 Ok(json!(page))
             }
             "search" => {

@@ -52,12 +52,12 @@ pub fn run() {
             tauri::async_runtime::spawn(async move {
                 let (key, size) = path.split_once('/').unwrap_or((&path, "300"));
                 let got = match hub {
-                    Some(h) => h.art.get(h.http(), key, size.parse().unwrap_or(300)).await,
+                    Some(h) => h.cover(key, size.parse().unwrap_or(300)).await,
                     None => None,
                 };
                 let b = tauri::http::Response::builder().header("Access-Control-Allow-Origin", "*");
                 let r = match got {
-                    Some((body, kind)) => b.header("Content-Type", kind).header("Cache-Control", "max-age=604800").body(body),
+                    Some((body, kind)) => b.header("Content-Type", kind).header("Cache-Control", if key.starts_with("tidal_") { "no-store" } else { "max-age=604800" }).body(body),
                     None => b.status(404).body(vec![]),
                 };
                 if let Ok(r) = r {

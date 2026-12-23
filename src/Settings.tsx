@@ -145,12 +145,12 @@ function LookPage() {
   );
 }
 
-const PROTECTS = "For OLED screens. After a minute alone in now playing, the controls fade and the rest moves over by a pixel now and then. The other pages stay still. The small screen at the top of now playing turns it on and off too";
+const PROTECTS = "For OLED screens. After a minute alone in now playing, the controls fade and the rest moves over by a pixel now and then. The other pages stay still. In Drift the cover and title wander; with this off they stay in the middle. The small screen at the top of now playing turns it on and off too";
 /** For screens that remember what stood still on them. */
 function Resting() {
   const guard = useGuard(), after = useSetting("drift.after", "0"), awake = useSetting("drift.awake", true);
   return (
-    <Part title="Drift, and looking after the screen" note="Drift is a dark, full screen view to leave running, with the cover and title always on the move. Pick it in now playing, or press D. Esc leaves it.">
+    <Part title="Drift, and looking after the screen" note="Drift is a dark, full screen view to leave running, with the cover and title on the move as long as burn-in protection is on. Pick it in now playing, or press D. Esc leaves it.">
       <Line title="Open Drift by itself" note="When music plays, hum is in front and nobody has touched the PC for a while. Moving the mouse brings hum back">
         <select aria-label="Open Drift by itself" value={after} onChange={(e) => save("drift.after", e.target.value)}>
           {[["0", "Never"], ["2", "After 2 minutes"], ["5", "After 5 minutes"], ["10", "After 10 minutes"], ["20", "After 20 minutes"]].map(([v, t]) => <option key={v} value={v}>{t}</option>)}

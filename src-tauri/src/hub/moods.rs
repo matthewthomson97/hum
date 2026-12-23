@@ -422,7 +422,7 @@ impl Hub {
             let a = &near[i];
             let at = Ref { path: vec![Step { i: Some(a.item.i), t: a.item.t.clone(), s: a.item.s.clone() }], ..root("albums")? };
             // An album that's gone since doesn't spoil the rest.
-            let Ok(page) = self.browser.open(&conn, "hum-mood", at, 200, |_, _| {}).await else { continue };
+            let Ok(page) = self.browser.open(&conn, "hum-mood", at, (0, 200), |_, _| {}).await else { continue };
             let by = a.item.s.clone().unwrap_or_default();
             let l = page.items.into_iter().filter(|x| x.h.as_deref() == Some("action_list") && !x.t.to_lowercase().starts_with("play ")).take(OF_ALBUM).collect();
             for s in shuffle(l).into_iter().take(if named(a) { OF_ALBUM } else { A_FEW }) {

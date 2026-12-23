@@ -59,8 +59,17 @@ await check("Windows says how long nobody was here", `window.__TAURI_INTERNALS__
 await check("the screen can be kept on", `navigator.wakeLock.request("screen").then((l) => l.release().then(() => true), () => false)`);
 await wait(2000);
 await shot("drift");
-await js(`dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }))`);
-await check("and back out of it", `!document.querySelector(".drift") && innerWidth * innerHeight === window.before`);
+// With a real click: whatever lies over the button would get it instead.
+const mouse = (type, x, y, more = {}) => send("Input.dispatchMouseEvent", { type, x, y, ...more });
+await mouse("mouseMoved", 300, 300);
+await mouse("mouseMoved", 340, 330);
+await wait(700);
+const at = await js(`(() => { const r = [...document.querySelectorAll(".drift button")].find((b) => b.textContent === "Leave Drift").getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`);
+await mouse("mouseMoved", ...at);
+for (const type of ["mousePressed", "mouseReleased"]) await mouse(type, ...at, { button: "left", clickCount: 1 });
+await check("and back out of it with a click", `!document.querySelector(".drift") && innerWidth * innerHeight === window.before`);
+// It keeps clicks off the page for a moment after it closes.
+await wait(1000);
 await js(`document.querySelector('.now [aria-label="Back to the library"]').click()`);
 // The left menu, and the pages that nothing else here opens.
 const nav = (name) => js(`[...document.querySelectorAll(".side nav button")].find((b) => b.textContent === "${name}").click()`);

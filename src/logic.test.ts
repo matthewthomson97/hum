@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { ago, backdrop, bestOf, colours, count, filter, giant, heard, isPlayAll, notches, performers, pickZone, plain, song, sort, sourceText, startOf, stepText, waitOn, time, volumeAfter, words } from "./logic";
+import { ago, backdrop, bestOf, colours, count, filter, four, giant, heard, isPlayAll, notches, performers, pickZone, plain, song, sort, sourceText, startOf, stepText, waitOn, time, volumeAfter, words } from "./logic";
 import { Playhead, wait } from "./playhead";
 import type { Item, Zone } from "./types";
 
@@ -205,4 +205,11 @@ test("performers come before writers, whatever order Roon has them in", () => {
   expect(performers("Earth, Wind & Fire", "September", undefined, new Set([plain("Earth, Wind & Fire")]))).toBe("Earth, Wind & Fire");
   expect(performers("One, Two, Three, Four", "Song", "Various Artists", known)).toBe("One, Two, Three");
   expect(performers("Alone", "Song", undefined, known)).toBe("Alone");
+});
+
+test("four covers from inside stand in for a playlist's own", () => {
+  const of = (...k: string[]) => k.map((x, i) => ({ i, t: "", k: x || undefined }) as Item);
+  expect(four(of("a", "a", "", "b", "c", "d", "e"))).toBe("a+b+c+d");
+  expect(four(of("", "a", "b", "a"))).toBe("a");
+  expect(four(of("", ""))).toBeUndefined();
 });

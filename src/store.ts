@@ -9,7 +9,7 @@ import { playhead } from "./playhead";
 import { remember, type Recent } from "./recent";
 import { combine, complete, doubles, fold, holds, judge, type Verdicts } from "./versions";
 import { adopt } from "./moods";
-import type { Act, Item, Kind, List, MoodList, MoodState, Page, Play, QueueItem, Ref, Route, Screen, SignalPath, Start, Status, Tidal, Zone } from "./types";
+import type { Act, Far, Item, Kind, List, MoodList, MoodState, Page, Play, QueueItem, Ref, Route, Screen, SignalPath, Start, Status, Tidal, Zone } from "./types";
 
 export type Popup = "rooms" | "quality" | "sleep" | "sources" | "eras" | "records" | null;
 export type MenuItem = { label: string; /** Said quietly after it. */ more?: string; run: () => void } | null;
@@ -31,6 +31,8 @@ type State = {
   listError: Partial<Record<Kind, string>>;
   history: Play[];
   tidal: Tidal | null;
+  /** The playlist TIDAL is being asked about, and how far that is. */
+  reading: { t: string; s?: string | null; far: Far } | null;
   mood: MoodState | null;
   /** What the model is busy with for a mood, or nothing. */
   moodStep: string;
@@ -61,7 +63,7 @@ type State = {
 
 let state: State = {
   ready: false, status: { status: "searching" }, zones: [], queue: [], quality: { paths: {} }, line: [], waves: {}, settings: {}, lists: {}, indexing: {}, listError: {},
-  history: [], tidal: null, mood: null, moodStep: "", moods: [], moodOpen: "", genresRead: 0, job: null, sleep: null, toast: null, routes: [{ at: "list", kind: "albums" }], forward: [], starting: null, glow: "#dfe6f2", drift: "", screens: [], now: false, queueOpen: false, popup: null, menu: null,
+  history: [], tidal: null, reading: null, mood: null, moodStep: "", moods: [], moodOpen: "", genresRead: 0, job: null, sleep: null, toast: null, routes: [{ at: "list", kind: "albums" }], forward: [], starting: null, glow: "#dfe6f2", drift: "", screens: [], now: false, queueOpen: false, popup: null, menu: null,
 };
 const listeners = new Set<() => void>();
 export const get = () => state;
@@ -261,8 +263,15 @@ async function spread(refs: Ref[], act: Act): Promise<Ref[]> {
   return out;
 }
 
-export async function open(ref: Ref, quiet = false): Promise<Page> {
-  const p = await call<Page>(quiet ? "peek" : "open", { ref });
+/** Reads all of a page. A long one goes to `first` as soon as its beginning is there. */
+export async function open(ref: Ref, quiet = false, first?: (p: Page) => void): Promise<Page> {
+  let p = await call<Page>(quiet ? "peek" : "open", { ref });
+  if (p.items.length < p.total && !quiet) {
+    first?.(p);
+    const rest = await call<Page>("rest", { ref: p.ref, from: p.items.length });
+    // When it changed in between, the two needn't fit together.
+    p = rest.total === p.total ? { ...p, items: [...p.items, ...rest.items] } : await call<Page>("peek", { ref });
+  }
   if (pages.size > 200) pages.clear();
   pages.set(keyOf(ref), p);
   return p;
@@ -364,6 +373,7 @@ export async function start() {
   on<State["job"]>("job", (job) => set({ job }));
   on<State["sleep"]>("sleep", (sleep) => set({ sleep }));
   if (!small) on<Tidal>("tidal", (tidal) => set({ tidal }));
+  if (!small) on<State["reading"]>("tidallist", (reading) => set({ reading }));
   if (!small) on<MoodState>("mood", (mood) => set({ mood }));
   // Only while it's waited for: after "Stop" the rest still trickles in.
   if (!small) on<string>("moodstep", (moodStep) => state.moodStep && set({ moodStep }));

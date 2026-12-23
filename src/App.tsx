@@ -15,7 +15,7 @@ import { Icon } from "./Icon";
 import { Library } from "./Library";
 import { backdrop, PLAIN } from "./logic";
 import { asleep } from "./awake";
-import { alone, idle, paint, pixels, wash, win } from "./look";
+import { alone, eachDot, idle, paint, pixels, wash, win } from "./look";
 import { nothing, type Grid } from "./wash";
 import { across } from "./motion";
 import { useScene } from "./scene";
@@ -87,27 +87,24 @@ export function Glass() {
   const [layers, setLayers] = useState<{ key: string; grid: Grid; picture: ImageBitmap }[]>([]);
   const last = useRef(layers);
   last.current = layers;
-  // As many dots as the screen has there: one more or less, and the fine pattern would smear.
   useLayoutEffect(() => {
     let later = 0;
-    const o = new ResizeObserver(([e]) => {
-      const d = e.devicePixelContentBoxSize?.[0], was = size.current;
-      size.current = { w: d?.inlineSize ?? Math.round(innerWidth * devicePixelRatio), h: d?.blockSize ?? Math.round(innerHeight * devicePixelRatio) };
-      const { w, h } = size.current;
+    const stop = eachDot(box.current!, (w, h) => {
+      const was = size.current;
+      size.current = { w, h };
       clearTimeout(later);
       // While the window is being pulled, the picture stretches along.
       if (was.w && w && h) later = window.setTimeout(() => {
         const top = last.current[last.current.length - 1];
-        if (top) paint(top.grid, w, h, devicePixelRatio).then((picture) => setLayers((l) => l.map((y) => (y.grid === top.grid ? { ...y, picture } : y))), () => {});
+        if (top) paint(top.grid, w, h).then((picture) => setLayers((l) => l.map((y) => (y.grid === top.grid ? { ...y, picture } : y))), () => {});
       }, 180);
     });
-    try { o.observe(box.current!, { box: "device-pixel-content-box" }); } catch { o.observe(box.current!); }
-    return () => (clearTimeout(later), o.disconnect());
+    return () => (clearTimeout(later), stop());
   }, []);
   useScene(async (key) => {
     const got = key && !plain ? await pixels(key).catch(() => undefined) : undefined, b = got?.px ? backdrop(got.px) : PLAIN, on = got ? key! : "", top = last.current[last.current.length - 1];
     const grid = top?.key === on ? undefined : got ? wash(got.img, b) : nothing(), { w, h } = size.current;
-    const picture = grid && (await paint(grid, w || Math.round(innerWidth * devicePixelRatio) || 1, h || Math.round(innerHeight * devicePixelRatio) || 1, devicePixelRatio).catch(() => undefined));
+    const picture = grid && (await paint(grid, w || Math.round(innerWidth * devicePixelRatio) || 1, h || Math.round(innerHeight * devicePixelRatio) || 1).catch(() => undefined));
     return () => {
       if (grid && picture) setLayers((l) => [...l.filter((y) => y.key !== on).slice(-1), { key: on, grid, picture }]);
       else if (top?.key !== on) setLayers([]);
