@@ -18,7 +18,7 @@ export const NAV: [Kind, IconName][] = [["albums", "disc"], ["artists", "person"
 const NONE: string[] = [], NOTHING: Recent = {};
 
 /** A word with hum's wave under it once it's the chosen one. */
-const Under = ({ children }: { children: ReactNode }) => <span className="under">{children}<svg viewBox="0 0 80 10" preserveAspectRatio="none" aria-hidden="true"><path d={SQUIGGLE} /></svg></span>;
+const Under = ({ children }: { children: ReactNode }) => <span className="under"><span>{children}</span><svg viewBox="0 0 80 10" preserveAspectRatio="none" aria-hidden="true"><path d={SQUIGGLE} /></svg></span>;
 const SQUIGGLE = Array.from({ length: 61 }, (_, i) => `${i ? "L" : "M"}${(1 + (i / 60) * 78).toFixed(1)} ${(5 - 3 * Math.sin((i / 60) * 8 * Math.PI)).toFixed(1)}`).join("");
 
 function Nav({ on, icon, children, to }: { on: boolean; icon: IconName; children: ReactNode; to: () => void }) {
@@ -34,6 +34,8 @@ export type Place = { id: string; title: string; icon: IconName; route: Route };
 /** One that unfolds. With no lines it's like the others. */
 function Folding({ id, name, icon, on, open, part, to }: { id: string; name: string; icon: IconName; on: boolean; open: boolean; part: Part; to: () => void }) {
   const box = useRef<HTMLDivElement>(null), { what, lines } = part, label = what ? `${what}: ${name}` : `What's in ${name}`;
+  // The wave is under the page that's open: in the list when that shows it, otherwise up here.
+  const inside = open && lines.some((l) => l.here);
   const toggle = () => {
     const was = setting<string[]>("side.open", NONE);
     save("side.open", open ? was.filter((k) => k !== id) : [...was, id]);
@@ -42,8 +44,8 @@ function Folding({ id, name, icon, on, open, part, to }: { id: string; name: str
   };
   return (
     <>
-      <div className={`navb folds-out ${on ? "on" : ""}`}>
-        <button className="to" aria-current={on ? "page" : undefined} onClick={to}><Icon name={icon} size={18} /><Under>{name}</Under></button>
+      <div className={`navb folds-out ${on ? "on" : ""} ${inside ? "inside" : ""}`}>
+        <button className="to" aria-current={on && !inside ? "page" : undefined} onClick={to}><Icon name={icon} size={18} /><Under>{name}</Under></button>
         {lines.length > 0 && <button className={`chev ${open ? "open" : ""}`} aria-expanded={open} aria-label={label} title={what ?? label} onClick={toggle}><Icon name="collapse" size={14} /></button>}
       </div>
       <div ref={box} className="lately">
@@ -52,7 +54,7 @@ function Folding({ id, name, icon, on, open, part, to }: { id: string; name: str
           <ul>
             {lines.map((l) => (
               <li key={l.key} onContextMenu={l.menu && ((e) => menuAt(e, l.menu!()))}>
-                <button className="it" aria-current={l.here ? "page" : undefined} title={l.hint ? `${l.name}, ${l.hint}` : l.name} onClick={l.open}>{l.pic}<span>{l.name}</span></button>
+                <button className="it" aria-current={l.here ? "page" : undefined} title={l.hint ? `${l.name}, ${l.hint}` : l.name} onClick={l.open}>{l.pic}<Under>{l.name}</Under></button>
                 {l.play && <button className="go" aria-label={`Play ${l.name}`} title="Play" onClick={l.play}><Icon name="play" size={14} /></button>}
               </li>
             ))}

@@ -28,6 +28,8 @@ export const RELEASES: Release[] = [
       "An album with only some of its songs in your library has a button to its full version",
       "The wave bends much less under the mouse, and not at all when the mouse only passes by. It can be turned off in Settings, under Look",
       "Going to another song is one smooth movement in every view: the pictures, the record and the colours change together, the queue glides up, and skipping quickly goes straight to the last one",
+      "The background is smooth, without the steps and stripes dark covers used to give it",
+      "In the left menu the wavy line goes under the page you're on, also when that's one an entry unfolds to, such as Rediscover under Discover",
     ],
   },
   {
