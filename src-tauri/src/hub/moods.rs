@@ -10,8 +10,12 @@ use crate::mood::{self, Feel, Mood, Stage};
 const AT_ONCE: usize = 12;
 /// How many fitting albums the model gets to choose from.
 const SHORTLIST: usize = 80;
+/// So many others between two songs of one artist, as long as nobody comes so often that it can't be.
+const APART: usize = 12;
 /// How many songs of one album are judged.
 const OF_ALBUM: usize = 16;
+/// And this many of those get judged, so there's time for more artists.
+const A_FEW: usize = 8;
 /// Songs that suit a request less than this, out of 9, stay out.
 const FITS: u8 = 6;
 /// How many songs are judged in one question.
@@ -80,12 +84,13 @@ fn shuffle<T>(l: Vec<T>) -> Vec<T> {
 fn dealt(a: Vec<Song>, b: Vec<Song>) -> Vec<Song> {
     let (mut a, mut b, mut had, mut out) = (a.into_iter(), b.into_iter(), HashSet::new(), Vec::new());
     loop {
-        let next = [a.find(|s| !had.contains(&s.who)), b.find(|s| !had.contains(&s.who))];
+        let next = [a.find(|s| !s.who.iter().any(|w| had.contains(w))), b.find(|s| !s.who.iter().any(|w| had.contains(w)))];
         if next.iter().all(Option::is_none) {
             return out;
         }
         for s in next.into_iter().flatten() {
-            if had.insert(s.who.clone()) {
+            if !s.who.iter().any(|w| had.contains(w)) {
+                had.extend(s.who.clone());
                 out.push(s);
             }
         }
@@ -98,38 +103,96 @@ fn words(s: &str) -> String {
     format!(" {} ", w.split_whitespace().collect::<Vec<_>>().join(" "))
 }
 
+/// An album's name without which edition it is.
+fn edition(t: &str) -> String {
+    let cut = t.find(['(', '[']).filter(|i| !t[..*i].trim().is_empty()).unwrap_or(t.len());
+    let w = words(&t[..cut]);
+    if w.trim().is_empty() { t.to_lowercase() } else { w }
+}
+/// An album whatever its edition, from the key of one.
+fn album_of(key: &str) -> (String, String) {
+    let (t, a) = key.split_once('\u{1}').unwrap_or((key, ""));
+    (edition(t), words(a))
+}
+
+/// Who's on a song: its artist and any guests. Roon names writers and producers in the same line,
+/// after the artists. So whoever follows the artist only counts as long as they have an album of
+/// their own here (`known`): that's a guest, and the first one without is where the writers start.
+fn people(credits: &str, by: &str, known: &HashSet<String>) -> Vec<String> {
+    let own = !by.is_empty() && !words(by).contains(" various artists ");
+    let mut out = Vec::new();
+    let mut rest: Vec<&str> = credits.split(", ").collect();
+    let len = by.split(", ").count();
+    if own && (credits == by || rest.len() > len && rest[..len].join(", ") == by) {
+        out.push(words(by));
+        // An album by two, each of them with others of their own.
+        out.extend(rest.drain(..len).map(words).filter(|w| known.contains(w)));
+    }
+    while !rest.is_empty() {
+        // Some names have a comma in them.
+        match (1..=rest.len().min(3)).find(|k| known.contains(&words(&rest[..*k].join(", ")))) {
+            Some(k) => out.push(words(&rest.drain(..k).collect::<Vec<_>>().join(", "))),
+            None if out.is_empty() => out.push(words(rest.remove(0))),
+            None => break,
+        }
+    }
+    let mut had = HashSet::new();
+    out.retain(|w| had.insert(w.clone()));
+    out
+}
+
 /// A song that may go in, with how well it suits.
 struct Song {
     v: Value,
     /// How the model gets to read it.
     name: String,
-    who: String,
+    /// Its artist and guests.
+    who: Vec<String>,
     fits: u8,
 }
 
-/// The best of them, with no artist more often than `most` as long as there are others. Songs of
-/// one artist stay apart. `had` is how often each is in already.
-fn arranged(mut l: Vec<Song>, n: usize, most: usize, mut had: HashMap<String, usize>) -> Vec<Song> {
+impl Song {
+    fn shares(&self, who: &[String]) -> bool {
+        self.who.iter().any(|w| who.contains(w))
+    }
+}
+
+/// The best of them, one for each artist. Only when that leaves the list short does anybody come
+/// a second time, and then a third. `had` is who's on the songs that are in already, in their
+/// order, and `free` who the request asks for: they come as often as they suit.
+fn arranged(mut l: Vec<Song>, n: usize, had: &[Vec<String>], free: &HashSet<String>) -> Vec<Song> {
     l.retain(|s| s.fits >= FITS);
     // Equals come in any order.
     let mut l = shuffle(l);
     l.sort_by_key(|s| std::cmp::Reverse(s.fits));
-    let (mut few, mut rest) = (Vec::new(), Vec::new());
-    for s in l {
-        let k = had.entry(s.who.clone()).or_default();
-        *k += 1;
-        if *k <= most { few.push(s) } else { rest.push(s) }
+    let mut times: HashMap<String, usize> = HashMap::new();
+    had.iter().flatten().for_each(|w| *times.entry(w.clone()).or_default() += 1);
+    let mut few: Vec<Song> = Vec::new();
+    let mut round = 0;
+    while few.len() < n && !l.is_empty() {
+        let mut later = Vec::new();
+        for s in l {
+            let often = s.who.iter().filter(|w| !free.contains(*w)).filter_map(|w| times.get(w)).max().copied().unwrap_or(0);
+            if often <= round && few.len() < n {
+                s.who.iter().for_each(|w| *times.entry(w.clone()).or_default() += 1);
+                few.push(s);
+            } else {
+                later.push(s);
+            }
+        }
+        l = later;
+        round += 1;
     }
-    few.extend(rest);
-    few.truncate(n);
     let mut out: Vec<Song> = Vec::new();
+    let most = few.iter().map(|s| few.iter().filter(|x| x.shares(&s.who)).count()).max().unwrap_or(1);
+    let gap = if most > 1 { ((few.len() - 1) / (most - 1)).saturating_sub(1).min(APART) } else { APART };
     while !few.is_empty() {
-        let near = |s: &Song, back: usize| out.iter().rev().take(back).any(|o| o.who == s.who);
-        let i = [3, 2, 1].iter().find_map(|b| {
-            let free = || few.iter().enumerate().filter(|(_, s)| !near(s, *b));
+        let near = |s: &Song, back: usize| out.iter().rev().map(|o| &o.who).chain(had.iter().rev()).take(back).any(|w| s.shares(w));
+        let i = (1..=gap).rev().find_map(|b| {
+            let open = || few.iter().enumerate().filter(|(_, s)| !near(s, b));
             // With so many left of one artist, waiting would leave them side by side at the end.
-            let now = |s: &Song| (few.iter().filter(|x| x.who == s.who).count() - 1) * (b + 1) + 1 >= few.len();
-            free().find(|(_, s)| now(s)).or_else(|| free().next()).map(|x| x.0)
+            let now = |s: &Song| (few.iter().filter(|x| x.shares(&s.who)).count() - 1) * (b + 1) + 1 >= few.len();
+            open().find(|(_, s)| now(s)).or_else(|| open().next()).map(|x| x.0)
         });
         out.push(few.remove(i.unwrap_or(0)));
     }
@@ -273,12 +336,13 @@ impl Hub {
     /// `not` are the albums of songs it was given before. With `add` they're still in the list that
     /// these go behind; otherwise they only come again when there's nothing else.
     /// Up to `fresh` of them come from outside the library.
-    async fn mood_make(&self, q: &str, n: usize, not: Vec<String>, add: bool, fresh: usize) -> Result<Value, String> {
+    async fn mood_make(&self, q: &str, n: usize, not: Vec<String>, had: Vec<Vec<String>>, add: bool, fresh: usize) -> Result<Value, String> {
         let _first = Asking::new();
         self.tell_mood();
         let step = |s: &str| self.tell("moodstep", json!(s));
         let conn = self.conn()?;
         let albums = self.mood_albums();
+        let known: HashSet<String> = albums.iter().filter_map(|a| a.item.s.as_deref()).map(words).collect();
         let feels = self.moods.lock().unwrap().feels.clone();
         let rated: Vec<(Album, Feel)> = albums.into_iter().filter_map(|a| feels.get(&a.key).copied().map(|f| (a, f))).collect();
         if rated.is_empty() {
@@ -304,16 +368,20 @@ impl Hub {
         // "Some jazz for dinner" means jazz.
         want.only |= wanted.iter().any(|g| said.contains(&words(g)));
         let named = |a: &Album| a.item.s.as_deref().is_some_and(|s| words(s).len() > 5 && said.contains(&words(s)));
+        let been: HashSet<(String, String)> = not.iter().map(|k| album_of(k)).collect();
+        let there: HashSet<&String> = had.iter().flatten().collect();
         let mut near: Vec<(f64, Album)> = rated
             .into_iter()
-            .filter(|(a, _)| !add || !not.contains(&a.key))
+            .filter(|(a, _)| !add || !been.contains(&album_of(&a.key)))
             .map(|(a, f)| {
                 // A little chance, so that asking twice doesn't give the same list.
                 let mut d = mood::far(f, &want, a.genres.iter().any(|g| wanted.contains(g.as_str()))) + dice() * 1.5;
                 if named(&a) {
                     d -= 8.0;
+                } else if there.contains(&words(a.item.s.as_deref().unwrap_or_default())) {
+                    d += 20.0;
                 }
-                if not.contains(&a.key) {
+                if been.contains(&album_of(&a.key)) {
                     d += 20.0;
                 }
                 (d, a)
@@ -321,16 +389,19 @@ impl Hub {
             .collect();
         near.sort_by(|a, b| a.0.total_cmp(&b.0));
         // Two versions of an album would bring its songs twice.
-        let mut had = HashSet::new();
-        near.retain(|(_, a)| had.insert(a.key.clone()));
+        let mut seen = HashSet::new();
+        near.retain(|(_, a)| seen.insert(album_of(&a.key)));
+        // One song for each artist takes more albums than there will be songs: not all have one that suits.
+        let some = n * 5 / 4 + 1;
+        let artists = near.iter().map(|(_, a)| words(a.item.s.as_deref().unwrap_or_default())).collect::<HashSet<_>>().len();
+        let each = if artists >= some * 2 { 1 } else { 2 };
         let mut by: HashMap<String, usize> = HashMap::new();
         near.retain(|(_, a)| {
-            let k = by.entry(a.item.s.clone().unwrap_or_default().to_lowercase()).or_default();
+            let k = by.entry(words(a.item.s.as_deref().unwrap_or_default())).or_default();
             *k += 1;
-            *k <= if named(a) { 8 } else { 2 }
+            *k <= if named(a) { 8 } else { each }
         });
-        // Few songs of an album suit, and no artist should come often.
-        let some = (n * 3 / 4 + 1).min(near.len());
+        let some = some.min(near.len());
         // From a small library, a long list would be mostly albums that don't fit.
         near.truncate(SHORTLIST.max(some * 2).min((near.len() / 3).max(some * 2)));
         if near.is_empty() {
@@ -352,16 +423,18 @@ impl Hub {
             // An album that's gone since doesn't spoil the rest.
             let Ok(page) = self.browser.open(&conn, "hum-mood", at, 200, |_, _| {}).await else { continue };
             let by = a.item.s.clone().unwrap_or_default();
-            for s in page.items.into_iter().filter(|x| x.h.as_deref() == Some("action_list") && !x.t.to_lowercase().starts_with("play ")).take(OF_ALBUM) {
+            let l = page.items.into_iter().filter(|x| x.h.as_deref() == Some("action_list") && !x.t.to_lowercase().starts_with("play ")).take(OF_ALBUM).collect();
+            for s in shuffle(l).into_iter().take(if named(a) { OF_ALBUM } else { A_FEW }) {
                 // Roon names the writers too, behind the artist. On a guest's song the artist is someone else.
+                let on = people(s.s.as_deref().unwrap_or(&by), &by, &known);
                 let who = s.s.clone().filter(|s| !s.starts_with(&by)).unwrap_or(by.clone());
                 songs.push(Song {
                     v: json!({
-                        "t": bare(&s.t), "s": s.s.clone().or(a.item.s.clone()), "al": a.item.t, "k": s.k.clone().or(a.item.k.clone()), "of": a.key, "e": feels.get(&a.key).map(|f| f.0),
+                        "t": bare(&s.t), "s": s.s.clone().or(a.item.s.clone()), "al": a.item.t, "k": s.k.clone().or(a.item.k.clone()), "of": a.key, "e": feels.get(&a.key).map(|f| f.0), "who": on,
                         "ref": { "h": "albums", "path": [{ "i": a.item.i, "t": a.item.t, "s": a.item.s }, { "i": s.i, "t": s.t, "s": s.s }] },
                     }),
                     name: format!("{} by {}", mood::line(&bare(&s.t)), mood::line(&who)),
-                    who: by.to_lowercase(),
+                    who: on,
                     fits: 0,
                 });
             }
@@ -388,15 +461,11 @@ impl Hub {
             }
         }
         // The new ones once for each artist, the closer and the stranger ones in turn.
-        let (near_by, other): (Vec<Song>, Vec<Song>) = arranged(songs.split_off(own), usize::MAX, usize::MAX, HashMap::new()).into_iter().partition(|s| s.v["new"] != "");
+        let (near_by, other): (Vec<Song>, Vec<Song>) = arranged(songs.split_off(own), usize::MAX, &[], &HashSet::new()).into_iter().partition(|s| s.v["new"] != "");
         let mut new = dealt(near_by, other);
         let spare = new.split_off(fresh.min(new.len()));
-        let mut had: HashMap<String, usize> = HashMap::new();
-        let there = if add { not.len() } else { 0 };
-        for k in not.iter().take(there) {
-            *had.entry(k.split('\u{1}').nth(1).unwrap_or_default().to_lowercase()).or_default() += 1;
-        }
-        let mut l = arranged(songs, n - new.len(), ((there + n) / 12).max(1), had);
+        let free = known.into_iter().filter(|w| w.len() > 5 && said.contains(w.as_str())).collect();
+        let mut l = arranged(songs, n - new.len(), if add { &had } else { &[] }, &free);
         // Spread through the list, and never the first.
         let every = (l.len() + new.len()) / (new.len() + 1);
         for (i, s) in new.into_iter().enumerate() {
@@ -425,9 +494,9 @@ impl Hub {
             let mut r = at.clone();
             r.path.push(Step { i: Some(s.i), t: s.t.clone(), s: s.s.clone() });
             Song {
-                v: json!({ "t": bare(&s.t), "s": s.s, "al": "", "k": s.k, "of": format!("{}\u{1}{by}", s.t), "e": energy, "new": why, "ref": r }),
+                v: json!({ "t": bare(&s.t), "s": s.s, "al": "", "k": s.k, "of": format!("{}\u{1}{by}", s.t), "e": energy, "new": why, "who": [words(by)], "ref": r }),
                 name: format!("{} by {}", mood::line(&bare(&s.t)), mood::line(by)),
-                who: by.to_lowercase(),
+                who: vec![words(by)],
                 fits: 0,
             }
         };
@@ -506,7 +575,7 @@ impl Hub {
                     return Err("Say what you're in the mood for first.".into());
                 }
                 let n = a["n"].as_u64().unwrap_or(24).clamp(1, 60) as usize;
-                let r = self.mood_make(&q, n, arg(a, "not").unwrap_or_default(), a["add"] == true, a["fresh"].as_u64().unwrap_or(0).min(n as u64) as usize).await;
+                let r = self.mood_make(&q, n, arg(a, "not").unwrap_or_default(), arg(a, "had").unwrap_or_default(), a["add"] == true, a["fresh"].as_u64().unwrap_or(0).min(n as u64) as usize).await;
                 if self.held().is_some() {
                     self.mood_free().await;
                 }
@@ -535,19 +604,58 @@ fn bare(t: &str) -> String {
 mod tests {
     use super::*;
 
+    fn song(who: &[&str], fits: u8) -> Song {
+        Song { v: json!(null), name: String::new(), who: who.iter().map(|w| w.to_string()).collect(), fits }
+    }
+    fn who(l: Vec<Song>) -> Vec<String> {
+        l.into_iter().map(|s| s.who.join("+")).collect()
+    }
+
     #[test]
-    fn artists_are_spread() {
-        let song = |who: &str, fits| Song { v: json!(null), name: String::new(), who: who.into(), fits };
-        let who = |l: Vec<Song>| l.into_iter().map(|s| s.who).collect::<Vec<_>>();
-        // The third of a goes in only when there's nobody else, and what doesn't fit never does.
-        let l = || vec![song("a", 9), song("a", 9), song("a", 9), song("b", 7), song("c", 6), song("d", 4)];
-        assert_eq!(who(arranged(l(), 4, 2, HashMap::new())), ["a", "b", "c", "a"]);
-        assert_eq!(who(arranged(l(), 9, 2, HashMap::new())).len(), 5);
-        assert_eq!(who(arranged(l(), 2, 2, HashMap::from([("a".into(), 2)]))), ["b", "c"]);
-        // Nor do the ones of somebody who's in often end up side by side.
-        let l = ["r", "a", "b", "r", "c", "r", "d", "e", "r", "f", "g", "h"].map(|x| song(x, 8)).into();
-        let l = who(arranged(l, 12, 1, HashMap::new()));
+    fn one_song_for_each_artist() {
+        let none = HashSet::new();
+        let l = || vec![song(&["a"], 9), song(&["a"], 9), song(&["a"], 9), song(&["b"], 8), song(&["c", "a"], 7), song(&["d"], 6), song(&["e"], 5)];
+        // Others come before a second song, and what doesn't fit never does. Being a guest counts.
+        assert_eq!(who(arranged(l(), 3, &[], &none)), ["a", "b", "d"]);
+        // Too few others: then somebody comes again, but only as often as it takes.
+        assert_eq!(who(arranged(l(), 4, &[], &none)).iter().filter(|x| *x == "a").count(), 2);
+        assert_eq!(arranged(l(), 9, &[], &none).len(), 6);
+        // Who's in the list already, and who was asked for.
+        assert_eq!(who(arranged(l(), 2, &[vec!["a".into()]], &none)), ["b", "d"]);
+        assert_eq!(who(arranged(l(), 3, &[], &HashSet::from(["a".into()]))).iter().filter(|x| *x == "a").count(), 3);
+    }
+
+    #[test]
+    fn two_of_an_artist_stay_apart() {
+        let none = HashSet::new();
+        let l = ["r", "a", "b", "r", "c", "r", "d", "e", "r", "f", "g", "h"].map(|x| song(&[x], 8)).into();
+        let l = who(arranged(l, 12, &[], &none));
         assert!(l.windows(3).all(|w| w.iter().filter(|x| *x == "r").count() < 2), "{l:?}");
+        // 40 artists, eight of them twice.
+        let l = (0..48).map(|i| song(&[&format!("{}", i % 40)], 8)).collect();
+        let l = who(arranged(l, 48, &[], &none));
+        assert_eq!(l.len(), 48);
+        assert!(l.windows(6).all(|w| w.iter().collect::<HashSet<_>>().len() == 6), "{l:?}");
+    }
+
+    #[test]
+    fn guests_count_and_writers_dont() {
+        let known: HashSet<String> = ["Foster the People", "Louis the Child", "Ariana Grande", "Tyler, The Creator", "George Michael"].map(words).into();
+        let on = |c: &str, by: &str| people(c, by, &known).iter().map(|w| w.trim().to_string()).collect::<Vec<_>>();
+        assert_eq!(on("Louis the Child, Foster the People, Robby Hauldren, Mark Foster", "Louis the Child"), ["louis the child", "foster the people"]);
+        assert_eq!(on("Ariana Grande, Max Martin, ILYA", "Ariana Grande"), ["ariana grande"]);
+        assert_eq!(on("Backstreet Boys, Max Martin, George Michael", "Backstreet Boys"), ["backstreet boys"]);
+        assert_eq!(on("Kali Uchis, Tyler, The Creator, Bootsy Collins", "Kali Uchis"), ["kali uchis", "tyler the creator"]);
+        assert_eq!(on("Wham!, George Michael", "Various Artists"), ["wham", "george michael"]);
+        assert_eq!(on("Louis the Child, Foster the People", "Louis the Child, Foster the People"), ["louis the child foster the people", "louis the child", "foster the people"]);
+        assert_eq!(on("", ""), [""]);
+    }
+
+    #[test]
+    fn editions_are_one_album() {
+        assert_eq!(album_of("gg bb xx (deluxe)\u{1}LANY"), album_of("gg bb xx\u{1}LANY"));
+        assert_eq!(album_of("eternal sunshine (slightly deluxe)\u{1}Ariana Grande"), album_of("eternal sunshine\u{1}Ariana Grande"));
+        assert_ne!(album_of("(What's the Story)\u{1}x"), album_of("(515)\u{1}x"));
     }
 
     #[test]
