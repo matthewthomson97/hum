@@ -197,6 +197,7 @@ option { background: #272727; color: #fff; }
 .toggle input:checked::after { transform: translateX(20px); background: #15171c; }
 
 .cover { position: relative; display: block; aspect-ratio: 1; overflow: hidden; border-radius: 5px; background: rgba(0, 0, 0, 0.25); flex: none; }
+.cover[data-melt] > img { position: relative; }
 .cover img { width: 100%; height: 100%; object-fit: cover; display: block; }
 /* A hairline, so black and white covers alike keep their edges. */
 .cover::after { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.22); }
@@ -759,6 +760,26 @@ div.side .queue { flex: 0 1 auto; width: calc(100% + 8px); margin-left: -8px; pa
 [data-still="yes"] *, [data-still="yes"] *::after { transition-duration: 0.01s !important; animation-duration: 0.01s !important; }
 [data-still="yes"] .spin { animation: none; }
 
+/* ---- The song that's playing, in a list ---- */
+.sounds { position: absolute; inset: 0; z-index: 1; display: grid; place-items: center; border-radius: inherit; background: rgba(0, 0, 0, 0.56); animation: arrive 0.35s ease; transition: opacity 0.35s ease; }
+.lead > .sounds { background: none; }
+.sounds > i { display: block; width: 28px; height: 16px; overflow: hidden; mask-image: linear-gradient(90deg, transparent, #000 5px 23px, transparent); }
+.sounds svg { display: block; fill: none; stroke: rgba(255, 255, 255, 0.86); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; animation: along 6s var(--pace); }
+.sounds path { d: var(--up); transition: d 0.5s var(--ease); animation: swell 0.5s var(--ease); }
+.sounds:is(.flat, .gone) path { d: var(--flat); }
+.sounds:is(.flat, .gone, .held) svg { animation-play-state: paused; }
+.sounds.gone { opacity: 0; }
+@keyframes along { to { transform: translateX(var(--long)); } }
+@keyframes swell { from { d: var(--flat); } }
+.row.playing .lead > i:first-child, .row:hover .lead .sounds { opacity: 0; }
+.lead > i { transition: opacity 0.3s ease; }
+/* On what the song is on, small in a corner and without moving. */
+.sounds.calm { inset: auto auto 8px 8px; width: 36px; height: 22px; border-radius: 11px; background: #15171c; }
+.sounds.calm svg { animation: none; }
+.round .sounds.calm { left: 50%; margin-left: -18px; }
+@media (prefers-reduced-motion: reduce) { .sounds svg { animation: none; } }
+[data-still="yes"] .sounds svg { animation: none; }
+
 /* ---- Drift ---- */
 .drift { position: fixed; inset: 0; z-index: 50; background: #000; cursor: none; overflow: hidden; }
 .drift.touched { cursor: default; }
@@ -924,6 +945,44 @@ div.side .queue { flex: 0 1 auto; width: calc(100% + 8px); margin-left: -8px; pa
 .usage { display: flex; flex-wrap: wrap; gap: 10px 32px; }
 .usage dt { font-size: 13px; color: var(--soft); }
 .usage dd { margin: 0; font-size: 20px; font-weight: 600; font-variant-numeric: tabular-nums; }
+/* The graphs over time. The app's line is solid and the model's dashed; the colours behind them are
+   what hum was doing, and each has a row of its own below. */
+.past { --side: 186px; }
+.past .highest { display: flex; flex-wrap: wrap; gap: 4px 28px; }
+.past .highest b { font-size: 16px; font-variant-numeric: tabular-nums; }
+.graphs { position: relative; display: flex; flex-direction: column; gap: 10px; touch-action: pan-y; }
+.graphs .keys { display: flex; flex-wrap: wrap; gap: 4px 20px; padding-left: var(--side); font-size: 13px; color: var(--soft); }
+.graphs .keys i { display: inline-block; width: 18px; border-top: 2px solid #fff; vertical-align: middle; margin-right: 6px; }
+.graphs .keys .dash { border-top-style: dashed; }
+.graphs .lane { display: grid; grid-template-columns: var(--side) minmax(0, 1fr); align-items: start; }
+.graphs .lane > b { font-size: 13px; padding-right: 10px; }
+.graphs svg { width: 100%; display: block; overflow: visible; }
+.graphs svg rect { opacity: 0.24; }
+.graphs .did { align-items: center; margin-top: -6px; }
+.graphs .did > b { font-weight: 400; display: flex; align-items: center; gap: 8px; }
+.graphs .did svg rect { opacity: 1; }
+.graphs .did b i, .graphs li i { flex: none; width: 10px; height: 10px; border-radius: 3px; }
+.graphs path { fill: none; stroke: #fff; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.graphs .model { stroke-dasharray: 5 5; }
+.graphs .edge { stroke-width: 1; opacity: 0.16; }
+.graphs text { fill: var(--soft); font-size: 12px; }
+.graphs circle { fill: #fff; stroke: #15171c; stroke-width: 2; opacity: 0; transition: opacity 0.18s ease-out; }
+.graphs .on { opacity: 1; }
+.graphs circle.on { opacity: 1; }
+.graphs .times { height: 18px; margin-top: -4px; }
+.graphs .times div { position: relative; }
+.graphs .times small { position: absolute; font-size: 12px; white-space: nowrap; }
+.graphs .over { position: absolute; inset: 0 0 0 var(--side); pointer-events: none; }
+.graphs .over > * { opacity: 0; transition: opacity 0.18s ease-out; }
+.graphs .over > .on { opacity: 1; }
+.graphs .over > i { position: absolute; top: 28px; bottom: 0; width: 1px; background: rgba(255, 255, 255, 0.6); }
+.graphs .over > div { position: absolute; z-index: 2; min-width: 190px; padding: 10px 12px; display: grid; gap: 4px; font-size: 13px; }
+.graphs .over span { display: flex; justify-content: space-between; gap: 18px; white-space: nowrap; }
+.graphs .over em { font-style: normal; font-weight: 600; font-variant-numeric: tabular-nums; }
+.graphs .over em small { font-weight: 400; }
+.graphs ul { list-style: none; padding: 0; display: grid; gap: 2px; }
+.graphs li { display: flex; align-items: center; gap: 8px; }
+@media (max-width: 1100px) { .past { --side: 116px; } .graphs .lane > b, .graphs li { font-size: 12px; } }
 .much { white-space: nowrap; font-variant-numeric: tabular-nums; }
 .moodhead { margin-top: 10px; display: flex; flex-direction: column; gap: 12px; }
 .moodhead h2 { font-size: 26px; overflow-wrap: anywhere; }
@@ -1212,3 +1271,27 @@ progress::-webkit-progress-value { background: var(--accent); border-radius: 3px
 .looks button { display: grid; place-items: center; height: 50px; border-radius: 7px; }
 .looks button:hover { background: rgba(255, 255, 255, 0.12); }
 .looks .on { background: var(--chosen); }
+
+/* ---- Selecting several ---- */
+/* The wrapper takes no part in the layout. What's selected has a tick in white on its cover or number
+   and a white edge, which show on any colour and which neither the mouse nor the playing song has. */
+.sel { display: contents; }
+.sel.on > .row { background: rgba(255, 255, 255, 0.16); box-shadow: inset 3px 0 var(--accent); border-radius: 0; }
+.sel.on > .row:hover { background: rgba(255, 255, 255, 0.24); }
+.sel.on > .row .lead::after, .sel.on > .tile::after { content: ""; position: absolute; width: 20px; height: 20px; border-radius: 50%; pointer-events: none; box-shadow: 0 0 0 1.5px var(--ink), 0 1px 6px rgba(0, 0, 0, 0.5); background: var(--accent) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='%2315171c' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5.500 10.500l3 3 6-7'/%3E%3C/svg%3E"); animation: pop 0.2s var(--ease); }
+.sel.on > .row .lead::after { right: -5px; bottom: -5px; }
+/* In place of a number, and out of the way of the play button. */
+.sel.on > .row .lead > i { opacity: 0; }
+.sel.on > .row .lead:has(> i)::after { right: 10px; bottom: 10px; }
+.sel.on > .row:hover .lead:has(> i)::after { right: -6px; bottom: -2px; }
+.sel.on > .tile { background: rgba(255, 255, 255, 0.16); box-shadow: inset 0 0 0 2px var(--accent); }
+.sel.on > .tile::after { left: 18px; top: 18px; width: 26px; height: 26px; }
+.selbar { flex: none; }
+.selbar p { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 14px 12px 20px; border-top: 1px solid var(--edge); }
+.selbar > div { container-type: inline-size; }
+.selbar span { flex: 0 1 auto; min-width: 0; margin-right: 12px; display: flex; flex-direction: column; }
+/* With the queue open in a small window: what it says on one line, the buttons on the next. */
+@container (max-width: 520px) { .selbar span { flex: 1 1 calc(100% - 60px); margin: 0; } .selbar .btn { order: 1; padding-inline: 11px; } }
+.selbar b { font-variant-numeric: tabular-nums; }
+/* Messages stay clear of it. */
+#root:has(.selbar.open) .notices { bottom: calc(var(--foot) + 76px); }

@@ -43,6 +43,9 @@ const REFUSED: &str = "TIDAL said no (400).";
 const GONE: &str = "TIDAL has signed hum out. Connect again in Settings, Library.";
 pub const OFF: &str = "hum isn't connected to TIDAL.";
 
+/// A picture on TIDAL: an id that changes with it, and where each size of it is, by width.
+type Art = (String, Vec<(u32, String)>);
+
 /// An album or song, and when it was added, in seconds since 1970.
 #[derive(Clone, Serialize, Deserialize, PartialEq, Debug)]
 pub struct One {
@@ -56,6 +59,22 @@ pub struct One {
     /// Of a saved song, the ids of the albums it's on.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     of: Vec<String>,
+    /// Of an album, its cover.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    art: Option<Art>,
+}
+/// An artist of something saved.
+#[derive(Clone, Default, Serialize, Deserialize, PartialEq, Debug)]
+struct Person {
+    n: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    art: Option<Art>,
+}
+/// What reading the saved albums or songs brings along.
+#[derive(Default)]
+struct Along {
+    homes: HashMap<String, One>,
+    people: HashMap<String, Person>,
 }
 #[derive(Clone, Serialize, Deserialize, PartialEq, Debug)]
 struct Playlist {
@@ -64,9 +83,8 @@ struct Playlist {
     n: u64,
     at: u64,
     changed: String,
-    /// Its cover on TIDAL: an id that changes with it, and where each size of it is, by width.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    art: Option<(String, Vec<(u32, String)>)>,
+    art: Option<Art>,
 }
 /// What's been read of a playlist's songs, the ones added last first.
 #[derive(Clone, Default, Serialize, Deserialize, PartialEq, Debug)]
@@ -149,6 +167,9 @@ struct Kept {
     /// The albums the saved songs are on, by id. Their own `at` is 0.
     #[serde(default)]
     homes: HashMap<String, One>,
+    /// The artists of everything saved, by id.
+    #[serde(default)]
+    people: HashMap<String, Person>,
     #[serde(default)]
     playlists: Vec<Playlist>,
     /// The songs of playlists, by the playlist's id.
@@ -157,6 +178,11 @@ struct Kept {
 }
 
 impl Kept {
+    fn pictures(&self) -> impl Iterator<Item = &Art> {
+        let albums = self.albums.iter().chain(self.homes.values()).filter_map(|o| o.art.as_ref());
+        self.playlists.iter().filter_map(|l| l.art.as_ref()).chain(albums).chain(self.people.values().filter_map(|p| p.art.as_ref()))
+    }
+
     /// The saved albums, then those that only have saved songs, which count as added when the
     /// newest of those songs was: Roon shows both as albums of the library.
     fn all_albums(&self) -> Vec<One> {
@@ -450,23 +476,29 @@ impl Tidal {
         }
     }
 
-    /// Newest first, and for songs also the albums they're on. Stops at the first page with nothing
+    /// Newest first, with their artists and for songs also the albums they're on. Stops at the first page with nothing
     /// new in it, unless `full`. When it breaks off halfway, what was read still counts: those are
     /// the newest ones.
-    async fn collection(&self, id: &str, kind: &str, known: Vec<One>, full: bool, step: impl Fn(usize)) -> (Vec<One>, HashMap<String, One>, Result<(), String>) {
+    async fn collection(&self, id: &str, kind: &str, known: Vec<One>, full: bool, step: impl Fn(usize)) -> (Vec<One>, Along, Result<(), String>) {
         let had: HashSet<(&str, u64)> = known.iter().map(|o| (o.id.as_str(), o.at)).collect();
-        let (mut new, mut homes) = (Vec::new(), HashMap::new());
+        let (mut new, mut along) = (Vec::new(), Along::default());
         let (mut ended, mut r) = (true, Ok(()));
-        // TIDAL may limit how much comes along with a page. The dates matter more than the albums.
-        let wanted: &[&str] = if kind == "Tracks" { &["items.artists,items.albums.artists", "items.artists"] } else { &["items.artists"] };
+        // TIDAL may limit how much comes along with a page. The dates matter more than the
+        // albums, and those more than the pictures.
+        let wanted: &[&str] = if kind == "Tracks" {
+            &["items.artists.profileArt,items.albums.artists,items.albums.coverArt", "items.artists,items.albums.artists", "items.artists"]
+        } else {
+            &["items.artists.profileArt,items.coverArt", "items.artists"]
+        };
         for include in wanted {
             r = self
                 .pages(id, &format!("/userCollection{kind}/me/relationships/items"), &[("include", include), ("sort", "-addedAt")], |p| {
                     let some = ones(p);
                     let nothing_new = !full && !some.is_empty() && some.iter().all(|o| had.contains(&(o.id.as_str(), o.at)));
                     if kind == "Tracks" {
-                        homes.extend(albums_of(p));
+                        along.homes.extend(albums_of(p));
                     }
+                    along.people.extend(people_of(p));
                     new.extend(some);
                     step(new.len());
                     ended = !nothing_new;
@@ -481,7 +513,7 @@ impl Tidal {
             let got: HashSet<String> = new.iter().map(|o: &One| o.id.clone()).collect();
             new.extend(known.into_iter().filter(|o| !got.contains(&o.id)));
         }
-        (new, homes, r)
+        (new, along, r)
     }
 
     /// Brings the dates up to date. The first time takes minutes for a big library; after that only
@@ -495,12 +527,13 @@ impl Tidal {
             }
             k.form != FORM || now > k.full + WEEK
         };
+        let mut people = HashMap::new();
         for (kind, name) in [("Albums", "albums"), ("Tracks", "songs")] {
             let known = {
                 let k = self.kept.lock().unwrap();
                 if kind == "Albums" { k.albums.clone() } else { k.tracks.clone() }
             };
-            let (l, homes, r) = self.collection(id, kind, known, full, |n| step(name, n)).await;
+            let (l, along, r) = self.collection(id, kind, known, full, |n| step(name, n)).await;
             if !self.on() {
                 return r.and(Err(OFF.into()));
             }
@@ -508,9 +541,11 @@ impl Tidal {
             *if kind == "Albums" { &mut k.albums } else { &mut k.tracks } = l;
             if kind == "Tracks" {
                 let on: HashSet<String> = k.tracks.iter().flat_map(|o| o.of.iter().cloned()).collect();
-                k.homes.extend(homes);
+                k.homes.extend(along.homes);
                 k.homes.retain(|id, _| on.contains(id));
             }
+            k.people.extend(along.people.clone());
+            people.extend(along.people);
             k.checked = now;
             store::write(&self.file, &*k);
             drop(k);
@@ -539,8 +574,12 @@ impl Tidal {
         }
         let mut k = self.kept.lock().unwrap();
         k.lists.retain(|id, _| playlists.iter().any(|p| p.id == *id));
-        self.sweep(&playlists);
         (k.playlists, k.checked) = (playlists, now);
+        if full {
+            // Without those nothing is saved of any more.
+            k.people = people;
+        }
+        self.sweep(&k);
         if full {
             k.full = now;
             k.form = FORM;
@@ -770,7 +809,7 @@ impl Tidal {
         r
     }
 
-    // ---- Covers of playlists ----
+    // ---- Pictures ----
 
     /// The name of a playlist's cover, to ask `cover` for it by.
     pub fn covers(&self, items: &[(&str, Option<&str>)]) -> Vec<Option<String>> {
@@ -778,13 +817,37 @@ impl Tidal {
         items.iter().map(|(t, s)| find(&k.playlists, t, *s).and_then(cover_key)).collect()
     }
 
-    /// A playlist's cover in the size that fits best, kept on disk for as long as it's the cover.
+    /// The names of these albums' covers.
+    pub fn album_covers(&self, items: &[(&str, Option<&str>)]) -> Vec<Option<String>> {
+        let all = self.kept.lock().unwrap().all_albums();
+        matched(&all, items).into_iter().map(|n| all[n?].art.as_ref().map(|a| format!("tidal_album_{}", a.0))).collect()
+    }
+
+    /// The names of these artists' pictures. They're artists of something that's saved, so it's them;
+    /// but where two of those share a name, there's no telling which one is meant.
+    pub fn faces(&self, wanted: &[&str]) -> Vec<Option<String>> {
+        let k = self.kept.lock().unwrap();
+        let mut by: HashMap<String, Vec<&Person>> = HashMap::new();
+        for p in k.people.values() {
+            by.entry(plain(&p.n)).or_default().push(p);
+        }
+        let one = |n: &&str| match by.get(&plain(n))?.as_slice() {
+            [p] => p.art.as_ref().map(|a| format!("tidal_artist_{}", a.0)),
+            _ => None,
+        };
+        wanted.iter().map(one).collect()
+    }
+
+    /// A picture in the size that fits best, kept on disk for as long as TIDAL uses it.
     pub async fn cover(&self, key: &str, size: u32) -> Option<(Vec<u8>, String)> {
         let (width, url) = {
             let k = self.kept.lock().unwrap();
-            let (_, sizes) = k.playlists.iter().find(|l| cover_key(l).as_deref() == Some(key))?.art.as_ref()?;
+            let id = key.rsplit_once('_')?.1;
+            let (_, sizes) = k.pictures().find(|a| a.0 == id)?;
             sizes.iter().filter(|s| s.0 >= size).min_by_key(|s| s.0).or(sizes.iter().max_by_key(|s| s.0))?.clone()
         };
+        // Only the id, which is known by now: the rest of the key is anyone's.
+        let key = key.rsplit_once('_')?.1;
         let file = self.covers.join(format!("{key}_{width}"));
         if let Ok(b) = tokio::fs::read(&file).await {
             return Some((b.clone(), art::kind(&b)));
@@ -803,9 +866,9 @@ impl Tidal {
         Some((b, t))
     }
 
-    /// Drops covers no playlist has any more.
-    fn sweep(&self, playlists: &[Playlist]) {
-        let now: HashSet<String> = playlists.iter().filter_map(cover_key).collect();
+    /// Drops pictures nothing has any more.
+    fn sweep(&self, k: &Kept) {
+        let now: HashSet<&str> = k.pictures().map(|a| a.0.as_str()).collect();
         for f in std::fs::read_dir(&self.covers).into_iter().flatten().flatten() {
             if !f.file_name().to_string_lossy().rsplit_once('_').is_some_and(|(key, _)| now.contains(key)) {
                 let _ = std::fs::remove_file(f.path());
@@ -958,7 +1021,7 @@ fn one(about: &About, x: &Value, at: u64) -> Option<One> {
     let ids = |of: &str| x["relationships"][of]["data"].as_array().into_iter().flatten().filter_map(|a| a["id"].as_str()).collect::<Vec<_>>();
     let a = ids("artists").into_iter().filter_map(|a| about.get(&("artists", a))?["attributes"]["name"].as_str().map(str::to_string)).collect();
     let q = x["attributes"]["mediaTags"].as_array().into_iter().flatten().filter_map(|q| q.as_str().map(str::to_string)).collect();
-    Some(One { id: x["id"].as_str()?.into(), t, a, at, q, of: ids("albums").into_iter().map(str::to_string).collect() })
+    Some(One { id: x["id"].as_str()?.into(), t, a, at, q, of: ids("albums").into_iter().map(str::to_string).collect(), art: cover_of(about, x, "coverArt") })
 }
 
 /// The albums or songs of a page, in its order, with 0 for no date. What TIDAL no longer has comes without a name, and is left out.
@@ -969,6 +1032,13 @@ fn ones(page: &Value) -> Vec<One> {
         one(&about, x, d["meta"]["addedAt"].as_str().and_then(seconds).unwrap_or(0))
     };
     page["data"].as_array().into_iter().flatten().filter_map(of).collect()
+}
+
+/// The artists that came along with a page, by id.
+fn people_of(page: &Value) -> HashMap<String, Person> {
+    let about = about(page);
+    let one = |x: &Value| Some(Person { n: x["attributes"]["name"].as_str()?.into(), art: cover_of(&about, x, "profileArt") });
+    about.iter().filter(|((kind, _), _)| *kind == "artists").filter_map(|((_, id), x)| Some((id.to_string(), one(x)?))).collect()
 }
 
 /// The albums that came along with a page of songs, by id.
@@ -988,14 +1058,18 @@ fn cover_key(l: &Playlist) -> Option<String> {
     Some(format!("tidal_{plain}_{}", l.art.as_ref()?.0))
 }
 
-/// The first picture among a playlist's covers; some also have one that moves.
-fn cover_of(about: &About, x: &Value) -> Option<(String, Vec<(u32, String)>)> {
-    let ids = x["relationships"]["coverArt"]["data"].as_array()?;
+/// The first still picture of something, under "coverArt" or "profileArt"; some also have one that moves.
+fn cover_of(about: &About, x: &Value, what: &str) -> Option<Art> {
+    let ids = x["relationships"][what]["data"].as_array()?;
     ids.iter().find_map(|d| {
         let id = d["id"].as_str()?;
         let a = &about.get(&("artworks", id))?["attributes"];
         let files = a["files"].as_array().filter(|_| a["mediaType"] != "VIDEO")?;
         let sizes: Vec<(u32, String)> = files.iter().filter_map(|f| Some((f["meta"]["width"].as_u64().unwrap_or(0) as u32, f["href"].as_str()?.into()))).collect();
+        // There can be ten of them, and thousands of pictures: a small, a middling and a large one do.
+        let near = |w: u32| sizes.iter().filter(|s| s.0 >= w).min_by_key(|s| s.0).or(sizes.iter().max_by_key(|s| s.0)).cloned();
+        let mut sizes: Vec<_> = [150, 450, 1000].into_iter().filter_map(near).collect();
+        sizes.dedup();
         // Ids can have any sign in them, and this ends up in a file's name.
         let short = Sha256::digest(id.as_bytes()).iter().take(6).map(|b| format!("{b:02x}")).collect();
         (!sizes.is_empty()).then_some((short, sizes))
@@ -1008,7 +1082,7 @@ fn lists(page: &Value, own: bool) -> Vec<Playlist> {
     let of = |x: &Value, at: Option<u64>| {
         let a = &x["attributes"];
         let n = a["numberOfTrackItems"].as_u64().or_else(|| a["numberOfItems"].as_u64()).unwrap_or(0);
-        Some(Playlist { id: x["id"].as_str()?.into(), t: a["name"].as_str()?.into(), n, at: at?, changed: a["lastModifiedAt"].as_str().unwrap_or("").into(), art: cover_of(&about, x) })
+        Some(Playlist { id: x["id"].as_str()?.into(), t: a["name"].as_str()?.into(), n, at: at?, changed: a["lastModifiedAt"].as_str().unwrap_or("").into(), art: cover_of(&about, x, "coverArt") })
     };
     let data = page["data"].as_array().into_iter().flatten();
     if own {
@@ -1041,7 +1115,7 @@ fn seconds(s: &str) -> Option<u64> {
 }
 
 /// Without accents, capitals or punctuation: "Björk & Co." and "bjork and co" are the same.
-fn plain(s: &str) -> String {
+pub fn plain(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     for c in s.nfd().filter(|c| !is_combining_mark(*c)).flat_map(char::to_lowercase) {
         if c.is_alphanumeric() {
@@ -1085,7 +1159,7 @@ fn base(t: &str) -> String {
 }
 
 /// Roon puts several artists on one line; any of them will do.
-fn names(s: &str) -> Vec<String> {
+pub fn names(s: &str) -> Vec<String> {
     let mut out = vec![plain(s)];
     for p in s.split(" / ").flat_map(|p| p.split(", ")).flat_map(|p| p.split(" & ")).flat_map(|p| p.split(" feat. ")) {
         let p = plain(p);
@@ -1180,7 +1254,7 @@ mod tests {
     use super::*;
 
     fn one(t: &str, a: &str, at: u64) -> One {
-        One { id: format!("{t}{at}"), t: t.into(), a: a.split('|').map(str::to_string).collect(), at, q: vec![], of: vec![] }
+        One { id: format!("{t}{at}"), t: t.into(), a: a.split('|').map(str::to_string).collect(), at, q: vec![], of: vec![], art: None }
     }
 
     #[test]
@@ -1248,6 +1322,15 @@ mod tests {
         };
         // The newest song counts, but not over the day the album itself was saved.
         assert_eq!(dates(&k.all_albums(), &[("Saved", Some("J")), ("Blue", Some("J")), ("Other", Some("J"))]), [Some(5), Some(70), None]);
+    }
+
+    #[test]
+    fn whose_face_it_is() {
+        let t = Tidal::new(&std::env::temp_dir().join("hum-test-faces"));
+        let p = |n: &str, id: &str| Person { n: n.into(), art: (!id.is_empty()).then(|| (id.into(), vec![(100, "x".into())])) };
+        t.kept.lock().unwrap().people = HashMap::from([("1".into(), p("Björk", "aa")), ("2".into(), p("Abby", "bb")), ("3".into(), p("Abby", "")), ("4".into(), p("Aeble", ""))]);
+        // Two called Abby: neither, even though only one has a picture.
+        assert_eq!(t.faces(&["Bjork", "Abby", "Aeble", "Nobody"]), [Some("tidal_artist_aa".into()), None, None, None]);
     }
 
     #[test]

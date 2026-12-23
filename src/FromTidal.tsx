@@ -1,12 +1,13 @@
 // TIDAL's own mixes, in its order and under its names. Its terms ask for a link to it, for its picks
 // to stay apart from everything else that's suggested, and for nothing of them to be stored: they're
 // kept only while hum is open.
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { call } from "./api";
 import { today } from "./finding";
 import { showSettings, visit } from "./Settings";
 import { go, play, use } from "./store";
 import { Append, Row } from "./things";
+import { usePicks } from "./select";
 import type { Item, Ref } from "./types";
 
 type Mix = { id: string; title: string; sub?: string; kind: "mix" | "discovery" | "new"; songs?: number };
@@ -82,6 +83,7 @@ function Songs({ mix }: { mix: Mix }) {
     })().catch((e) => !stop && setError(String(e)));
     return () => void (stop = true);
   }, [turn]);
+  const pick = usePicks(`tidal|${mix.id}`, useMemo(() => (now?.found ?? []).map((f, i) => ({ k: i, at: f.at })), [now]));
   const failed = error && <Failed error={error} again={() => again(turn + 1)} />;
   if (!now) return failed || <p className="note looking">Reading {mix.title}…</p>;
   const { songs, found, n } = now, busy = n < songs.length, refs = found.map((f) => f.at), missing = n - found.length;
@@ -93,7 +95,7 @@ function Songs({ mix }: { mix: Mix }) {
         <span role="status">{busy ? (error ? "" : `Finding the songs in Roon, ${n} of ${songs.length}`) : !songs.length ? "TIDAL has nothing in this one right now." : !found.length ? "Roon has none of these songs. Is TIDAL signed in there?" : missing ? `${missing} ${missing === 1 ? "song isn’t" : "songs aren’t"} in Roon` : mix.sub}</span>
       </p>
       {failed}
-      <div className="cuts">{found.map((f, i) => <Row key={i} item={f.item} at={f.at} cover />)}</div>
+      <div className="cuts">{found.map((f, i) => pick(i, <Row key={i} item={f.item} at={f.at} cover />))}</div>
     </>
   );
 }

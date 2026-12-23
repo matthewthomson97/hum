@@ -13,9 +13,10 @@ use serde_json::{Map, Value, json};
 use tokio::sync::Notify;
 
 use crate::art::Art;
-use crate::browse::{Act, Browser, Item, Ref, Step};
+use crate::browse::{Act, Browser, Item, Page, Ref, Step};
 use crate::moo::{Conn, OFFLINE};
-use crate::mood::Mood;
+use crate::mood::{Mood, Stage};
+use crate::past::Past;
 use crate::usage::{self, Meter};
 use crate::outside::Outside;
 use crate::tidal::Tidal;
@@ -241,6 +242,8 @@ pub struct Hub {
     moods: Mutex<moods::Moods>,
     wants_mood: Notify,
     meter: Meter,
+    /// What hum took and did over the last day.
+    pub past: Arc<Past>,
     busy: Mutex<HashSet<String>>,
     conn: Mutex<Option<Arc<Conn>>>,
     /// The address or the server changed: drop what we have and connect again.
@@ -248,10 +251,12 @@ pub struct Hub {
     follow: Notify,
     wants_quality: Notify,
     job: AtomicU64,
+    /// Held by whoever is adding songs, so that a second lot waits for the first.
+    adding: tokio::sync::Mutex<()>,
     sleeping: AtomicU64,
 }
 
-fn now() -> u64 {
+pub(crate) fn now() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs())
 }
 
@@ -295,6 +300,11 @@ fn four(items: &[Item]) -> String {
     if out.len() == 4 { out.join("+") } else { out.first().copied().unwrap_or("").into() }
 }
 
+/// Whether the line under something says how many albums: then it's an artist.
+fn counted(i: &Item) -> bool {
+    i.s.as_deref().and_then(|s| s.split_once(' ')).is_some_and(|(n, w)| n.bytes().all(|b| b.is_ascii_digit() || b == b',') && matches!(w, "Album" | "Albums"))
+}
+
 impl Hub {
     pub fn new(dir: PathBuf, emit: Emit) -> Arc<Hub> {
         let _ = std::fs::create_dir_all(&dir);
@@ -317,7 +327,8 @@ impl Hub {
             mood: Mood::new(&dir),
             moods: Mutex::new(moods::Moods::read(&dir)),
             wants_mood: Notify::new(),
-            meter: Meter::default(),
+            meter: Meter::new(10),
+            past: Past::new(&dir),
             wants_tidal: Notify::new(),
             busy: Mutex::default(),
             conn: Mutex::default(),
@@ -325,6 +336,7 @@ impl Hub {
             follow: Notify::new(),
             wants_quality: Notify::new(),
             job: AtomicU64::new(0),
+            adding: Default::default(),
             sleeping: AtomicU64::new(0),
             dir,
         })
@@ -364,6 +376,33 @@ impl Hub {
         json!({ "status": st.status, "note": st.note, "core": st.core, "host": st.host.as_ref().map(|h| format!("{}:{}", h.0, h.1)) })
     }
 
+    // ---- What hum takes ----
+
+    /// Looks every few seconds at what hum takes. Shares are over the time since the look before, so
+    /// nothing goes missing in between, and with no window to see it's enough to look now and then.
+    async fn past_loop(self: Arc<Self>) {
+        let meter = Arc::new(Meter::new(120));
+        let mut saved = now();
+        loop {
+            tokio::time::sleep(Duration::from_secs(if self.past.is("hidden") { 30 } else { 5 })).await;
+            self.past.set("playing", self.state.lock().unwrap().zones.iter().any(|z| z["state"] == "playing"));
+            self.past.set("library", !self.busy.lock().unwrap().is_empty());
+            self.past.set("rating", self.moods.lock().unwrap().rating);
+            self.past.set("model", matches!(self.mood.stage(), Stage::Getting(_) | Stage::Checking));
+            let (hub, meter) = (self.clone(), meter.clone());
+            let look = move || {
+                let t = std::time::Instant::now();
+                let l = meter.read(&[usage::own(), hub.mood.pid().into_iter().collect()]);
+                hub.past.add(now(), &l, t.elapsed().as_secs_f64() * 1000.0);
+            };
+            let _ = tokio::task::spawn_blocking(look).await;
+            if now() - saved > 900 {
+                saved = now();
+                self.past.save();
+            }
+        }
+    }
+
     // ---- The connection ----
 
     /// Runs for as long as the app does.
@@ -371,6 +410,7 @@ impl Hub {
         tokio::spawn(self.clone().quality_loop());
         tokio::spawn(self.clone().mood_loop());
         tokio::spawn(self.clone().tidal_loop());
+        tokio::spawn(self.clone().past_loop());
         let mut fails = 0u32;
         loop {
             let started = std::time::Instant::now();
@@ -562,8 +602,9 @@ impl Hub {
                 let mut guard = self.state.lock().unwrap();
                 let st = &mut *guard;
                 let new = st.waves.plays(&st.zones, std::time::Instant::now());
-                (json!(st.zones), new.then(|| st.waves.value()))
+                (st.zones.clone(), new.then(|| st.waves.value()))
             };
+            let zones = json!(self.dressed(zones));
             // Before the song, so that it doesn't start out with the last one's wave.
             if let Some(waves) = waves {
                 self.tell("waves", waves);
@@ -683,9 +724,9 @@ impl Hub {
                             } else {
                                 apply_queue(&mut st.queue, &m.body);
                             }
-                            json!(st.queue)
+                            st.queue.clone()
                         };
-                        self.tell("queue", json!({ "zone": zone, "items": items }));
+                        self.tell("queue", json!({ "zone": zone, "items": self.dressed(items) }));
                         if m.verb == "COMPLETE" {
                             self.follow.notified().await;
                             break;
@@ -753,7 +794,98 @@ impl Hub {
         }
     }
 
+    // ---- Pictures Roon hasn't got ----
+
+    /// Rooms, or songs in the queue, with TIDAL's cover of the album where Roon has none.
+    fn dressed(&self, mut l: Vec<Value>) -> Vec<Value> {
+        let line = |v: &Value, k: &str| crate::browse::clean(v["three_line"][k].as_str().unwrap_or(""));
+        let bare = |v: &Value| v["image_key"].is_null() && !line(v, "line3").is_empty();
+        let mut l2: Vec<&mut Value> = l.iter_mut().filter_map(|v| if v.get("zone_id").is_some() { v.get_mut("now_playing") } else { Some(v) }).filter(|v| bare(v)).collect();
+        if !l2.is_empty() && self.tidal.on() {
+            let about: Vec<_> = l2.iter().map(|v| (line(v, "line3"), line(v, "line2"))).collect();
+            let ask: Vec<_> = about.iter().map(|(t, s)| (t.as_str(), Some(s.as_str()))).collect();
+            for (v, k) in l2.iter_mut().zip(self.tidal.album_covers(&ask)) {
+                v["image_key"] = json!(k);
+            }
+        }
+        l
+    }
+
+    /// Gives albums and artists without a picture one: TIDAL's, or for an artist else the cover of
+    /// one of their albums. Returns which ones only have such a cover.
+    fn picture(&self, items: &mut [Item], artists: impl Fn(&Item) -> bool) -> Vec<u64> {
+        let on = self.tidal.on();
+        let (who, what): (Vec<&mut Item>, Vec<&mut Item>) = items.iter_mut().filter(|i| i.k.is_none() && i.h.as_deref() == Some("list")).partition(|i| artists(i));
+        let mut what: Vec<_> = what.into_iter().filter(|i| i.s.is_some()).collect();
+        if on && !what.is_empty() {
+            let ask: Vec<_> = what.iter().map(|i| (i.t.clone(), i.s.clone())).collect();
+            let ask: Vec<_> = ask.iter().map(|(t, s)| (t.as_str(), s.as_deref())).collect();
+            what.iter_mut().zip(self.tidal.album_covers(&ask)).for_each(|(i, k)| i.k = k);
+        }
+        let mut who = who;
+        if on && !who.is_empty() {
+            let ask: Vec<_> = who.iter().map(|i| i.t.clone()).collect();
+            let faces = self.tidal.faces(&ask.iter().map(String::as_str).collect::<Vec<_>>());
+            who.iter_mut().zip(faces).for_each(|(i, k)| i.k = k);
+        }
+        who.retain(|i| i.k.is_none());
+        if who.is_empty() {
+            return vec![];
+        }
+        let mut albums = self.index.lock().unwrap().get("albums").map(|l| l.items.clone()).unwrap_or_default();
+        if on {
+            let bare: Vec<usize> = (0..albums.len()).filter(|n| albums[*n].k.is_none()).collect();
+            let covers = self.tidal.album_covers(&bare.iter().map(|n| (albums[*n].t.as_str(), albums[*n].s.as_deref())).collect::<Vec<_>>());
+            bare.into_iter().zip(covers).for_each(|(n, k)| albums[n].k = k);
+        }
+        // An album of their own before one they share.
+        let (mut own, mut shared) = (HashMap::new(), HashMap::new());
+        for (s, k) in albums.iter().filter_map(|a| Some((a.s.as_deref()?, a.k.as_ref()?))) {
+            let mut n = crate::tidal::names(s).into_iter();
+            own.entry(n.next().unwrap_or_default()).or_insert(k);
+            for n in n {
+                shared.entry(n).or_insert(k);
+            }
+        }
+        let mut lent = vec![];
+        for i in who {
+            let n = crate::tidal::plain(&i.t);
+            i.k = own.get(&n).or(shared.get(&n)).map(|k| k.to_string());
+            if i.k.is_some() {
+                lent.push(i.i);
+            }
+        }
+        lent
+    }
+
+    /// The same for a page of Roon's. An artist's line there says how many albums they have.
+    fn pictured(&self, mut p: Page) -> Page {
+        let kind = |h: &str| p.at.h == h && p.at.path.len() == 1;
+        if p.image.is_none() && (kind("albums") || kind("artists")) {
+            let mut one = [Item { i: 0, t: p.title.clone(), s: p.subtitle.clone(), k: None, h: Some("list".into()), prompt: None }];
+            let artist = kind("artists");
+            self.picture(&mut one, |_| artist);
+            p.image = one[0].k.take();
+        }
+        self.picture(&mut p.items, counted);
+        p
+    }
+
     fn list(&self, kind: &str) -> Value {
+        let mut out = self.bare_list(kind);
+        if matches!(kind, "albums" | "artists") {
+            let mut items = self.index.lock().unwrap().get(kind).map(|i| i.items.clone()).unwrap_or_default();
+            let lent = self.picture(&mut items, |_| kind == "artists");
+            // The list may have been read again in between.
+            if out["items"].as_array().is_some_and(|l| l.len() == items.len()) {
+                out["items"] = json!(items);
+                out["lent"] = json!(lent);
+            }
+        }
+        out
+    }
+
+    fn bare_list(&self, kind: &str) -> Value {
         let ix = self.index.lock().unwrap();
         let Some(i) = ix.get(kind) else { return json!({ "items": [], "at": 0, "total": 0 }) };
         let mut out = json!({ "items": i.items, "at": i.at, "total": i.total });
@@ -883,9 +1015,37 @@ impl Hub {
         Ok((albums, inside.map(below).collect()))
     }
 
-    /// Plays several things in the order given: the first starts, the rest join the queue.
+    /// A song by its name, in what Roon's search has for `q`.
+    async fn find_song(&self, conn: &Conn, q: &str, t: &str, s: &str) -> Result<Option<(Item, Ref)>, String> {
+        let Some((mut at, l)) = self.browser.songs(conn, q, 50).await? else { return Ok(None) };
+        let names: Vec<_> = l.iter().map(|x| (x.t.as_str(), x.s.as_deref())).collect();
+        let Some(i) = crate::tidal::same(t, s, &names) else { return Ok(None) };
+        at.path.push(Step { i: Some(l[i].i), t: l[i].t.clone(), s: l[i].s.clone() });
+        Ok(Some((l[i].clone(), at)))
+    }
+
+    /// Plays, queues… one thing. What's only known by its name ("named", from the history) is looked up first.
+    async fn act(&self, conn: &Conn, r: &Ref, act: Act, zone: &str) -> Result<(), String> {
+        if r.h != "named" {
+            return self.browser.act(conn, r, act, zone).await;
+        }
+        let Some(p) = r.path.first() else { return Err("Nothing to play.".into()) };
+        let (t, s) = (p.t.as_str(), p.s.as_deref().unwrap_or_default());
+        // Some only turn up by the title alone.
+        for q in [&crate::tidal::words(t, s), t] {
+            if let Some((_, at)) = self.find_song(conn, q, t, s).await? {
+                return self.browser.act(conn, &at, act, zone).await;
+            }
+        }
+        Err(format!("Couldn't find \u{201c}{t}\u{201d} in Roon."))
+    }
+
+    /// Plays several things in the order given: the first starts, the rest join the queue. Playing
+    /// something else calls off whatever was still being added; adding more waits its turn.
     async fn many(&self, refs: Vec<Ref>, act: Act, zone: &str) -> Result<Value, String> {
-        let me = self.job.fetch_add(1, Ordering::SeqCst) + 1;
+        let adds = matches!(act, Act::Next | Act::Queue);
+        let me = if adds { self.job.load(Ordering::SeqCst) } else { self.job.fetch_add(1, Ordering::SeqCst) + 1 };
+        let _one = self.adding.lock().await;
         let conn = self.conn()?;
         let total = refs.len().min(MANY_MAX);
         let mut refs: Vec<Ref> = refs.into_iter().take(MANY_MAX).collect();
@@ -895,23 +1055,24 @@ impl Hub {
         let mut missed = 0;
         for (n, r) in refs.iter().enumerate() {
             if self.job.load(Ordering::SeqCst) != me {
-                return Ok(json!({ "stopped": true }));
+                return Ok(json!({ "stopped": true, "played": n - missed }));
             }
             let a = match act {
                 Act::Now if n > 0 => Act::Queue,
                 Act::Shuffle | Act::Radio => Act::Now,
                 a => a,
             };
-            match self.browser.act(&conn, r, a, zone).await {
+            match self.act(&conn, r, a, zone).await {
                 Ok(()) => {}
                 // Without the first one there's nothing to queue behind.
-                Err(e) if n == 0 || conn.is_closed() => {
+                Err(e) if (n == 0 && !adds) || conn.is_closed() => {
                     self.tell("job", Value::Null);
                     return Err(e);
                 }
                 Err(_) => missed += 1,
             }
-            if total > 1 {
+            // Called off in the meantime, there's nothing to show any more.
+            if total > 1 && self.job.load(Ordering::SeqCst) == me {
                 self.tell("job", if n + 1 < total { json!({ "done": n + 1, "total": total }) } else { Value::Null });
             }
         }
@@ -941,7 +1102,7 @@ impl Hub {
 
     /// The lists on screen have other dates now.
     fn redate(&self) {
-        for k in ["albums", "tracks", "playlists"] {
+        for k in ["albums", "artists", "tracks", "playlists"] {
             if self.index.lock().unwrap().contains_key(k) {
                 self.tell("library", json!({ "kind": k, "error": null }));
             }
@@ -952,6 +1113,7 @@ impl Hub {
     async fn tidal_loop(self: Arc<Self>) {
         loop {
             if self.tidal.on() {
+                let _doing = self.past.during("tidal");
                 self.tidal_is(|n| n.reading = Some(("albums".into(), 0)));
                 let r = self.tidal.sync(&self.tidal_id(), now(), |k, done| self.tidal_is(|n| n.reading = Some((k.into(), done)))).await;
                 // Disconnecting halfway isn't something going wrong.
@@ -962,6 +1124,7 @@ impl Hub {
             // Once that's done, the songs of the playlists, for as long as nothing else is wanted.
             let read = async {
                 if self.tidal.on() {
+                    let _doing = self.past.during("tidal");
                     let _ = self.tidal.read_lists(&self.tidal_id(), now()).await;
                 }
                 tokio::time::sleep(Duration::from_secs(60 * 60)).await;
@@ -1251,10 +1414,10 @@ impl Hub {
                 let song = song_of(z);
                 st.placed.insert(id.clone(), Placed { song, was, to, asked: None });
             }
-            paused.then(|| json!(st.zones))
+            paused.then(|| st.zones.clone())
         };
         if let Some(zones) = shown {
-            self.tell("zones", zones);
+            self.tell("zones", json!(self.dressed(zones)));
         }
         conn.call(&format!("{TRANSPORT}/seek"), seek_body(&id, to)).await.map(|_| ())
     }
@@ -1272,10 +1435,15 @@ impl Hub {
                 let status = self.status_value();
                 let sleep = self.sleep_value();
                 let settings = self.saved.lock().unwrap().settings.clone();
+                let (zones, queue) = {
+                    let st = self.state.lock().unwrap();
+                    (st.zones.clone(), st.queue.clone())
+                };
+                let (zones, queue) = (self.dressed(zones), self.dressed(queue));
                 let st = self.state.lock().unwrap();
                 Ok(json!({
-                    "status": status, "sleep": sleep, "settings": settings, "zones": st.zones,
-                    "queue": { "zone": st.queue_zone, "items": st.queue },
+                    "status": status, "sleep": sleep, "settings": settings, "zones": zones,
+                    "queue": { "zone": st.queue_zone, "items": queue },
                     "quality": { "paths": st.quality, "note": st.quality_note },
                     "waves": st.waves.value(),
                 }))
@@ -1368,12 +1536,7 @@ impl Hub {
             "tidal_mix" => Ok(json!(self.tidal.mix(&self.tidal_id(), &arg::<String>(&a, "id")?).await?)),
             "find_song" => {
                 let (t, s): (String, String) = (arg(&a, "t")?, arg(&a, "s")?);
-                let conn = self.conn()?;
-                let Some((mut at, l)) = self.browser.songs(&conn, &crate::tidal::words(&t, &s), 50).await? else { return Ok(Value::Null) };
-                let names: Vec<_> = l.iter().map(|x| (x.t.as_str(), x.s.as_deref())).collect();
-                let Some(i) = crate::tidal::same(&t, &s, &names) else { return Ok(Value::Null) };
-                at.path.push(Step { i: Some(l[i].i), t: l[i].t.clone(), s: l[i].s.clone() });
-                Ok(json!({ "item": l[i], "at": at }))
+                Ok(self.find_song(&*self.conn()?, &crate::tidal::words(&t, &s), &t, &s).await?.map_or(Value::Null, |(item, at)| json!({ "item": item, "at": at })))
             }
             // Only for the label on a song's row; mood playlists never see it.
             "tidal_songs" => {
@@ -1392,6 +1555,7 @@ impl Hub {
             // Reads the rest of it, and says so with every page.
             "tidal_read" => {
                 let (t, s) = (arg::<String>(&a, "t")?, a["s"].as_str());
+                let _doing = self.past.during("tidal");
                 let step = |far| self.tell("tidallist", json!({ "t": t, "s": s, "far": far }));
                 self.signed_out(self.tidal.read_list(&self.tidal_id(), &t, s, now(), step).await.map(|far| json!(far)))
             }
@@ -1403,23 +1567,31 @@ impl Hub {
             "open" => {
                 let conn = self.conn()?;
                 let page = self.browser.open(&conn, "hum-view", arg(&a, "ref")?, (0, FIRST), |_, _| {}).await?;
-                Ok(json!(page))
+                Ok(json!(self.pictured(page)))
             }
             // What "open" left out, in a session of its own so that going elsewhere needn't wait for it.
             "rest" => {
                 let conn = self.conn()?;
                 let page = self.browser.open(&conn, "hum-rest", arg(&a, "ref")?, (arg(&a, "from")?, ALL), |_, _| {}).await?;
-                Ok(json!(page))
+                Ok(json!(self.pictured(page)))
             }
             // A second session, for reading playlists in the background while someone browses.
             "peek" => {
                 let conn = self.conn()?;
                 let page = self.browser.open(&conn, "hum-peek", arg(&a, "ref")?, (0, ALL), |_, _| {}).await?;
-                Ok(json!(page))
+                Ok(json!(self.pictured(page)))
             }
             "search" => {
                 let conn = self.conn()?;
-                self.browser.search(&conn, &arg::<String>(&a, "q")?, a["each"].as_u64().unwrap_or(24)).await
+                let mut r = self.browser.search(&conn, &arg::<String>(&a, "q")?, a["each"].as_u64().unwrap_or(24)).await?;
+                for g in r["groups"].as_array_mut().into_iter().flatten().filter(|g| g["title"] == "Artists" || g["title"] == "Albums") {
+                    let artists = g["title"] == "Artists";
+                    if let Ok(mut items) = serde_json::from_value::<Vec<Item>>(g["items"].take()) {
+                        self.picture(&mut items, |_| artists);
+                        g["items"] = json!(items);
+                    }
+                }
+                Ok(r)
             }
             "play" => {
                 let zone: String = arg(&a, "zone")?;
@@ -1434,7 +1606,7 @@ impl Hub {
                         self.job.fetch_add(1, Ordering::SeqCst);
                         self.tell("job", Value::Null);
                     }
-                    self.browser.act(&*self.conn()?, &refs[0], act, &zone).await?;
+                    self.act(&*self.conn()?, &refs[0], act, &zone).await?;
                     return Ok(json!({ "played": 1, "missed": 0 }));
                 }
                 self.many(refs, act, &zone).await
@@ -1492,6 +1664,12 @@ impl Hub {
                     json!({ "app": l[0], "model": model.map(|_| &l[1]), "disk": disk })
                 };
                 tokio::task::spawn_blocking(read).await.map_err(|e| e.to_string())
+            }
+            "usage_past" => Ok(self.past.read(a["after"].as_u64().unwrap_or(0), a["day"] == true, a["midnight"].as_u64().unwrap_or(0))),
+            // The page started or ended something. Without a name it has just loaded.
+            "doing" => {
+                self.past.page(a["what"].as_str(), a["on"] == true);
+                Ok(Value::Null)
             }
             _ if cmd.starts_with("mood_") => self.mood_call(cmd, &a).await,
             _ => Err(format!("unknown command: {cmd}")),
