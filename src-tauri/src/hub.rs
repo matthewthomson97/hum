@@ -15,7 +15,8 @@ use tokio::sync::Notify;
 use crate::art::Art;
 use crate::browse::{Act, Browser, Item, Page, Ref, Step};
 use crate::moo::{Conn, OFFLINE};
-use crate::mood::Mood;
+use crate::mood::{Mood, Stage};
+use crate::past::Past;
 use crate::usage::{self, Meter};
 use crate::outside::Outside;
 use crate::tidal::Tidal;
@@ -215,6 +216,8 @@ pub struct Hub {
     moods: Mutex<moods::Moods>,
     wants_mood: Notify,
     meter: Meter,
+    /// What hum took and did over the last day.
+    pub past: Arc<Past>,
     busy: Mutex<HashSet<String>>,
     conn: Mutex<Option<Arc<Conn>>>,
     /// The address or the server changed: drop what we have and connect again.
@@ -225,7 +228,7 @@ pub struct Hub {
     sleeping: AtomicU64,
 }
 
-fn now() -> u64 {
+pub(crate) fn now() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs())
 }
 
@@ -295,7 +298,8 @@ impl Hub {
             mood: Mood::new(&dir),
             moods: Mutex::new(moods::Moods::read(&dir)),
             wants_mood: Notify::new(),
-            meter: Meter::default(),
+            meter: Meter::new(10),
+            past: Past::new(&dir),
             wants_tidal: Notify::new(),
             busy: Mutex::default(),
             conn: Mutex::default(),
@@ -342,6 +346,33 @@ impl Hub {
         json!({ "status": st.status, "note": st.note, "core": st.core, "host": st.host.as_ref().map(|h| format!("{}:{}", h.0, h.1)) })
     }
 
+    // ---- What hum takes ----
+
+    /// Looks every few seconds at what hum takes. Shares are over the time since the look before, so
+    /// nothing goes missing in between, and with no window to see it's enough to look now and then.
+    async fn past_loop(self: Arc<Self>) {
+        let meter = Arc::new(Meter::new(120));
+        let mut saved = now();
+        loop {
+            tokio::time::sleep(Duration::from_secs(if self.past.is("hidden") { 30 } else { 5 })).await;
+            self.past.set("playing", self.state.lock().unwrap().zones.iter().any(|z| z["state"] == "playing"));
+            self.past.set("library", !self.busy.lock().unwrap().is_empty());
+            self.past.set("rating", self.moods.lock().unwrap().rating);
+            self.past.set("model", matches!(self.mood.stage(), Stage::Getting(_) | Stage::Checking));
+            let (hub, meter) = (self.clone(), meter.clone());
+            let look = move || {
+                let t = std::time::Instant::now();
+                let l = meter.read(&[usage::own(), hub.mood.pid().into_iter().collect()]);
+                hub.past.add(now(), &l, t.elapsed().as_secs_f64() * 1000.0);
+            };
+            let _ = tokio::task::spawn_blocking(look).await;
+            if now() - saved > 900 {
+                saved = now();
+                self.past.save();
+            }
+        }
+    }
+
     // ---- The connection ----
 
     /// Runs for as long as the app does.
@@ -349,6 +380,7 @@ impl Hub {
         tokio::spawn(self.clone().quality_loop());
         tokio::spawn(self.clone().mood_loop());
         tokio::spawn(self.clone().tidal_loop());
+        tokio::spawn(self.clone().past_loop());
         let mut fails = 0u32;
         loop {
             let started = std::time::Instant::now();
@@ -1008,6 +1040,7 @@ impl Hub {
     async fn tidal_loop(self: Arc<Self>) {
         loop {
             if self.tidal.on() {
+                let _doing = self.past.during("tidal");
                 self.tidal_is(|n| n.reading = Some(("albums".into(), 0)));
                 let r = self.tidal.sync(&self.tidal_id(), now(), |k, done| self.tidal_is(|n| n.reading = Some((k.into(), done)))).await;
                 // Disconnecting halfway isn't something going wrong.
@@ -1018,6 +1051,7 @@ impl Hub {
             // Once that's done, the songs of the playlists, for as long as nothing else is wanted.
             let read = async {
                 if self.tidal.on() {
+                    let _doing = self.past.during("tidal");
                     let _ = self.tidal.read_lists(&self.tidal_id(), now()).await;
                 }
                 tokio::time::sleep(Duration::from_secs(60 * 60)).await;
@@ -1453,6 +1487,7 @@ impl Hub {
             // Reads the rest of it, and says so with every page.
             "tidal_read" => {
                 let (t, s) = (arg::<String>(&a, "t")?, a["s"].as_str());
+                let _doing = self.past.during("tidal");
                 let step = |far| self.tell("tidallist", json!({ "t": t, "s": s, "far": far }));
                 self.signed_out(self.tidal.read_list(&self.tidal_id(), &t, s, now(), step).await.map(|far| json!(far)))
             }
@@ -1558,6 +1593,12 @@ impl Hub {
                     json!({ "app": l[0], "model": model.map(|_| &l[1]), "disk": disk })
                 };
                 tokio::task::spawn_blocking(read).await.map_err(|e| e.to_string())
+            }
+            "usage_past" => Ok(self.past.read(a["after"].as_u64().unwrap_or(0), a["day"] == true, a["midnight"].as_u64().unwrap_or(0))),
+            // The page started or ended something. Without a name it has just loaded.
+            "doing" => {
+                self.past.page(a["what"].as_str(), a["on"] == true);
+                Ok(Value::Null)
             }
             _ if cmd.starts_with("mood_") => self.mood_call(cmd, &a).await,
             _ => Err(format!("unknown command: {cmd}")),
