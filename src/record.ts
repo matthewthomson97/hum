@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { call } from "./api";
 import { finder } from "./finding";
 import { plain, song } from "./logic";
-import { get, openAlbumPage, playFrom, play, say, use } from "./store";
+import { get, go, openAlbumPage, playFrom, play, say, use } from "./store";
 import { playable, under } from "./things";
 import type { Found, Item, Page, Ref } from "./types";
 import { bare, combine, songsIn } from "./versions";
@@ -66,6 +66,50 @@ async function find(n: Line): Promise<Rec | null> {
     rec.more = group(await search(people(n.a)[0] ?? n.a, 24), "Tracks").filter((i) => playable(i) && by(i.s, n.a) && !seen.has(bare(i.t)) && seen.add(bare(i.t))).slice(0, 4);
   }
   return rec;
+}
+
+type Where = { t: string; a: string; al?: string; k?: string };
+/** The album in the library that a song is on. Songs share its cover, which tells it apart even
+ *  where only the song's own name is known. */
+export function albumOf(l: Where): Item | undefined {
+  const all = get().lists.albums?.items ?? [], named = (a: Item) => !l.al || plain(a.t) === plain(l.al);
+  const same = (a: Item) => !!l.k && (a.k === l.k || !!a.v?.some((x) => x.k === l.k));
+  if (l.al) return all.find((a) => named(a) && same(a)) ?? all.find((a) => named(a) && (!l.a || by(a.s, l.a) || plain(a.s ?? "") === "various artists"));
+  const heard = (p: { t: string; a: string }) => bare(p.t) === bare(l.t) && by(p.a, l.a);
+  // Without its cover among them, it may have been played before, when Roon said what it was on.
+  return all.find(same) ?? (l.k ? undefined : get().history.filter((p) => p.al && heard(p)).slice(-1).map((p) => finder(all)(p))[0]);
+}
+
+/** Opens the album a song is on, in the library or not. */
+export async function openAlbum(l: Where) {
+  const mine = albumOf(l);
+  if (mine) return go({ at: "page", ref: { h: "albums", path: [{ i: mine.i, t: mine.t, s: mine.s }] }, title: mine.t, sub: mine.s, image: mine.k });
+  const { routes, now } = get(), waiting = setTimeout(() => say("Looking for the album…"), 700);
+  const a = await outside(l).catch(() => undefined);
+  clearTimeout(waiting);
+  // Something else was opened in the meantime.
+  if (get().routes !== routes || get().now !== now) return;
+  if (a) go({ at: "page", ref: a.at, title: a.t, sub: a.s, image: a.k });
+  else say(`Couldn't find ${l.al ? `“${l.al}”` : `the album with “${song(l.t).t}”`} in Roon.`, true);
+}
+/** The same, from everything Roon can find: by its cover, or by having the song on it. */
+async function outside(l: Where): Promise<(Item & { at: Ref }) | undefined> {
+  const t = song(l.t).t, seen = new Set<string>();
+  let single: (Item & { at: Ref }) | undefined;
+  for (const q of l.al ? [`${l.al} ${l.a}`, l.al] : [`${t} ${l.a}`, people(l.a)[0] ?? l.a]) {
+    const all = group(await search(q, 24), "Albums"), some = all.filter((i) => (l.al ? plain(i.t) === plain(l.al) && (!l.a || by(i.s, l.a) || plain(i.s ?? "") === "various artists") : by(i.s, l.a)));
+    const same = l.k && (some.find((i) => i.k === l.k) ?? all.find((i) => i.k === l.k));
+    if (same) return same;
+    for (const i of some.filter((i) => !seen.has(`${i.t} ${i.s} ${i.k}`)).slice(0, 10)) {
+      seen.add(`${i.t} ${i.s} ${i.k}`);
+      if (!t) return i;
+      const songs = songsIn((await peek(i.at).catch(() => undefined))?.items ?? []);
+      if (placeOf(songs, t) < 0) continue;
+      if (l.al || songs.length > SINGLE) return i;
+      single ??= i;
+    }
+  }
+  return single;
 }
 
 /** An album by the same people with this very song on it. */

@@ -103,7 +103,7 @@ export function Side() {
         <Nav icon="settings" on={route.at === "settings"} to={() => go({ at: "settings" })}>Settings</Nav>
       </nav>
       {n && at === "side" && (
-        <div className="playingnow" onContextMenu={(e) => lineMenu(e, n.three_line)}>
+        <div className="playingnow" onContextMenu={(e) => lineMenu(e, n.three_line, n.image_key)}>
           <button className="big" aria-label="Open now playing" title="Full view" onClick={() => showNow(true)}><Cover k={n.image_key} size={430} /></button>
           <span className="sizes"><IconButton icon="tobar" label="Move the cover to the bar" onClick={() => putCover("bar")} /><IconButton icon="full" label="Full view" onClick={() => showNow(true)} /></span>
         </div>

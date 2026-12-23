@@ -9,7 +9,7 @@ import { still } from "./motion";
 import { usePlayhead } from "./usePlayhead";
 import { albumKey, GAP, INNER, INNER7, KINDS, LABEL, LABEL7, OUTER, EDGE, paleness, pour, press, pressingOf, print, rgb, type Chosen } from "./pressing";
 import { useAsleep } from "./awake";
-import { playKeeping, SINGLE } from "./record";
+import { openAlbum, playKeeping, SINGLE } from "./record";
 import { play, seek, set, use, useSetting } from "./store";
 import type { Item } from "./types";
 
@@ -42,6 +42,12 @@ export function Disc({ tracks, on, title, len, k, spinning, small, album, artist
   const key = albumKey(album, title), dye = useDye(k), chosen = useSetting<Record<string, Chosen>>("pressings", NONE)[key], mixed = useSetting("records", "mixed") === "mixed";
   const { kind, paper } = pressingOf(key, !!dye?.colourful, chosen, mixed), tints = dye?.tints ?? GREY.tints, pale = paleness(kind, tints);
   const side = tracks.length > SINGLE && on >= Math.ceil(tracks.length / 2) ? "B" : "A";
+  // The edges of a band, as a dark line with a light one inside it, so they show on any vinyl.
+  const edges = (i: number, as: string) => i >= 0 && i < count && (
+    <g key={`${as} ${i}`} className={`edges ${as}`}>
+      {[bands[i] - gap / 2, bands[i] - wide + gap / 2].map((r) => [<circle key={r} cx="300" cy="300" r={r} />, <circle key={`${r} in`} cx="300" cy="300" r={r} />])}
+    </g>
+  );
   const looks = `${count} ${small} ${glow} ${kind} ${dye?.k}`, body = useRef<HTMLCanvasElement>(null), printed = useRef<HTMLCanvasElement>(null);
   const worn = useRef<HTMLCanvasElement>(null), shone = useRef<HTMLCanvasElement>(null);
   useTurning(box, spinning);
@@ -106,6 +112,7 @@ export function Disc({ tracks, on, title, len, k, spinning, small, album, artist
       { label: "Play now", run: () => void playKeeping(at, tracks[i].t) },
       { label: "Add next", run: () => void play([at], "next") },
       { label: "Add to end of queue", run: () => void play([at], "queue") },
+      ...(album ? [null, { label: "Go to album", more: album, run: () => void openAlbum({ t: tracks[i].t, a: artist, al: album, k }) }] : []),
     ] } });
   };
   const follow = (e: MouseEvent) => {
@@ -113,7 +120,7 @@ export function Disc({ tracks, on, title, len, k, spinning, small, album, artist
     if (said.current) said.current.style.transform = `translate(${e.clientX - b.left + 16}px, ${e.clientY - b.top + 14}px)`;
   };
   return (
-    <div className="vinyl" ref={box} onMouseMove={follow} onMouseLeave={() => setOver(-1)}>
+    <div className={`vinyl ${pale > 0.6 || kind === "marble" || kind === "halves" ? "light" : ""}`} ref={box} onMouseMove={follow} onMouseLeave={() => setOver(-1)}>
       <canvas ref={body} className="turns" />
       <canvas ref={vinyl} />
       <canvas ref={worn} className="worn turns" />
@@ -124,6 +131,8 @@ export function Disc({ tracks, on, title, len, k, spinning, small, album, artist
           <circle key={i} className={`band ${i === playing ? "on" : ""}`} cx="300" cy="300" r={r - wide / 2} fill="none" strokeWidth={Math.max(1, wide - gap)} aria-label={name(i)}
             onMouseEnter={() => setOver(i)} onClick={(e) => pick(e, i)} onContextMenu={(e) => pick(e, i)} />
         ))}
+        {edges(playing, "now")}
+        {over !== playing && edges(over, "over")}
       </svg>
       <div className="label turns" style={{ inset: `${(1 - label / 300) * 50}%` }}>{paper === "cover" ? <Cover k={k} size={300} /> : <canvas ref={printed} />}</div>
       <button className="paper" style={{ inset: `${(1 - label / 300) * 50}%` }} aria-label="Pick another record" onMouseEnter={() => setOver(LABELLED)} onClick={() => set({ popup: "records" })} />

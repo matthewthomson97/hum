@@ -6,7 +6,8 @@ import { Cover, Dot, Field, IconButton, menuAt, Rows, Segments } from "./bits";
 import { Copies } from "./Copies";
 import { Icon } from "./Icon";
 import { ago, filter, heard, heardKey, isPlayAll, plain, song, sort, SORTS, type Sort } from "./logic";
-import { clearHistory, cached, cachedAlbum, open, openAlbum, openAlbumPage, openArtist, play, severalOf, save, say, swap, use, useSetting, useTiles } from "./store";
+import { clearHistory, cached, cachedAlbum, open, openAlbumPage, openArtist, play, severalOf, save, say, swap, use, useSetting, useTiles } from "./store";
+import { openAlbum } from "./record";
 import { Append, openItem, playable, playSong, Row, songMenu, Tile, under } from "./things";
 import type { Found, Item, Page as PageT, Ref, Route } from "./types";
 import { once } from "./versions";
@@ -111,7 +112,7 @@ export function Page({ route }: { route: Extract<Route, { at: "page" }> }) {
         const line = numbered && plain(i.s ?? "") === albumArtist ? { ...i, s: undefined } : i;
         const meta = by === "most" && h ? `${h.n} play${h.n === 1 ? "" : "s"}` : by === "last" && h ? ago(h.last) : by === "added" && dates?.[i.i] ? ago(dates[i.i]) : undefined;
         return (
-          <Row item={line} at={under(page!.ref, i)} cover={!!i.k && !numbered} n={song(i.t).n ?? String(n + 1)} meta={meta} best={best?.[i.i]} by={numbered ? sub : undefined}
+          <Row item={line} at={under(page!.ref, i)} cover={!!i.k && !numbered} n={song(i.t).n ?? String(n + 1)} meta={meta} best={best?.[i.i]} by={numbered ? sub : undefined} al={numbered || (at.h === "albums" && at.path.length === 1) ? false : undefined}
             extra={songs && mine.length > 1 ? [{ label: "Play from here", run: () => play(mine.slice(mine.indexOf(i), mine.indexOf(i) + 500).map((x) => under(page!.ref, x))) }] : []} />
         );
       }}
@@ -252,9 +253,9 @@ export function History() {
       }
       empty={<div className="empty"><p>{history.length ? "Nothing matches." : "What you play from now on shows up here, in every room, while hum is running."}</p></div>}>
       {(n) => {
-        const p = rows[n], songs = look === "recent" || look === "songs", goto = () => (look === "artists" ? openArtist(p.a) : look === "albums" ? openAlbum(p.al, p.a) : playSong(p));
+        const p = rows[n], songs = look === "recent" || look === "songs", goto = () => (look === "artists" ? openArtist(p.a) : look === "albums" ? openAlbum({ ...p, t: "" }) : playSong(p));
         return (
-          <div className="row" onDoubleClick={goto} onContextMenu={(e) => menuAt(e, [...(songs ? songMenu(p) : []), { label: `Go to ${p.al}`, run: () => openAlbum(p.al, p.a) }, { label: `Go to ${p.a}`, run: () => openArtist(p.a) }])}>
+          <div className="row" onDoubleClick={goto} onContextMenu={(e) => menuAt(e, [...(songs ? songMenu(p) : []), { label: "Go to album", more: p.al, run: () => openAlbum({ ...p, t: songs ? p.t : "" }) }, { label: `Go to ${p.a}`, run: () => openArtist(p.a) }])}>
             <button className="lead" aria-label={`${songs ? "Play" : "Open"} ${p.t}`} onClick={goto}><Cover k={p.k} size={40} />{songs && <Icon name="play" size={16} />}</button>
             <span className="name"><b>{p.t}</b><small>{p.s}</small></span>
             <small className="meta">{look === "recent" ? `${ago(p.at)} · ${p.z}` : `${p.n} play${p.n === 1 ? "" : "s"}`}</small>

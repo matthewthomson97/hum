@@ -4,7 +4,8 @@ import { Icon, type IconName } from "./Icon";
 import { Cover, menuAt } from "./bits";
 import { bestOf, plain, song } from "./logic";
 import { Ring } from "./Ring";
-import { ask, go, openAlbum, openArtist, play, say, setting, use, useStarting, type MenuItem } from "./store";
+import { albumOf, openAlbum } from "./record";
+import { ask, go, openArtist, play, say, setting, use, useStarting, type MenuItem } from "./store";
 import type { Act, Found, Item, Play, Ref } from "./types";
 
 export const step = (i: Item) => ({ i: i.i, t: i.t, s: i.s });
@@ -18,11 +19,17 @@ export function openItem(ref: Ref, i: Item) {
 }
 
 const ACTS: [Act, string][] = [["now", "Play now"], ["shuffle", "Shuffle"], ["next", "Play next"], ["queue", "Add to end of queue"], ["radio", "Start radio"]];
-export function itemMenu(ref: Ref, i: Item, extra: MenuItem[] = []): MenuItem[] {
+/** The way to the album a song is on. Which one that is is only looked up once it's clicked. */
+function toAlbum(l: { t: string; a: string; al?: string; k?: string }): MenuItem {
+  return { label: "Go to album", more: l.al || albumOf(l)?.t, run: () => void openAlbum(l) };
+}
+/** `al` is a song's album where that's known, and false on the album's own page. */
+export function itemMenu(ref: Ref, i: Item, extra: MenuItem[] = [], al?: string | false): MenuItem[] {
   const isSong = playable(i), radio = i.h === "action";
   const acts = ACTS.filter(([a]) => (radio ? a === "now" : !(isSong && a === "shuffle"))).map(([a, label]) => ({ label, run: () => void play([ref], a) }));
   const more: MenuItem[] = [...extra];
   if (!isSong) more.push({ label: "Open", run: () => openItem(ref, i) });
+  if (isSong && !radio && al !== false) more.push(toAlbum({ t: i.t, a: i.s ?? "", al, k: i.k }));
   if (i.s && (isSong ? !radio : ref.h === "albums" || /albums/i.test(ref.path[0]?.t ?? ""))) more.push({ label: `Go to ${i.s}`, run: () => openArtist(i.s!) });
   return more.length ? [...acts, null, ...more] : acts;
 }
@@ -44,7 +51,7 @@ export async function playSong({ t, a }: Song, act: Act = "now"): Promise<boolea
 }
 export const songMenu = (p: Song): MenuItem[] => ACTS.filter(([a]) => a === "now" || a === "next" || a === "queue").map(([a, label]) => ({ label, run: () => void playSong(p, a) }));
 /** For what's playing now, or waiting in the queue. */
-export const lineMenu = (e: MouseEvent, l: { line1: string; line2?: string }) => menuAt(e, [...songMenu({ t: l.line1, a: l.line2 ?? "" }), ...(l.line2 ? [null, { label: `Go to ${l.line2}`, run: () => openArtist(l.line2!) }] : [])]);
+export const lineMenu = (e: MouseEvent, l: { line1: string; line2?: string; line3?: string }, k?: string) => menuAt(e, [...songMenu({ t: l.line1, a: l.line2 ?? "" }), null, toAlbum({ t: l.line1, a: l.line2 ?? "", al: l.line3, k }), ...(l.line2 ? [{ label: `Go to ${l.line2}`, run: () => openArtist(l.line2!) }] : [])]);
 
 /** Adds to the end of the queue in one click, and says so where it was clicked. */
 export function Append({ what, add }: { what: string; add: () => Promise<boolean> }) {
@@ -110,14 +117,14 @@ function formats(history: Play[]) {
 /** For what isn't a song and has no cover: a genre, or a way further in. */
 const sign = (i: Item, at: Ref): IconName => (/^albums$/i.test(i.t) ? "disc" : /^artists$/i.test(i.t) ? "person" : at.h === "genres" ? "tag" : "folder");
 
-export function Row({ item, at, n, cover, extra, onPlay, meta, best, by }: { item: Item; at: Ref; n?: string; cover?: boolean; extra?: MenuItem[]; onPlay?: () => void; meta?: string; /** What TIDAL has it in. */ best?: string | null; /** Whose it is, when that isn't shown. */ by?: string }) {
+export function Row({ item, at, n, cover, extra, onPlay, meta, best, by, al }: { item: Item; at: Ref; n?: string; cover?: boolean; extra?: MenuItem[]; onPlay?: () => void; meta?: string; /** What TIDAL has it in. */ best?: string | null; /** Whose it is, when that isn't shown. */ by?: string; /** The album it's on, or false on that album's own page. */ al?: string | false }) {
   const { t } = song(item.t);
   const now = use((s) => {
     const l = s.zone?.now_playing?.three_line;
     return !!l && playable(item) && l.line1 === t && (!item.s || !l.line2 || l.line2 === item.s);
   });
   const go = onPlay ?? (() => openItem(at, item));
-  const menu = (e: MouseEvent) => menuAt(e, itemMenu(at, item, extra));
+  const menu = (e: MouseEvent) => menuAt(e, itemMenu(at, item, extra, al));
   return (
     <div className={`row ${now ? "playing" : ""}`} onContextMenu={menu} onDoubleClick={() => playable(item) && go()}>
       <button className="lead" aria-label={playable(item) ? `Play ${t}` : `Open ${t}`} onClick={go}>
@@ -141,7 +148,7 @@ export function Credits({ artist, album }: { artist?: string; album?: string }) 
   return (
     <>
       {artist && <button className="link artist" title={artist} onClick={() => openArtist(artist)}>{artist}</button>}
-      {album && <button className="link album" title={album} onClick={() => openAlbum(album, artist)}>{album}</button>}
+      {album && <button className="link album" title={album} onClick={() => void openAlbum({ t: "", a: artist ?? "", al: album })}>{album}</button>}
     </>
   );
 }

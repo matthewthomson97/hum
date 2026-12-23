@@ -100,7 +100,7 @@ export function Footer() {
   return (
     <footer ref={ref} className={`player ${now ? "tall" : at === "bar" ? "covered" : ""}`}>
       <SongString tall={now} />
-      <div className="nowon" onContextMenu={(e) => n && lineMenu(e, n.three_line)}>
+      <div className="nowon" onContextMenu={(e) => n && lineMenu(e, n.three_line, n.image_key)}>
         {!now && n && at === "bar" && <button className="playingnow" aria-label={low ? "Open now playing" : "Move the cover to the side"} title={low ? "Full view" : "Bigger cover"} onClick={() => (low ? showNow(true) : putCover("side"))}><Cover k={n.image_key} size={200} /></button>}
         {!now && n && <div className="words" key={n.three_line.line1}><SongTitle title={n.three_line.line1} /><p className="byline"><Credits artist={n.three_line.line2} album={n.three_line.line3} /></p><Badge /></div>}
         {(now || !n) && <Badge />}
@@ -350,7 +350,7 @@ export function QueueList({ limit }: { limit?: number }) {
     <ol className="queue">
       {q.slice(0, limit ?? 500).map((i, n) => (
         <li key={i.queue_item_id} className={n === 0 && z?.now_playing ? "playing" : ""}>
-          <button onClick={() => playFrom(i.queue_item_id)} title={`Play from ${i.two_line.line1}`} onContextMenu={(e) => lineMenu(e, i.two_line)}>
+          <button onClick={() => playFrom(i.queue_item_id)} title={`Play from ${i.two_line.line1}`} onContextMenu={(e) => lineMenu(e, i.three_line, i.image_key)}>
             <Cover k={i.image_key} size={36} />
             <span><b>{i.two_line.line1}</b><small>{i.two_line.line2}</small></span>
             <time>{time(i.length || undefined)}</time>

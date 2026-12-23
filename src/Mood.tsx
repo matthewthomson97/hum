@@ -177,7 +177,7 @@ export function MoodPage() {
     <Rows id="mood" n={songs.length} height={() => 56} top={top}>
       {(i) => {
         const s = songs[i];
-        return <Row item={{ i, t: s.t, s: s.s, k: s.k, h: "action_list" }} at={s.ref} cover meta={s.new === undefined ? s.al : s.new ? `New to you, like ${s.new}` : "New to you, something different"} extra={[...(s.new !== undefined && list!.spare?.length ? [{ label: "Swap for another new one", run: () => put(swapped(list!, s)) }] : []), { label: "Play from here", run: () => play(refs.slice(i)) }, { label: "Take it out", run: () => drop(s) }]} />;
+        return <Row item={{ i, t: s.t, s: s.s, k: s.k, h: "action_list" }} at={s.ref} al={s.al || undefined} cover meta={s.new === undefined ? s.al : s.new ? `New to you, like ${s.new}` : "New to you, something different"} extra={[...(s.new !== undefined && list!.spare?.length ? [{ label: "Swap for another new one", run: () => put(swapped(list!, s)) }] : []), { label: "Play from here", run: () => play(refs.slice(i)) }, { label: "Take it out", run: () => drop(s) }]} />;
       }}
     </Rows>
   );

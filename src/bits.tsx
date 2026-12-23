@@ -206,7 +206,7 @@ function OpenMenu({ m }: { m: { x: number; y: number; items: MenuItem[] } }) {
           else return;
           e.preventDefault();
         }}>
-        {m.items.map((i, n) => (i ? <button key={n} role="menuitem" onClick={() => (close(), i.run())}>{i.label}</button> : <hr key={n} />))}
+        {m.items.map((i, n) => (i ? <button key={n} role="menuitem" onClick={() => (close(), i.run())}>{i.label}{i.more && <> <small>{i.more}</small></>}</button> : <hr key={n} />))}
       </div>
     </div>
   );

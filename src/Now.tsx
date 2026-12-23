@@ -24,7 +24,7 @@ export function Now() {
   if (!n)
     return <main className="now"><Bar look={look} /><div className="empty"><p>Nothing is playing in {rooms.room(z) ?? "any room"}.</p><button className="btn" onClick={() => showNow(false)}>Pick something</button></div></main>;
   return (
-    <main className={`now look-${look}`} aria-label="Now playing" onContextMenu={(e) => lineMenu(e, n.three_line)}>
+    <main className={`now look-${look}`} aria-label="Now playing" onContextMenu={(e) => lineMenu(e, n.three_line, n.image_key)}>
       <Bar look={look} />
       {look === "record" ? <Record /> : look === "title" ? <Giant /> : <Big />}
     </main>
@@ -74,7 +74,7 @@ function Soon() {
     <div className="soon">
       <h3>Next</h3>
       <ol className="queue">
-        {soon.map((i) => <li key={i.queue_item_id}><button title={`Play from ${i.two_line.line1}`} onClick={() => playFrom(i.queue_item_id)}><Cover k={i.image_key} size={44} /><span><b>{i.two_line.line1}</b><small>{i.two_line.line2}</small></span><time>{time(i.length || undefined)}</time></button></li>)}
+        {soon.map((i) => <li key={i.queue_item_id} onContextMenu={(e) => lineMenu(e, i.three_line, i.image_key)}><button title={`Play from ${i.two_line.line1}`} onClick={() => playFrom(i.queue_item_id)}><Cover k={i.image_key} size={44} /><span><b>{i.two_line.line1}</b><small>{i.two_line.line2}</small></span><time>{time(i.length || undefined)}</time></button></li>)}
       </ol>
     </div>
   );
@@ -153,7 +153,7 @@ function Songs({ rec, t }: { rec: Rec; t: string }) {
   }, [rec, on]);
   return (
     <ol className="songs" ref={ref} aria-label={`Songs of ${rec.title}`}>
-      {rec.tracks.map((i, k) => <li key={k} onContextMenu={(e) => (e.stopPropagation(), menuAt(e, itemMenu(i.at!, i)))}><button aria-current={k === on || undefined} title={k === on ? undefined : `Play ${song(i.t).t}`} onClick={() => k !== on && void playKeeping(i.at!, i.t)}><i>{k + 1}</i><span>{song(i.t).t}</span></button></li>)}
+      {rec.tracks.map((i, k) => <li key={k} onContextMenu={(e) => (e.stopPropagation(), menuAt(e, itemMenu(i.at!, i, [], rec.title)))}><button aria-current={k === on || undefined} title={k === on ? undefined : `Play ${song(i.t).t}`} onClick={() => k !== on && void playKeeping(i.at!, i.t)}><i>{k + 1}</i><span>{song(i.t).t}</span></button></li>)}
     </ol>
   );
 }

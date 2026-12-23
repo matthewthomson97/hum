@@ -2,7 +2,8 @@
 import { useMemo, useState } from "react";
 import { Cover, Dot, Segments } from "./bits";
 import { hoursText, playedAlbums, stats, type Bar, type Span, type Top } from "./finding";
-import { go, openAlbum, openArtist, use } from "./store";
+import { openAlbum } from "./record";
+import { go, openArtist, use } from "./store";
 import type { Item } from "./types";
 
 const none: Item[] = [];
@@ -14,7 +15,7 @@ export function Stats() {
   const [span, setSpan] = useState(lastSpan), [top, setTop] = useState(lastTop);
   const s = useMemo(() => stats(history, albums, span), [history, albums, span]);
   const played = useMemo(() => playedAlbums(albums, history).size, [albums, history]);
-  const open = (t: Top) => (top === "artists" ? openArtist(t.t) : openAlbum(t.play.al, t.play.a));
+  const open = (t: Top) => (top === "artists" ? openArtist(t.t) : openAlbum({ ...t.play, t: "" }));
   const list = s[top], most = list[0]?.n ?? 1;
   return (
     <div className="rows stats">

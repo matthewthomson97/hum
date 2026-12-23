@@ -11,7 +11,7 @@ import { adopt } from "./moods";
 import type { Act, Item, Kind, List, MoodList, MoodState, Page, Play, QueueItem, Ref, Route, Screen, SignalPath, Start, Status, Tidal, Zone } from "./types";
 
 export type Popup = "rooms" | "quality" | "sleep" | "sources" | "eras" | "records" | null;
-export type MenuItem = { label: string; run: () => void } | null;
+export type MenuItem = { label: string; /** Said quietly after it. */ more?: string; run: () => void } | null;
 type State = {
   ready: boolean;
   status: Status;
@@ -212,12 +212,6 @@ export function openArtist(name: string) {
     if (i) return go({ at: "page", ref: { h: "artists", path: [{ i: i.i, t: i.t, s: i.s }] }, title: i.t, sub: i.s, image: i.k });
   }
   go({ at: "search", q: name });
-}
-export function openAlbum(title: string, artist?: string) {
-  const t = title.toLowerCase(), all = (state.lists.albums?.items ?? []).filter((x) => x.t.toLowerCase() === t);
-  const i = all.find((x) => artist && (x.s ?? "").toLowerCase().includes(artist.toLowerCase().split(/, | \/ /)[0])) ?? all[0];
-  if (i) go({ at: "page", ref: { h: "albums", path: [{ i: i.i, t: i.t, s: i.s }] }, title: i.t, sub: i.s, image: i.k });
-  else go({ at: "search", q: title });
 }
 
 // ---- Pages already opened, so going back is instant ----
