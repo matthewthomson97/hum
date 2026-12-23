@@ -1,10 +1,12 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { art, inApp } from "./api";
+import { inApp } from "./api";
 import { Cover, Field, Leaving, Menu, useGlide } from "./bits";
+import { closeDrift, Drift, openDrift } from "./Drift";
 import { Icon, type IconName } from "./Icon";
 import { Library, TITLES } from "./Library";
 import { backdrop, PLAIN, type Backdrop } from "./logic";
+import { alone, idle, pixels, win } from "./look";
 import { across } from "./motion";
 import { Now } from "./Now";
 import { History, Page, Search } from "./Pages";
@@ -19,7 +21,9 @@ export function App() {
   const route = useRoute();
   const popup = use((s) => s.popup), now = use((s) => s.now), queueOpen = use((s) => s.queueOpen), status = use((s) => s.status.status), some = use((s) => !!s.lists.albums?.items.length);
   const moves = useSetting("moves", true), looks = useSetting("updates", true), ready = use((s) => s.ready);
+  const drift = use((s) => !!s.drift);
   useKeys();
+  useAlone();
   useEffect(() => void (document.documentElement.dataset.still = moves ? "" : "yes"), [moves]);
   useEffect(() => {
     // Not before the settings are in, or it would look even when it's been told not to.
@@ -48,6 +52,7 @@ export function App() {
       <Leaving>{popup === "rooms" ? <Rooms /> : popup === "quality" ? <Quality /> : popup === "sleep" ? <Sleep /> : null}</Leaving>
       <Menu />
       <Notices />
+      {drift && <Drift />}
     </>
   );
 }
@@ -59,19 +64,7 @@ export function Glass() {
   useEffect(() => {
     if (!key) return setLayers([]);
     let stop = false;
-    const img = new Image();
-    img.crossOrigin = "anonymous";
-    img.onload = () => {
-      const c = document.createElement("canvas");
-      c.width = c.height = 12;
-      const x = c.getContext("2d", { willReadFrequently: true })!;
-      x.drawImage(img, 0, 0, 12, 12);
-      let b = PLAIN;
-      try { b = backdrop(x.getImageData(0, 0, 12, 12).data); } catch { /* keep the plain one */ }
-      if (!stop) setLayers((l) => [...l.filter((y) => y.key !== key).slice(-1), { key, url: img.src, b }]);
-    };
-    img.onerror = () => !stop && setLayers([]);
-    img.src = art(key, 120);
+    pixels(key).then(({ url, px }) => !stop && setLayers((l) => [...l.filter((y) => y.key !== key).slice(-1), { key, url, b: px ? backdrop(px) : PLAIN }]), () => !stop && setLayers([]));
     return () => void (stop = true);
   }, [key]);
   const top = layers[layers.length - 1]?.b ?? PLAIN;
@@ -88,7 +81,6 @@ export function Glass() {
 }
 
 type Win = Awaited<ReturnType<typeof win>>;
-const win = () => import("@tauri-apps/api/window").then((m) => m.getCurrentWindow());
 export function TitleBar() {
   const [w, setW] = useState<Win>();
   const [max, setMax] = useState(false);
@@ -191,12 +183,40 @@ function Notices() {
   );
 }
 
+/** Small steps round the middle, so that no edge stays on the same pixels. */
+const STEPS = [[0, 0], [3, 1], [4, 4], [1, 3], [-2, 4], [-4, 1], [-3, -3], [0, -4], [3, -2]];
+/** Looks after the screen when nobody touches Hum: in now playing the controls fade, everything
+ *  moves over by a few pixels each minute, and Drift can open by itself. */
+function useAlone() {
+  const guard = useSetting("guard", true), after = Number(useSetting("drift.after", "0"));
+  useEffect(() => {
+    const root = document.documentElement;
+    const look = async () => {
+      const s = get(), long = guard && alone() >= 60 && !s.drift && !s.popup && !s.menu;
+      root.dataset.alone = long ? "yes" : "";
+      const [x, y] = long ? STEPS[Math.floor(alone() / 60) % STEPS.length] : [0, 0];
+      root.style.setProperty("--shift", `${x}px ${y}px`);
+      // Only over Hum itself: someone at work in another window shouldn't lose it.
+      if (after && !s.drift && s.zone?.state === "playing" && document.hasFocus() && !s.popup && !s.menu && alone() > after * 60 && (await idle()) > after * 60) openDrift("itself");
+    };
+    const back = () => root.dataset.alone && look();
+    const t = setInterval(look, 5000);
+    for (const e of ["pointermove", "pointerdown", "keydown", "wheel"]) addEventListener(e, back);
+    look();
+    return () => {
+      clearInterval(t);
+      for (const e of ["pointermove", "pointerdown", "keydown", "wheel"]) removeEventListener(e, back);
+    };
+  }, [guard, after]);
+}
+
 function useKeys() {
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       const s = get(), el = e.target as HTMLElement;
       if (["Tab", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(e.key) && !e.ctrlKey && !e.altKey && !e.shiftKey || e.key === "Tab") document.documentElement.dataset.keys = "";
       const focus = (id: string) => (e.preventDefault(), setTimeout(() => (document.getElementById(id) as HTMLInputElement | null)?.select()));
+      if (s.drift && (s.drift === "itself" || ["Escape", "F11", "n", "d"].includes(e.key))) return e.preventDefault(), closeDrift();
       if (e.key === "Escape") {
         if (s.menu) set({ menu: null });
         else if (s.popup) set({ popup: null });
@@ -204,6 +224,8 @@ function useKeys() {
         return;
       }
       if (e.key === "F11") return e.preventDefault(), void (inApp && win().then((w) => across(async () => w.setFullscreen(!(await w.isFullscreen())))));
+      // Only the keys for the music work in Drift.
+      if (s.drift && !(e.key === " " || ((e.ctrlKey || e.shiftKey) && e.key.startsWith("Arrow")))) return;
       if (e.ctrlKey && e.key.toLowerCase() === "k") return go({ at: "search", q: "" }), focus("search");
       if (e.ctrlKey && e.key.toLowerCase() === "f") return focus("filter");
       if (e.altKey && e.key === "ArrowLeft") return e.preventDefault(), back();
@@ -221,6 +243,7 @@ function useKeys() {
       if (e.key === " " && !el.matches?.(":focus-visible:is(button,input)")) return e.preventDefault(), control("playpause");
       if (e.key === "/") return focus("filter");
       if (e.key === "n") return showNow(!s.now);
+      if (e.key === "d") return openDrift();
       if (e.key === "q") return set({ queueOpen: !s.queueOpen });
       const k = NAV[Number(e.key) - 1]?.[0];
       if (k) go({ at: "list", kind: k });

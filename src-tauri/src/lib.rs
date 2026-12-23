@@ -56,7 +56,7 @@ pub fn run() {
                 }
             });
         })
-        .invoke_handler(tauri::generate_handler![call, desktop::mini, desktop::bridge_installed])
+        .invoke_handler(tauri::generate_handler![call, desktop::mini, desktop::bridge_installed, desktop::idle])
         .setup(|app| {
             let dir = app.path().app_local_data_dir()?;
             let h = app.handle().clone();

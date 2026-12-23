@@ -2,6 +2,7 @@
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Cover, IconButton, Segments } from "./bits";
 import { Disc } from "./Disc";
+import { openDrift } from "./Drift";
 import { Flow, isWide } from "./flow";
 import { giant, time, untilNext } from "./logic";
 import { Badge, QueueList } from "./Player";
@@ -30,7 +31,7 @@ function Bar({ look }: { look: Look }) {
     <header className="nowbar">
       <IconButton icon="collapse" label="Back to the library" onClick={() => showNow(false)} />
       <span className="grow" />
-      <Segments label="Look" value={look} options={LOOKS} onChange={(v) => save("look", v)} />
+      <Segments label="Look" value={look as Look | "drift"} options={[...LOOKS, ["drift", "Drift"]]} onChange={(v) => (v === "drift" ? openDrift() : save("look", v))} />
     </header>
   );
 }

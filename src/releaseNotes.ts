@@ -15,6 +15,8 @@ export const RELEASES: Release[] = [
       "The play button shows a ring while Roon gets a room ready, for speakers that need a moment to wake up",
       "Covers travel between the library, an album and now playing. Pages, menus and buttons ease in and out",
       "Now playing rises over the library and sinks away again",
+      "Drift: a dark, full screen view to leave running on an OLED screen, with everything always on the move. It can open by itself, too",
+      "Left alone, the controls in now playing fade and everything moves over a little, to look after the screen",
       "The record looks like real vinyl, and what has been played catches the light. Its bands still take you to a song",
       "A new icon: h. on beige",
       "The giant title flows between its small and wide layouts as you resize, and long titles fit any window",

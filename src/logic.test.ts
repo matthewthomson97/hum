@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { ago, backdrop, count, filter, giant, heard, isPlayAll, pickZone, song, sort, sourceText, startOf, stepText, waitOn, time, words } from "./logic";
+import { ago, backdrop, colours, count, filter, giant, heard, isPlayAll, pickZone, song, sort, sourceText, startOf, stepText, waitOn, time, words } from "./logic";
 import { Playhead } from "./playhead";
 import type { Item, Zone } from "./types";
 
@@ -144,4 +144,14 @@ test("the playhead moves evenly, whenever Roon's word arrives", () => {
   expect(p.at(26500)).toBeCloseTo(90.5);
   p.report("b", 91, true, 27000);
   expect(Math.abs(p.at(27000) - 91)).toBeLessThan(0.1);
+});
+
+test("Drift's colours", () => {
+  const px = (...c: number[][]) => c.flatMap(([r, g, b]) => [r, g, b, 255]);
+  const [a, b, c] = colours(px([200, 20, 20], [200, 20, 20], [20, 40, 120], [128, 128, 128]));
+  expect(a[0]).toBeGreaterThan(a[2]);
+  expect(b[2]).toBe(210);
+  expect(c).toEqual(a);
+  // A grey one, or none.
+  expect(colours(px([90, 90, 90]))).toEqual(colours([]));
 });

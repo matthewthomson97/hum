@@ -120,7 +120,24 @@ function LookPage() {
         <Line title="Background" note="The cover that's playing, blurred, or the same dark blue all the time"><Segments label="Background" value={glass} options={[["cover", "From the cover"], ["plain", "Plain"]]} onChange={(v) => save("glass", v)} /></Line>
         <Toggle on={moves} label="Movement" note="Pages, covers and buttons ease from one place to the next. Always off when Windows' animation effects are off" onChange={(v) => save("moves", v)} />
       </Part>
+      <Resting />
     </>
+  );
+}
+
+/** For screens that remember what stood still on them. */
+function Resting() {
+  const guard = useSetting("guard", true), after = useSetting("drift.after", "0"), awake = useSetting("drift.awake", true);
+  return (
+    <Part title="Drift, and looking after the screen" note="Drift is a dark, full screen view to leave running, with the cover and title always on the move. Pick it in now playing, or press D. Esc leaves it.">
+      <Line title="Open Drift by itself" note="When music plays, Hum is in front and nobody has touched the PC for a while. Moving the mouse brings Hum back">
+        <select aria-label="Open Drift by itself" value={after} onChange={(e) => save("drift.after", e.target.value)}>
+          {[["0", "Never"], ["2", "After 2 minutes"], ["5", "After 5 minutes"], ["10", "After 10 minutes"], ["20", "After 20 minutes"]].map(([v, t]) => <option key={v} value={v}>{t}</option>)}
+        </select>
+      </Line>
+      <Toggle on={awake} label="Keep the screen on in Drift" note="Only while music plays. Off, Windows turns the screen off when it always does" onChange={(v) => save("drift.awake", v)} />
+      <Toggle on={guard} label="Protect the screen in the other views" note="After a minute alone, the controls in now playing fade and everything moves over by a few pixels now and then" onChange={(v) => save("guard", v)} />
+    </Part>
   );
 }
 
@@ -264,7 +281,7 @@ function Server() {
 
 function Keys() {
   const skip = useSetting("skip", "10");
-  const KEYS = [["Space", "Play or pause"], ["Ctrl + ← →", "Previous, next"], ["Shift + ← →", `Back or on ${skip} seconds`], ["Ctrl + ↑ ↓", "Louder, quieter"], ["Ctrl + K", "Search all of Roon"], ["Ctrl + F or /", "Filter this list"], ["N", "Now playing"], ["Q", "Queue"], ["Alt + ←", "Back"], ["1 to 6", "Albums, Artists, Playlists, Tracks, Genres, Radio"], ["F11", "Full screen"]];
+  const KEYS = [["Space", "Play or pause"], ["Ctrl + ← →", "Previous, next"], ["Shift + ← →", `Back or on ${skip} seconds`], ["Ctrl + ↑ ↓", "Louder, quieter"], ["Ctrl + K", "Search all of Roon"], ["Ctrl + F or /", "Filter this list"], ["N", "Now playing"], ["D", "Drift"], ["Q", "Queue"], ["Alt + ←", "Back"], ["1 to 6", "Albums, Artists, Playlists, Tracks, Genres, Radio"], ["F11", "Full screen"]];
   return <section className="part"><dl className="keys">{KEYS.map(([k, t]) => <div key={k}><dt>{k}</dt><dd>{t}</dd></div>)}</dl></section>;
 }
 

@@ -227,3 +227,30 @@ mod media {
         });
     }
 }
+
+/// Seconds since anyone last used the mouse or keyboard, in any program.
+#[tauri::command]
+pub fn idle() -> u32 {
+    #[cfg(windows)]
+    {
+        #[repr(C)]
+        struct LastInput {
+            size: u32,
+            time: u32,
+        }
+        #[link(name = "user32")]
+        unsafe extern "system" {
+            fn GetLastInputInfo(info: *mut LastInput) -> i32;
+        }
+        #[link(name = "kernel32")]
+        unsafe extern "system" {
+            fn GetTickCount() -> u32;
+        }
+        let mut last = LastInput { size: size_of::<LastInput>() as u32, time: 0 };
+        // Both count milliseconds since Windows started, and start over together after 49 days.
+        if unsafe { GetLastInputInfo(&mut last) } != 0 {
+            return unsafe { GetTickCount() }.wrapping_sub(last.time) / 1000;
+        }
+    }
+    0
+}

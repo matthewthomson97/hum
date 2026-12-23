@@ -30,6 +30,8 @@ type State = {
   starting: Start | null;
   /** The brightest colour of the cover that's playing. */
   glow: string;
+  /** The view to leave running, and whether it was asked for or opened by itself. */
+  drift: "" | "asked" | "itself";
   /** Full-screen now playing. */
   now: boolean;
   queueOpen: boolean;
@@ -39,7 +41,7 @@ type State = {
 
 let state: State = {
   ready: false, status: { status: "searching" }, zones: [], queue: [], quality: { paths: {} }, settings: {}, lists: {}, indexing: {}, listError: {},
-  history: [], job: null, sleep: null, toast: null, routes: [{ at: "list", kind: "albums" }], forward: [], starting: null, glow: "#dfe6f2", now: false, queueOpen: false, popup: null, menu: null,
+  history: [], job: null, sleep: null, toast: null, routes: [{ at: "list", kind: "albums" }], forward: [], starting: null, glow: "#dfe6f2", drift: "", now: false, queueOpen: false, popup: null, menu: null,
 };
 const listeners = new Set<() => void>();
 export const get = () => state;

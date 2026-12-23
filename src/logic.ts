@@ -264,6 +264,24 @@ function hueOf(r: number, g: number, b: number) {
   const h = max === r ? ((g - b) / d) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
   return (h * 60 + 360) % 360;
 }
+/** Three colours of a cover for Drift: its strongest ones that differ, all about as bright. */
+export function colours(px: ArrayLike<number>): number[][] {
+  const bins = Array.from({ length: 12 }, () => [0, 0, 0, 0]);
+  for (let i = 0; i < px.length; i += 4) {
+    const c = [px[i], px[i + 1], px[i + 2]], chroma = Math.max(...c) - Math.min(...c);
+    if (chroma < 28) continue;
+    const bin = bins[Math.floor(hueOf(c[0], c[1], c[2]) / 30) % 12];
+    c.forEach((v, j) => (bin[j] += v * chroma));
+    bin[3] += chroma;
+  }
+  const found = bins.filter((b) => b[3]).sort((a, b) => b[3] - a[3]).slice(0, 3).map(([r, g, b, n]) => {
+    const most = Math.max(r, g, b) / n;
+    return [r, g, b].map((v) => ((v / n) * 210) / most);
+  });
+  // A grey cover gets the app's own slate blues.
+  const spare = [[84, 118, 186], [70, 92, 150], [110, 98, 176]];
+  return [0, 1, 2].map((i) => found[i] ?? (found.length ? found[i % found.length] : spare[i]));
+}
 /** Bright enough to show on dark glass. */
 function lift([r, g, b]: number[]) {
   const t = Math.max(0, 0.75 - (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255);
