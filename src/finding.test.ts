@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { alike, begun, counts, fits, forgotten, hoursText, ideas, lastOn, latest, mixName, offers, onlyOnes, pack, PLAIN, playedAlbums, rare, rightNow, seeds, since, stats, suited, taste, today, together, turn } from "./finding";
+import { alike, begun, counts, dealer, fits, fitting, forgotten, hoursText, ideas, lastOn, latest, mixName, offers, onlyOnes, pack, PLAIN, playedAlbums, rare, rightNow, seeds, since, stats, suited, taste, today, together, turn } from "./finding";
 import type { Item, Play } from "./types";
 
 const albums: Item[] = [["Greatest Hits", "Queen"], ["Greatest Hits", "ABBA"], ["Low", "Bowie"], ["Heroes", "Bowie"]].map(([t, s], i) => ({ i, t, s }));
@@ -45,17 +45,37 @@ test("who to ask about: the favourites, then others, filled up from the library"
 });
 
 test("ideas leave out who you know and who's hidden, and follow the favourites", () => {
-  const near = new Map([["A", [{ name: "X", score: 1 }, { name: "Queen", score: 0.9 }, { name: "Y", score: 0.6 }]], ["B", [{ name: "Z", score: 1 }, { name: "W", score: 0.9 }, { name: "y", score: 0.6 }, { name: "a", score: 1 }]]]);
+  const x = (name: string, score: number, id = name.toLowerCase()) => ({ id, name, score });
+  const near = new Map([["A", [x("X", 1), x("Queen", 0.9), x("Y", 0.6)]], ["B", [x("Z", 1), x("W", 0.9), x("Y", 0.6), x("a", 1), x("Y", 0.1, "another Y")]]]);
   const t = taste([p("x", "B", ""), p("y", "B", ""), p("x", "A", "", 100)], [], [], secs);
   const l = ideas(near, t, artist("Queen"), ["z"]);
-  expect(l.map((x) => x.name)).toEqual(["Y", "W", "X"]);
+  expect(l.map((x) => x.name)).toEqual(["Y", "W", "X", "Y"]);
   expect(l[0].because).toEqual(["B", "A"]);
 });
 
 test("new releases: liked artists, then ones like them, then the rest of the library", () => {
-  const r = ["Own", "Like", "Fav", "Nobody", "Hidden"].map((a, i) => ({ a, t: "New", on: `2026-12-2${i}` }));
-  const l = suited(r, taste([p("x", "Fav", ""), p("x", "Hidden", "")], [], [], secs), [{ name: "like", score: 3, because: ["Fav"] }], artist("Own"), ["hidden"]);
+  const r = ["Own", "Like", "Fav", "Nobody", "Hidden"].map((a, i) => ({ a, t: "New", on: `2026-12-2${i}`, by: [a.toLowerCase()] }));
+  r.push({ a: "Like", t: "By another Like", on: "2026-12-28", by: ["someone else"] });
+  const l = suited(r, taste([p("x", "Fav", ""), p("x", "Hidden", "")], [], [], secs), [{ id: "like", name: "like", score: 3, because: ["Fav"] }], artist("Own"), ["hidden"]);
   expect(l.map((x) => [x.a, x.like])).toEqual([["Fav", undefined], ["Like", "Fav"], ["Own", undefined]]);
+});
+
+test("nobody comes back until everybody has had a turn", async () => {
+  const album = (t: string) => ({ i: 0, t }), who = [["a1", "a2"], ["b1"], ["c1", "c2"]].map((l) => ({ albums: l.map(album), spare: [] as string[] }));
+  const next = dealer(who, async (a) => (a.t === "c1" ? [] : [1, 2].map((n) => `${a.t}.${n}`)));
+  const out: string[] = [];
+  for (let s; (s = await next()); ) if (s !== "none") out.push(s);
+  expect(out).toHaveLength(8);
+  expect(out.slice(0, 4).map((x) => x[0])).toEqual(["a", "b", "a", "b"]);
+  expect(new Set(out).size).toBe(8);
+});
+
+test("covers grow until a mix fills the window, and never get smaller than the library's", () => {
+  const cols = fitting(2900, 900, 38, 60, 130), w = (2900 - 8 * (cols - 1)) / cols;
+  expect(Math.ceil(38 / cols) * (w + 60)).toBeLessThanOrEqual(900);
+  expect(w).toBeGreaterThan(200);
+  expect(fitting(600, 300, 38, 60, 130)).toBe(4);
+  expect(fitting(2900, 900, 0, 60, 130)).toBe(21);
 });
 
 test("dates in words", () => {

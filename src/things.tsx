@@ -100,6 +100,34 @@ export function Tile({ item, at, w, round }: { item: Item; at: Ref; w: number; r
   );
 }
 
+/** A song as a large cover, with who it's by underneath. */
+export function SongTile({ item, at, w }: { item: Item; at: Ref; w: number }) {
+  const { t } = song(item.t), artists = use((s) => s.lists.artists?.items);
+  const now = use((s) => {
+    const l = s.zone?.now_playing?.three_line;
+    return !!l && l.line1 === t && (!item.s || !l.line2 || l.line2 === item.s);
+  });
+  const who = useMemo(() => (item.s ? whoOf({ t, a: item.s, k: item.k }) : ""), [artists, item.s, t, item.k]);
+  const menu = (e: MouseEvent) => menuAt(e, itemMenu(at, item));
+  const [busy, setBusy] = useState(false), [mine, setMine] = useState(false), starting = useStarting();
+  const start = async () => (setBusy(true), setMine(true), await play([at], setting<Act>("tap", "now")), setBusy(false));
+  useEffect(() => void (!busy && !starting && setMine(false)), [busy, starting]);
+  return (
+    <div className={`tile tune ${now ? "playing" : ""}`} onContextMenu={menu}>
+      <button className="open" onClick={start} aria-label={`Play ${t}${who ? `, ${who}` : ""}`}>
+        <Cover k={item.k} size={w - 20} />
+        <b title={t}>{t}</b>
+      </button>
+      {who && <button className="link" title={item.s} onClick={() => openArtist(who)}>{who}</button>}
+      <span className="quick" style={{ top: w - 58 }}>
+        <Append what={t} add={() => play([at], "queue")} />
+        <button aria-label={`More for ${t}`} title="More" onClick={menu}><Icon name="more" size={18} /></button>
+        <button className="go" aria-label={`Play ${t}`} title="Play" onClick={start}><Icon name="play" size={18} /><Ring on={busy || (mine && starting)} playing={now} /></button>
+      </span>
+    </div>
+  );
+}
+
 /** The quality a song can be had in, on its row. Nothing where it isn't known. */
 export function Best({ t, a, al, tidal }: { t: string; a?: string; al?: string; tidal?: string | null }) {
   const l = useBest({ t, a: a ?? "", al }, tidal);

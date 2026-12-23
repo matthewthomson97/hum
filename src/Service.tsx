@@ -2,7 +2,7 @@
 // each part. TIDAL's also has the mixes it makes, which hum asks TIDAL for itself.
 import { useMemo, useState } from "react";
 import { Dot } from "./bits";
-import { FromTidal } from "./FromTidal";
+import { FromTidal, MixTiles } from "./FromTidal";
 import { four, isPlayAll } from "./logic";
 import { inside, isTidal, pageOf, serviceRef } from "./offer";
 import { useGlance } from "./services";
@@ -27,7 +27,7 @@ export function Service({ t, mixes }: { t: string; mixes?: true }) {
   return (
     <div className="rows discover service" ref={scroll}>
       <header className="fronthead"><h1>{t}<Dot /></h1></header>
-      {isTidal(t) && tidal?.on && <section className="disc-row"><header><h2>Your mixes</h2><button className="link" onClick={() => go({ at: "service", t, mixes: true })}>Open</button></header><FromTidal /></section>}
+      {isTidal(t) && tidal?.on && <section className="disc-row"><header><h2>Your mixes</h2><button className="link" onClick={() => go({ at: "service", t, mixes: true })}>See all</button></header><MixTiles open={() => go({ at: "service", t, mixes: true })} /></section>}
       {loose.length > 0 && <section className="disc-row"><Some at={page!.ref} items={loose} /></section>}
       {lists.map((i) => <Part key={`${i.i} ${i.t}`} at={at} item={i} />)}
       {!parts.length && (error || gone || page ? (

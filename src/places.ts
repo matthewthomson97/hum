@@ -18,16 +18,15 @@ export const FEATURES: Feature[] = [
   way("cuts", "Deep cuts", "note", "Songs you’ve missed"),
   way("releases", "New releases", "append", "From artists you like", true),
   way("artists", "New artists", "person", "Picked by what you play", true),
-  way("tidal", "From TIDAL", "grid", "Mixes made for you", true),
 ];
 
 const none: never[] = [];
 /** Those with something to show. */
 export function usePlaces(): Feature[] {
-  const albums = use((s) => s.lists.albums?.items) ?? none, history = use((s) => s.history), tidal = use((s) => !!s.tidal?.on), dated = useDiary().length > 0;
+  const albums = use((s) => s.lists.albums?.items) ?? none, history = use((s) => s.history), dated = useDiary().length > 0;
   return useMemo(() => {
     const n = playedAlbums(albums, history).size;
-    const has: Partial<Record<Feature["id"], boolean>> = { cuts: n > 0 || dated, unplayed: n < albums.length, tidal };
+    const has: Partial<Record<Feature["id"], boolean>> = { cuts: n > 0 || dated, unplayed: n < albums.length };
     return albums.length ? FEATURES.filter((f) => has[f.id] ?? true) : [];
-  }, [albums, history, tidal, dated]);
+  }, [albums, history, dated]);
 }

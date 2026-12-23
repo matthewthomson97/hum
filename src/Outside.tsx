@@ -1,6 +1,7 @@
 // Music from outside the library: new releases, new artists, and going outward from one you like.
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { call } from "./api";
+import { slowly, useHurry } from "./background";
 import { Cover, Field, Popup } from "./bits";
 import { nowEras, readDiary, useDiary } from "./diary";
 import { credits, day, ideas, mixed, seeds, remember, since, suited, taste, today, type Idea } from "./finding";
@@ -8,18 +9,15 @@ import { isNow } from "./eras";
 import { Icon } from "./Icon";
 import { plain } from "./logic";
 import { get, play, save, set, setting, use, useSetting } from "./store";
-import { Append, openItem, step, Tile, under } from "./things";
+import { Append, openItem, step, Tile } from "./things";
 import type { Item, Near, Page, Ref, Release, Step } from "./types";
 import { Grid, none } from "./ways";
 
-type Found = { q: string; groups: { title: string; step: Step; items: Item[] }[] };
-type Pick = { item: Item; at: Ref; idea?: Idea; why?: string };
-/** Looks an album up in Roon, which also searches TIDAL or Qobuz: only what can be played is shown. */
-async function lookUp(q: string, fits: (i: Item) => boolean): Promise<{ item: Item; at: Ref } | undefined> {
-  const r = await call<Found>("search", { q, each: 12 }), g = r.groups.find((x) => /^albums$/i.test(x.title)), item = g?.items.find(fits);
-  return g && item ? { item, at: under({ h: "search", input: r.q, path: [g.step] }, item) } : undefined;
-}
-const by = (i: Item, name: string) => (i.s ?? "").split(/, | \/ | & /).concat(i.s ?? "").some((x) => plain(x.trim()) === plain(name));
+type Found = { item: Item; at: Ref };
+type Pick = Found & { idea?: Idea; why?: string };
+/** An album in Roon, which also searches TIDAL or Qobuz, by exactly this artist. Nothing when what's
+ *  there is by somebody else with the same name, or when they're only a guest on other people's. */
+const lookUp = (x: { id: string; name: string }) => call<Found | null>("album_by", { name: x.name, id: x.id });
 
 /** What suggestions are built from: the listening, playlists, or both. */
 type Sources = { plays: boolean; lists: Step[] };
@@ -41,16 +39,16 @@ const tell = (key: string, p: Partial<News>) => (news.set(key, { ...(news.get(ke
 
 const read = new Map<string, Item[]>();
 /** The songs of a playlist, read from Roon once. One that's gone counts as empty. */
-async function songs(s: Step): Promise<Item[]> {
+async function songs(s: Step, slow: <T>(ask: () => Promise<T>) => Promise<T>): Promise<Item[]> {
   const k = s.t;
-  if (!read.has(k)) read.set(k, (await call<Page>("peek", { ref: { h: "playlists", path: [s] } })).items.filter((i) => i.s));
+  if (!read.has(k)) read.set(k, (await slow(() => call<Page>("peek", { ref: { h: "playlists", path: [s] } }))).items.filter((i) => i.s));
   return read.get(k)!;
 }
 
 /** Goes through the artists one by one, showing what it finds as it goes. Once a day is enough,
  *  or when the suggestions are to be built from something else. */
 async function seek(who: string, src: Sources, again = false) {
-  const key = keyOf(src);
+  const key = keyOf(src), slow = <T,>(ask: () => Promise<T>) => slowly(key, ask);
   wants.set(who, key);
   if (news.has(key) && !again) return;
   const going = () => [...wants.values()].includes(key) && setting("newmusic", true);
@@ -63,15 +61,15 @@ async function seek(who: string, src: Sources, again = false) {
     const read: Item[][] = src.plays ? nowEras().filter((e) => isNow(e, new Date())).map((e) => e.songs) : [];
     // Those suggested on an earlier day make way for others.
     const met = setting<Record<string, number>>("met", {}), old = (x: Idea) => (met[plain(x.name)] ?? day()) < day();
-    for (const l of src.lists) read.push(await songs(l).catch(() => none));
+    for (const l of src.lists) read.push(await songs(l, slow).catch(() => none));
     const liked = taste(src.plays ? history : [], read, mine, Date.now() / 1000);
     const near = new Map<string, Near[]>(), tried = new Set<string>(), all = () => ((l) => [...l.filter((x) => !old(x)), ...l.filter(old)])(ideas(near, liked, mine, hidden()));
     const find = async (most: number) => {
       for (const idea of all()) {
         if (got().picks.length >= most || !going()) return;
-        if (tried.has(idea.name)) continue;
-        tried.add(idea.name);
-        const f = await lookUp(idea.name, (i) => by(i, idea.name)).catch(() => undefined);
+        if (tried.has(idea.id)) continue;
+        tried.add(idea.id);
+        const f = await slow(() => lookUp(idea)).catch(() => null);
         if (!f) continue;
         say({ picks: [...got().picks, { ...f, idea }] });
         save("met", remember(setting<Record<string, number>>("met", {}), plain(idea.name)));
@@ -81,22 +79,22 @@ async function seek(who: string, src: Sources, again = false) {
     for (const [n, name] of seeds(liked, src.lists.length ? [] : mine, 16, today()).entries()) {
       if (!going()) return;
       // One that fails is left out; it matters only when none of them work.
-      const l = await call<Near[]>("near", { artist: name }).catch((e) => ((failed = String(e)), misses++, [] as Near[]));
+      const l = await slow(() => call<Near[]>("near", { artist: name })).catch((e) => ((failed = String(e)), misses++, [] as Near[]));
       if (misses > 2 && !near.size) throw failed;
       if (l.length) near.set(name, l);
       if (n === 3) await find(4);
     }
-    await find(12);
+    await find(15);
     // The reasons can have grown since the first few were found.
-    const now = all(), whole = new Map(now.map((x) => [x.name, x]));
-    say({ picks: got().picks.map((p) => ({ ...p, idea: whole.get(p.idea!.name) ?? p.idea })) });
-    const out = await call<Release[]>("fresh", { names: [...[...liked.values()].map((l) => l.name), ...now.map((x) => x.name)] }).catch((e) => {
+    const now = all(), whole = new Map(now.map((x) => [x.id, x]));
+    say({ picks: got().picks.map((p) => ({ ...p, idea: whole.get(p.idea!.id) ?? p.idea })) });
+    const out = await slow(() => call<Release[]>("fresh", { names: [...[...liked.values()].map((l) => l.name), ...now.map((x) => x.name)] })).catch((e) => {
       if (!got().picks.length) throw e;
       return [] as Release[];
     });
     for (const r of suited(out, liked, now, src.plays ? mine : [], hidden()).slice(0, 40)) {
-      if (got().fresh.length >= 12 || !going()) break;
-      const f = await lookUp(`${r.a} ${r.t}`, (i) => plain(i.t) === plain(r.t) && by(i, r.a)).catch(() => undefined);
+      if (got().fresh.length >= 30 || !going()) break;
+      const f = await slow(() => call<Found | null>("release_by", { release: r, id: r.id })).catch(() => null);
       if (f) say({ fresh: [...got().fresh, { ...f, why: `${since(r.on)}${r.like ? `, like ${r.like}` : ""}` }] });
     }
   } catch (e) {
@@ -108,6 +106,14 @@ async function seek(who: string, src: Sources, again = false) {
   }
 }
 
+/** Looks ahead of time, for when the pages are opened. */
+export function lookAhead() {
+  if (!setting("newmusic", true) || !get().lists.artists?.items.length) return;
+  const src = setting("sources", USUAL);
+  // What went wrong the last time is tried again.
+  void seek("plays", USUAL, !!news.get(keyOf(USUAL))?.error);
+  if (src.lists.length) void seek("page", src, !!news.get(keyOf(src))?.error);
+}
 const keyOf = (src: Sources) => JSON.stringify([today(), src]);
 function useNews(who: string, src: Sources) {
   const [, redraw] = useState(0), hidden = useSetting<string[]>("notforme", []), on = useSetting("newmusic", true);
@@ -174,16 +180,18 @@ const NOTHING = "Nothing found that Roon can play. This needs TIDAL or Qobuz in 
 
 /** Covers of what has been found, for the tiles on Discover. */
 export function useFound() {
+  useHurry(keyOf(USUAL));
   const n = useNews("plays", USUAL), covers = (l: Pick[]) => l.flatMap((p) => p.item.k ?? []);
   return { fresh: covers(n.fresh), picks: covers(n.picks) };
 }
 
 export function NewReleases() {
   const n = useNews("plays", USUAL);
+  useHurry(keyOf(USUAL));
   return (
     <>
-      {n.fresh.length > 0 && <Grid id="releases" n={n.fresh.length} extra={20}>{(i, w) => <><Tile item={n.fresh[i].item} at={n.fresh[i].at} w={w} /><small className="why" title={n.fresh[i].why}>{n.fresh[i].why}</small></>}</Grid>}
-      <State n={n} some={n.fresh.length > 0} waiting="Going through this month’s releases. The first time each day takes about a minute." nothing="Nothing new from your artists, or ones like them, in the last 30 days." />
+      {n.fresh.length > 0 && <Grid id="releases" n={n.fresh.length} extra={20} fill={24}>{(i, w) => <><Tile item={n.fresh[i].item} at={n.fresh[i].at} w={w} /><small className="why" title={n.fresh[i].why}>{n.fresh[i].why}</small></>}</Grid>}
+      <State n={n} some={n.fresh.length > 0} waiting="Going through this month’s releases. The first time each day takes a minute or two." nothing="Nothing new from your artists, or ones like them, in the last 30 days." />
     </>
   );
 }
@@ -219,7 +227,7 @@ export function StartFrom() {
       for (const n of near.slice(0, 18)) {
         if (stop || l.length >= 12) break;
         const own = artists.find((a) => plain(a.t) === plain(n.name));
-        const f = own ? { item: own, at: { h: "artists", path: [step(own)] } as Ref } : await lookUp(n.name, (i) => by(i, n.name)).catch(() => undefined);
+        const f = own ? { item: own, at: { h: "artists", path: [step(own)] } as Ref } : await lookUp(n).catch(() => null);
         if (stop || !f) continue;
         l.push({ ...f, name: n.name, mine: !!own });
         around.set(here, l);
@@ -257,7 +265,8 @@ export function StartFrom() {
 
 /** Built from what's played, from playlists, or both. */
 export function NewArtists() {
-  const n = useNews("page", useSources()), hidden = useSetting<string[]>("notforme", []);
+  const src = useSources(), n = useNews("page", src), hidden = useSetting<string[]>("notforme", []);
+  useHurry(keyOf(src));
   return (
     <>
       <BuiltFrom />
@@ -272,7 +281,7 @@ export function NewArtists() {
           </article>
         ))}
       </section>}
-      <State n={n} some={n.picks.length > 0} waiting="Looking for artists you don’t have. The first time takes about a minute." nothing={NOTHING} />
+      <State n={n} some={n.picks.length > 0} waiting="Looking for artists you don’t have. The first time takes a minute or two." nothing={NOTHING} />
     </>
   );
 }

@@ -7,7 +7,10 @@ import { Dig, Discover } from "./Discover";
 import { Mixer } from "./Genres";
 import { readDiary, useNotDated } from "./diary";
 import { doing } from "./doing";
-import { PlaylistPicker } from "./Outside";
+import { watch } from "./background";
+import { dealCuts } from "./cuts";
+import { readMixes } from "./FromTidal";
+import { lookAhead, PlaylistPicker } from "./Outside";
 import { EraPicker } from "./Rediscover";
 import { Duplicates } from "./Copies";
 import { Records } from "./Records";
@@ -48,10 +51,18 @@ export function App() {
     if (status === "connected") void readRoon();
   }, [status]);
   // What the playlists named after a time hold decides what Discover puts forward.
-  const playlists = use((s) => s.lists.playlists), notDated = useNotDated();
+  const dates = use((s) => !!s.tidal?.on), playlists = use((s) => s.lists.playlists), notDated = useNotDated();
   useEffect(() => {
     if (status === "connected" && playlists) void readDiary();
-  }, [status, playlists, notDated]);
+  }, [status, playlists, notDated, dates]);
+  // What takes long to find out is got ready bit by bit, before its page is opened.
+  const mixes = use((s) => !!s.tidal?.on && s.tidal.recommends);
+  useEffect(() => {
+    if (!ready || status !== "connected" || !some) return;
+    const go = () => (void readMixes(), void dealCuts(), lookAhead()), off = watch(), t = setInterval(go, 5 * 60000);
+    go();
+    return () => (off(), clearInterval(t));
+  }, [ready, status, some, mixes]);
   useEffect(() => void (document.documentElement.dataset.still = moves ? "" : "yes"), [moves]);
   useEffect(() => {
     // Not before the settings are in, or it would look even when it's been told not to.

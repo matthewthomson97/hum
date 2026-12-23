@@ -36,8 +36,9 @@ export type Zone = {
 };
 export type QueueItem = { queue_item_id: number; length: number; image_key?: string; two_line: Lines; three_line: Lines };
 export type Play = { t: string; a: string; al: string; k?: string; z: string; at: number; /** Seconds of it heard. */ s?: number; /** What Roon played it from, such as "FLAC 96kHz 24bit 2ch". */ q?: string };
-export type Near = { name: string; score: number };
-export type Release = { t: string; a: string; on: string };
+/** `id` tells artists with the same name apart. */
+export type Near = { id: string; name: string; score: number };
+export type Release = { t: string; a: string; on: string; /** Who made it, by the same ids. */ by: string[] };
 
 export type PathStep = { kind: string; quality?: unknown; details: Record<string, unknown> };
 export type SignalPath = { quality?: unknown; steps: PathStep[] };
@@ -46,7 +47,7 @@ export type Start = { zone: string; title?: string; at: number; moved: boolean; 
 export type Status = { status: "searching" | "connecting" | "approve" | "connected"; note?: string; core?: { name: string; version: string }; host?: string };
 
 /** The pages of Discover. Dig and Mix genres have routes of their own. */
-export type Way = "again" | "unplayed" | "like" | "cuts" | "releases" | "artists" | "tidal";
+export type Way = "again" | "unplayed" | "like" | "cuts" | "releases" | "artists";
 export type Route =
   | { at: "list"; kind: Kind }
   | { at: "page"; ref: Ref; title: string; sub?: string; image?: string }

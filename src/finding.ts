@@ -308,7 +308,33 @@ export function seeds(t: Taste, spare: Item[], n: number, seed: number): string[
   return out;
 }
 
-export type Idea = { name: string; score: number; because: string[] };
+type Who<T> = { albums: Item[]; spare: T[] };
+/** One song at a time from everybody in turn. `of` gives the songs of an album that count. */
+export function dealer<T>(who: Who<T>[], of: (a: Item) => Promise<T[]>) {
+  let at = 0;
+  return async (): Promise<T | "none" | undefined> => {
+    if (!who.length) return;
+    at %= who.length;
+    const w = who[at], a = w.albums.shift();
+    if (a) w.spare.push(...(await of(a)).slice(0, 4).reverse());
+    const s = w.spare.pop();
+    if (s || w.albums.length) at++;
+    else who.splice(at, 1);
+    return s ?? "none";
+  };
+}
+
+/** How many side by side make `n` tiles fill the height without having to scroll, or as many as
+ *  the library has when that would make them smaller than there. */
+export function fitting(w: number, room: number, n: number, under: number, min: number, gap = 8, most = 330): number {
+  const usual = Math.max(2, Math.floor((w + gap) / (min + gap)));
+  for (let cols = 2; n && cols < usual; cols++) {
+    const cw = (w - gap * (cols - 1)) / cols;
+    if (cw <= most && Math.ceil(n / cols) * (cw + under) <= room) return cols;
+  }
+  return usual;
+}
+export type Idea = { id: string; name: string; score: number; because: string[] };
 /** Puts what was said about each artist together. Someone close to several of them, or to a
  *  favourite, comes first. */
 export function ideas(near: Map<string, Near[]>, t: Taste, mine: Item[], hidden: string[]): Idea[] {
@@ -317,24 +343,29 @@ export function ideas(near: Map<string, Near[]>, t: Taste, mine: Item[], hidden:
     for (const x of l) {
       const k = plain(x.name), w = x.score * (0.25 + (t.get(plain(from))?.w ?? 0));
       if (not.has(k)) continue;
-      const o = out.get(k) ?? { name: x.name, score: 0, because: [], from: [] };
+      const o = out.get(x.id) ?? { id: x.id, name: x.name, score: 0, because: [], from: [] };
       o.score += w;
       o.from.push([from, w]);
-      out.set(k, o);
+      out.set(x.id, o);
     }
   return [...out.values()].map(({ from, ...o }) => ({ ...o, because: from.sort((a, b) => b[1] - a[1]).map(([f]) => f) })).sort((a, b) => b.score - a.score || a.name.localeCompare(b.name));
 }
 
-export type Suited = Release & { like?: string };
+export type Suited = Release & { like?: string; /** Whose it is, where it's by someone like an artist of yours. */ id?: string };
 /** New releases, the likeliest to please first: by the artists you like, then ones like them. */
 export function suited(l: Release[], t: Taste, near: Idea[], mine: Item[], hidden: string[]): Suited[] {
-  const like = new Map(near.map((i) => [plain(i.name), i])), top = near[0]?.score || 1, own = new Set(mine.map((a) => plain(a.t))), not = new Set(hidden.map(plain));
+  const like = new Map(near.map((i) => [i.id, i])), top = near[0]?.score || 1, own = new Set(mine.map((a) => plain(a.t))), not = new Set(hidden.map(plain));
+  // By who it is, not by the name: others can have the same one.
+  const close = (r: Release) => r.by.flatMap((x) => like.get(x) ?? []).find((i) => plain(i.name) === plain(r.a));
   const score = (r: Release) => {
     const k = plain(r.a);
     if (not.has(k)) return 0;
-    return t.has(k) ? 1 + t.get(k)!.w : like.has(k) ? like.get(k)!.score / top : own.has(k) ? 0.1 : 0;
+    return t.has(k) ? 1 + t.get(k)!.w : own.has(k) ? 0.1 : close(r) ? close(r)!.score / top : 0;
   };
-  return l.map((r) => ({ r, w: score(r) })).filter((x) => x.w > 0).sort((a, b) => b.w - a.w || b.r.on.localeCompare(a.r.on)).map(({ r }) => ({ ...r, like: t.has(plain(r.a)) ? undefined : like.get(plain(r.a))?.because[0] }));
+  return l.map((r) => ({ r, w: score(r) })).filter((x) => x.w > 0).sort((a, b) => b.w - a.w || b.r.on.localeCompare(a.r.on)).map(({ r }) => {
+    const i = t.has(plain(r.a)) || own.has(plain(r.a)) ? undefined : close(r);
+    return i ? { ...r, like: i.because[0], id: i.id } : r;
+  });
 }
 
 /** "Out Friday", from a date like "2026-12-18". */

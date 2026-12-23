@@ -2,15 +2,16 @@
 // has been forgotten. Everything stays on this PC.
 import { useMemo, useSyncExternalStore } from "react";
 import { call } from "./api";
+import { slowly } from "./background";
 import { today } from "./finding";
-import { familiar, placed, spanOf, type Era } from "./eras";
+import { familiar, placed, spanOf, sure, type Era } from "./eras";
 import { plain } from "./logic";
 import { get, setting, use, useSetting } from "./store";
 import { playable, under } from "./things";
-import type { Item, List, Page, Ref } from "./types";
+import type { Far, Item, List, Page, Ref } from "./types";
 
 /** A song of one, with where to find it in Roon. */
-export type Kept = Item & { at: Ref };
+export type Kept = Item & { at: Ref; /** When it was added, where TIDAL says so and it means something. */ added?: number };
 export type Dated = Era & { songs: Kept[] };
 
 let eras: Dated[] = [], reading: Promise<void> | null = null, again = false;
@@ -34,6 +35,30 @@ async function go() {
     if (songs?.length) out.push({ name: item.t, from, to, songs });
   }
   eras = out;
+  heard.forEach((f) => f());
+  void date(out);
+}
+/** When each song was added to them, asked of TIDAL without any hurry. */
+const dates = new Map<Kept[], number[]>();
+async function date(of: Dated[]) {
+  if (!get().tidal?.on) return;
+  for (const e of of) {
+    if (dates.has(e.songs)) continue;
+    // They were read again in the meantime.
+    if (eras !== of) return;
+    const item = get().lists.playlists?.items.find((i) => i.t === e.name);
+    if (!item) continue;
+    const at = { t: item.t, s: item.s }, ask = () => call<{ dates: (number | null)[]; far: Far } | null>("tidal_inside", { ...at, items: e.songs });
+    const r = await slowly("again", async () => {
+      const r = await ask();
+      if (!r || r.far.whole) return r;
+      // hum hasn't read all of it on TIDAL yet.
+      return call("tidal_read", at).then(ask, () => r);
+    }).catch(() => null);
+    if (r) dates.set(e.songs, r.dates.map((x) => x ?? 0));
+  }
+  if (eras !== of || !of.some((e) => dates.has(e.songs))) return;
+  eras = sure(of.map((e) => ({ ...e, songs: e.songs.map((s, i) => ({ ...s, added: dates.get(e.songs)?.[i] || undefined })) }))) as Dated[];
   heard.forEach((f) => f());
 }
 /** Reads them, or waits for that when it's already being done. */

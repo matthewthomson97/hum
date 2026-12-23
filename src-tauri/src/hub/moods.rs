@@ -228,7 +228,7 @@ impl Hub {
         json!({ "on": on, "paused": paused, "loaded": self.mood.pid().is_some(), "making": ASKING.load(Ordering::SeqCst) > 0, "stage": stage, "done": done, "size": Mood::size(), "old": self.mood.old(), "rated": rated, "albums": items.len(), "rating": m.rating, "enough": rated >= ENOUGH.min(items.len()) && rated > 0, "error": m.error })
     }
     /// Why it isn't rating albums, if something keeps it from that.
-    fn held(&self) -> Option<&'static str> {
+    pub(super) fn held(&self) -> Option<&'static str> {
         if self.setting("mood.pause") == true {
             return Some("you");
         }
@@ -508,7 +508,7 @@ impl Hub {
             // Somebody is waiting: a slow server gets this long, and then it's up to the model.
             let by = tokio::time::Instant::now() + std::time::Duration::from_secs(12);
             for seed in like.into_iter().collect::<HashSet<_>>().into_iter().take(4) {
-                let Ok(near) = tokio::time::timeout_at(by, self.outside.near(&seed, now())).await else { break };
+                let Ok(near) = tokio::time::timeout_at(by, self.outside.near(&seed, &self.titles_by(&seed), now())).await else { break };
                 let near = near.unwrap_or_default();
                 for a in near.into_iter().map(|x| x.name).filter(|a| is_new(a)).take(n.div_ceil(3) + 1) {
                     if !had.insert(plain(&a)) {

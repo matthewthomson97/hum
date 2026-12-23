@@ -257,6 +257,12 @@ fn albums_in(s: Option<&str>) -> Option<u64> {
     digits.parse().ok()
 }
 
+/// Whether `name` is one of the artists on a line like "A, B & C".
+fn credited(line: &str, name: &str) -> bool {
+    let same = |x: &str| x.trim().to_lowercase() == name.trim().to_lowercase();
+    same(line) || line.split(", ").flat_map(|x| x.split(" / ")).any(|x| same(x) || x.split(" & ").any(same))
+}
+
 fn album_key(t: &str, s: Option<&str>) -> String {
     format!("{t}\u{1}{}", s.unwrap_or(""))
 }
@@ -1006,6 +1012,56 @@ impl Hub {
         Ok(json!({ "played": total - missed, "missed": missed }))
     }
 
+    // ---- Who is meant by a name ----
+
+    /// The albums that are surely by the artist of this name you listen to, from the library and
+    /// what was played. They're only compared with here, never sent.
+    fn titles_by(&self, name: &str) -> Vec<String> {
+        let mut out: HashSet<String> = HashSet::new();
+        if let Some(l) = self.index.lock().unwrap().get("albums") {
+            out.extend(l.items.iter().filter(|i| i.s.as_deref().is_some_and(|s| credited(s, name))).map(|i| i.t.clone()));
+        }
+        out.extend(self.history.lock().unwrap().iter().filter(|p| credited(&p.a, name)).map(|p| p.al.clone()));
+        out.into_iter().filter(|t| !t.is_empty()).collect()
+    }
+
+    async fn album_by(&self, name: &str, id: &str) -> Result<Option<Value>, String> {
+        let own: Vec<_> = self.outside.works(id, now()).await?.into_iter().filter(|w| w.long).collect();
+        // Known for singing on somebody else's songs, or for writing them.
+        let Some(first) = own.iter().find(|w| crate::outside::made(&own, name, std::slice::from_ref(&w.t))) else { return Ok(None) };
+        let conn = self.conn()?;
+        // Where many have the name, theirs may only turn up by its title.
+        for q in [name.to_string(), format!("{name} {}", first.t)] {
+            let Some((mut at, l)) = self.browser.albums(&conn, &q, 24).await? else { continue };
+            let fits = |i: &&Item| i.s.as_deref().is_some_and(|s| credited(s, name)) && crate::outside::made(&own, name, std::slice::from_ref(&i.t));
+            if let Some(i) = l.iter().find(fits) {
+                at.path.push(Step { i: Some(i.i), t: i.t.clone(), s: i.s.clone() });
+                return Ok(Some(json!({ "item": i, "at": at })));
+            }
+        }
+        Ok(None)
+    }
+
+    async fn release_by(&self, r: &crate::outside::Release, id: Option<&str>) -> Result<Option<Value>, String> {
+        let right = match id {
+            Some(id) => r.by.iter().any(|x| x == id),
+            None => {
+                let (mine, mut any) = (self.titles_by(&r.a), false);
+                for id in r.by.iter().filter(|_| !mine.is_empty()) {
+                    any = any || crate::outside::made(&self.outside.works(id, now()).await?, &r.a, &mine);
+                }
+                any
+            }
+        };
+        if !right {
+            return Ok(None);
+        }
+        let Some((mut at, l)) = self.browser.albums(&*self.conn()?, &format!("{} {}", r.a, r.t), 24).await? else { return Ok(None) };
+        let Some(i) = l.iter().find(|i| i.t.to_lowercase() == r.t.to_lowercase() && i.s.as_deref().is_some_and(|s| credited(s, &r.a))) else { return Ok(None) };
+        at.path.push(Step { i: Some(i.i), t: i.t.clone(), s: i.s.clone() });
+        Ok(Some(json!({ "item": i, "at": at })))
+    }
+
     // ---- Dates from TIDAL ----
 
     fn tidal_id(&self) -> String {
@@ -1461,6 +1517,8 @@ impl Hub {
             // TIDAL's own mixes, then the names of the songs in one. Each is then found in Roon by "find_song".
             "tidal_mixes" => Ok(json!(self.tidal.mixes(&self.tidal_id()).await?)),
             "tidal_mix" => Ok(json!(self.tidal.mix(&self.tidal_id(), &arg::<String>(&a, "id")?).await?)),
+            // Whether slow work that nobody waits for should stay off for now: a game is on.
+            "held" => Ok(json!(self.held())),
             "find_song" => {
                 let (t, s): (String, String) = (arg(&a, "t")?, arg(&a, "s")?);
                 let conn = self.conn()?;
@@ -1559,8 +1617,18 @@ impl Hub {
                 Ok(json!({ "names": g.names, "up": g.up, "of": of }))
             }
             // Outside help, unless it's been switched off.
-            "near" | "fresh" if self.setting("newmusic") == false => Err("Looking for new music is switched off in Settings.".into()),
-            "near" => Ok(json!(self.outside.near(&arg::<String>(&a, "artist")?, now()).await?)),
+            "near" | "fresh" | "album_by" | "release_by" if self.setting("newmusic") == false => Err("Looking for new music is switched off in Settings.".into()),
+            "near" => {
+                let name: String = arg(&a, "artist")?;
+                Ok(json!(self.outside.near(&name, &self.titles_by(&name), now()).await?))
+            }
+            // An album in Roon by exactly this artist, or nothing when that can't be told.
+            "album_by" => {
+                let (name, id): (String, String) = (arg(&a, "name")?, arg(&a, "id")?);
+                Ok(json!(self.album_by(&name, &id).await?))
+            }
+            // The same for a new release: by `id`, or by the artist of that name in the library.
+            "release_by" => Ok(json!(self.release_by(&arg::<crate::outside::Release>(&a, "release")?, a["id"].as_str()).await?)),
             "fresh" => {
                 // The names only pick from what was fetched for everybody; they aren't sent.
                 let mut mine: Vec<String> = arg(&a, "names").unwrap_or_default();
