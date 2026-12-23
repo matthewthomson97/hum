@@ -50,3 +50,5 @@ export type Route =
   | { at: "stats" }
   | { at: "history" }
   | { at: "settings" };
+/** What Roon's search found, by group. */
+export type Found = { q: string; best?: Item | null; groups: { title: string; step: { i?: number; t: string; s?: string }; total: number; items: Item[] }[] };

@@ -124,17 +124,20 @@ export function nudge(by: 1 | -1) {
     if (o.volume) transport("change_volume", { output_id: o.output_id, how: o.volume.type === "incremental" ? "relative" : "relative_step", value: by });
 }
 
-const DONE: Record<Act, string> = { now: "", next: "Playing next", queue: "Added to the queue", shuffle: "", radio: "Radio started" };
-export async function play(refs: Ref[], act: Act = "now") {
+const DONE: Record<Act, string> = { now: "", next: "Playing next", queue: "Added to end of queue", shuffle: "", radio: "Radio started" };
+export async function play(refs: Ref[], act: Act = "now"): Promise<boolean> {
   const z = state.zone;
-  if (!z) return say("Pick a room to play in first.", true);
-  if (!refs.length) return;
+  if (!z) return say("Pick a room to play in first.", true), false;
+  if (!refs.length) return false;
   if (act !== "next" && act !== "queue") begin(z);
   const r = await ask<{ missed?: number; stopped?: boolean }>("play", { refs, act, zone: z.zone_id });
   if (!r) set({ starting: null });
-  if (!r || r.stopped) return;
+  if (!r || r.stopped) return false;
   if (r.missed) say(`${r.missed} couldn't be added.`, true);
+  // With shuffle on, Roon puts new songs anywhere in the queue, not at its end.
+  else if (act === "queue" && state.zones.find((x) => x.zone_id === z.zone_id)?.settings?.shuffle) say("Added to the queue. Shuffle is on, so Roon picks the place");
   else if (DONE[act]) say(DONE[act]);
+  return !r.missed;
 }
 
 export function pick(z: Zone) {

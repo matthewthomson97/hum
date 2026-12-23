@@ -231,6 +231,11 @@ option { background: #262a33; color: #fff; }
 .row:hover .lead:has(> .icon) > i { opacity: 0; }
 .row:hover .lead:has(> .icon) .cover img { filter: brightness(0.45); }
 .found .row, .group .row { height: 56px; }
+.row .append { opacity: 0; margin-right: -8px; }
+.row:hover .append, .append:focus-visible, .append.busy, .append.done { opacity: 1; }
+.append.done { color: var(--accent); }
+.append .icon { animation: swap 0.2s var(--ease); }
+.picks .append { height: 34px; }
 .name { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; }
 .name b, .name small { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .name b { font-weight: 500; }

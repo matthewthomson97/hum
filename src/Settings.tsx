@@ -158,7 +158,7 @@ function Playing() {
   return (
     <>
       <Part title="Songs">
-        <Line title="Clicking a song" note="The rest is always in its menu, under the three dots"><Segments label="Clicking a song" value={tap} options={[["now", "Plays it"], ["next", "Plays it next"], ["queue", "Adds it to the queue"]]} onChange={(v) => save("tap", v)} /></Line>
+        <Line title="Clicking a song" note="The rest is always in its menu, under the three dots"><Segments label="Clicking a song" value={tap} options={[["now", "Plays it"], ["next", "Plays it next"], ["queue", "Adds it to the end of the queue"]]} onChange={(v) => save("tap", v)} /></Line>
         <Line title="Shift and the arrows" note="How far they skip in a song"><Segments label="How far to skip" value={skip} options={[["5", "5 s"], ["10", "10 s"], ["30", "30 s"]]} onChange={(v) => save("skip", v)} /></Line>
       </Part>
       <Part title="When hum. opens">

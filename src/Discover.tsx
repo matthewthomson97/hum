@@ -7,7 +7,7 @@ import { ideas, mixed, onlyOnes, playedAlbums, seeds, since, suited, taste, toda
 import { Icon } from "./Icon";
 import { plain } from "./logic";
 import { get, go, openArtist, play, save, set, setting, use, useSetting } from "./store";
-import { openItem, step, Tile, under } from "./things";
+import { Append, openItem, step, Tile, under } from "./things";
 import type { Item, Near, Page, Ref, Release, Step } from "./types";
 
 const albumRef = (i: Item): Ref => ({ h: "albums", path: [step(i)] });
@@ -140,6 +140,7 @@ export function Dig() {
           <p className="note">{[mine.slice(0, 2).join(", "), played.has(cur.i) ? "Played before" : "Not played yet"].filter(Boolean).join(". ")}.</p>
           <p className="acts">
             <button className="btn main" onClick={() => play([albumRef(cur)])}><Icon name="play" size={18} />Play</button>
+            <button className="btn" onClick={() => play([albumRef(cur)], "queue")}>Add to end of queue</button>
             <button className="btn" onClick={next}>Next sleeve</button>
             <button className="btn" disabled={!i} onClick={prev}>Back</button>
           </p>
@@ -318,7 +319,7 @@ export function NewToYou() {
                 <button aria-label={`Open ${p.item.t}`} onClick={() => openItem(p.at, p.item)}><Cover k={p.item.k} size={120} /></button>
                 <div>
                   <b title={p.item.t}>{p.item.t}</b><span>{p.idea!.name}</span><small>{why(p.idea!)}</small>
-                  <p className="acts"><button className="btn main" aria-label={`Play ${p.item.t}`} onClick={() => play([p.at])}>Play</button><button className="btn" title={`Don’t suggest ${p.idea!.name} again`} onClick={() => save("notforme", [...hidden, p.idea!.name])}>Not for me</button></p>
+                  <p className="acts"><button className="btn main" aria-label={`Play ${p.item.t}`} onClick={() => play([p.at])}>Play</button><Append what={p.item.t} add={() => play([p.at], "queue")} /><button className="btn" title={`Don’t suggest ${p.idea!.name} again`} onClick={() => save("notforme", [...hidden, p.idea!.name])}>Not for me</button></p>
                 </div>
               </article>
             ))}

@@ -1,10 +1,10 @@
 // Albums, songs and the rest as they appear in lists, and what a click on them does.
-import type { MouseEvent } from "react";
+import { useEffect, useState, type MouseEvent } from "react";
 import { Icon } from "./Icon";
 import { Cover, menuAt } from "./bits";
-import { song } from "./logic";
-import { go, openAlbum, openArtist, play, setting, use, type MenuItem } from "./store";
-import type { Act, Item, Ref } from "./types";
+import { plain, song } from "./logic";
+import { ask, go, openAlbum, openArtist, play, say, setting, use, type MenuItem } from "./store";
+import type { Act, Found, Item, Ref } from "./types";
 
 export const step = (i: Item) => ({ i: i.i, t: i.t, s: i.s });
 export const under = (r: Ref, i: Item): Ref => ({ ...r, path: [...r.path, step(i)] });
@@ -16,7 +16,7 @@ export function openItem(ref: Ref, i: Item) {
   else go({ at: "page", ref, title: i.t, sub: i.s, image: i.k });
 }
 
-const ACTS: [Act, string][] = [["now", "Play now"], ["shuffle", "Shuffle"], ["next", "Play next"], ["queue", "Add to queue"], ["radio", "Start radio"]];
+const ACTS: [Act, string][] = [["now", "Play now"], ["shuffle", "Shuffle"], ["next", "Play next"], ["queue", "Add to end of queue"], ["radio", "Start radio"]];
 export function itemMenu(ref: Ref, i: Item, extra: MenuItem[] = []): MenuItem[] {
   const isSong = playable(i), radio = i.h === "action";
   const acts = ACTS.filter(([a]) => (radio ? a === "now" : !(isSong && a === "shuffle"))).map(([a, label]) => ({ label, run: () => void play([ref], a) }));
@@ -24,6 +24,41 @@ export function itemMenu(ref: Ref, i: Item, extra: MenuItem[] = []): MenuItem[] 
   if (!isSong) more.push({ label: "Open", run: () => openItem(ref, i) });
   if (i.s && (isSong ? !radio : ref.h === "albums" || /albums/i.test(ref.path[0]?.t ?? ""))) more.push({ label: `Go to ${i.s}`, run: () => openArtist(i.s!) });
   return more.length ? [...acts, null, ...more] : acts;
+}
+
+type Song = { t: string; a: string };
+/** A song that's only known by its name, from the queue or the history. Songs have no address of
+ *  their own in Roon, so it's found again by searching. */
+export async function playSong({ t, a }: Song, act: Act = "now"): Promise<boolean> {
+  let r: Found | undefined;
+  // Title and artist together first; some names only turn up by the title alone.
+  for (const q of [`${t} ${a}`, t]) {
+    r = await ask<Found>("search", { q, each: 20 });
+    const g = r?.groups.find((x) => /^tracks$/i.test(x.title)), same = g?.items.filter((x) => plain(song(x.t).t) === plain(song(t).t)) ?? [];
+    const i = same.find((x) => plain(x.s ?? "") === plain(a)) ?? same[0];
+    if (g && i) return play([{ h: "search", input: r!.q, path: [g.step, step(i)] }], act);
+  }
+  if (r) say(`Couldn't find “${t}” in Roon.`, true);
+  return false;
+}
+export const songMenu = (p: Song): MenuItem[] => ACTS.filter(([a]) => a === "now" || a === "next" || a === "queue").map(([a, label]) => ({ label, run: () => void playSong(p, a) }));
+/** For what's playing now, or waiting in the queue. */
+export const lineMenu = (e: MouseEvent, l: { line1: string; line2?: string }) => menuAt(e, [...songMenu({ t: l.line1, a: l.line2 ?? "" }), ...(l.line2 ? [null, { label: `Go to ${l.line2}`, run: () => openArtist(l.line2!) }] : [])]);
+
+/** Adds to the end of the queue in one click, and says so where it was clicked. */
+export function Append({ what, add }: { what: string; add: () => Promise<boolean> }) {
+  const [at, setAt] = useState<"" | "busy" | "done">("");
+  useEffect(() => {
+    if (at !== "done") return;
+    const t = setTimeout(() => setAt(""), 1600);
+    return () => clearTimeout(t);
+  }, [at]);
+  return (
+    <button className={`ib append ${at}`} aria-label={`Add ${what} to end of queue`} title="Add to end of queue" disabled={at === "busy"} onDoubleClick={(e) => e.stopPropagation()}
+      onClick={async () => (setAt("busy"), setAt((await add()) ? "done" : ""))}>
+      <Icon key={at} name={at === "done" ? "check" : "append"} size={18} />
+    </button>
+  );
 }
 
 export function Tile({ item, at, w, round }: { item: Item; at: Ref; w: number; round?: boolean }) {
@@ -63,6 +98,7 @@ export function Row({ item, at, n, cover, extra, onPlay, meta }: { item: Item; a
         {item.s && (playable(item) && item.h !== "action" ? <button className="link" onClick={() => openArtist(item.s!)}>{item.s}</button> : <small>{item.s}</small>)}
       </span>
       {meta && <small className="meta">{meta}</small>}
+      {(playable(item) ? item.h !== "action" : at.path.length === 1 && /^(albums|playlists)$/.test(at.h)) && <Append what={t} add={() => play([at], "queue")} />}
       <button className="ib" aria-label={`More for ${t}`} title="More" onClick={menu}><Icon name="more" size={18} /></button>
     </div>
   );

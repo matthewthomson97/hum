@@ -8,7 +8,7 @@ import { giant, time, untilNext } from "./logic";
 import { Badge, QueueList } from "./Player";
 import { usePlayhead } from "./playhead";
 import { playFrom, save, showNow, use, useSetting } from "./store";
-import { Credits } from "./things";
+import { Credits, lineMenu } from "./things";
 
 export type Look = "record" | "title" | "cover";
 export const LOOKS: [Look, string][] = [["record", "Record"], ["title", "Giant title"], ["cover", "Cover"]];
@@ -19,7 +19,7 @@ export function Now() {
   if (!n)
     return <main className="panel now"><Bar look={look} /><div className="empty"><p>Nothing is playing in {z?.display_name ?? "any room"}.</p><button className="btn" onClick={() => showNow(false)}>Pick something</button></div></main>;
   return (
-    <main className={`panel now look-${look}`} aria-label="Now playing">
+    <main className={`panel now look-${look}`} aria-label="Now playing" onContextMenu={(e) => lineMenu(e, n.three_line)}>
       <Bar look={look} />
       {look === "record" ? <Record /> : look === "title" ? <Giant /> : <Big />}
     </main>

@@ -6,8 +6,8 @@ import { Cover, Dot, Field, IconButton, menuAt, Rows, Segments } from "./bits";
 import { Icon } from "./Icon";
 import { ago, filter, heard, heardKey, isPlayAll, plain, song, sort, SORTS, type Sort } from "./logic";
 import { ask, cached, open, openAlbum, openArtist, play, say, swap, use, useSetting } from "./store";
-import { openItem, playable, Row, step, Tile, under } from "./things";
-import type { Item, Page as PageT, Ref, Route } from "./types";
+import { Append, openItem, playable, playSong, Row, songMenu, step, Tile, under } from "./things";
+import type { Found, Page as PageT, Ref, Route } from "./types";
 
 export function Page({ route }: { route: Extract<Route, { at: "page" }> }) {
   const [page, setPage] = useState<PageT | undefined>(() => cached(route.ref));
@@ -52,8 +52,8 @@ export function Page({ route }: { route: Extract<Route, { at: "page" }> }) {
             <p className="acts">
               <button className="btn main" disabled={own && !mine.length} onClick={() => start("now")}><Icon name="play" size={18} />{own && songs ? "Play in this order" : "Play"}</button>
               <button className="btn" onClick={() => start("shuffle")}>Shuffle</button>
-              <button className="btn" onClick={() => start("queue")}>Add to queue</button>
               <button className="btn" onClick={() => start("next")}>Play next</button>
+              <button className="btn" onClick={() => start("queue")}>Add to end of queue</button>
               {!own && <button className="btn" onClick={() => play([everything ? under(page!.ref, everything) : at], "radio")}>Start radio</button>}
             </p>
           )}
@@ -101,7 +101,6 @@ export function Page({ route }: { route: Extract<Route, { at: "page" }> }) {
   );
 }
 
-type Found = { q: string; best?: Item | null; groups: { title: string; step: { i?: number; t: string; s?: string }; total: number; items: Item[] }[] };
 export function Search({ q }: { q: string }) {
   const [text, setText] = useState(q);
   const [got, setGot] = useState<Found>();
@@ -167,13 +166,6 @@ export function History() {
     }
     return filter([...top.values()].filter((o) => o.t).sort((a, b) => b.n - a.n), q);
   }, [history, look, q]);
-  const again = async (p: { t: string; a: string }) => {
-    // Songs have no address of their own in Roon: find it again.
-    const r = await ask<Found>("search", { q: `${p.t} ${p.a}`, each: 10 }), g = r?.groups.find((x) => /^tracks$/i.test(x.title));
-    const i = g?.items.find((x) => plain(song(x.t).t) === plain(p.t)) ;
-    if (g && i) play([{ h: "search", input: r!.q, path: [g.step, step(i)] }]);
-    else if (r) say(`Couldn't find “${p.t}” in Roon any more.`, true);
-  };
   return (
     <Rows id={`history|${look}|${q}`} key={look} n={rows.length} height={() => 56}
       top={
@@ -187,12 +179,13 @@ export function History() {
       }
       empty={<div className="empty"><p>{history.length ? "Nothing matches." : "What you play from now on shows up here, in every room, while hum. is running."}</p></div>}>
       {(n) => {
-        const p = rows[n], goto = () => (look === "artists" ? openArtist(p.a) : look === "albums" ? openAlbum(p.al, p.a) : again(p));
+        const p = rows[n], songs = look === "recent" || look === "songs", goto = () => (look === "artists" ? openArtist(p.a) : look === "albums" ? openAlbum(p.al, p.a) : playSong(p));
         return (
-          <div className="row" onDoubleClick={goto} onContextMenu={(e) => menuAt(e, [{ label: "Play again", run: () => again(p) }, { label: `Go to ${p.al}`, run: () => openAlbum(p.al, p.a) }, { label: `Go to ${p.a}`, run: () => openArtist(p.a) }])}>
-            <button className="lead" aria-label={`${look === "recent" || look === "songs" ? "Play" : "Open"} ${p.t}`} onClick={goto}><Cover k={p.k} size={40} />{(look === "recent" || look === "songs") && <Icon name="play" size={16} />}</button>
+          <div className="row" onDoubleClick={goto} onContextMenu={(e) => menuAt(e, [...(songs ? songMenu(p) : []), { label: `Go to ${p.al}`, run: () => openAlbum(p.al, p.a) }, { label: `Go to ${p.a}`, run: () => openArtist(p.a) }])}>
+            <button className="lead" aria-label={`${songs ? "Play" : "Open"} ${p.t}`} onClick={goto}><Cover k={p.k} size={40} />{songs && <Icon name="play" size={16} />}</button>
             <span className="name"><b>{p.t}</b><small>{p.s}</small></span>
             <small className="meta">{look === "recent" ? `${ago(p.at)} · ${p.z}` : `${p.n} play${p.n === 1 ? "" : "s"}`}</small>
+            {songs && <Append what={p.t} add={() => playSong(p, "queue")} />}
           </div>
         );
       }}

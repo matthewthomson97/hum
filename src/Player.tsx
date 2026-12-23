@@ -4,6 +4,7 @@ import { Cover, IconButton, Popup, Slider } from "./bits";
 import { Icon } from "./Icon";
 import { MEANS, qualityName, queueLength, roughly, sourceText, stepText, time, volumeText } from "./logic";
 import { usePlayhead } from "./playhead";
+import { lineMenu } from "./things";
 import { Ring } from "./Ring";
 import { ask, control, pick, playFrom, save, say, seek, set, setting, transport, use, useSetting, useStarting } from "./store";
 import type { Output, SignalPath, Zone } from "./types";
@@ -239,7 +240,7 @@ export function QueueList({ limit }: { limit?: number }) {
     <ol className="queue">
       {q.slice(0, limit ?? 500).map((i, n) => (
         <li key={i.queue_item_id} className={n === 0 && z?.now_playing ? "playing" : ""}>
-          <button onClick={() => playFrom(i.queue_item_id)} title={`Play from ${i.two_line.line1}`}>
+          <button onClick={() => playFrom(i.queue_item_id)} title={`Play from ${i.two_line.line1}`} onContextMenu={(e) => lineMenu(e, i.two_line)}>
             <Cover k={i.image_key} size={36} />
             <span><b>{i.two_line.line1}</b><small>{i.two_line.line2}</small></span>
             <time>{time(i.length || undefined)}</time>

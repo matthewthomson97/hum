@@ -15,7 +15,7 @@ import { Footer, Quality, Queue, Rooms, Sleep } from "./Player";
 import { Settings } from "./Settings";
 import { Stats } from "./Stats";
 import { ahead, ask, back, control, get, go, nudge, save, seek, set, setting, showNow, use, useRoute, useSetting } from "./store";
-import { Credits } from "./things";
+import { Credits, lineMenu } from "./things";
 import type { Kind } from "./types";
 import { checkIfDue, installUpdate, useUpdates } from "./updates";
 
@@ -135,7 +135,7 @@ function Side() {
         <Nav icon="settings" on={route.at === "settings"} to={() => go({ at: "settings" })}>Settings</Nav>
       </nav>
       {n && (
-        <div className="playingnow">
+        <div className="playingnow" onContextMenu={(e) => lineMenu(e, n.three_line)}>
           <button className="big" aria-label="Open now playing" title="Open now playing" onClick={() => showNow(true)}><Cover k={n.image_key} size={300} /></button>
           <div key={n.three_line.line1}>
             <h2 title={n.three_line.line1}>{n.three_line.line1}</h2>
