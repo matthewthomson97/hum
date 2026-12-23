@@ -1,7 +1,7 @@
-# Hum
+# hum.
 
 A Windows player for [Roon](https://roon.app). Rust and [Tauri](https://tauri.app) underneath, React on top.
-It controls a Roon Server on the same network through Roon's extension API. "Hum" is a working name.
+It controls a Roon Server on the same network through Roon's extension API.
 
 ## How it fits together
 

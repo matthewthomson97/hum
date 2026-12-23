@@ -70,6 +70,21 @@ jobs:
           node -e "const f='src-tauri/tauri.conf.json';const c=require('./'+f);c.bundle.createUpdaterArtifacts=false;require('fs').writeFileSync(f,JSON.stringify(c,null,2))"
           npx tauri build --bundles nsis
 
+      # Update the published version with this one, then run it, before anyone gets it.
+      - name: Try it on Windows
+        shell: pwsh
+        timeout-minutes: 8
+        run: ./tools/test-app.ps1 -Installer (Get-ChildItem src-tauri/target/release/bundle/nsis/*-setup.exe | Select-Object -First 1).FullName -Out pictures
+
+      - name: Keep the pictures
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: pictures
+          path: pictures/*.png
+          if-no-files-found: ignore
+          retention-days: 7
+
       # Pull requests keep theirs too, to try before a release. It isn't signed or published.
       - name: Keep the installer
         if: github.ref == 'refs/heads/main' || github.event_name == 'pull_request'

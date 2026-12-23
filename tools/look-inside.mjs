@@ -1,0 +1,49 @@
+// Looks inside the running app's window (its WebView2 must listen on port 9222) while it's
+// connected to the pretend Roon Server, plays an album, and saves pictures to the folder given.
+import fs from "node:fs";
+import WebSocket from "ws";
+
+const out = process.argv[2] ?? ".";
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+let page;
+for (let i = 0; i < 60 && !page; i++) {
+  await wait(1000);
+  page = await fetch("http://127.0.0.1:9222/json").then((r) => r.json()).then((l) => l.find((p) => p.type === "page"), () => null);
+}
+if (!page) throw new Error("Hum's window never opened");
+const ws = new WebSocket(page.webSocketDebuggerUrl);
+await new Promise((r) => ws.on("open", r));
+let id = 0;
+const send = (method, params = {}) =>
+  new Promise((ok) => {
+    const n = ++id;
+    ws.on("message", function hear(m) {
+      const d = JSON.parse(m);
+      if (d.id === n) (ws.off("message", hear), ok(d.result));
+    });
+    ws.send(JSON.stringify({ id: n, method, params }));
+  });
+const js = async (expression) => (await send("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true })).result?.value;
+let bad = 0;
+async function check(what, expression, seconds = 20) {
+  let v;
+  for (let i = 0; i < seconds * 2 && !(v = await js(expression)); i++) await wait(500);
+  if (!v) bad++;
+  console.log(v ? "ok   " : "FAIL ", what);
+}
+const shot = async (name) => fs.writeFileSync(`${out}/${name}.png`, Buffer.from((await send("Page.captureScreenshot")).data, "base64"));
+
+await check("albums from the server", `document.querySelectorAll(".tile").length > 5`);
+await check("covers", `[...document.querySelectorAll(".tile img")].some((i) => i.naturalWidth > 0)`);
+await check("Kal's typeface", `document.fonts.check("700 20px 'DM Sans'")`);
+await js(`document.querySelector(".tile .go").click()`);
+await check("playing", `!!document.querySelector(".tile.playing") && !!document.querySelector('.player [aria-label="Pause"]')`);
+await check("glass behind it", `!!document.querySelector(".glass i[style*=blur]")`);
+await check("stream quality", `/kHz/.test(document.querySelector(".player .badge").textContent)`);
+await shot("library");
+await js(`document.querySelector(".playingnow .big").click()`);
+await check("now playing", `!!document.querySelector(".recordbox .disc.out")`);
+await wait(1500);
+await shot("record");
+if (bad) console.log((await js("document.body.innerText"))?.slice(0, 1500));
+process.exit(bad ? 1 : 0);
