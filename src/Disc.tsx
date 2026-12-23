@@ -141,7 +141,7 @@ export function Disc({ tracks, have, on, title, len, k, spinning, small, album, 
     if (said.current) said.current.style.transform = `translate(${e.clientX - b.left + 16}px, ${e.clientY - b.top + 14}px)`;
   };
   return (
-    <div className={`vinyl ${pale > 0.6 || kind === "marble" || kind === "halves" ? "light" : ""}`} ref={box} data-melt={looks} onMouseMove={follow} onMouseLeave={() => setOver(-1)}>
+    <div className={`vinyl ${pale > 0.6 || kind === "marble" || kind === "halves" ? "light" : ""}`} ref={box} data-melt={looks} data-of={k} onMouseMove={follow} onMouseLeave={() => setOver(-1)}>
       <Melting k={looks} box={() => box.current?.parentElement} of=".vinyl:not(.ghost)" />
       <canvas ref={body} className="turns" />
       <canvas ref={vinyl} />

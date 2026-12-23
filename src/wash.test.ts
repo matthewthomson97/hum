@@ -19,6 +19,11 @@ test("the pattern is even, and has no clumps", () => {
   expect(clump).toBeLessThan(0.05);
 });
 
+test("in pieces it's the same picture", () => {
+  const g = washed(cover([10, 40, 30], [60, 20, 90]), plain), whole = painted(g, 90, 60, 1, fine);
+  expect([...painted(g, 90, 60, 1, fine, 0, 25), ...painted(g, 90, 60, 1, fine, 25, 35)]).toEqual([...whole]);
+});
+
 test("black stays black, and no shade is further off than the next one", () => {
   const black = painted(washed(cover([0, 0, 0], [0, 0, 0]), { ...plain, dim: 1.15 }), 300, 200, 1, fine);
   for (let i = 0; i < black.length; i += 4) expect(black[i] + black[i + 1] + black[i + 2]).toBe(0);

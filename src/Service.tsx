@@ -6,6 +6,7 @@ import { FromTidal, MixTiles } from "./FromTidal";
 import { four, isPlayAll } from "./logic";
 import { inside, isTidal, pageOf, serviceRef } from "./offer";
 import { useGlance } from "./services";
+import { usePicks } from "./select";
 import { showSettings } from "./Settings";
 import { go, use, useTiles } from "./store";
 import { playable, Row, Tile, under } from "./things";
@@ -53,7 +54,8 @@ function Part({ at, item }: { at: Ref; item: Item }) {
 /** As many as fit in a row, or a few songs. */
 function Some({ at, items }: { at: Ref; items: Item[] }) {
   const albums = use((s) => s.lists.albums?.items) ?? none, l = useMemo(() => once(items, albums), [items, albums]), tiles = useTiles();
-  if (l.every(playable)) return <div className="cuts">{l.slice(0, 9).map((i) => <Row key={i.i} item={i} at={under(at, i)} cover />)}</div>;
+  const songs = useMemo(() => (l.every(playable) ? l.slice(0, 9) : none), [l]), pick = usePicks(`some ${JSON.stringify(at)}`, useMemo(() => songs.map((i) => ({ k: i.i, at: under(at, i) })), [songs]));
+  if (songs.length) return <div className="cuts">{songs.map((i) => pick(i.i, <Row item={i} at={under(at, i)} cover />))}</div>;
   const open = l.filter((i) => !playable(i));
   return <Strip n={open.length} min={tiles - 20}>{(i, w) => <Offered key={open[i].i} item={open[i]} at={under(at, open[i])} w={w} />}</Strip>;
 }

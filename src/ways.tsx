@@ -6,6 +6,7 @@ import { credits, fitting, mixed, playedAlbums, today } from "./finding";
 import { Icon } from "./Icon";
 import { plain, same } from "./logic";
 import { back, get, go, play, transport, use, useTiles } from "./store";
+import { usePicks } from "./select";
 import { SongTile, step, Tile } from "./things";
 import type { Item, Ref, Route } from "./types";
 
@@ -13,9 +14,10 @@ export const albumRef = (i: Item): Ref => ({ h: "albums", path: [step(i)] });
 export const none: Item[] = [];
 
 /** As many tiles as fit side by side, in one row. */
-export function Strip({ n, min = 150, most = 12, extra = 0, children }: { n: number; min?: number; most?: number; extra?: number; children: (i: number, w: number) => ReactNode }) {
+export function Strip({ n, min = 150, most = 12, extra = 0, fits, children }: { n: number; min?: number; most?: number; extra?: number; /** Hears how many that is. */ fits?: (n: number) => void; children: (i: number, w: number) => ReactNode }) {
   const ref = useRef<HTMLDivElement>(null), { w } = useSize(ref), gap = 8;
   const cols = Math.min(most, Math.max(2, Math.floor((w + gap) / (min + gap)))), cw = (w - gap * (cols - 1)) / cols;
+  useEffect(() => void (w > 0 && fits?.(cols)), [w > 0, cols, fits]);
   return (
     <div className="strip" ref={ref} style={{ "--cols": cols, "--tile": `${cw + 46}px` } as CSSProperties}>
       {w > 0 && Array.from({ length: Math.min(n, cols) }, (_, i) => <div key={i} style={{ height: cw + 46 + extra }}>{children(i, cw)}</div>)}
@@ -68,9 +70,20 @@ function useRoom(ref: RefObject<HTMLElement | null>, on: boolean) {
   }, [on]);
   return room;
 }
-export const SongGrid = ({ l, ...p }: { id: string; l: { item: Item; at: Ref; /** Said underneath. */ note?: string | 0 }[]; fill: number; more?: () => void }) => (
-  <Grid {...p} n={l.length} extra={l.some((x) => x.note) ? 20 : 0}>{(i, w) => <><SongTile key={`${l[i].item.t}|${l[i].item.s}`} item={l[i].item} at={l[i].at} w={w} />{l[i].note && <small className="why">{l[i].note}</small>}</>}</Grid>
-);
+type Tune = { item: Item; at: Ref; /** Said underneath. */ note?: string | 0 };
+export function SongGrid({ l, ...p }: { id: string; l: Tune[]; fill: number; more?: () => void }) {
+  // By name, as places shift when more are found. The same song twice is told apart by its turn.
+  const picks = useMemo(() => {
+    const turns = new Map<string, number>();
+    return l.map(({ item, at }) => {
+      const k = `${item.t}|${item.s}`, n = turns.get(k) ?? 0;
+      turns.set(k, n + 1);
+      return { k: `${k}|${n}`, at };
+    });
+  }, [l]);
+  const pick = usePicks(p.id, picks), extra = l.some((x) => x.note) ? 20 : 0;
+  return <Grid {...p} n={l.length} extra={extra}>{(i, w) => <>{pick(picks[i].k, <SongTile item={l[i].item} at={l[i].at} w={w} />)}{l[i].note && <small className="why">{l[i].note}</small>}</>}</Grid>;
+}
 
 const asked = new Map<string, number>();
 export const AlbumGrid = ({ id, l, fill }: { id: string; l: Item[]; fill?: number }) => <Grid id={id} n={l.length} fill={fill}>{(i, w) => <Tile key={l[i].i} item={l[i]} at={albumRef(l[i])} w={w} />}</Grid>;

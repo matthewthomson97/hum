@@ -67,11 +67,11 @@ export function OldPlaylists() {
     const now = new Date();
     return eras.filter((e) => !isNow(e, now)).map((e) => ({ ...e, songs: gone(e, eras, history, fam, known, now, today() + deal) as Kept[] })).filter((e) => e.songs.length);
   }, [eras, history, fam, known, deal]);
+  // A different one every day, until one is chosen.
+  const e = old.find((x) => x.name === name) ?? mixed(old.map((x, i) => ({ i, t: x.name, x })), today())[0]?.x;
+  const l = useMemo(() => (e?.songs ?? []).slice(0, 30).map((s) => ({ item: s, at: s.at, note: s.added && addedIn(s.added) })), [e]), refs = l.map((s) => s.at);
   const choose = <button className="btn" onClick={() => set({ popup: "eras" })}>Which playlists count</button>;
   if (!old.length) return <><p className="note">Nothing here yet. Everything on your playlists named after a time, like JAN-JUN 2026, is on your newest ones too, or they’re all recent.</p><p className="acts">{choose}</p></>;
-  // A different one every day, until one is chosen.
-  const e = old.find((x) => x.name === name) ?? mixed(old.map((x, i) => ({ i, t: x.name, x })), today())[0].x;
-  const l = e.songs.slice(0, 30), refs = l.map((s) => s.at);
   return (
     <>
       <p className="acts wrap finer">{old.map((x) => <button key={x.name} className={`btn small ${x === e ? "on" : ""}`} aria-pressed={x === e} onClick={() => setName((chosen = x.name))}><span>{x.name}</span><small>{x.songs.length}</small></button>)}</p>
@@ -82,7 +82,7 @@ export function OldPlaylists() {
         {old.length > 1 && <button className="btn" title="A few songs from each of these playlists, from the oldest to the newest" onClick={() => play(travel(old).map((s) => s.at))}>Time travel</button>}
         {choose}
       </p>
-      <SongGrid key={e.name} id={e.name} l={l.map((s) => ({ item: s, at: s.at, note: s.added && addedIn(s.added) }))} fill={30} />
+      <SongGrid key={e.name} id={`old|${e.name}`} l={l} fill={30} />
     </>
   );
 }

@@ -2,6 +2,7 @@
 // while there's nothing else going on. A page that waits for it goes first, without the pauses.
 import { useEffect } from "react";
 import { byHand, call } from "./api";
+import { doing } from "./doing";
 import { get } from "./store";
 
 /** How long hum is left alone after it has started, and after anything you do. */
@@ -56,12 +57,23 @@ async function turn() {
   turning = false;
 }
 
+/** For the graphs in Settings, Usage. One question soon after another is the same stretch. */
+let atWork = 0, rest: ReturnType<typeof setTimeout> | undefined, stop: (() => void) | null = null;
+function busy(on: boolean) {
+  atWork += on ? 1 : -1;
+  clearTimeout(rest);
+  if (on) stop ??= doing("discover");
+  else if (!atWork) rest = setTimeout(() => (stop?.(), (stop = null)), 5000);
+}
+
 /** Asks one thing once it's its turn. `id` says which page it's for. */
 export async function slowly<T>(id: string, ask: () => Promise<T>): Promise<T> {
   const quiet = await new Promise<boolean>((go) => (line.push({ id, go }), void turn()));
+  busy(true);
   try {
     return await ask();
   } finally {
+    busy(false);
     if (quiet) setTimeout(() => ((running = false), wake()), PAUSE);
   }
 }

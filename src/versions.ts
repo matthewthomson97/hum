@@ -56,6 +56,17 @@ function alike(a: Song[], b: Song[]) {
 /** A song's name without its number, guests and "[Explicit]". */
 export const bare = (name: string) => tidy(song(name).t.replace(/[([](?:feat|ft|featuring|with|explicit|clean)\b[^)\]]*[)\]]/gi, "").replace(/\s(?:feat|ft)\. .*$/i, ""));
 
+const people = (s = "") => tidy(s).split(/, | \/ /).filter(Boolean);
+/** Whether a song in a list is the one that's playing, `l` being Roon's three lines for that. Its name
+ *  alone doesn't say so: a live take on another album is another song. What isn't known doesn't count against it. */
+export function isSame(l: { line1: string; line2?: string; line3?: string }, w: { t: string; a?: string; al?: string }, cover: boolean): boolean {
+  if (bare(w.t) !== bare(l.line1)) return false;
+  const a = people(w.a), b = people(l.line2);
+  if (a.length && b.length && !a.some((x) => b.includes(x))) return false;
+  const album = (s: string) => bare(s.replace(/\s*[([][^)\]]*\b(?:deluxe|edition|remaster(?:ed)?|expanded|version|anniversary)\b[^)\]]*[)\]]/gi, ""));
+  return cover || !w.al || !l.line3 || album(w.al) === album(l.line3);
+}
+
 /** What the songs found of an album are. Few of them doesn't make it a single: that's named after its
  *  song, and has no gap where the others would be. */
 export function kindOf(songs: string[], n: { t: string; al: string }): "album" | "single" | "songs" {
@@ -114,6 +125,18 @@ export function fold(albums: Item[], verdicts: Verdicts): Item[] {
 /** Another list of albums, such as an artist's, with the versions known from the library as one. */
 /** Whether the album in front has every song the others have. */
 export const complete = (a: Item) => !a.v || a.v.every((c) => c.spare || c.i === a.i);
+
+/** The songs of the library, with those that are only there again because their album is, once. */
+export function oncePerAlbum(tracks: Item[], albums: Item[]): Item[] {
+  const of = new Map<string, number>();
+  for (const a of albums) for (const c of a.v ?? []) if (c.k) of.set(c.k, a.i);
+  if (!of.size) return tracks;
+  const had = new Set<string>();
+  return tracks.filter((i) => {
+    const a = i.k ? of.get(i.k) : undefined, k = `${a}\u0001${bare(i.t)}\u0001${tidy(i.s)}`;
+    return a === undefined || (!had.has(k) && !!had.add(k));
+  });
+}
 
 /** Every song of these copies of an album once, in album order. The first page is the one in front.
  *  Each song remembers which copy it's from. */

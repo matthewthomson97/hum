@@ -2,6 +2,7 @@
 // another album each time, so nobody comes back until all the others have had a turn.
 import { useSyncExternalStore } from "react";
 import { call } from "./api";
+import { peopleIn } from "./artists";
 import { slowly } from "./background";
 import { nowEras, readDiary } from "./diary";
 import { isNow } from "./eras";
@@ -29,13 +30,15 @@ export const useCuts = () => useSyncExternalStore(listen, () => state);
 
 async function begin(albums: Item[]) {
   await readDiary();
-  const { history, lists } = get(), artists = lists.artists?.items ?? [], known = new Set(artists.map((a) => plain(a.t))), seed = today() + deal;
+  const { history, lists } = get(), artists = lists.artists?.items ?? [], people = peopleIn(artists), known = people.names, seed = today() + deal;
   const now = nowEras().filter((e) => isNow(e, new Date())).map((e) => e.songs), listed = new Set(now.flat().map((x) => `${named(x.t)}\u0001${plain(x.s ?? "")}`));
   const played = new Set(history.map((p) => `${plain(p.t)}\u0001${plain(p.al)}`)), by = new Map<string, Item[]>();
+  // Of two people with one name, the one that's played.
+  const on = new Set(history.flatMap((p) => credits(p.a, known).map((c) => people.who(c, p.al)))), mine = (c: string, al: string) => on.has(people.who(c, al)) || !on.has(people.who(c));
   // Whoever is named first is whose album it is.
   for (const a of mixed(albums, seed)) {
-    const lead = plain(credits(a.s ?? "", known)[0] ?? "");
-    if (lead) by.set(lead, [...(by.get(lead) ?? []), a]);
+    const first = credits(a.s ?? "", known)[0] ?? "", lead = plain(first);
+    if (lead && mine(first, a.t)) by.set(lead, [...(by.get(lead) ?? []), a]);
   }
   const top = [...taste(history, now, artists, Date.now() / 1000).values()].sort((a, b) => b.w - a.w).filter((x) => by.has(plain(x.name))).slice(0, 60);
   next = dealer(mixed(top.map((x, i) => ({ i, t: x.name })), seed).map((x) => ({ albums: by.get(plain(x.t))!.slice(0, 12), spare: [] })), async (a) => {

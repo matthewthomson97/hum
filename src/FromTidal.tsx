@@ -219,7 +219,7 @@ function Songs({ mix }: { mix: Mix }) {
         {found.length > 0 && <Append what={mix.title} add={() => playMix(mix.id, "queue")} />}
         <span role="status">{busy ? (kept.error ? "" : `Finding the songs in Roon, ${n} of ${songs.length}${more ? ". They join the queue as they’re found" : ""}`) : !songs.length ? "TIDAL has nothing in this one right now." : !found.length ? "Roon has none of these songs. Is TIDAL signed in there?" : missing ? `${missing} ${missing === 1 ? "song isn’t" : "songs aren’t"} in Roon` : mix.sub}</span>
       </p>
-      <SongGrid id={mix.id} l={found} fill={songs.length} />
+      <SongGrid id={`tidal|${mix.id}`} l={found} fill={songs.length} />
     </>
   );
 }

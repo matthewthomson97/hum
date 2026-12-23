@@ -1,6 +1,7 @@
 // Music from outside the library: new releases, new artists, and going outward from one you like.
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { call } from "./api";
+import { peopleIn } from "./artists";
 import { slowly, useHurry } from "./background";
 import { Cover, Field, Popup } from "./bits";
 import { nowEras, readDiary, useDiary } from "./diary";
@@ -205,7 +206,7 @@ export function StartFrom() {
   const [path, setPath] = useState(trail), [q, setQ] = useState(""), [, redraw] = useState(0), [state, setState] = useState("");
   const artists = use((s) => s.lists.artists?.items) ?? none, albums = use((s) => s.lists.albums?.items) ?? none;
   const history = use((s) => s.history), line = use((s) => s.zone?.now_playing?.three_line.line2);
-  const here = path[path.length - 1], known = useMemo(() => new Set(artists.map((a) => plain(a.t))), [artists]);
+  const here = path[path.length - 1], people = peopleIn(artists), known = people.names;
   const to = (p: string[]) => (setPath((trail = p.slice(-12))), setQ(""));
   const first = (s?: string) => credits(s ?? "", known)[0];
   const likely = useMemo(() => {
@@ -226,7 +227,7 @@ export function StartFrom() {
       const near = await call<Near[]>("near", { artist: here });
       for (const n of near.slice(0, 18)) {
         if (stop || l.length >= 12) break;
-        const own = artists.find((a) => plain(a.t) === plain(n.name));
+        const own = people.who(n.name);
         const f = own ? { item: own, at: { h: "artists", path: [step(own)] } as Ref } : await lookUp(n).catch(() => null);
         if (stop || !f) continue;
         l.push({ ...f, name: n.name, mine: !!own });
