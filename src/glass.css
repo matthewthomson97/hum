@@ -26,7 +26,8 @@ b { font-weight: 600; }
 small { font-size: 13px; color: var(--soft); }
 hr { border: 0; border-top: 1px solid var(--edge); margin: 4px 0; }
 :focus { outline: none; }
-:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+/* Only for someone getting around by keyboard: a click followed by a shortcut key isn't that. */
+[data-keys] :focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
 .icon { flex: none; display: block; }
 .grow { flex: 1; }
 time, .count, .level { font-variant-numeric: tabular-nums; }
@@ -61,7 +62,7 @@ button, .btn, select, .field, .row, .tile, .quick, .ib, .link, .toggle input, .l
 @keyframes swap { from { opacity: 0; transform: scale(0.7); } }
 @keyframes pop { from { opacity: 0; transform: translateY(6px) scale(0.98); } }
 @keyframes ease-up { from { opacity: 0; transform: translateY(5px); } }
-@keyframes aside { from { opacity: 0; transform: translateX(24px); } }
+@keyframes aside { from { opacity: 0; } }
 .popup, .menu { animation: pop 0.22s var(--ease); }
 .popup { transform-origin: bottom right; }
 .notices p { animation: pop 0.26s var(--ease); }
@@ -90,10 +91,14 @@ button, .btn, select, .field, .row, .tile, .quick, .ib, .link, .toggle input, .l
 .tb > svg:not(.icon) { fill: none; stroke: currentColor; }
 .update { margin-right: 8px; }
 
-.app { flex: 1; min-height: 0; padding: 0 12px 12px; display: grid; gap: 12px; grid-template: "side main" minmax(0, 1fr) "foot foot" auto / clamp(230px, 21vw, 320px) minmax(0, 1fr); }
-.app.withqueue { grid-template: "side main queue" minmax(0, 1fr) "foot foot foot" auto / clamp(230px, 21vw, 320px) minmax(0, 1fr) clamp(260px, 22vw, 340px); }
-.app.isnow { grid-template: "main" minmax(0, 1fr) "foot" auto / minmax(0, 1fr); }
-.app.isnow.withqueue { grid-template: "main queue" minmax(0, 1fr) "foot foot" auto / minmax(0, 1fr) clamp(260px, 22vw, 340px); }
+/* The queue always has its column, with no width while it's shut, so that opening it is one slide.
+   Shut, the gap before that column stands in for the window's right margin. */
+.app { --queue: clamp(260px, 22vw, 340px); --q: 0px; flex: 1; min-height: 0; padding: 0 0 12px 12px; display: grid; gap: 12px; grid-template: "side main queue" minmax(0, 1fr) "foot foot foot" auto / clamp(230px, 21vw, 320px) minmax(0, 1fr) var(--q); transition: grid-template-columns 0.34s var(--ease), padding-right 0.34s var(--ease); }
+.app.isnow { grid-template: "main queue" minmax(0, 1fr) "foot foot" auto / minmax(0, 1fr) var(--q); }
+.app.withqueue { --q: var(--queue); padding-right: 12px; }
+.app > .player { margin-right: 12px; transition: margin-right 0.34s var(--ease); }
+.app.withqueue > .player { margin-right: 0; }
+:root[data-still="yes"] .app, :root[data-still="yes"] .player { transition: none; }
 main { grid-area: main; }
 .lib { display: flex; flex-direction: column; overflow: hidden; }
 
@@ -277,7 +282,7 @@ option { background: #262a33; color: #fff; }
 .track i, .knob { will-change: transform; pointer-events: none; }
 .track i { position: absolute; inset: 0; background: #fff; transform: translateX(calc(-100cqw + 7px + var(--p) * (100cqw - 14px))); }
 .knob { position: absolute; left: 0; top: 3px; width: 14px; height: 14px; border-radius: 50%; background: #fff; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.4); transform: translateX(calc(var(--p) * (100cqw - 14px))); }
-.seekbar:has(:focus-visible) .knob { outline: 2px solid #fff; outline-offset: 2px; }
+[data-keys] .seekbar:has(:focus-visible) .knob { outline: 2px solid #fff; outline-offset: 2px; }
 .seekbar.off { opacity: 0.45; }
 .seekbar.off .knob { visibility: hidden; }
 .modes { display: flex; }
@@ -305,7 +310,7 @@ option { background: #262a33; color: #fff; }
 @media (max-width: 1280px) { .player { gap: 8px; } .player .badge small, .player .level { display: none; } .player .badge { max-width: 170px; } .vol { width: 120px; } }
 @media (max-width: 1080px) { .player .badge { flex: 0 1 auto; overflow: hidden; } .player .vol .slider { display: none; } .vol { width: auto; } .room { max-width: 130px; } .player .badge { max-width: 130px; } }
 
-.queuebox { grid-area: queue; display: flex; flex-direction: column; overflow: hidden; }
+.queuebox { grid-area: queue; width: var(--queue); display: flex; flex-direction: column; overflow: hidden; }
 .queuebox header { display: flex; align-items: center; gap: 10px; padding: 12px 10px 8px 16px; }
 .queuebox header small { flex: 1; }
 .queuebox > .note { padding: 8px 16px 14px; font-size: 13px; }
@@ -363,34 +368,47 @@ option { background: #262a33; color: #fff; }
 .nextup b, .nextup span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .nextup b { font-size: 17px; }
 
-.giant { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 8px 44px 36px; gap: 24px; }
-.giantbox { flex: 1; min-height: 0; display: flex; container: giant / size; }
-.giant > .beside { display: none; }
-/* On a very wide window the cover and what's next move up beside the title. */
-@container giant (min-width: 1500px) and (min-aspect-ratio: 19 / 10) {
-  .giant { display: grid; grid-template: minmax(0, 1fr) auto / minmax(0, 1fr) min(27cqw, 58cqh); column-gap: 72px; padding-right: 56px; }
-  .giant > .beside { grid-area: 1 / 2 / 3 / 3; display: flex; flex-direction: column; gap: 24px; min-height: 0; }
-  .beside > .cover { width: 100%; box-shadow: 0 20px 60px rgba(0, 0, 0, 0.35); }
-  .giant .line > .cover, .giant .line > .nextup { display: none; }
-  .soon { min-height: 0; overflow: hidden; }
-}
+.giantbox { flex: 1; min-height: 0; display: flex; position: relative; container: giant / size; }
+.giant { flex: 1; min-width: 0; min-height: 0; display: grid; grid-template: minmax(0, 1fr) auto / auto minmax(0, 1fr) minmax(0, auto); align-items: end; padding: 8px 44px 36px; gap: 24px; }
+.giant > .titlebox { grid-area: 1 / 1 / 2 / -1; align-self: stretch; }
+.giant > .cover { width: clamp(110px, 21vh, 190px); will-change: transform; }
+.giant > .credit { min-width: 0; }
+.giant > .credit > .album { display: block; }
+.giant > .nextup { max-width: 34cqw; }
+/* On a very wide window the cover and what's next move up beside the title: see flow.ts. */
+.giant.wide { grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr) min(27cqw, 58cqh); column-gap: 72px; padding-right: 56px; }
+.giant.wide > .titlebox { grid-area: 1 / 1 / 3 / 2; }
+.giant.wide > .cover { grid-area: 1 / 2; width: 100%; box-shadow: 0 20px 60px rgba(0, 0, 0, 0.35); }
+/* With the queue open beside it there is no list, and the cover settles in the middle. */
+.giant.wide.alone { grid-template-columns: minmax(0, 1fr) min(29cqw, 78cqh); }
+.giant.wide.alone > .cover { grid-row: 1 / 4; align-self: center; }
+.giant.wide > .credit { grid-area: 3 / 1; }
+/* As many as fit, right to the foot of the panel, the last ones fading away. It scrolls for the rest. */
+.soon { grid-area: 2 / 2 / 4 / 3; align-self: stretch; margin-bottom: -36px; min-height: 0; display: flex; flex-direction: column; }
+.soon .queue { --fade: min(220px, 55%); flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: none; padding-bottom: 120px; mask-image: linear-gradient(#000 calc(100% - var(--fade)), transparent calc(100% - 8px)); }
 .soon h3 { padding-bottom: 6px; }
-.soon .queue { padding: 0; margin: 0 -8px; }
+.soon .queue { padding-top: 0; padding-inline: 0; margin: 0 -8px; }
 .titlebox { flex: 1; min-width: 0; min-height: 0; display: flex; align-items: center; }
-.giant h1 { text-wrap: balance; font-weight: 800; line-height: 0.98; letter-spacing: -0.045em; padding-bottom: 0.14em; }
+.giantbox h1 { text-wrap: balance; font-weight: 800; line-height: 0.98; letter-spacing: -0.045em; padding-bottom: 0.14em; }
 /* Inline, so the fill follows the words from line to line and ends with the last letter. */
-.giant h1 span { color: transparent; background: linear-gradient(90deg, #fff var(--at), rgba(255, 255, 255, 0.44) var(--at)); background-clip: text; box-decoration-break: slice; }
-.giant .line { display: flex; align-items: flex-end; gap: 24px; }
-.giant .line > .cover { width: clamp(110px, 21vh, 190px); }
-.giant .line > div { min-width: 0; flex: 1; }
+.giantbox h1 span { color: transparent; background: linear-gradient(90deg, #fff var(--at), rgba(255, 255, 255, 0.44) var(--at)); background-clip: text; box-decoration-break: slice; }
 .giant .artist { font-size: clamp(24px, 2.7vw, 38px); font-weight: 600; line-height: 1.2; }
-.giant .nextup { text-align: right; max-width: 34%; flex: none; }
+.giant .nextup, .giantbox > .nextup { text-align: right; }
 
-.bigcover { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; gap: 56px; padding: 0 48px 40px; }
-.bigcover > .cover { height: 100%; max-width: 52%; max-height: 1100px; box-shadow: 0 20px 60px rgba(0, 0, 0, 0.35); }
-.bigcover > div { min-width: 0; flex: 0 1 clamp(460px, 30vw, 900px); }
-.bigcover h1 { font-size: clamp(34px, 4vw, 96px); font-weight: 700; margin-bottom: 10px; }
-.bigcover .nextup { margin-top: 32px; }
+.bigbox { flex: 1; min-height: 0; margin: 0 48px 40px; container-type: size; }
+.bigcover { height: 100%; display: flex; align-items: center; justify-content: center; gap: 56px; }
+/* Always the whole cover, square or not. */
+.bigcover > .cover { width: min(52cqw, 100cqh, 1100px); box-shadow: 0 20px 60px rgba(0, 0, 0, 0.35); }
+.bigcover > .cover img { object-fit: contain; }
+.bigcover > div { min-width: 0; align-self: stretch; display: flex; flex-direction: column; justify-content: center; align-items: flex-start; flex: 0 1 clamp(460px, 30vw, 900px); }
+.bigcover > div > * { flex: none; max-width: 100%; }
+.bigcover h1 { font-weight: 700; line-height: 1; padding-bottom: 0.12em; margin-bottom: 6px; }
+@container (max-aspect-ratio: 1 / 1) {
+  .bigcover { flex-direction: column; align-items: stretch; gap: 28px; }
+  .bigcover > .cover { width: min(100cqw, 64cqh); align-self: center; }
+  .bigcover > div { flex: 1; min-height: 0; justify-content: flex-start; }
+}
+.bigcover .nextup { margin-top: min(32px, 4cqh); }
 
 .recordbox { flex: 1; min-height: 0; display: flex; gap: 48px; padding: 0 40px 36px; container-type: size; }
 .deck { position: relative; align-self: center; flex: none; width: min(62cqw, 157cqh); aspect-ratio: 1.575; }
@@ -407,7 +425,7 @@ option { background: #262a33; color: #fff; }
 .spin.still { animation-play-state: paused; }
 @keyframes spin { to { transform: rotate(360deg); } }
 .side:not(.panel) { flex: 1; min-width: 0; padding: 0; overflow: hidden; gap: 0; justify-content: center; align-items: flex-start; }
-.side:not(.panel) h1 { font-size: clamp(28px, 3vw, 46px); font-weight: 700; margin-bottom: 8px; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; flex: none; padding-bottom: 3px; max-width: 100%; }
+.side:not(.panel) h1 { font-weight: 700; line-height: 1; margin-bottom: 6px; padding-bottom: 0.12em; max-width: 100%; }
 .side:not(.panel) > * { flex: none; }
 .side:not(.panel) h3 { margin: 26px 0 6px; }
 .side:not(.panel) .queue { flex: 0 1 auto; width: calc(100% + 8px); margin-left: -8px; padding: 0; }

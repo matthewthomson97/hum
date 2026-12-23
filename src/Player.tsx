@@ -211,17 +211,17 @@ export function Sleep() {
     const t = setInterval(() => tick((x) => x + 1), 5000);
     return () => clearInterval(t);
   }, []);
-  const start = (minutes: number) => z && ask("sleep", { zone: z.zone_id, minutes }).then(() => set({ popup: null }));
+  const start = (minutes: number | "song") => z && ask("sleep", { zone: z.zone_id, minutes }).then(() => set({ popup: null }));
   return (
     <Popup title="Sleep timer" className="sleep" onClose={() => set({ popup: null })}>
       {sleep ? (
-        <><p>Pauses in {Math.max(1, Math.round((sleep.until - Date.now() / 1000) / 60))} min.</p><button className="btn main" onClick={() => start(0)}>Cancel it</button></>
+        <><p>{sleep.until ? `Pauses in ${Math.max(1, Math.round((sleep.until - Date.now() / 1000) / 60))} min.` : "Pauses when this song ends."}</p><button className="btn main" onClick={() => start(0)}>Cancel it</button></>
       ) : (
         <>
           <p className="note">Pauses {z?.display_name ?? "the music"} after</p>
           <p className="acts wrap">
             {[15, 30, 45, 60, 90].map((m) => <button key={m} className="btn" disabled={!z} onClick={() => start(m)}>{m} min</button>)}
-            {n?.length ? <button className="btn" onClick={() => start(Math.max(1, Math.ceil((n.length! - (n.seek_position ?? 0)) / 60)))}>About when this song ends</button> : null}
+            {n?.length ? <button className="btn" onClick={() => start("song")}>When this song ends</button> : null}
           </p>
         </>
       )}

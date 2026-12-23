@@ -22,7 +22,7 @@ type State = {
   listError: Partial<Record<Kind, string>>;
   history: Play[];
   job: { done: number; total: number } | null;
-  sleep: { zone: string; until: number } | null;
+  sleep: { zone: string; /** Seconds since 1970, or nothing when it waits for the song to end. */ until: number | null } | null;
   toast: { text: string; bad: boolean; n: number } | null;
   routes: Route[];
   forward: Route[];

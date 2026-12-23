@@ -192,6 +192,7 @@ function useKeys() {
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       const s = get(), el = e.target as HTMLElement;
+      if (["Tab", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(e.key) && !e.ctrlKey && !e.altKey && !e.shiftKey || e.key === "Tab") document.documentElement.dataset.keys = "";
       const focus = (id: string) => (e.preventDefault(), setTimeout(() => (document.getElementById(id) as HTMLInputElement | null)?.select()));
       if (e.key === "Escape") {
         if (s.menu) set({ menu: null });
@@ -224,8 +225,10 @@ function useKeys() {
     const mouse = (e: MouseEvent) => {
       if (e.button === 3 || e.button === 4) e.preventDefault(), e.button === 3 ? back() : ahead();
     };
+    const press = () => delete document.documentElement.dataset.keys;
+    addEventListener("pointerdown", press, true);
     addEventListener("keydown", key);
     addEventListener("mouseup", mouse);
-    return () => (removeEventListener("keydown", key), removeEventListener("mouseup", mouse));
+    return () => (removeEventListener("keydown", key), removeEventListener("mouseup", mouse), removeEventListener("pointerdown", press, true));
   }, []);
 }

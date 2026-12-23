@@ -272,7 +272,7 @@ function lift([r, g, b]: number[]) {
 
 /** The giant title's size in pixels: the biggest at which its words, broken into however many
  *  lines, fit in `w` by `h`. `words` are their widths, and `space` the gap's, for each pixel of size. */
-export function giant(words: number[], space: number, w: number, h: number) {
+export function giant(words: number[], space: number, w: number, h: number, most = 520) {
   const fits = (px: number) => {
     let lines = 1, at = 0;
     for (const x of words) {
@@ -284,8 +284,8 @@ export function giant(words: number[], space: number, w: number, h: number) {
     return (lines * 0.98 + 0.16) * px <= h;
   };
   // One short word would fill the window; that's a wall, not a title.
-  let size = Math.floor(Math.max(28, Math.min(520, h * 0.62)));
-  while (size > 28 && !fits(size)) size -= 2;
+  let size = Math.floor(Math.max(18, Math.min(most, h * 0.62)));
+  while (size > 18 && !fits(size)) size -= size > 60 ? 2 : 1;
   return size;
 }
 

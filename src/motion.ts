@@ -5,7 +5,7 @@ export const EASE = "cubic-bezier(.2,.7,.2,1)";
 /** Set by the Movement switch in Settings; Windows' own animation setting counts too. */
 export const still = () => document.documentElement.dataset.still === "yes" || matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-const BIG = ".hero > .cover, .sleeve, .bigcover > .cover, .giant .line > .cover, .beside > .cover";
+const BIG = ".hero > .cover, .sleeve, .bigcover > .cover, .giant > .cover";
 const SMALL = ".tile .cover, .spine.open > .cover, .row .cover, .playingnow .cover";
 type Spot = { el: HTMLElement; r: DOMRect; src: string; k: string; round: string };
 

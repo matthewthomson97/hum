@@ -1,6 +1,7 @@
 // Now playing, full screen: as a record, as a giant title that fills up, or simply the cover.
-import { useMemo, useRef } from "react";
-import { Cover, IconButton, Segments, useSize } from "./bits";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Cover, IconButton, Segments } from "./bits";
+import { Flow, isWide } from "./flow";
 import { giant, time, untilNext } from "./logic";
 import { Badge, QueueList } from "./Player";
 import { usePlayhead } from "./playhead";
@@ -50,7 +51,7 @@ function measure(title: string) {
 }
 /** The songs after this one, for windows with room for them. */
 function Soon() {
-  const soon = use((s) => s.queue).slice(1, 5);
+  const soon = use((s) => s.queue).slice(1, 41);
   if (!soon.length) return null;
   return (
     <div className="soon">
@@ -63,27 +64,65 @@ function Soon() {
 }
 
 function Giant() {
-  const n = use((s) => s.zone?.now_playing)!, fill = useRef<HTMLSpanElement>(null), box = useRef<HTMLDivElement>(null), { w, h } = useSize(box);
+  const n = use((s) => s.zone?.now_playing)!, fill = useRef<HTMLSpanElement>(null), all = useRef<HTMLDivElement>(null), box = useRef<HTMLDivElement>(null);
   const title = n.three_line.line1, [words, space] = useMemo(() => measure(title), [title]);
+  const queue = use((s) => s.queueOpen), [alone, setAlone] = useState(queue), [wide, setWide] = useState(false), [{ w, h }, setSize] = useState({ w: 0, h: 0 }), flow = useRef<Flow>(null);
+  const read = () => setSize({ w: box.current!.clientWidth, h: box.current!.clientHeight });
+  useLayoutEffect(read, [wide, alone]);
+  useLayoutEffect(() => {
+    const el = all.current!, parts = (flow.current = new Flow(el));
+    let was = isWide(el.clientWidth, el.clientHeight, false);
+    setWide(was);
+    const o = new ResizeObserver(() => {
+      const now = isWide(el.clientWidth, el.clientHeight, was), swaps = now !== was;
+      was = now;
+      parts.change(() => (setWide(now), read()), swaps);
+    });
+    o.observe(el);
+    return () => o.disconnect();
+  }, []);
+  // The queue says what's next itself while it's open.
+  useLayoutEffect(() => {
+    if (queue !== alone) queueMicrotask(() => flow.current?.change(() => setAlone(queue), true));
+  }, [queue, alone]);
+  useLayoutEffect(() => flow.current?.remember());
   usePlayhead((at) => fill.current?.style.setProperty("--at", `${n.length ? Math.min(100, (at / n.length) * 100) : 100}%`));
   return (
-    <div className="giantbox"><div className="giant">
+    <div className="giantbox" ref={all}><div className={`giant ${wide ? "wide" : ""} ${alone ? "alone" : ""}`}>
       <div className="titlebox" ref={box}>
         <h1 key={title} style={{ fontSize: giant(words, space, w, h) }}><span ref={fill}>{title}</span></h1>
       </div>
-      <div className="line"><Cover k={n.image_key} size={190} /><div><Credits artist={n.three_line.line2} album={n.three_line.line3} /><Badge /></div><Next /></div>
-      <div className="beside"><Cover k={n.image_key} size={700} /><Soon /></div>
+      <Cover k={n.image_key} size={700} />
+      <div className="credit"><Credits artist={n.three_line.line2} album={n.three_line.line3} /><Badge /></div>
+      {alone ? null : wide ? <Soon /> : <Next />}
     </div></div>
   );
+}
+
+/** A title as big as its column has room for, up to `most`, however long it is. */
+function Fitted({ title, most, share = 1 }: { title: string; most: number; share?: number }) {
+  const ref = useRef<HTMLHeadingElement>(null), [words, space] = useMemo(() => measure(title), [title]), [size, setSize] = useState(most);
+  useLayoutEffect(() => {
+    const h1 = ref.current!, col = h1.parentElement!;
+    const fit = () => {
+      const rest = [...col.children].reduce((n, el) => (el === h1 || el.matches(".queue") ? n : n + (el as HTMLElement).offsetHeight + parseFloat(getComputedStyle(el).marginTop)), 0);
+      setSize(giant(words, space, col.clientWidth, Math.min((col.clientHeight - rest - 14) * share, most * 6), most));
+    };
+    fit();
+    const o = new ResizeObserver(fit);
+    o.observe(col);
+    return () => o.disconnect();
+  });
+  return <h1 key={title} ref={ref} style={{ fontSize: size }}>{title}</h1>;
 }
 
 function Big() {
   const n = use((s) => s.zone?.now_playing)!;
   return (
-    <div className="bigcover">
+    <div className="bigbox"><div className="bigcover">
       <Cover k={n.image_key} size={700} />
-      <div><h1 key={n.three_line.line1}>{n.three_line.line1}</h1><Credits artist={n.three_line.line2} album={n.three_line.line3} /><Badge /><Next /></div>
-    </div>
+      <div><Fitted title={n.three_line.line1} most={Math.max(34, Math.min(96, innerWidth * 0.04))} /><Credits artist={n.three_line.line2} album={n.three_line.line3} /><Badge /><Next /></div>
+    </div></div>
   );
 }
 
@@ -97,7 +136,7 @@ function Record() {
         <Cover k={n.image_key} size={600} className="sleeve" />
       </div>
       <div className="side">
-        <h1 key={n.three_line.line1}>{n.three_line.line1}</h1>
+        <Fitted title={n.three_line.line1} most={Math.max(28, Math.min(46, innerWidth * 0.03))} share={0.5} />
         <Credits artist={n.three_line.line2} album={n.three_line.line3} />
         <Badge />
         <h3>On this record</h3>

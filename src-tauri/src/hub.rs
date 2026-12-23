@@ -66,7 +66,8 @@ struct State {
     quality: Value,
     quality_note: Option<String>,
     logged: HashMap<String, String>,
-    sleep: Option<(u64, String, u64)>,
+    /// The room, and when; no time means at the end of the song.
+    sleep: Option<(String, Option<u64>)>,
 }
 
 pub type Emit = Box<dyn Fn(&str, Value) + Send + Sync>;
@@ -616,7 +617,7 @@ impl Hub {
     fn sleep_in(self: &Arc<Self>, zone: String, minutes: u64) {
         let me = self.sleeping.fetch_add(1, Ordering::SeqCst) + 1;
         let until = (minutes > 0).then(|| now() + minutes * 60);
-        self.state.lock().unwrap().sleep = until.map(|u| (me, zone.clone(), u));
+        self.state.lock().unwrap().sleep = until.map(|u| (zone.clone(), Some(u)));
         self.tell("sleep", self.sleep_value());
         let Some(until) = until else { return };
         let hub = self.clone();
@@ -628,16 +629,53 @@ impl Hub {
                     return;
                 }
             }
-            hub.state.lock().unwrap().sleep = None;
-            hub.tell("sleep", Value::Null);
-            if let Ok(c) = hub.conn() {
-                let _ = c.call(&format!("{TRANSPORT}/control"), json!({ "zone_or_output_id": zone, "control": "pause" })).await;
+            hub.fall_asleep(&zone).await;
+        });
+    }
+
+    async fn fall_asleep(&self, zone: &str) {
+        self.state.lock().unwrap().sleep = None;
+        self.tell("sleep", Value::Null);
+        if let Ok(c) = self.conn() {
+            let _ = c.call(&format!("{TRANSPORT}/control"), json!({ "zone_or_output_id": zone, "control": "pause" })).await;
+        }
+    }
+
+    /// Pauses as the song ends, by following the song itself: pausing it or moving in it is fine,
+    /// and skipping it moves the timer on to the next one.
+    fn sleep_after_song(self: &Arc<Self>, zone: String) {
+        let me = self.sleeping.fetch_add(1, Ordering::SeqCst) + 1;
+        self.state.lock().unwrap().sleep = Some((zone.clone(), None));
+        self.tell("sleep", self.sleep_value());
+        let hub = self.clone();
+        tokio::spawn(async move {
+            let mut song = SongEnd::default();
+            loop {
+                tokio::time::sleep(Duration::from_millis(100)).await;
+                if hub.sleeping.load(Ordering::SeqCst) != me {
+                    return;
+                }
+                // A lost connection has no zones for a moment: wait for them to come back.
+                let z = hub.state.lock().unwrap().zones.iter().find(|z| z["zone_id"] == zone.as_str()).cloned();
+                let Some(z) = z else { continue };
+                match song.look(&z, std::time::Instant::now()) {
+                    Ending::NotYet => {}
+                    Ending::Now => return hub.fall_asleep(&zone).await,
+                    // It ran into the next song by a moment: that one starts afresh next time.
+                    Ending::Over => {
+                        hub.fall_asleep(&zone).await;
+                        if let Ok(c) = hub.conn() {
+                            let _ = c.call(&format!("{TRANSPORT}/seek"), json!({ "zone_or_output_id": zone, "how": "absolute", "seconds": 0 })).await;
+                        }
+                        return;
+                    }
+                }
             }
         });
     }
 
     fn sleep_value(&self) -> Value {
-        self.state.lock().unwrap().sleep.as_ref().map_or(Value::Null, |(_, z, u)| json!({ "zone": z, "until": u }))
+        self.state.lock().unwrap().sleep.as_ref().map_or(Value::Null, |(z, u)| json!({ "zone": z, "until": u }))
     }
 
     /// Play/pause, next and so on for the zone in use, from media keys and the tray.
@@ -764,7 +802,11 @@ impl Hub {
                 Ok(Value::Null)
             }
             "sleep" => {
-                self.sleep_in(arg(&a, "zone")?, arg(&a, "minutes")?);
+                if a["minutes"] == "song" {
+                    self.sleep_after_song(arg(&a, "zone")?);
+                } else {
+                    self.sleep_in(arg(&a, "zone")?, arg(&a, "minutes")?);
+                }
                 Ok(Value::Null)
             }
             _ => Err(format!("unknown command: {cmd}")),
@@ -790,9 +832,64 @@ fn apply_queue(q: &mut Vec<Value>, body: &Value) {
     }
 }
 
+#[derive(Debug, PartialEq)]
+enum Ending {
+    NotYet,
+    Now,
+    Over,
+}
+
+/// Works out when a song ends from what Roon says about it, once a second or so.
+#[derive(Default)]
+struct SongEnd {
+    song: String,
+    said: f64,
+    at: Option<std::time::Instant>,
+    left: f64,
+}
+impl SongEnd {
+    fn look(&mut self, z: &Value, t: std::time::Instant) -> Ending {
+        let n = &z["now_playing"];
+        let song = format!("{}{}", n["three_line"], n["length"]);
+        let near = self.at.is_some() && self.left < 3.0;
+        let (Some(len), pos) = (n["length"].as_f64().filter(|l| *l > 0.0), n["seek_position"].as_f64().unwrap_or(0.0)) else {
+            return if near { Ending::Over } else { Ending::NotYet };
+        };
+        // Another song, or the same one from the top again.
+        if near && (song != self.song || pos + 3.0 < self.said) {
+            return Ending::Over;
+        }
+        let playing = z["state"] == "playing";
+        if song != self.song || pos != self.said || !playing || self.at.is_none() {
+            (self.song, self.said, self.at) = (song, pos, Some(t));
+        }
+        self.left = len - pos - if playing { t.duration_since(self.at.unwrap_or(t)).as_secs_f64().min(2.0) } else { 0.0 };
+        if playing && self.left <= 0.15 { Ending::Now } else { Ending::NotYet }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sleeps_when_the_song_ends() {
+        let zone = |name: &str, pos: u32, state: &str| json!({ "state": state, "now_playing": { "seek_position": pos, "length": 100, "three_line": { "line1": name } } });
+        let (t, mut s) = (std::time::Instant::now(), SongEnd::default());
+        let after = |ms: u64| t + Duration::from_millis(ms);
+        assert_eq!(s.look(&zone("a", 50, "playing"), t), Ending::NotYet);
+        // Skipped halfway: it waits for the next song instead.
+        assert_eq!(s.look(&zone("b", 0, "playing"), after(100)), Ending::NotYet);
+        assert_eq!(s.look(&zone("b", 99, "paused"), after(200)), Ending::NotYet);
+        assert_eq!(s.look(&zone("b", 99, "paused"), after(9000)), Ending::NotYet);
+        assert_eq!(s.look(&zone("b", 99, "playing"), after(9100)), Ending::NotYet);
+        assert_eq!(s.look(&zone("b", 99, "playing"), after(9900)), Ending::Now);
+        // Roon was already on to the next one, or the same one again.
+        assert_eq!(s.look(&zone("c", 0, "playing"), after(9950)), Ending::Over);
+        let mut s = SongEnd::default();
+        s.look(&zone("b", 98, "playing"), t);
+        assert_eq!(s.look(&zone("b", 0, "playing"), after(900)), Ending::Over);
+    }
 
     #[test]
     fn queue_changes() {
