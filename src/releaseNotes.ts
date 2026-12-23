@@ -90,7 +90,8 @@ export const RELEASES: Release[] = [
         title: "Playing",
         gist: "A ring while speakers wake up, and sleep at the end of the song",
         notes: [
-          "The play button shows a ring while Roon gets a room ready",
+          "While Roon gets a room ready, a ring around the play button ripples like a sound wave, and settles once the music is there",
+          "Previous takes a paused song back to its start, and it waits there until you press play",
           "The sleep timer can stop exactly when the song ends",
           "Choose what clicking a song does, how far to skip, and the room and page to open with",
         ],

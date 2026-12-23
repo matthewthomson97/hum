@@ -92,6 +92,8 @@ export function control(what: "playpause" | "next" | "previous" | "stop") {
   const never = what === "playpause" && state.starting?.zone === z.zone_id;
   if (never) set({ starting: null });
   else if (what === "playpause" && z.state !== "playing" && z.state !== "loading") begin(z);
+  // A paused song goes to its start and waits there; from the start, it's on to the one before.
+  if (what === "previous" && z.state === "paused" && z.now_playing?.length && (z.now_playing.seek_position ?? 0) >= 3) playhead.jump(0, performance.now());
   transport("control", { zone_or_output_id: z.zone_id, control: never ? "pause" : what }).then((r) => r === undefined && set({ starting: null }));
 }
 /** Plays the queue from one of its songs. */
