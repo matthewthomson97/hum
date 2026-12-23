@@ -489,25 +489,61 @@ pub fn feels(answer: &str, n: usize) -> Option<Vec<Feel>> {
     (l.len() == n).then_some(l)
 }
 
-/// What a request comes down to: how it should sound, and any genres it asks for.
+/// Which way a playlist goes.
+#[derive(Clone, Copy, PartialEq, Debug, serde::Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Way {
+    Up,
+    Down,
+    Even,
+}
+/// What a request comes down to: how it should sound, which way it goes, and its genres.
 #[derive(Clone, PartialEq, Debug)]
 pub struct Want {
     pub feel: [u8; 3],
+    pub way: Way,
+    /// The request names these genres, so nothing else will do. Otherwise they only suit it best.
+    pub only: bool,
     pub genres: Vec<usize>,
 }
 pub fn want_question(q: &str, genres: &[String]) -> (String, String) {
     let list = genres.iter().enumerate().map(|(i, g)| format!("{}. {g}", i + 1)).collect::<Vec<_>>().join("\n");
     let ask = format!(
-        "Someone wants music from their own collection. Their request: \"{}\"\n\nSay how the music should sound, from 0 to 9:\n{SCALES}\nThen the genres, only if the request names a kind of music or an instrument; a mood, a place or an activity alone means none.\nAnswer as energy,brightness,roughness and then the genre numbers or none, like 3,5,1 none.\n\nGenres:\n{list}",
+        "Genres in someone's music collection:\n{list}\n\nHow music can sound, from 0 to 9:\n{SCALES}\n\nHow a playlist can go: up when it should build, like before a party; down when it should wind down, like before sleep; even otherwise.\n\nThen the genres: \"only\" and their numbers if the request names a kind of music or an instrument; otherwise \"best\" and the numbers of those that serve the moment best. Think of whether words would distract.\n\nAnswer as energy,brightness,roughness way genres, like 3,5,1 even best 4,12.\n\nTheir request: \"{}\"",
         line(q)
     );
-    let g = if genres.is_empty() { "\"none\"".into() } else { format!("\"none\" | g (\",\" g){{0,4}}\ng ::= {}", numbers(genres.len())) };
-    (ask, format!("root ::= n \",\" n \",\" n \" \" w\nn ::= [0-9]\nw ::= {g}"))
+    let g = if genres.is_empty() { "\"best none\"".into() } else { format!("(\"only \" | \"best \") g (\",\" g){{0,6}}\ng ::= {}", numbers(genres.len())) };
+    (ask, format!("root ::= n \",\" n \",\" n \" \" (\"up\" | \"down\" | \"even\") \" \" w\nn ::= [0-9]\nw ::= {g}"))
 }
 pub fn want(answer: &str) -> Option<Want> {
-    let (f, g) = answer.trim().split_once(' ')?;
-    let f: Vec<u8> = f.split(',').filter_map(|x| x.parse().ok()).collect();
-    Some(Want { feel: f.try_into().ok()?, genres: g.split(',').filter_map(|x| x.trim().parse::<usize>().ok()?.checked_sub(1)).collect() })
+    let mut l = answer.split_whitespace();
+    let f: Vec<u8> = l.next()?.split(',').filter_map(|x| x.parse().ok()).collect();
+    let way = match l.next()? {
+        "up" => Way::Up,
+        "down" => Way::Down,
+        _ => Way::Even,
+    };
+    Some(Want { feel: f.try_into().ok()?, way, only: l.next()? == "only", genres: places(l.next()?) })
+}
+
+/// What the songs must be like, in the model's own words. Only the model reads the answer: it
+/// makes it think of what a moment needs before it judges any song.
+pub fn need_question(q: &str) -> (String, String) {
+    (
+        format!("Someone wants a playlist for this: \"{}\"\n\nIn at most 60 words, say what its songs must be like: how energetic, how loud, how bright, and whether singing or rap gets in the way. End with what would spoil it. Name no songs or artists.", line(q)),
+        "root ::= [^\\n<>]{20,600}".into(),
+    )
+}
+
+/// Songs from outside the library. It can make some up, so each has to be found in Roon after.
+pub fn new_question(q: &str, need: &str, n: usize) -> (String, String) {
+    (
+        format!("Someone wants music for this: \"{}\"\nWhat it needs: {need}\n\nName {n} real songs that suit it, by {n} different artists: half of them known, half off the beaten track. Only songs you are sure exist. One per line, as title | artist.", line(q)),
+        format!("root ::= l{{{n}}}\nl ::= [^|\\n]{{1,70}} \" | \" [^|\\n]{{1,50}} \"\\n\""),
+    )
+}
+pub fn new_songs(answer: &str) -> Vec<(String, String)> {
+    answer.lines().filter_map(|l| l.split_once(" | ")).map(|(t, a)| (t.trim().to_string(), a.trim().to_string())).filter(|(t, a)| !t.is_empty() && !a.is_empty()).collect()
 }
 
 pub fn pick_question(q: &str, albums: &[String], n: usize) -> (String, String) {
@@ -517,24 +553,12 @@ pub fn pick_question(q: &str, albums: &[String], n: usize) -> (String, String) {
         format!("root ::= n {}\nn ::= {}", "\",\" n ".repeat(n - 1), numbers(albums.len())),
     )
 }
-/// The songs of some albums, and two to take from each.
-pub fn songs_question(q: &str, albums: &[(String, Vec<String>)]) -> (String, String) {
-    let list: String = albums.iter().enumerate().map(|(i, (a, l))| format!("Album {}: {a}\n{}\n", i + 1, l.iter().enumerate().map(|(k, t)| format!("  {}. {t}\n", k + 1)).collect::<String>())).collect();
-    let rows = albums.iter().enumerate().map(|(i, (_, l))| {
-        let n = numbers(l.len());
-        if l.len() > 1 { format!("\"{}: \" ({n}) \",\" ({n})", i + 1) } else { format!("\"{}: \" ({n})", i + 1) }
-    });
-    (
-        format!("Someone wants music for this: \"{}\"\n\n{list}From each album, pick the two different songs that suit it best. Leave out spoken parts and interludes. Answer with one line per album, as album: song,song.", line(q)),
-        format!("root ::= {}", rows.collect::<Vec<_>>().join(" \"\\n\" ")),
-    )
-}
 /// How well each song suits it. An album's mood says little about a single song on it.
-pub fn fit_question(q: &str, songs: &[String]) -> (String, String) {
+pub fn fit_question(q: &str, need: &str, songs: &[String]) -> (String, String) {
     let list: String = songs.iter().enumerate().map(|(i, s)| format!("{}. {s}\n", i + 1)).collect();
     let rows = (1..=songs.len()).map(|i| format!("\"{i}: \" n")).collect::<Vec<_>>().join(" \"\\n\" ");
     (
-        format!("Someone wants music for this: \"{}\"\n\nThese songs are in their collection:\n{list}\nRate how well each song suits it, from 0, not at all, to 9, perfectly. Answer with one line per song, as number: rating.", line(q)),
+        format!("Someone wants music for this: \"{}\"\nWhat it needs: {need}\n\nThese songs could go in:\n{list}\nRate each song from 0 to 9 on how it sounds, not on how good or famous it is: 0 to 2 would spoil the playlist, 3 to 5 doesn't really belong, 6 or 7 fits, 8 or 9 is exactly right. Be strict: most songs in a collection don't belong. Answer with one line per song, as number: rating.", line(q)),
         format!("root ::= {rows}\nn ::= [0-9]"),
     )
 }
@@ -559,7 +583,7 @@ fn numbers(n: usize) -> String {
 /// How far an album is from what's wanted; less is better.
 pub fn far(f: Feel, w: &Want, in_genre: bool) -> f64 {
     let d = |a: u8, b: u8| (f64::from(a) - f64::from(b)).abs();
-    let genre = if w.genres.is_empty() || in_genre { 0.0 } else { 5.0 };
+    let genre = if w.genres.is_empty() || in_genre { 0.0 } else if w.only { 5.0 } else { 2.0 };
     // One that's only guessed at comes a little after one that's known.
     d(f.0, w.feel[0]) * 1.2 + d(f.1, w.feel[1]) + d(f.2, w.feel[2]) * 0.8 + genre + f64::from(9 - f.3.min(9)) * 0.15
 }
@@ -572,8 +596,9 @@ mod tests {
     fn answers_are_read_back() {
         assert_eq!(feels("1: 3,4,1,9\n2: 9,2,8,0", 2), Some(vec![Feel(3, 4, 1, 9), Feel(9, 2, 8, 0)]));
         assert_eq!(feels("1: 3,4,1,9\n2: 9,2", 2), None);
-        assert_eq!(want("3,5,1 none"), Some(Want { feel: [3, 5, 1], genres: vec![] }));
-        assert_eq!(want("3,5,1 2,7").unwrap().genres, [1, 6]);
+        assert_eq!(want("3,5,1 even best none"), Some(Want { feel: [3, 5, 1], way: Way::Even, only: false, genres: vec![] }));
+        assert_eq!(want("3,5,1 up only 2,7"), Some(Want { feel: [3, 5, 1], way: Way::Up, only: true, genres: vec![1, 6] }));
+        assert_eq!(new_songs("Says | Nils Frahm\nnothing\n | x"), [("Says".to_string(), "Nils Frahm".to_string())]);
         assert_eq!(want("3,5"), None);
         assert_eq!(places("4,2,4,0,1"), [3, 1, 0]);
         assert_eq!(fits("1: 8\n2: 0"), [8, 0]);
@@ -581,10 +606,10 @@ mod tests {
 
     #[test]
     fn what_fits_comes_first() {
-        let calm = Want { feel: [2, 4, 1], genres: vec![] };
+        let calm = Want { feel: [2, 4, 1], way: Way::Even, only: false, genres: vec![] };
         assert!(far(Feel(2, 4, 1, 9), &calm, false) < far(Feel(3, 5, 1, 9), &calm, false));
         assert!(far(Feel(2, 4, 1, 9), &calm, false) < far(Feel(2, 4, 1, 1), &calm, false));
-        let jazz = Want { genres: vec![0], ..calm };
+        let jazz = Want { only: true, genres: vec![0], ..calm };
         assert!(far(Feel(3, 5, 2, 9), &jazz, true) < far(Feel(2, 4, 1, 9), &jazz, false));
     }
 

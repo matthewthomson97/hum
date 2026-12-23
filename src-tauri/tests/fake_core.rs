@@ -173,7 +173,6 @@ async fn grouping_and_quality() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn genres_time_heard_and_new_music() {
-    // Only this test asks the databases.
     for k in ["HUM_MUSICBRAINZ", "HUM_LABS", "HUM_LISTENBRAINZ"] {
         unsafe { std::env::set_var(k, "http://127.0.0.1:19350") };
     }
@@ -346,6 +345,9 @@ async fn a_playlist_for_a_mood() {
     drop(hub);
     std::fs::create_dir_all(&model).unwrap();
     std::fs::write(model.join("model.gguf"), "").unwrap();
+    for k in ["HUM_MUSICBRAINZ", "HUM_LABS", "HUM_LISTENBRAINZ"] {
+        unsafe { std::env::set_var(k, format!("http://127.0.0.1:{port}")) };
+    }
     let (tx, mut rx) = mpsc::unbounded_channel();
     let hub = Hub::new(dir.clone(), Box::new(move |n, v| drop(tx.send((n.to_string(), v)))));
     // Something full-screen is in the way, so it waits for that.
@@ -380,6 +382,15 @@ async fn a_playlist_for_a_mood() {
     let not: Vec<&Value> = songs.iter().map(|s| &s["of"]).collect();
     let more = hub.call("mood_make", json!({ "q": "calm, for reading", "n": 12, "not": not })).await.unwrap();
     assert!(more["songs"].as_array().unwrap().iter().all(|s| !not.contains(&&s["of"])));
+
+    // Some by artists from outside the library, looked up by the names of those in it.
+    let mixed = hub.call("mood_make", json!({ "q": "calm, for reading", "n": 10, "fresh": 2 })).await.unwrap();
+    let l10 = mixed["songs"].as_array().unwrap();
+    let new: Vec<&Value> = l10.iter().filter(|s| s["new"].is_string()).collect();
+    assert_eq!((l10.len(), new.len(), &mixed["way"]), (10, 2, &json!("up")), "{mixed}");
+    assert!(l10[0]["new"].is_null());
+    let refs: Vec<&Value> = new.iter().map(|s| &s["ref"]).collect();
+    assert_eq!(hub.call("play", json!({ "zone": "z1", "act": "now", "refs": refs })).await.unwrap()["missed"], 0);
 
     // A longer list gets songs of other albums, and says when there are no more.
     let had: Vec<&Value> = songs.iter().map(|s| &s["of"]).collect();

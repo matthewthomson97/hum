@@ -128,7 +128,7 @@ const roots = {
   ]),
   search: (q = "") => {
     const has = (s) => s.toLowerCase().includes(q.toLowerCase());
-    const ar = allArtists().filter((a) => has(a.title)), al = [...albums, ...beyond].filter((a) => has(a.title) || has(a.artist) || has(`${a.artist} ${a.title}`) || has(`${a.title} ${a.artist}`)), tr = albums.flatMap((a) => a.tracks).filter((t) => has(t.title) || has(t.artist) || has(`${t.title} ${t.artist}`));
+    const ar = allArtists().filter((a) => has(a.title)), al = [...albums, ...beyond].filter((a) => has(a.title) || has(a.artist) || has(`${a.artist} ${a.title}`) || has(`${a.title} ${a.artist}`)), tr = [...albums, ...beyond].flatMap((a) => a.tracks).filter((t) => has(t.title) || has(t.artist) || has(`${t.title} ${t.artist}`));
     const cat = (t, x) => x.length ? [{ ...listItem(t, () => x), subtitle: `${x.length} Results` }] : [];
     return list("Search", () => [...(ar[0] ? [ar[0]] : al[0] ? [albumItem(al[0], true)] : []), ...cat("Artists", ar), ...cat("Albums", al.map((a) => albumItem(a, true))), ...cat("Tracks", tr.map((t) => trackItem(t)))]);
   },

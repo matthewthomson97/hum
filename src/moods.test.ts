@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { adopt, keep, known, previous, refreshed, shown } from "./moods";
+import { adopt, keep, known, previous, refreshed, shown, swapped } from "./moods";
 import type { MoodList, MoodSong } from "./types";
 
 const songs = (...t: string[]) => t.map((x) => ({ t: x, al: "", of: x, ref: { h: "albums", path: [] } }) as MoodSong);
@@ -35,4 +35,17 @@ test("shorter, longer, refreshed and back", () => {
   expect(names(previous(previous(three)).songs)).toBe("abc");
   expect(names(previous(previous(previous(three))).songs)).toBe("f");
   expect(previous(l)).toBe(l);
+});
+test("a list that builds goes up, with the best songs in it", () => {
+  const s = (t: string, who: string, e: number) => ({ ...songs(t)[0], of: `${t}\u0001${who}`, e });
+  const l = list("x", { way: "up", n: 4, songs: [s("a", "one", 9), s("b", "one", 9), s("c", "two", 2), s("d", "one", 5), s("e", "three", 1)] });
+  expect(names(shown(l))).toBe("cdab");
+  expect(names(shown({ ...l, n: 5 }))).toBe("ecdab");
+  expect(names(shown({ ...l, n: 5, way: "down" }))[0]).toBe("a");
+  expect(names(shown({ ...l, way: "even" }))).toBe("abcd");
+});
+test("a new song makes way for another", () => {
+  const l = list("x", { spare: songs("s") }), one = swapped(l, l.songs[1]);
+  expect(names(one.songs)).toBe("asc");
+  expect(names(swapped(one, one.songs[1]).songs)).toBe("ac");
 });

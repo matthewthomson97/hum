@@ -6,8 +6,8 @@ import { Cover, Dot, Field, Rows, Segments, Toggle } from "./bits";
 import { Wave } from "./Mark";
 import { Icon } from "./Icon";
 import { ago } from "./logic";
-import { keep, known, previous, refreshed, shown } from "./moods";
-import { ask, get, go, openSettings, play, save, say, set, use, useSetting } from "./store";
+import { keep, known, previous, refreshed, shown, swapped } from "./moods";
+import { ask, get, go, openSettings, play, save, say, set, setting, use, useSetting } from "./store";
 import { Row } from "./things";
 import type { MoodList, MoodSong, MoodState } from "./types";
 
@@ -37,9 +37,12 @@ function store(l: MoodList[]) {
 const put = (l: MoodList) => store(keep(get().moods, l));
 const seconds = () => Math.floor(Date.now() / 1000);
 
-type Answer = { songs: MoodSong[]; all: boolean };
+type Answer = Pick<MoodList, "songs" | "way" | "spare"> & { all: boolean };
+const FRESH: [string, string][] = [["0", "None"], ["1", "A few"], ["2", "More"]];
+/** How many of `n` songs come from outside the library: none, one in five, or two in five. */
+const fresh = (n: number) => Math.round((n * Number(setting("mood.new", "0"))) / 5);
 /** Asks the model, and hands over the answer unless it was called off. */
-async function pick(args: { q: string; n: number; not?: string[]; add?: boolean }, done: (a: Answer) => void) {
+async function pick(args: { q: string; n: number; fresh: number; not?: string[]; add?: boolean }, done: (a: Answer) => void) {
   const me = ++turn;
   set({ moodStep: "Starting the model" });
   try {
@@ -57,20 +60,21 @@ const now = (id: string) => get().moods.find((l) => l.id === id);
 function resize(l: MoodList, n: number) {
   save("mood.n", String(n));
   if (l.songs.length >= n || l.all) return put({ ...l, n });
-  pick({ q: l.q, n: n - l.songs.length, not: l.songs.map((s) => s.of), add: true }, (a) => {
+  const more = n - l.songs.length;
+  pick({ q: l.q, n: more, fresh: fresh(more), not: l.songs.map((s) => s.of), add: true }, (a) => {
     const is = now(l.id);
-    if (is) put({ ...is, n, songs: [...is.songs, ...a.songs], all: a.all });
+    if (is) put({ ...is, n, songs: [...is.songs, ...a.songs], spare: [...(is.spare ?? []), ...(a.spare ?? [])], all: a.all });
   });
 }
 function refresh(l: MoodList) {
-  pick({ q: l.q, n: l.n, not: [...l.songs, ...(l.before?.[0] ?? [])].map((s) => s.of) }, (a) => {
+  pick({ q: l.q, n: l.n, fresh: fresh(l.n), not: [...l.songs, ...(l.before?.[0] ?? [])].map((s) => s.of) }, (a) => {
     const is = now(l.id);
-    if (is) put(refreshed(is, a.songs, a.all, seconds()));
+    if (is) put({ ...refreshed(is, a.songs, a.all, seconds()), way: a.way, spare: a.spare });
   });
 }
 
 export function MoodPage() {
-  const mood = use((s) => s.mood), making = use((s) => s.moodStep), size = useSetting("mood.n", "24"), on = useSetting("mood", false);
+  const mood = use((s) => s.mood), making = use((s) => s.moodStep), size = useSetting("mood.n", "24"), on = useSetting("mood", false), news = useSetting("mood.new", "0");
   const lists = use((s) => s.moods), open = use((s) => s.moodOpen), list = lists.find((l) => l.id === open);
   const [text, setText] = useState(typed);
   const type = (t: string) => setText((typed = t));
@@ -89,7 +93,7 @@ export function MoodPage() {
       return say("You made this one before. Refresh finds other songs");
     }
     type(q);
-    pick({ q, n: Number(n) }, (a) => {
+    pick({ q, n: Number(n), fresh: fresh(Number(n)) }, (a) => {
       const l: MoodList = { id: crypto.randomUUID(), q, n: Number(n), at: seconds(), saved: false, ...a };
       put(l);
       set({ moodOpen: l.id });
@@ -136,6 +140,7 @@ export function MoodPage() {
         <Segments label="How many songs" value={n} options={LENGTHS.map(([v, t]) => [v, `${t} songs`])} onChange={(v) => !making && (list ? resize(list, Number(v)) : save("mood.n", v))} />
         {making ? <button type="button" className="btn" onClick={stop}>Stop</button> : <button className="btn main" disabled={!text.trim() || !mood.enough}>Make a playlist</button>}
       </form>
+      <div className="line"><span>Songs you don't have</span><Segments label="Songs you don't have" value={news} options={FRESH} onChange={(v) => save("mood.new", v)} />{news !== "0" && <small>By artists who aren't in your library or your history here. {list ? "Counts from the next Refresh" : ""}</small>}</div>
       <Wave on={!!making} />
       {making && <p className="note" role="status">{making}…</p>}
       {!making && mood.rated < mood.albums && (
@@ -169,7 +174,7 @@ export function MoodPage() {
     <Rows id="mood" n={songs.length} height={() => 56} top={top}>
       {(i) => {
         const s = songs[i];
-        return <Row item={{ i, t: s.t, s: s.s, k: s.k, h: "action_list" }} at={s.ref} cover meta={s.al} extra={[{ label: "Play from here", run: () => play(refs.slice(i)) }, { label: "Take it out", run: () => drop(s) }]} />;
+        return <Row item={{ i, t: s.t, s: s.s, k: s.k, h: "action_list" }} at={s.ref} cover meta={s.new === undefined ? s.al : s.new ? `New to you, like ${s.new}` : "New to you, something different"} extra={[...(s.new !== undefined && list!.spare?.length ? [{ label: "Swap for another new one", run: () => put(swapped(list!, s)) }] : []), { label: "Play from here", run: () => play(refs.slice(i)) }, { label: "Take it out", run: () => drop(s) }]} />;
       }}
     </Rows>
   );

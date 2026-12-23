@@ -60,8 +60,8 @@ export type Route =
 /** What Roon's search found, by group. */
 export type Found = { q: string; best?: Item | null; groups: { title: string; step: { i?: number; t: string; s?: string }; total: number; items: Item[] }[] };
 
-/** A song picked for a mood; `of` is its album. */
-export type MoodSong = { t: string; s?: string; al: string; k?: string; of: string; ref: Ref };
+/** A song picked for a mood; `of` is its album, `e` its energy, and `new` who it's like when it's by an artist from outside the library (empty for one that's like nobody). */
+export type MoodSong = { t: string; s?: string; al: string; k?: string; of: string; e?: number; new?: string; ref: Ref };
 export type MoodList = {
   id: string;
   q: string;
@@ -71,6 +71,10 @@ export type MoodList = {
   /** Nothing else in the library fits. */
   all?: boolean;
   saved?: boolean;
+  /** Whether it builds up or winds down. */
+  way?: "up" | "down" | "even";
+  /** New songs that fit too, for swapping one. */
+  spare?: MoodSong[];
   /** When it was made, in seconds. */
   at?: number;
   /** What it had before it was refreshed, newest first. */
