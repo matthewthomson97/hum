@@ -21,6 +21,8 @@ type State = {
   /** The song and queue on screen: these, once the pictures for them are in. See scene.ts. */
   shown?: Zone["now_playing"];
   line: QueueItem[];
+  /** Whether it came on by going back. */
+  back: boolean;
   quality: { paths: Record<string, SignalPath>; note?: string | null };
   /** How loud the song on each output is along its length, where Roon has said. */
   waves: Record<string, number[]>;
@@ -61,7 +63,7 @@ type State = {
 };
 
 let state: State = {
-  ready: false, status: { status: "searching" }, zones: [], queue: [], quality: { paths: {} }, line: [], waves: {}, settings: {}, lists: {}, indexing: {}, listError: {},
+  ready: false, status: { status: "searching" }, zones: [], queue: [], quality: { paths: {} }, line: [], back: false, waves: {}, settings: {}, lists: {}, indexing: {}, listError: {},
   history: [], tidal: null, reading: null, mood: null, moodStep: "", moods: [], moodOpen: "", genresRead: 0, job: null, sleep: null, toast: null, routes: [{ at: "list", kind: "albums" }], forward: [], starting: null, glow: "#dfe6f2", drift: "", screens: [], now: false, queueOpen: false, popup: null, menu: null,
 };
 const listeners = new Set<() => void>();
@@ -105,6 +107,9 @@ export async function ask<T>(cmd: string, args: object = {}): Promise<T | undefi
 }
 
 export const transport = (method: string, body: object) => ask("transport", { method, body });
+let went = -1e9;
+/** When Previous was pressed last. */
+export const wentBack = () => went;
 export function control(what: "playpause" | "next" | "previous" | "stop") {
   const z = state.zone;
   if (!z) return;
@@ -112,6 +117,7 @@ export function control(what: "playpause" | "next" | "previous" | "stop") {
   const never = what === "playpause" && state.starting?.zone === z.zone_id;
   if (never) set({ starting: null });
   else if (what === "playpause" && z.state !== "playing" && z.state !== "loading") begin(z);
+  if (what !== "playpause") went = what === "previous" ? performance.now() : -1e9;
   // A paused song goes to its start and waits there; from the start, it's on to the one before.
   if (what === "previous" && z.state === "paused" && z.now_playing?.length && (z.now_playing.seek_position ?? 0) >= 3) playhead.jump(0, performance.now());
   transport("control", { zone_or_output_id: z.zone_id, control: never ? "pause" : what }).then((r) => r === undefined && set({ starting: null }));

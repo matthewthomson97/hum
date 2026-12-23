@@ -2,6 +2,7 @@
 // place. Both are told by what the page looked like right before React changes it.
 import { Component, type ReactNode } from "react";
 import { EASE, still } from "./motion";
+import { sleeve, record } from "./sleeves";
 
 const TIME = { duration: 460, easing: EASE };
 const moving = new WeakMap<Element, Animation>();
@@ -81,12 +82,21 @@ export class Melting extends Component<{ k: string; box: () => Element | null | 
           continue;
         }
         if (!into.isConnected) continue;
+        if (el.isConnected && el.matches(".cover")) {
+          sleeve(copy, el, (after) => put(copy, into, r, w, h, after));
+          continue;
+        }
         put(copy, into, r, w, h, el.isConnected ? el : undefined);
         turn();
-        copy.animate([{ opacity: o }, { opacity: 0 }], { ...TIME, duration: copy.matches(SOLID) ? 460 : 240, easing: "ease-out", fill: "forwards" }).onfinish = () => copy.remove();
+        // Another record, and not just more of its songs found.
+        if (el.matches(".vinyl") && el.dataset.of !== copy.dataset.of) {
+          record(copy, el);
+          continue;
+        }
+        copy.animate([{ opacity: o }, { opacity: 0 }], { ...TIME, duration: copy.matches(SOLID) ? 460 : 120, easing: "ease-out", fill: "forwards" }).onfinish = () => copy.remove();
       }
       const fresh = [...box.querySelectorAll<HTMLElement>(this.props.of ?? "[data-melt]:not(.vinyl)")].filter((el) => !same.has(el) && !before.has(el.dataset.melt!));
-      for (const el of fresh) if (!el.matches(SOLID)) el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 380, delay: 60, easing: "ease-out", fill: "backwards" });
+      for (const el of fresh) if (!el.matches(SOLID)) el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 260, delay: 110, easing: "ease-out", fill: "backwards" });
       was.stay.forEach(([el]) => settle(el));
       for (const [el, r] of was.stay) {
         const by = r.top - el.getBoundingClientRect().top;
