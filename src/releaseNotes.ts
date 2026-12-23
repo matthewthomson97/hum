@@ -14,7 +14,7 @@ export const RELEASES: Release[] = [
     version: "0.6",
     date: "Dec 2026",
     headline: "Waves as loud as the song",
-    notes: ["With stream quality on, the wave follows how loud the song really is, once Roon has worked that out: tall where it's loud and nearly flat where it's quiet. Until then, and with stream quality off, hum makes one up as before"],
+    notes: ["With stream quality on, the wave follows how loud the song really is, once Roon has worked that out: tall where it's loud and nearly flat where it's quiet. Until then, and with stream quality off, hum makes one up as before", "Pages, menus, lists and popups fade out where there's more to scroll to, where they used to be cut off in a straight line"],
   },
   {
     version: "0.5",
