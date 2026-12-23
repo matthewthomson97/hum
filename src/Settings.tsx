@@ -125,7 +125,7 @@ function Pictured<T extends string>({ label, value, options, onChange }: { label
 
 function LookPage() {
   const look = useSetting<Look>("look", "record"), albums = useSetting("view.albums", "grid"), tiles = useTiles();
-  const records = useSetting("records", "mixed"), glass = useSetting("glass", "cover"), moves = useSetting("moves", true), discover = useSetting<Layout>("discover", "wall");
+  const records = useSetting("records", "mixed"), glass = useSetting<string>("glass", "cover"), accent = useSetting<string>("accent", "white"), moves = useSetting("moves", true), discover = useSetting<Layout>("discover", "wall");
   return (
     <>
       <Part title="Albums"><Pictured label="Albums" value={albums} options={[["grid", "Covers"], ["shelf", "Shelf"], ["list", "List"]]} onChange={(v) => save("view.albums", v)} /></Part>
@@ -135,6 +135,7 @@ function LookPage() {
         <Line title="Cover size"><Slider label="Cover size" value={tiles} min={120} max={340} step={10} text={(v) => `${v} pixels`} onChange={(v) => save("tiles", v)} onDone={(v) => save("tiles", v)} /></Line>
         <Line title="Records" note="Coloured, marbled and see-through vinyl in the colours of the cover, always the same for an album. Click the label of a record to pick another"><Segments label="Records" value={records} options={[["mixed", "All kinds"], ["black", "Always black"]]} onChange={(v) => save("records", v)} /></Line>
         <Line title="Background" note="The cover that's playing, blurred, or the same dark blue all the time"><Segments label="Background" value={glass} options={[["cover", "From the cover"], ["plain", "Plain"]]} onChange={(v) => save("glass", v)} /></Line>
+        <Line title="Buttons and sliders" note={accent === "opposite" && glass === "plain" ? "The opposite colour needs the background to come from the cover, so they're white for now" : "White, or the colour that stands out most from the cover, such as yellow on a blue one. Covers without much colour get white"}><Segments label="Buttons and sliders" value={accent} options={[["white", "White"], ["opposite", "Opposite of the cover"]]} onChange={(v) => save("accent", v)} /></Line>
         <Toggle on={moves} label="Movement" note="Pages, covers and buttons ease from one place to the next. Always off when Windows' animation effects are off" onChange={(v) => save("moves", v)} />
       </Part>
       <Resting />

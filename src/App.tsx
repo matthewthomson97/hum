@@ -12,7 +12,7 @@ import { Duplicates } from "./Copies";
 import { Records } from "./Records";
 import { Icon } from "./Icon";
 import { Library } from "./Library";
-import { backdrop, PLAIN, type Backdrop } from "./logic";
+import { backdrop, opposite, PLAIN, type Backdrop } from "./logic";
 import { asleep } from "./awake";
 import { alone, idle, pixels, washed, win } from "./look";
 import { across } from "./motion";
@@ -78,13 +78,13 @@ export function App() {
 /** The cover of what's playing, blurred across the whole window. */
 export function Glass() {
   const plain = useSetting<string>("glass", "cover") === "plain", key = use((s) => (plain ? undefined : s.zone?.now_playing?.image_key));
-  const [layers, setLayers] = useState<{ key: string; url: string; b: Backdrop }[]>([]);
+  const [layers, setLayers] = useState<{ key: string; url: string; b: Backdrop; against: string | null }[]>([]);
   useEffect(() => {
     if (!key) return setLayers([]);
     let stop = false;
     pixels(key).then(({ img, px }) => {
-      const b = px ? backdrop(px) : PLAIN, url = washed(img, b);
-      if (!stop) setLayers((l) => [...l.filter((y) => y.key !== key).slice(-1), { key, url, b }]);
+      const b = px ? backdrop(px) : PLAIN, url = washed(img, b), against = px ? opposite(px) : null;
+      if (!stop) setLayers((l) => [...l.filter((y) => y.key !== key).slice(-1), { key, url, b, against }]);
     }, () => !stop && setLayers([]));
     return () => void (stop = true);
   }, [key]);
@@ -93,6 +93,12 @@ export function Glass() {
     document.documentElement.style.setProperty("--glow", top.glow);
     set({ glow: top.glow });
   }, [top.glow]);
+  const against = useSetting<string>("accent", "white") === "opposite" ? layers[layers.length - 1]?.against : null;
+  useEffect(() => {
+    const root = document.documentElement.style;
+    if (against) root.setProperty("--accent", against);
+    else root.removeProperty("--accent");
+  }, [against]);
   return (
     <div className="glass" aria-hidden="true">
       {layers.map((l) => <div key={l.key} className="wash"><i style={{ backgroundImage: `url("${l.url}")` }} /></div>)}

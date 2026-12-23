@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { ago, backdrop, bestOf, colours, count, filter, giant, heard, isPlayAll, notches, pickZone, song, sort, sourceText, startOf, stepText, waitOn, time, volumeAfter, words } from "./logic";
+import { ago, backdrop, bestOf, colours, count, filter, giant, heard, isPlayAll, notches, opposite, pickZone, song, sort, sourceText, startOf, stepText, waitOn, time, volumeAfter, words } from "./logic";
 import { Playhead, wait } from "./playhead";
 import type { Item, Zone } from "./types";
 
@@ -193,4 +193,23 @@ test("a wheel's notches, and a touchpad's small moves", () => {
   const wheel = notches(), at = (deltaY: number, t: number, deltaMode = 0) => wheel({ deltaY, deltaMode }, t);
   expect([at(-100, 0), at(-100, 10), at(400, 20), at(3, 30, 1)]).toEqual([1, 1, -1, -1]);
   expect(Array.from({ length: 10 }, (_, i) => at(-20, 1000 + i * 10)).filter(Boolean)).toEqual([1, 1]);
+});
+
+test("the opposite of a cover stands out from it, and dark icons can be read on it", () => {
+  const cover = (...c: number[][]) => Array.from({ length: 48 }, (_, i) => [...c[i % c.length], 255]).flat();
+  const rgb = (h: string) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16)), hue = (c: number[]) => {
+    const [r, g, b] = c, max = Math.max(...c), d = max - Math.min(...c);
+    return ((max === r ? (g - b) / d : max === g ? (b - r) / d + 2 : (r - g) / d + 4) * 60 + 360) % 360;
+  };
+  const blue = hue(rgb(opposite(cover([20, 60, 190]))!));
+  expect(blue).toBeGreaterThan(30), expect(blue).toBeLessThan(65);
+  for (const c of [[20, 60, 190], [200, 30, 40], [30, 160, 60], [230, 200, 30], [150, 40, 180], [240, 120, 20], [20, 180, 190]]) {
+    const o = rgb(opposite(cover(c))!), apart = Math.abs(hue(o) - hue(c));
+    expect(Math.min(apart, 360 - apart)).toBeGreaterThan(100);
+    expect((0.2126 * o[0] + 0.7152 * o[1] + 0.0722 * o[2]) / 255).toBeGreaterThan(0.6);
+  }
+  expect(opposite(cover([12, 12, 12]))).toBeNull();
+  expect(opposite(cover([250, 248, 244]))).toBeNull();
+  // From all round the circle, it's still one colour.
+  expect(opposite(cover([230, 30, 30], [30, 230, 30], [30, 30, 230]))).toMatch(/^#[0-9a-f]{6}$/);
 });
