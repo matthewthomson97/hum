@@ -2,12 +2,12 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { call } from "./api";
 import { Dot, Field, Segments, useSize } from "./bits";
-import { breakable, counts, fits, mixing, mixName, pack, PLAIN, turn, type Mix, type Up } from "./discover";
+import { breakable, counts, fits, mixing, mixName, pack, PLAIN, rare, today, turn, type Mix, type Up } from "./discover";
 import { plain } from "./logic";
 import { go, save, use, useSetting } from "./store";
 import { Tile } from "./things";
 import type { Item } from "./types";
-import { albumRef, radio, Strip, useSorted } from "./ways";
+import { albumRef, radio, Strip, ToDiscover, useSorted } from "./ways";
 
 /** The mix, and how far Dig had got through it, for coming back to them. */
 export let digging: { mix: Mix; at: number } = { mix: PLAIN, at: 0 };
@@ -55,20 +55,8 @@ function Bubbles({ genres, albums, mix, h, onTurn }: { genres: ReturnType<typeof
   );
 }
 
-/** The bubbles on Discover: the first pick opens the mixer. */
-export function MixTeaser({ albums }: { albums: Item[] }) {
-  const genres = useGenres(albums), mix = digging.mix;
-  if (!genres.names.length) return <p className="note">hum. is still reading your genres from Roon. This takes a minute the first time.</p>;
-  return (
-    <>
-      <Bubbles genres={genres} albums={albums} mix={mix} h={210} onTurn={(g) => (dig(turn(mix, g)), go({ at: "mix" }))} />
-      <p className="acts"><button className="btn" onClick={() => go({ at: "mix" })}>Open the mixer</button></p>
-    </>
-  );
-}
-
 export function Mixer() {
-  const { albums, unplayed, rest } = useSorted(), genres = useGenres(albums), tiles = useSetting("tiles", 170), saved = useSetting<Mix[]>("mixes", []);
+  const { albums, played, unplayed, rest } = useSorted(), genres = useGenres(albums), tiles = useSetting("tiles", 170), saved = useSetting<Mix[]>("mixes", []);
   const [mix, setMix] = useState(digging.mix), [q, setQ] = useState(""), page = useRef<HTMLDivElement>(null), { h } = useSize(page);
   const change = (m: Mix) => (dig(m), setMix(m));
   const found = useMemo(() => {
@@ -84,9 +72,11 @@ export function Mixer() {
     const l = genres.names.filter((g) => genres.up.has(g) && (chosen(g) || mix.add.includes(genres.up.get(g)!)));
     return [...l.filter(chosen), ...l.filter((g) => !chosen(g))].slice(0, 40);
   }, [q, mix, genres]);
-  if (!genres.names.length) return <div className="rows mixer" ref={page}><div className="empty"><p>{albums.length ? "hum. is still reading your genres from Roon. This takes a minute the first time." : "Your albums show up here once hum. has read them from Roon."}</p></div></div>;
+  const seldom = useMemo(() => rare(genres.of, played, today()).slice(0, 6), [genres, played]);
+  if (!genres.names.length) return <div className="rows mixer" ref={page}><ToDiscover /><div className="empty"><p>{albums.length ? "hum. is still reading your genres from Roon. This takes a minute the first time." : "Your albums show up here once hum. has read them from Roon."}</p></div></div>;
   return (
     <div className="rows mixer" ref={page}>
+      <ToDiscover />
       <header className="tools">
         <h1>Mix genres<Dot /></h1><span className="grow" />
         <Field value={q} onChange={setQ} label="Find a genre" />
@@ -106,6 +96,7 @@ export function Mixer() {
           return <button key={g} className={`btn small ${on ? "main" : off ? "out" : ""}`} aria-label={`${g}, ${n} albums, ${on ? "added" : off ? "left out" : "not chosen"}`} disabled={!on && !off && !n} onClick={() => change(turn(mix, g))}><span>{g}</span><small>{off ? "out" : n.toLocaleString()}</small></button>;
         })}
       </p>
+      {!some && !q && seldom.length > 0 && <p className="acts wrap finer"><span>You hardly play</span>{seldom.map((g) => <button key={g} className="btn small" onClick={() => change({ ...PLAIN, add: [g] })}><span>{g}</span><small>{genres.n.get(g)?.toLocaleString()}</small></button>)}</p>}
       <section className="result">
         <header>
           <div><h2 aria-live="polite">{found.length.toLocaleString()} album{found.length === 1 ? "" : "s"}</h2><p title={name}>{name}</p></div>

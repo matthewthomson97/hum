@@ -238,7 +238,7 @@ async fn dates_from_tidal() {
     assert_eq!(wrong.status(), 404);
     let page = web.get(url).send().await.unwrap().text().await.unwrap();
     assert!(page.contains("TIDAL is connected"), "{page}");
-    let done = until(&mut rx, "dates", |n, v| n == "tidal" && v["on"] == true && v["reading"].is_null() && v["playlists"] == 10).await;
+    let done = until(&mut rx, "dates", |n, v| n == "tidal" && v["on"] == true && v["reading"].is_null() && v["playlists"] == 16).await;
     assert!(done["error"].is_null(), "{done}");
 
     let l = hub.call("list", json!({ "kind": "albums" })).await.unwrap();
@@ -251,6 +251,12 @@ async fn dates_from_tidal() {
 
     // Inside a playlist, each song has its own day.
     let lists = hub.call("list", json!({ "kind": "playlists" })).await.unwrap();
+    // When a playlist was last edited, for telling the current half-year ones from the old.
+    let edited = |t: &str| {
+        let n = lists["items"].as_array().unwrap().iter().position(|x| x["t"] == t).unwrap();
+        lists["edited"][n].as_u64().unwrap()
+    };
+    assert_eq!(edited("JUL-DEC 2026") - edited("JAN-JUN 2026"), 398 * 86400);
     let p = &lists["items"][3];
     assert!(lists["added"][3].as_u64().unwrap() > 0);
     assert_eq!(hub.call("tidal_has", json!({ "t": p["t"], "s": p["s"] })).await.unwrap(), true);

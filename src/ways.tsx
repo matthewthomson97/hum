@@ -1,9 +1,11 @@
-// What the ways into the music have in common: a row of tiles, a section that folds, albums at random.
-import { useMemo, useRef, type CSSProperties, type ReactNode } from "react";
-import { Cover, Fold, useSize } from "./bits";
-import { mixed, playedAlbums, today } from "./discover";
+// What the ways into the music have in common: rows and grids of tiles, albums at random.
+import { useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { useSize } from "./bits";
+import { useFamiliar, useKnown } from "./diary";
+import { credits, mixed, playedAlbums, today } from "./discover";
 import { Icon } from "./Icon";
-import { get, play, save, transport, use, useSetting } from "./store";
+import { plain } from "./logic";
+import { back, get, go, play, transport, use, useSetting } from "./store";
 import { step, Tile } from "./things";
 import type { Item, Ref } from "./types";
 
@@ -25,22 +27,43 @@ export function Albums({ l }: { l: Item[] }) {
   return <Strip n={l.length} min={tiles - 20}>{(i, w) => <Tile key={l[i].i} item={l[i]} at={albumRef(l[i])} w={w} />}</Strip>;
 }
 
-const OPEN = ["dig", "mix", "unplayed"];
-/** One way to find music. Closed, it shows a little of what's in it; what's inside is made, and
- *  anything online asked for, only once it's opened. */
-export function Way({ id, title, note, peek = none, children }: { id: string; title: string; note: string; peek?: Item[]; children: ReactNode }) {
-  const list = useSetting("ways", OPEN), open = list.includes(id), was = useRef(false);
-  was.current ||= open;
+/** All of them, a screenful or two at a time. `id` remembers how many were asked for. */
+export function Grid({ id, n, extra = 0, children }: { id: string; n: number; extra?: number; children: (i: number, w: number) => ReactNode }) {
+  const min = useSetting("tiles", 170) - 20, ref = useRef<HTMLDivElement>(null), { w } = useSize(ref), gap = 8, [all, setAll] = useState(asked.get(id) ?? 1);
+  const cols = Math.max(2, Math.floor((w + gap) / (min + gap))), cw = (w - gap * (cols - 1)) / cols, shown = Math.min(n, cols * Math.max(4, Math.ceil(48 / cols)) * all);
   return (
-    <section className="way">
-      <h3><button aria-expanded={open} onClick={() => save("ways", open ? list.filter((x) => x !== id) : [...list, id])}>
-        <span><b>{title}</b><small>{note}</small></span>
-        <span className="peek">{peek.slice(0, 4).map((a) => <Cover key={a.i} k={a.k} size={40} />)}</span>
-        <Icon name="collapse" size={16} />
-      </button></h3>
-      <Fold open={open}><div className="inway">{was.current && children}</div></Fold>
-    </section>
+    <>
+      <div className="strip many" ref={ref} style={{ "--cols": cols } as CSSProperties}>
+        {w > 0 && Array.from({ length: shown }, (_, i) => <div key={i} style={{ height: cw + 46 + extra }}>{children(i, cw)}</div>)}
+      </div>
+      {shown < n && w > 0 && <p className="acts"><button className="btn" onClick={() => (asked.set(id, all + 1), setAll(all + 1))}>Show more</button><small>{shown.toLocaleString()} of {n.toLocaleString()}</small></p>}
+    </>
   );
+}
+const asked = new Map<string, number>();
+export const AlbumGrid = ({ id, l }: { id: string; l: Item[] }) => <Grid id={id} n={l.length}>{(i, w) => <Tile key={l[i].i} item={l[i]} at={albumRef(l[i])} w={w} />}</Grid>;
+
+const scrolls = new Map<string, number>();
+/** Remembers how far down a page was, for coming back to it. */
+export function useScroll(id: string) {
+  const ref = useRef<HTMLDivElement>(null), [drawn, setDrawn] = useState(false);
+  // What's sized by the window is drawn in a second go; before that there's nothing to scroll.
+  useLayoutEffect(() => setDrawn(true), []);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el || !drawn) return;
+    el.scrollTop = scrolls.get(id) ?? 0;
+    const keep = () => scrolls.set(id, el.scrollTop);
+    el.addEventListener("scroll", keep, { passive: true });
+    return () => el.removeEventListener("scroll", keep);
+  }, [id, drawn]);
+  return ref;
+}
+
+/** Back to Discover, from one of its pages. */
+export function ToDiscover() {
+  const from = use((s) => s.routes[s.routes.length - 2]);
+  return <button className="up" onClick={() => (from?.at === "discover" && !from.way ? back() : go({ at: "discover" }))}><Icon name="back" size={15} />Discover</button>;
 }
 
 export function Shelf({ title, note, more, children }: { title: string; note: string; more?: ReactNode; children: ReactNode }) {
@@ -54,11 +77,13 @@ export function radio(l: Item[], shuffle: boolean) {
   play([...l].sort(() => Math.random() - 0.5).slice(0, 10).map(albumRef));
 }
 
-/** Albums never played while hum. was listening come first, then the rest, each in a new order daily. */
+/** Albums never played while hum. was listening come first, then the rest, each in a new order
+ *  daily. Among the unplayed, artists who are around a lot anyway wait until last. */
 export function useSorted() {
-  const albums = use((s) => s.lists.albums?.items) ?? none, history = use((s) => s.history);
+  const albums = use((s) => s.lists.albums?.items) ?? none, history = use((s) => s.history), fam = useFamiliar(), known = useKnown();
   return useMemo(() => {
-    const seed = today(), played = playedAlbums(albums, history);
-    return { albums, played, unplayed: mixed(albums.filter((a) => !played.has(a.i)), seed), rest: mixed(albums.filter((a) => played.has(a.i)), seed) };
-  }, [albums, history]);
+    const seed = today(), played = playedAlbums(albums, history), usual = (a: Item) => credits(a.s ?? "", known).some((c) => fam.has(plain(c)));
+    const l = mixed(albums.filter((a) => !played.has(a.i)), seed);
+    return { albums, played, unplayed: [...l.filter((a) => !usual(a)), ...l.filter(usual)], rest: mixed(albums.filter((a) => played.has(a.i)), seed) };
+  }, [albums, history, fam, known]);
 }

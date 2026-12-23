@@ -5,7 +5,9 @@ import { Dot, Leaving, Menu } from "./bits";
 import { closeDrift, Drift, openDrift } from "./Drift";
 import { Dig, Discover } from "./Discover";
 import { Mixer } from "./Genres";
-import { NewToYou, PlaylistPicker } from "./Outside";
+import { readDiary, useNotDated } from "./diary";
+import { PlaylistPicker } from "./Outside";
+import { EraPicker } from "./Rediscover";
 import { Icon } from "./Icon";
 import { Library } from "./Library";
 import { backdrop, PLAIN, type Backdrop } from "./logic";
@@ -27,6 +29,11 @@ export function App() {
   const drift = use((s) => !!s.drift);
   useKeys();
   useAlone();
+  // What the playlists named after a time hold decides what Discover puts forward.
+  const playlists = use((s) => s.lists.playlists), notDated = useNotDated();
+  useEffect(() => {
+    if (status === "connected" && playlists) void readDiary();
+  }, [status, playlists, notDated]);
   useEffect(() => void (document.documentElement.dataset.still = moves ? "" : "yes"), [moves]);
   useEffect(() => {
     // Not before the settings are in, or it would look even when it's been told not to.
@@ -46,13 +53,13 @@ export function App() {
         {!now && <Side />}
         {waiting && !(route.at === "settings") ? <Welcome /> : now ? <Now /> : (
           <main className="panel lib">
-            {route.at === "list" ? <Library key={route.kind} kind={route.kind} /> : route.at === "page" ? <Page key={JSON.stringify(route.ref)} route={route} /> : route.at === "search" ? <Search q={route.q} /> : route.at === "discover" ? <Discover /> : route.at === "dig" ? <Dig /> : route.at === "mix" ? <Mixer /> : route.at === "new" ? <NewToYou /> : route.at === "stats" ? <Stats /> : route.at === "history" ? <History /> : <Settings />}
+            {route.at === "list" ? <Library key={route.kind} kind={route.kind} /> : route.at === "page" ? <Page key={JSON.stringify(route.ref)} route={route} /> : route.at === "search" ? <Search q={route.q} /> : route.at === "discover" ? <Discover way={route.way} /> : route.at === "dig" ? <Dig /> : route.at === "mix" ? <Mixer /> : route.at === "stats" ? <Stats /> : route.at === "history" ? <History /> : <Settings />}
           </main>
         )}
         <Leaving>{queueOpen && <Queue />}</Leaving>
         <Footer />
       </div>
-      <Leaving>{popup === "rooms" ? <Rooms /> : popup === "quality" ? <Quality /> : popup === "sleep" ? <Sleep /> : popup === "sources" ? <PlaylistPicker /> : null}</Leaving>
+      <Leaving>{popup === "rooms" ? <Rooms /> : popup === "quality" ? <Quality /> : popup === "sleep" ? <Sleep /> : popup === "sources" ? <PlaylistPicker /> : popup === "eras" ? <EraPicker /> : null}</Leaving>
       <Menu />
       <Notices />
       {drift && <Drift />}

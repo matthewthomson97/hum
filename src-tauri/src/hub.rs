@@ -678,6 +678,9 @@ impl Hub {
             // What TIDAL doesn't know, such as files of one's own, has the day hum. first saw it, if any.
             let when = self.tidal.dates(kind, &names).into_iter().enumerate();
             out["added"] = when.map(|(n, d)| d.or_else(|| seen.as_ref()?.get(n)?.as_u64()).unwrap_or(0)).collect();
+            if kind == "playlists" {
+                out["edited"] = self.tidal.edited(&names).into_iter().map(|d| d.unwrap_or(0)).collect();
+            }
         }
         out
     }

@@ -1,13 +1,17 @@
 // Ways into the library that start from what's playing or what has been played.
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type CSSProperties } from "react";
 import { call } from "./api";
-import { alike, begun, credits, finder, mixed, taste, today, together } from "./discover";
+import { Cover } from "./bits";
+import { nowEras, readDiary } from "./diary";
+import { alike, begun, credits, lastOn, mixed, taste, today, together } from "./discover";
+import { isNow } from "./eras";
 import { useGenres } from "./Genres";
+import { Icon } from "./Icon";
 import { plain, song } from "./logic";
-import { play, use, useSetting } from "./store";
-import { playable, Row, Tile, under } from "./things";
+import { openArtist, play, use, useSetting } from "./store";
+import { Append, openItem, playable, Row, Tile, under } from "./things";
 import type { Item, Near, Page, Ref } from "./types";
-import { Albums, albumRef, none, Strip } from "./ways";
+import { AlbumGrid, albumRef, Grid, none } from "./ways";
 
 /** An album's songs, read from Roon in the background. */
 async function tracks(a: Item): Promise<{ item: Item; at: Ref }[]> {
@@ -17,9 +21,11 @@ async function tracks(a: Item): Promise<{ item: Item; at: Ref }[]> {
 const named = (t: string) => plain(song(t).t);
 
 /** Around the artist that's playing, within the library: those played by the same people first,
- *  then the ones in the same genres. */
-export function MoreLikeThis({ albums }: { albums: Item[] }) {
-  const n = use((s) => s.zone?.now_playing?.three_line), artists = use((s) => s.lists.artists?.items) ?? none, online = useSetting("newmusic", true);
+ *  then the ones in the same genres. Without `look`, nothing is looked up online for it. */
+export function useLike(albums: Item[], look: boolean): { who: string; now: boolean; l: Item[] } {
+  const line = use((s) => s.zone?.now_playing?.three_line), last = use((s) => s.history[s.history.length - 1]);
+  // With nothing on, it goes by what was played last.
+  const n = line ?? (last && { line2: last.a, line3: last.al }), artists = use((s) => s.lists.artists?.items) ?? none, online = useSetting("newmusic", true) && look;
   const genres = useGenres(albums), [near, setNear] = useState<{ of: string; l: Near[] }>({ of: "", l: [] });
   const known = useMemo(() => new Set(artists.map((a) => plain(a.t))), [artists]), who = credits(n?.line2 ?? "", known)[0] ?? "";
   useEffect(() => {
@@ -45,11 +51,16 @@ export function MoreLikeThis({ albums }: { albums: Item[] }) {
     }
     return out;
   }, [who, album, albums, genres, near, known]);
+  return { who, now: !!line, l };
+}
+
+export function MoreLikeThis({ albums }: { albums: Item[] }) {
+  const { who, now, l } = useLike(albums, true);
   if (!who) return <p className="note">Play something, and albums like it show up here.</p>;
   return (
     <>
-      <p className="note">Because {who} is playing.</p>
-      {l.length ? <Albums l={l} /> : <p className="note">Nothing else in your library is close to this.</p>}
+      <p className="note">{now ? `Because ${who} is playing.` : `Because you played ${who} last.`}</p>
+      {l.length ? <AlbumGrid id="like" l={l} /> : <p className="note">Nothing else in your library is close to this.</p>}
       {l.length > 1 && <p className="acts"><button className="btn main" onClick={() => play(l.map(albumRef))}>Play these</button><button className="btn" onClick={() => play(l.map(albumRef), "queue")}>Add to end of queue</button></p>}
     </>
   );
@@ -66,12 +77,14 @@ export function DeepCuts({ albums }: { albums: Item[] }) {
       setBusy(true);
       setL([]);
       const known = new Set(artists.map((a) => plain(a.t))), heard = new Set(history.map((p) => `${plain(p.t)}\u0001${plain(p.al)}`)), out: Song[] = [];
-      const top = [...taste(history, [], artists, Date.now() / 1000).values()].sort((a, b) => b.w - a.w).slice(0, 24);
+      await readDiary();
+      const now = nowEras().filter((e) => isNow(e, new Date())).map((e) => e.songs), listed = new Set(now.flat().map((x) => `${named(x.t)}\u0001${plain(x.s ?? "")}`));
+      const top = [...taste(history, now, artists, Date.now() / 1000).values()].sort((a, b) => b.w - a.w).slice(0, 40);
       for (const t of mixed(top.map((x, i) => ({ i, t: x.name })), today() + deal)) {
         if (stop || out.length >= 10) break;
         const a = mixed(albums.filter((x) => credits(x.s ?? "", known).some((c) => plain(c) === plain(t.t))), today() + deal)[0];
         if (!a) continue;
-        const songs = (await tracks(a).catch(() => [])).filter((x) => !heard.has(`${named(x.item.t)}\u0001${plain(a.t)}`));
+        const songs = (await tracks(a).catch(() => [])).filter((x) => !heard.has(`${named(x.item.t)}\u0001${plain(a.t)}`) && !listed.has(`${named(x.item.t)}\u0001${plain(x.item.s ?? a.s ?? "")}`));
         const picks = mixed(songs.map((x, i) => ({ ...x.item, i, x })), today() + deal).slice(0, 2);
         out.push(...picks.map(({ x }) => ({ at: x.at, item: { ...x.item, k: x.item.k ?? a.k, s: x.item.s ?? a.s } })));
         if (!stop) setL([...out]);
@@ -90,32 +103,50 @@ export function DeepCuts({ albums }: { albums: Item[] }) {
   );
 }
 
+type Half = { album: Item; left: Ref[]; all: number; at: number };
+/** What was found the last time, to show while looking again. */
+let halves: Half[] = [];
+
 /** Albums that were left partway, to carry on with from the first song not heard. */
 export function Unfinished({ albums }: { albums: Item[] }) {
   const history = use((s) => s.history), playing = use((s) => s.zone?.now_playing?.three_line.line3);
-  const [l, setL] = useState<{ album: Item; left: Ref[]; all: number }[]>([]), [busy, setBusy] = useState(true);
+  const [l, setL] = useState(halves), [busy, setBusy] = useState(true);
   useEffect(() => {
     let stop = false;
     (async () => {
-      const out: typeof l = [];
-      for (const b of begun(albums, history).slice(0, 40)) {
-        if (stop || out.length >= 12) break;
+      const out: Half[] = [], some = halves.length > 0;
+      for (const b of begun(albums, history).slice(0, 60)) {
+        if (stop || out.length >= 24) break;
         const all = await tracks(b.album).catch(() => []), left = all.filter((x) => !b.heard.has(named(x.item.t)));
         if (!left.length || left.length === all.length) continue;
-        out.push({ album: b.album, left: left.map((x) => x.at), all: all.length });
-        if (!stop) setL([...out]);
+        out.push({ album: b.album, left: left.map((x) => x.at), all: all.length, at: b.at });
+        if (!stop && !some) setL([...out]);
       }
-      if (!stop) (setL(out), setBusy(false));
+      if (!stop) (setL((halves = out)), setBusy(false));
     })();
     return () => void (stop = true);
   }, [albums, history.length > 0]);
-  const shown = l.filter((x) => plain(x.album.t) !== plain(playing ?? ""));
-  if (!shown.length) return <p className="note">{busy ? "Looking at the albums you started…" : "No albums left partway."}</p>;
-  return <Strip n={shown.length} extra={44}>{(i, w) => {
-    const x = shown[i];
-    return <><Tile item={x.album} at={albumRef(x.album)} w={w} /><button className="btn small carry" title={`Play the ${x.left.length} songs you haven’t heard`} onClick={() => play(x.left)}>{x.all - x.left.length} of {x.all} heard, carry on</button></>;
-  }}</Strip>;
+  const [first, ...rest] = l.filter((x) => plain(x.album.t) !== plain(playing ?? ""));
+  if (!first) return <p className="note">{busy ? "Looking at the albums you started…" : "No albums left partway."}</p>;
+  const a = first.album, n = first.left.length;
+  return (
+    <>
+      <section className="now-pick">
+        <Cover k={a.k} size={60} className="blurred" />
+        <div className="front-of"><button aria-label={`Open ${a.t}`} title="Open the album" onClick={() => openItem(albumRef(a), a)}><Cover k={a.k} size={260} /></button></div>
+        <div className="what">
+          <p className="forwhen">You stopped here {lastOn(first.at)}</p>
+          <h2 title={a.t}>{a.t}</h2>
+          {a.s && <button className="link big" onClick={() => openArtist(a.s!)}>{a.s}</button>}
+          <Heard x={first} />
+          <p className="acts wrap"><button className="btn main" onClick={() => play(first.left)}><Icon name="play" size={18} />Carry on, {n} {n === 1 ? "song" : "songs"} left</button><Append what={`the rest of ${a.t}`} add={() => play(first.left, "queue")} /></p>
+        </div>
+      </section>
+      {rest.length > 0 && <Grid id="half" n={rest.length} extra={70}>{(i, w) => <><Tile item={rest[i].album} at={albumRef(rest[i].album)} w={w} /><Heard x={rest[i]} /><button className="btn small carry" title="Play the songs you haven’t heard" aria-label={`Carry on with ${rest[i].album.t}`} onClick={() => play(rest[i].left)}>Carry on</button></>}</Grid>}
+    </>
+  );
 }
+const Heard = ({ x }: { x: Half }) => <p className="heard"><i style={{ "--far": `${(1 - x.left.length / x.all) * 100}%` } as CSSProperties} /><small>{x.all - x.left.length} of {x.all} songs heard</small></p>;
 
 /** From one artist to the next through the albums they share. */
 export function Together({ albums }: { albums: Item[] }) {
@@ -131,7 +162,7 @@ export function Together({ albums }: { albums: Item[] }) {
         {chips.map((c) => <button key={c.name} className="btn small" title={`${c.n} to go on to`} onClick={() => setAt(c.name)}><span>{c.name}</span><small>{c.n}</small></button>)}
         {here && <button className="btn small" onClick={() => setAt("")}>Start over</button>}
       </p>
-      {l.length > 0 && <Albums l={l} />}
+      {l.length > 0 && <AlbumGrid key={at} id="together" l={l} />}
     </>
   );
 }
@@ -140,9 +171,4 @@ export function Together({ albums }: { albums: Item[] }) {
 export const useShared = (albums: Item[]) => {
   const artists = use((s) => s.lists.artists?.items) ?? none;
   return useMemo(() => together(albums, artists).size > 2, [albums, artists]);
-};
-/** Whether anything in the library has been played yet. */
-export const usePlayed = (albums: Item[]) => {
-  const history = use((s) => s.history);
-  return useMemo(() => history.some(finder(albums)), [albums, history]);
 };

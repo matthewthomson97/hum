@@ -61,6 +61,9 @@ const playlists = ["Sunday, slowly", "Loud ones", "Driving after dark", "Dinner"
   const tracks = Array.from({ length: 8 + i * 13 }, () => pick(pick(albums).tracks));
   return { title, tracks };
 });
+// Named after a time, and brought into TIDAL together except for the newest.
+const times = ["JUL-DEC 2026", "JAN-JUN 2026", "JUL-DEC 2025", "JAN-JUN 2025", "Jul - Dec 2023", "JAN-JUN 2021"].map((title, i) => ({ title, tracks: Array.from({ length: 24 + i * 6 }, (_, n) => { const a = albums[(i * 397 + n * 53) % albums.length]; return a.tracks[n % a.tracks.length]; }) }));
+playlists.push(...times);
 const stations = ["Radio Paradise", "FIP", "KEXP", "Double J", "BBC Radio 6 Music"];
 
 // ---- Browsing ----
@@ -282,7 +285,7 @@ let busyOnce = true, signedIn = process.env.FAKE_TIDAL_REVOKED ? null : "refresh
 const day = (n) => new Date(Date.UTC(2026, 11, 20) - n * 864e5).toISOString();
 const tAlbums = albums.map((a, i) => ({ a, i })).filter(({ i }) => i % 3).reverse().map(({ a, i }, n) => ({ type: "albums", id: `al${i}`, title: a.title.replace(" (Remastered)", ""), artist: a.artist, at: day(n) }));
 const tTracks = albums.slice(0, 30).map((a, i) => ({ type: "tracks", id: `tr${i}`, title: a.tracks[0].title, artist: a.artist, at: day(i * 2) }));
-const tLists = playlists.slice(0, 10).map((p, i) => ({ type: "playlists", id: `pl${i}`, p, at: day(i * 9), items: p.tracks.map((t, n) => ({ type: "tracks", id: `t${i}-${n}`, title: t.title, artist: t.artist, at: day((n * 7) % p.tracks.length) })) }));
+const tLists = [...playlists.slice(0, 10), ...times].map((p, i) => ({ type: "playlists", id: `pl${i}`, p, at: day(i * 9), edited: day(i === 10 ? 2 : i > 10 ? 400 : i * 9), items: p.tracks.map((t, n) => ({ type: "tracks", id: `t${i}-${n}`, title: t.title, artist: t.artist, at: day((n * 7) % p.tracks.length) })) }));
 const tMixes = [["Daily", "My Mix 1"], ["Daily", "My Mix 2"], ["Daily", "My Mix 3"], ["Discovery", "My Daily Discovery"], ["NewRelease", "My New Arrivals"]].map(([of, name], i) => {
   const from = albums.slice(i * 30, i * 30 + 24), items = from.map((a, n) => ({ type: "tracks", id: `m${i}-${n}`, title: n === 2 ? `${a.tracks[1].title} (2011 Remaster)` : a.tracks[1].title, artist: a.artist }));
   items[1] = { type: "tracks", id: `m${i}-x`, title: "Not In Roon", artist: "Nobody At All" };
@@ -296,7 +299,7 @@ const named = (some) => ({
   data: some.map((x) => ({ type: x.type, id: x.id, meta: { addedAt: x.at } })),
   included: [...some.map((x) => ({ type: x.type, id: x.id, attributes: { title: x.title }, relationships: { artists: { data: [{ type: "artists", id: `ar-${x.artist}` }] } } })), ...[...new Set(some.map((x) => x.artist))].map((a) => ({ type: "artists", id: `ar-${a}`, attributes: { name: a } }))],
 });
-const listed = (l) => ({ type: "playlists", id: l.id, attributes: { name: l.p.title, numberOfItems: l.items.length, createdAt: l.at, lastModifiedAt: l.at } });
+const listed = (l) => ({ type: "playlists", id: l.id, attributes: { name: l.p.title, numberOfItems: l.items.length, createdAt: l.at, lastModifiedAt: l.edited } });
 function tidal(req, u, body) {
   const q = u.searchParams;
   if (u.pathname === "/authorize") {

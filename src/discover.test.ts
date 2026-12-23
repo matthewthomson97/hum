@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { alike, begun, counts, fits, forgotten, hoursText, ideas, latest, mixName, onlyOnes, pack, PLAIN, playedAlbums, rare, rightNow, seeds, since, stats, suited, taste, today, together, turn } from "./discover";
+import { alike, begun, counts, fits, forgotten, hoursText, ideas, lastOn, latest, mixName, offers, onlyOnes, pack, PLAIN, playedAlbums, rare, rightNow, seeds, since, stats, suited, taste, today, together, turn } from "./discover";
 import type { Item, Play } from "./types";
 
 const albums: Item[] = [["Greatest Hits", "Queen"], ["Greatest Hits", "ABBA"], ["Low", "Bowie"], ["Heroes", "Bowie"]].map(([t, s], i) => ({ i, t, s }));
@@ -161,4 +161,20 @@ test("albums alike: a small genre in common says more", () => {
 test("the latest additions first, without those of unknown date", () => {
   expect(latest(albums, [5, 0, 9, 7]).map((a) => a.t)).toEqual(["Low", "Heroes", "Greatest Hits"]);
   expect(latest(albums)).toEqual([]);
+});
+
+test("albums put forward take turns between reasons, and none comes twice", () => {
+  const l = offers(albums, [p("x", "ABBA", "Greatest Hits", 100), p("y", "Bowie", "Low")], now, [secs - 5, 0, 0, 0]);
+  expect(l.map((o) => o.album.i).sort()).toEqual([0, 1, 3]);
+  expect(l[0]).toMatchObject({ album: { i: 1 }, why: "You haven’t played this since September." });
+  expect(l[1]).toMatchObject({ album: { i: 0 }, why: "New in your library, and not played yet." });
+  const low = albums.slice(2, 3).map((a) => ({ ...a, s: undefined }));
+  expect(offers(low, [p("y", "Bowie", "Low")], now)).toHaveLength(1);
+  expect(offers([], [], now)).toEqual([]);
+});
+
+test("when something was last played", () => {
+  const at = (days: number) => p("", "", "", days, 0, 23).at;
+  expect([at(0), at(1), at(3)].map((x) => lastOn(x, now))).toEqual(["today", "yesterday", "on Sunday"]);
+  expect(lastOn(at(20), now)).toContain("December");
 });
