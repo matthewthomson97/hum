@@ -15,9 +15,12 @@ use tokio::sync::Notify;
 use crate::art::Art;
 use crate::browse::{Act, Browser, Item, Ref, Step};
 use crate::moo::{Conn, OFFLINE};
+use crate::mood::Mood;
 use crate::outside::Outside;
 use crate::tidal::Tidal;
 use crate::{quality, sood, store};
+
+mod moods;
 
 const TRANSPORT: &str = "com.roonlabs.transport:2";
 const QUEUE_MAX: u64 = 500;
@@ -197,6 +200,9 @@ pub struct Hub {
     /// The sign-in that's waiting for the browser, to call off.
     tidal_wait: Mutex<Option<tokio::task::AbortHandle>>,
     wants_tidal: Notify,
+    mood: Mood,
+    moods: Mutex<moods::Moods>,
+    wants_mood: Notify,
     busy: Mutex<HashSet<String>>,
     conn: Mutex<Option<Arc<Conn>>>,
     /// The address or the server changed: drop what we have and connect again.
@@ -257,6 +263,9 @@ impl Hub {
             tidal: Tidal::new(&dir),
             tidal_now: Mutex::default(),
             tidal_wait: Mutex::default(),
+            mood: Mood::new(&dir),
+            moods: Mutex::new(moods::Moods::read(&dir)),
+            wants_mood: Notify::new(),
             wants_tidal: Notify::new(),
             busy: Mutex::default(),
             conn: Mutex::default(),
@@ -308,6 +317,7 @@ impl Hub {
     /// Runs for as long as the app does.
     pub async fn run(self: Arc<Self>) {
         tokio::spawn(self.clone().quality_loop());
+        tokio::spawn(self.clone().mood_loop());
         tokio::spawn(self.clone().tidal_loop());
         let mut fails = 0u32;
         loop {
@@ -430,6 +440,7 @@ impl Hub {
             if old {
                 let _ = me.read_genres().await;
             }
+            me.wants_mood.notify_one();
         });
         while let Some(m) = zones.recv().await {
             self.zones_changed(&m.name, &m.body);
@@ -1108,6 +1119,9 @@ impl Hub {
                 if k == "quality" {
                     self.wants_quality.notify_one();
                 }
+                if k.starts_with("mood") {
+                    self.wants_mood.notify_one();
+                }
                 Ok(Value::Null)
             }
             "reconnect" => {
@@ -1252,6 +1266,7 @@ impl Hub {
                 }
                 Ok(Value::Null)
             }
+            _ if cmd.starts_with("mood_") => self.mood_call(cmd, &a).await,
             _ => Err(format!("unknown command: {cmd}")),
         }
     }

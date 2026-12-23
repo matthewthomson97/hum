@@ -2,6 +2,7 @@
 // FAKE_PORT (9330), and just enough of the signal path connection on FAKE_PORT + 2.
 // Everything in its library is made up. It is strict where Roon is: browse keys die when their
 // session moves on, lists load at most 100 at a time, and playing needs a zone.
+import fs from "node:fs";
 import http from "node:http";
 import net from "node:net";
 import { createHash } from "node:crypto";
@@ -14,6 +15,9 @@ const STUBBORN = !!process.env.FAKE_STUBBORN; // a paused room ignores seek and 
 const APPROVE = Number(process.env.FAKE_APPROVE ?? 0); // ms before the extension is "enabled"
 const CORE_ID = "3f2a1b4c-5d6e-4f70-8a9b-0c1d2e3f4a5b";
 
+// Real names, to try the mood playlists with: a file with [{ title, artist, genre, tracks: ["…"] }].
+const REAL = process.env.FAKE_LIBRARY && JSON.parse(fs.readFileSync(process.env.FAKE_LIBRARY, "utf8"));
+
 // ---- Made-up music ----
 let seed = 7;
 const rnd = () => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff), seed / 0x7fffffff);
@@ -24,7 +28,7 @@ const BAND = ["Static", "Pale Antlers", "Void Choir", "Sugar Riot", "The Yes Men
 const W1 = "Long,Red,Quiet,Wet,Paper,Second,Northern,Hollow,Golden,Slow,Electric,Broken,Early,Distant,Velvet,Salt,Winter,Open,Silver,Lost".split(",");
 const W2 = "Rooms,Neon,Mile,Letters,Harbour,Sundays,Machines,Weather,Gardens,Signals,Hours,Rivers,Windows,Maps,Engines,Lanterns,Tides,Postcards,Orchards,Highways".split(",");
 const W3 = "Door Two,Hold the Line Open,Fuse,Kitchen Early,Stairwell,The Long Window,Understory,Snow Line,Mast Year,Last Tram,Umbrella Weather,Arcade Closing,Gas Food Nothing,Cavity,Pollen Count,Sweet Tooth,Dear Rosalind,Flatwound,Postmark,Eighth and Rain,Off Duty,Medallion,Washboard,No Shoulder,Undertow,Half a Moon,Carousel,Blue Wire,Ferry Song,Little Engine".split(",");
-const GENRES = ["Jazz", "Electronic", "Pop/Rock", "Classical", "Folk", "R&B", "Ambient", "International"];
+const GENRES = REAL ? [...new Set(REAL.map((a) => a.genre))] : ["Jazz", "Electronic", "Pop/Rock", "Classical", "Folk", "R&B", "Ambient", "International"];
 // Smaller genres inside the larger ones, as Roon has them.
 const INSIDE = { Jazz: ["Hard Bop", "Fusion", "Vocal Jazz", "Free Jazz"], Electronic: ["House", "Techno", "Downtempo", "IDM"], "Pop/Rock": ["Alternative/Indie Rock", "Art Rock", "Singer/Songwriter", "Punk", "Dream Pop"], Classical: ["Chamber Music", "Piano", "Orchestral"], Folk: ["Traditional Folk", "Contemporary Folk"], "R&B": ["Soul", "Funk"], International: ["Afrobeat", "Brazilian"] };
 // Bigger libraries have more of them: FAKE_GENRES=40.
@@ -49,6 +53,13 @@ while (albums.length < ALBUMS) {
   album.genres = [album.genre, ...second];
   for (const g of [...album.genres]) if (INSIDE[g] && n1 % 5) album.genres.push(INSIDE[g][Math.floor((n1 % INSIDE[g].length) * ((n1 % 7) / 6))]);
   albums.push(album);
+}
+if (REAL) {
+  albums.length = 0;
+  REAL.forEach((a, i) => {
+    const key = `c${String(i).padStart(5, "0")}`;
+    albums.push({ ...a, genres: [a.genre], key, format: FORMATS[0], tracks: a.tracks.map((title) => ({ title, artist: a.artist, album: a.title, key, len: 200, format: FORMATS[0] })) });
+  });
 }
 // What TIDAL would have and the library doesn't: only search finds these.
 const OUTSIDE = ["Paper Lions", "Orla Finnegan", "The Slow Clocks", "Mira Tan", "Copper Coast", "Juno Abbey", "Dust & Daughters", "Hal Verity", "Sea Legs", "Ines Marchetti", "Tall Weeds", "Nine Mile Radio", "Fable House", "Rosa Quint"];

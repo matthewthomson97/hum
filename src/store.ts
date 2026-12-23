@@ -5,7 +5,7 @@ import { call, on } from "./api";
 import { pickZone, same, startOf, waitOn } from "./logic";
 import { turn } from "./motion";
 import { playhead } from "./playhead";
-import type { Act, Kind, List, Page, Play, QueueItem, Ref, Route, SignalPath, Start, Status, Tidal, Zone } from "./types";
+import type { Act, Kind, List, MoodState, Page, Play, QueueItem, Ref, Route, SignalPath, Start, Status, Tidal, Zone } from "./types";
 
 export type Popup = "rooms" | "quality" | "sleep" | "sources" | null;
 export type MenuItem = { label: string; run: () => void } | null;
@@ -22,6 +22,9 @@ type State = {
   listError: Partial<Record<Kind, string>>;
   history: Play[];
   tidal: Tidal | null;
+  mood: MoodState | null;
+  /** What the model is busy with for a mood, or nothing. */
+  moodStep: string;
   /** Goes up each time the genres of the albums have been read. */
   genresRead: number;
   job: { done: number; total: number } | null;
@@ -44,7 +47,7 @@ type State = {
 
 let state: State = {
   ready: false, status: { status: "searching" }, zones: [], queue: [], quality: { paths: {} }, settings: {}, lists: {}, indexing: {}, listError: {},
-  history: [], tidal: null, genresRead: 0, job: null, sleep: null, toast: null, routes: [{ at: "list", kind: "albums" }], forward: [], starting: null, glow: "#dfe6f2", drift: "", now: false, queueOpen: false, popup: null, menu: null,
+  history: [], tidal: null, mood: null, moodStep: "", genresRead: 0, job: null, sleep: null, toast: null, routes: [{ at: "list", kind: "albums" }], forward: [], starting: null, glow: "#dfe6f2", drift: "", now: false, queueOpen: false, popup: null, menu: null,
 };
 const listeners = new Set<() => void>();
 export const get = () => state;
@@ -158,6 +161,12 @@ export function go(to: Route) {
   // Deeper into something comes from the side; the places in the menu are all just there.
   turn(to.at === "page" && to.ref.path.length ? "on" : "to", () => set(same(here, to) ? rest : { ...rest, routes: [...state.routes.slice(-60), to], forward: [] }));
 }
+/** The page Settings is on, or opens with. */
+export const settingsAt = { tab: "look" };
+export function openSettings(tab: string) {
+  settingsAt.tab = tab;
+  go({ at: "settings" });
+}
 /** Opens or closes the full-screen now playing. */
 export function showNow(now: boolean) {
   if (now !== state.now) turn(now ? "open" : "close", () => set({ now }));
@@ -260,6 +269,9 @@ export async function start() {
   on<State["job"]>("job", (job) => set({ job }));
   on<State["sleep"]>("sleep", (sleep) => set({ sleep }));
   if (!small) on<Tidal>("tidal", (tidal) => set({ tidal }));
+  if (!small) on<MoodState>("mood", (mood) => set({ mood }));
+  // Only while it's waited for: after "Stop" the rest still trickles in.
+  if (!small) on<string>("moodstep", (moodStep) => state.moodStep && set({ moodStep }));
   on("genremap", () => set({ genresRead: state.genresRead + 1 }));
   if (!small) on("history", async () => set({ history: (await ask<Play[]>("history")) ?? [] }));
   const s = await ask<{ status: Status; sleep: State["sleep"]; settings: State["settings"]; zones: Zone[]; queue: { items: QueueItem[] }; quality: State["quality"] }>("state");
@@ -274,7 +286,7 @@ export async function start() {
   // Follow the room even if it's the one followed already: another window may have been in charge.
   if (state.zone) call("follow", { zone: state.zone.zone_id }).catch(() => {});
   if (small) return;
-  set({ history: (await ask<Play[]>("history")) ?? [], tidal: (await ask<Tidal>("tidal")) ?? null });
+  set({ history: (await ask<Play[]>("history")) ?? [], tidal: (await ask<Tidal>("tidal")) ?? null, mood: (await ask<MoodState>("mood_state")) ?? null });
   await Promise.all((["albums", "artists", "playlists", "genres", "radio"] as Kind[]).map(loadList));
   set({ ready: true });
 }

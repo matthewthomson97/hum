@@ -8,33 +8,33 @@ import { call, inApp } from "./api";
 import { Icon } from "./Icon";
 import { Dot, Fold, Segments, Slider, Toggle, useGlide } from "./bits";
 import { TITLES } from "./Library";
+import { MoodSettings } from "./Mood";
 import { MEANS, qualityName } from "./logic";
 import { LOOKS, type Look } from "./Now";
 import { ABOUT_QUALITY } from "./Player";
 import { RELEASES, type Release } from "./releaseNotes";
 import type { Kind } from "./types";
-import { ask, get, pick, refresh, save, say, use, useSetting } from "./store";
+import { ask, get, pick, refresh, save, say, settingsAt, use, useSetting } from "./store";
 import { checkForUpdates, clearAnswer, installUpdate, useUpdates, type UpdateState } from "./updates";
 
 const visit = (url: string) => (inApp ? openUrl(url).catch((e) => say(String(e), true)) : void window.open(url));
 
-type Tab = "look" | "play" | "sound" | "pc" | "library" | "windows" | "server" | "keys" | "notes";
+type Tab = "look" | "play" | "sound" | "pc" | "library" | "mood" | "windows" | "server" | "keys" | "notes";
 const TABS: [Tab, string, string][] = [
   ["look", "Look", "How hum. looks and moves."],
   ["play", "Playing", "What happens when you press things."],
   ["sound", "Stream quality", "What Roon sends, from the file to the speaker."],
   ["pc", "This PC", "Hear Roon through this PC, at full quality."],
   ["library", "Library", "What hum. knows about your music."],
+  ["mood", "Mood playlists", "Playlists from your own library, made for the moment."],
   ["windows", "Windows", "How hum. behaves on this PC."],
   ["server", "Roon Server", "The server hum. talks to."],
   ["keys", "Shortcuts", "Quicker ways to get around."],
   ["notes", "What's new", "What each version brought."],
 ];
-/** The page that was open, for coming back to it. */
-let last: Tab = "look";
 
 export function Settings() {
-  const [tab, setTab] = useState(last);
+  const [tab, setTab] = useState(settingsAt.tab as Tab);
   const [version, setVersion] = useState("");
   const seen = useSetting("seen.notes", ""), list = useGlide(tab);
   const [, name, lead] = TABS.find(([t]) => t === tab)!;
@@ -42,7 +42,7 @@ export function Settings() {
     if (inApp) getVersion().then(setVersion);
   }, []);
   const choose = (t: Tab) => {
-    setTab((last = t));
+    setTab((settingsAt.tab = t));
     if (t === "notes" && seen !== RELEASES[0].version) save("seen.notes", RELEASES[0].version);
   };
   const Page = PAGES[tab];
@@ -77,7 +77,7 @@ export function Settings() {
   );
 }
 
-const PAGES: Record<Tab, () => ReactNode> = { look: LookPage, play: Playing, sound: Sound, pc: ThisPc, library: LibraryPage, windows: Windows, server: Server, keys: Keys, notes: Notes };
+const PAGES: Record<Tab, () => ReactNode> = { look: LookPage, play: Playing, sound: Sound, pc: ThisPc, library: LibraryPage, mood: MoodSettings, windows: Windows, server: Server, keys: Keys, notes: Notes };
 
 const NONE: string[] = [];
 function Part({ title, note, children }: { title: string; note?: ReactNode; children?: ReactNode }) {

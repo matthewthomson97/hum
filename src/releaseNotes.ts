@@ -16,6 +16,16 @@ export const RELEASES: Release[] = [
     headline: "Smoother all round, and a view to leave running",
     groups: [
       {
+        title: "Mood playlists",
+        gist: "Type what you're in the mood for, and get a playlist from your own library",
+        notes: [
+          "Switch it on in Settings, Mood playlists, and download the model there: 6.7 GB, and you can remove it again",
+          "The model runs on this PC and sees only the names and genres of your music",
+          "It rates how each of your albums sounds first, once, in the background. You can start before it's done",
+          "Ask for different songs, take songs out, and save the ones you like. Saved playlists stay in hum., because Roon doesn't let other apps make playlists",
+        ],
+      },
+      {
         title: "Dates from TIDAL",
         gist: "Your newest music first, by when you added it on TIDAL",
         notes: [

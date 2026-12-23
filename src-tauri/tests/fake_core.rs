@@ -268,3 +268,47 @@ async fn dates_from_tidal() {
     assert!(!dir.join("tidal.json").exists() && !dir.join("tidal.key").exists());
     let _ = std::fs::remove_dir_all(dir);
 }
+
+/// With a stand-in for the model, which only Unix can start as a program.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_playlist_for_a_mood() {
+    // Only this test reads it.
+    unsafe { std::env::set_var("HUM_LLAMA", concat!(env!("CARGO_MANIFEST_DIR"), "/../tools/fake-llama.mjs")) };
+    let port = 19380;
+    let model = std::env::temp_dir().join(format!("hum-test-{port}-{}", std::process::id())).join("mood");
+    let (_core, hub, mut rx, dir) = start(port).await;
+    // Without the model nothing is asked of it.
+    until(&mut rx, "genres", |n, _| n == "genremap").await;
+    assert_eq!(hub.call("mood_state", json!({})).await.unwrap()["stage"], "missing");
+    assert!(hub.call("mood_make", json!({ "q": "calm" })).await.is_err());
+
+    // A second start with the model in place rates every album.
+    drop(hub);
+    std::fs::create_dir_all(&model).unwrap();
+    std::fs::write(model.join("model.gguf"), "").unwrap();
+    let (tx, mut rx) = mpsc::unbounded_channel();
+    let hub = Hub::new(dir.clone(), Box::new(move |n, v| drop(tx.send((n.to_string(), v)))));
+    hub.call("set", json!({ "key": "mood", "value": true })).await.unwrap();
+    tokio::spawn(hub.clone().run());
+    until(&mut rx, "rated", |n, v| n == "mood" && v["rated"] == 250 && v["rating"] == false).await;
+
+    let l = hub.call("mood_make", json!({ "q": "calm, for reading", "n": 12 })).await.unwrap();
+    let songs = l["songs"].as_array().unwrap();
+    assert_eq!(songs.len(), 12);
+    assert_ne!(songs[0]["of"], songs[1]["of"]);
+    // They're real: Roon plays them.
+    let refs: Vec<&Value> = songs.iter().map(|s| &s["ref"]).collect();
+    assert_eq!(hub.call("play", json!({ "zone": "z1", "act": "now", "refs": refs })).await.unwrap(), json!({ "played": 12, "missed": 0 }));
+
+    // Asking for different songs leaves those albums out.
+    let not: Vec<&Value> = songs.iter().map(|s| &s["of"]).collect();
+    let more = hub.call("mood_make", json!({ "q": "calm, for reading", "n": 12, "not": not })).await.unwrap();
+    assert!(more["songs"].as_array().unwrap().iter().all(|s| !not.contains(&&s["of"])));
+
+    hub.call("mood_keep", json!({ "lists": [l] })).await.unwrap();
+    hub.call("mood_remove", json!({})).await.unwrap();
+    assert!(!model.exists());
+    assert_eq!(hub.call("mood_kept", json!({})).await.unwrap().as_array().unwrap().len(), 1);
+    let _ = std::fs::remove_dir_all(dir);
+}

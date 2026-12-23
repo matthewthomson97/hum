@@ -52,6 +52,11 @@ jobs:
       - name: Rust tests
         run: cargo test --manifest-path src-tauri/Cargo.toml
 
+      # The program behind mood playlists is only fetched on request, so check that it's still
+      # there, is the very file the app expects, and starts.
+      - name: Mood playlists' program
+        run: cargo test --manifest-path src-tauri/Cargo.toml --lib the_real_engine -- --ignored
+
       # Every build on main gets a new version number, so the app's updater sees it as newer.
       # The release (e.g. 0.3) comes from package.json; the last part is the build number.
       - name: Set version

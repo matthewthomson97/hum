@@ -11,6 +11,7 @@ import { Library, TITLES } from "./Library";
 import { backdrop, PLAIN, type Backdrop } from "./logic";
 import { alone, idle, pixels, win } from "./look";
 import { across } from "./motion";
+import { MoodPage } from "./Mood";
 import { Now } from "./Now";
 import { History, Page, Search } from "./Pages";
 import { Footer, Quality, Queue, Rooms, Sleep } from "./Player";
@@ -47,7 +48,7 @@ export function App() {
         {!now && <Side />}
         {waiting && !(route.at === "settings") ? <Welcome /> : now ? <Now /> : (
           <main className="panel lib">
-            {route.at === "list" ? <Library key={route.kind} kind={route.kind} /> : route.at === "page" ? <Page key={JSON.stringify(route.ref)} route={route} /> : route.at === "search" ? <Search q={route.q} /> : route.at === "discover" ? <Discover /> : route.at === "dig" ? <Dig /> : route.at === "mix" ? <Mixer /> : route.at === "new" ? <NewToYou /> : route.at === "stats" ? <Stats /> : route.at === "history" ? <History /> : <Settings />}
+            {route.at === "list" ? <Library key={route.kind} kind={route.kind} /> : route.at === "page" ? <Page key={JSON.stringify(route.ref)} route={route} /> : route.at === "search" ? <Search q={route.q} /> : route.at === "discover" ? <Discover /> : route.at === "dig" ? <Dig /> : route.at === "mix" ? <Mixer /> : route.at === "new" ? <NewToYou /> : route.at === "mood" ? <MoodPage /> : route.at === "stats" ? <Stats /> : route.at === "history" ? <History /> : <Settings />}
           </main>
         )}
         <Leaving>{queueOpen && <Queue />}</Leaving>
@@ -120,7 +121,7 @@ function Nav({ on, icon, children, to }: { on: boolean; icon: IconName; children
   return <button className={`navb ${on ? "on" : ""}`} aria-current={on ? "page" : undefined} onClick={to}><Icon name={icon} size={18} />{children}</button>;
 }
 function Side() {
-  const route = useRoute(), n = use((s) => s.zone?.now_playing);
+  const route = useRoute(), n = use((s) => s.zone?.now_playing), mood = useSetting("mood", false);
   const [q, setQ] = useState("");
   const inPage = route.at === "page" ? route.ref.h : "";
   const nav = useGlide<HTMLElement>(`${route.at} ${route.at === "list" ? route.kind : inPage}`);
@@ -130,6 +131,7 @@ function Side() {
       <nav aria-label="Library" ref={nav}>
         <i className="glide" />
         <Nav icon="compass" on={["discover", "dig", "mix", "new"].includes(route.at)} to={() => go({ at: "discover" })}>Discover</Nav>
+        {mood && <Nav icon="mood" on={route.at === "mood"} to={() => go({ at: "mood" })}>Mood</Nav>}
         {NAV.map(([k, icon]) => <Nav key={k} icon={icon} on={(route.at === "list" && route.kind === k) || inPage === (k === "radio" ? "internet_radio" : k)} to={() => go({ at: "list", kind: k })}>{TITLES[k]}</Nav>)}
         <Nav icon="folder" on={inPage === "browse"} to={() => go({ at: "page", ref: { h: "browse", path: [] }, title: "Everything in Roon" })}>Browse</Nav>
         <Nav icon="clock" on={route.at === "history"} to={() => go({ at: "history" })}>History</Nav>

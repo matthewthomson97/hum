@@ -3,6 +3,7 @@ pub mod browse;
 mod desktop;
 pub mod hub;
 pub mod moo;
+mod mood;
 pub mod outside;
 pub mod quality;
 pub mod sood;

@@ -49,8 +49,15 @@ export type Route =
   | { at: "dig" }
   | { at: "mix" }
   | { at: "new" }
+  | { at: "mood" }
   | { at: "stats" }
   | { at: "history" }
   | { at: "settings" };
 /** What Roon's search found, by group. */
 export type Found = { q: string; best?: Item | null; groups: { title: string; step: { i?: number; t: string; s?: string }; total: number; items: Item[] }[] };
+
+/** A song picked for a mood; `of` is its album. */
+export type MoodSong = { t: string; s?: string; al: string; k?: string; of: string; ref: Ref };
+export type MoodList = { q: string; songs: MoodSong[] };
+/** How the model behind mood playlists is doing. */
+export type MoodState = { stage: "missing" | "getting" | "checking" | "ready"; done: number; size: number; rated: number; albums: number; rating: boolean; /** Knows enough albums to start. */ enough: boolean; error?: string | null };

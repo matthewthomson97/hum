@@ -1,0 +1,566 @@
+//! The language model behind mood playlists. It's optional: Settings fetches it, and can throw it
+//! away again. It runs on this PC as a program of its own (llama.cpp's server, open to nobody but
+//! hum.), and it's only ever given the names of albums, artists, genres and songs as Roon lists
+//! them. Nothing from TIDAL's own API may go in here: its terms don't allow that with AI.
+//!
+//! Every answer is held to a grammar, so it can only be numbers that stand for real things.
+
+use std::io::{Read, Write};
+use std::path::{Path, PathBuf};
+use std::process::Stdio;
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::Duration;
+
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+use tokio::process::{Child, Command};
+use tokio::time::Instant;
+
+/// Exactly these files: anything else that arrives is thrown away.
+struct File {
+    url: &'static str,
+    /// Where to get the pass that goes with it, for a server that wants one.
+    token: Option<&'static str>,
+    size: u64,
+    sha256: &'static str,
+}
+const ENGINE: File = File {
+    url: "https://github.com/ggml-org/llama.cpp/releases/download/b13636/llama-b13636-bin-win-vulkan-x64.zip",
+    token: None,
+    size: 31_155_240,
+    sha256: "53b2798a10f5a336992037d8801986596dfb0050c068c7cfff16e9ee789596eb",
+};
+/// Gemma 4 12B, by Google, in the 4-bit form it was trained for.
+const MODEL: File = File {
+    url: "https://registry-1.docker.io/v2/ai/gemma4/blobs/sha256:90fd44e29e0d7cffeb0fd00dc73cfdab9ed0b0e95306ecf7821ea634c940c370",
+    token: Some("https://auth.docker.io/token?service=registry.docker.io&scope=repository:ai/gemma4:pull"),
+    size: 6_716_356_800,
+    sha256: "90fd44e29e0d7cffeb0fd00dc73cfdab9ed0b0e95306ecf7821ea634c940c370",
+};
+/// The model takes up most of the graphics card's memory, so it doesn't stay when it isn't used.
+const IDLE: Duration = Duration::from_secs(120);
+
+#[derive(Clone, Default, PartialEq, Debug)]
+pub enum Stage {
+    #[default]
+    Missing,
+    /// So many bytes are here.
+    Getting(u64),
+    Checking,
+    Ready,
+}
+
+struct Server {
+    child: Child,
+    url: String,
+    key: String,
+    used: Instant,
+    #[cfg(windows)]
+    _job: job::Job,
+}
+
+pub struct Mood {
+    dir: PathBuf,
+    web: reqwest::Client,
+    here: reqwest::Client,
+    stage: Mutex<Stage>,
+    /// Goes up to call off whatever is being fetched.
+    turn: AtomicU64,
+    /// Held while a file is being written: one that's called off takes a moment to notice.
+    files: tokio::sync::Mutex<()>,
+    server: tokio::sync::Mutex<Option<Server>>,
+}
+
+const CALLED_OFF: &str = "Called off.";
+
+impl Mood {
+    pub fn new(dir: &Path) -> Mood {
+        let dir = dir.join("mood");
+        let http = || reqwest::Client::builder().user_agent(concat!("hum-player/", env!("CARGO_PKG_VERSION"))).connect_timeout(Duration::from_secs(20));
+        let m = Mood {
+            web: http().read_timeout(Duration::from_secs(60)).build().unwrap_or_default(),
+            here: http().no_proxy().timeout(Duration::from_secs(900)).build().unwrap_or_default(),
+            dir,
+            stage: Mutex::default(),
+            turn: AtomicU64::new(0),
+            files: Default::default(),
+            server: Default::default(),
+        };
+        if m.exe().is_file() && m.model().is_file() {
+            *m.stage.lock().unwrap() = Stage::Ready;
+        }
+        m
+    }
+
+    fn model(&self) -> PathBuf {
+        self.dir.join("model.gguf")
+    }
+    /// Development and tests bring their own, since the one that's fetched is for Windows.
+    fn exe(&self) -> PathBuf {
+        std::env::var_os("HUM_LLAMA").map_or_else(|| self.dir.join("engine").join("llama-server.exe"), PathBuf::from)
+    }
+
+    pub fn stage(&self) -> Stage {
+        self.stage.lock().unwrap().clone()
+    }
+    pub fn ready(&self) -> bool {
+        self.stage() == Stage::Ready
+    }
+    pub fn size() -> u64 {
+        MODEL.size + ENGINE.size
+    }
+
+    // ---- Fetching and removing ----
+
+    /// Fetches what's missing. What was already here of a file stays, so it carries on from there.
+    pub async fn get(&self, tell: impl Fn() + Sync) -> Result<(), String> {
+        {
+            let mut s = self.stage.lock().unwrap();
+            if *s != Stage::Missing {
+                return Ok(());
+            }
+            *s = Stage::Getting(0);
+        }
+        let me = self.turn.fetch_add(1, Ordering::SeqCst) + 1;
+        tell();
+        let r = {
+            let _one = self.files.lock().await;
+            if self.turn.load(Ordering::SeqCst) == me { self.get_all(me, &tell).await } else { Err(CALLED_OFF.into()) }
+        };
+        // Somebody else's turn by now: what they say goes.
+        if self.turn.load(Ordering::SeqCst) == me {
+            *self.stage.lock().unwrap() = if r.is_ok() { Stage::Ready } else { Stage::Missing };
+        }
+        tell();
+        match r {
+            Err(e) if e == CALLED_OFF => Ok(()),
+            r => r,
+        }
+    }
+
+    async fn get_all(&self, me: u64, tell: &(impl Fn() + Sync)) -> Result<(), String> {
+        std::fs::create_dir_all(&self.dir).map_err(disk)?;
+        let zip = self.dir.join("engine.zip");
+        if !self.exe().is_file() {
+            self.fetch(&ENGINE, &zip, 0, me, tell).await?;
+            let (dir, from) = (self.dir.clone(), zip.clone());
+            blocking(move || unpack(&from, &dir)).await?;
+            let _ = std::fs::remove_file(&zip);
+        }
+        if !self.model().is_file() {
+            self.fetch(&MODEL, &self.model(), ENGINE.size, me, tell).await?;
+        }
+        Ok(())
+    }
+
+    async fn fetch(&self, f: &File, to: &Path, before: u64, me: u64, tell: &(impl Fn() + Sync)) -> Result<(), String> {
+        let part = to.with_extension("part");
+        let size = || std::fs::metadata(&part).map_or(0, |m| m.len());
+        let mut fails = 0;
+        loop {
+            let had = size();
+            match self.fetch_on(f, &part, before, me, tell).await {
+                Ok(()) => break,
+                // A long download breaks off now and then.
+                Err((true, _)) if fails < 5 || size() > had => {
+                    fails = if size() > had { 1 } else { fails + 1 };
+                    tokio::time::sleep(Duration::from_secs(2 * fails)).await;
+                }
+                Err((_, e)) => return Err(e),
+            }
+        }
+        if self.turn.load(Ordering::SeqCst) != me {
+            return Err(CALLED_OFF.into());
+        }
+        *self.stage.lock().unwrap() = Stage::Checking;
+        tell();
+        let p = part.clone();
+        let sum = blocking(move || digest(&p)).await?;
+        if self.turn.load(Ordering::SeqCst) != me {
+            return Err(CALLED_OFF.into());
+        }
+        if sum != f.sha256 {
+            let _ = std::fs::remove_file(&part);
+            return Err("The download was damaged on the way. Try it again.".into());
+        }
+        std::fs::rename(&part, to).map_err(disk)
+    }
+
+    /// What went wrong comes with whether it's worth trying again.
+    async fn fetch_on(&self, f: &File, part: &Path, before: u64, me: u64, tell: &(impl Fn() + Sync)) -> Result<(), (bool, String)> {
+        let no = |e| (false, disk(e));
+        let mut have = std::fs::metadata(part).map_or(0, |m| m.len());
+        if have > f.size {
+            let _ = std::fs::remove_file(part);
+            have = 0;
+        }
+        if have == f.size {
+            return Ok(());
+        }
+        let mut ask = self.web.get(f.url);
+        // It's only good for a few minutes, so each try gets a new one.
+        if let Some(url) = f.token {
+            let bad = |e| (true, offline(e));
+            let t = self.web.get(url).send().await.map_err(bad)?.bytes().await.map_err(bad)?;
+            let t: Value = serde_json::from_slice(&t).unwrap_or_default();
+            ask = ask.bearer_auth(t["token"].as_str().unwrap_or_default());
+        }
+        if have > 0 {
+            ask = ask.header("Range", format!("bytes={have}-"));
+        }
+        let mut r = ask.send().await.map_err(|e| (true, offline(e)))?;
+        if !r.status().is_success() {
+            let code = r.status().as_u16();
+            return Err((code >= 500, format!("The download was refused ({code}). Try again later.")));
+        }
+        // Asked for the rest and given all of it: start over.
+        if r.status().as_u16() != 206 {
+            have = 0;
+        }
+        let mut out = std::fs::OpenOptions::new().create(true).append(have > 0).write(true).truncate(have == 0).open(part).map_err(no)?;
+        let mut said = Instant::now() - Duration::from_secs(1);
+        while let Some(b) = r.chunk().await.map_err(|e| (true, offline(e)))? {
+            if self.turn.load(Ordering::SeqCst) != me {
+                return Err((false, CALLED_OFF.into()));
+            }
+            have += b.len() as u64;
+            if have > f.size {
+                break;
+            }
+            out.write_all(&b).map_err(no)?;
+            if said.elapsed() > Duration::from_millis(400) {
+                said = Instant::now();
+                *self.stage.lock().unwrap() = Stage::Getting(before + have);
+                tell();
+            }
+        }
+        out.flush().map_err(no)?;
+        if have == f.size { Ok(()) } else { Err((true, "The download broke off. Try again to carry on from there.".into())) }
+    }
+
+    /// Stops fetching. What's here so far is kept.
+    pub fn stop_getting(&self) {
+        self.turn.fetch_add(1, Ordering::SeqCst);
+        let mut s = self.stage.lock().unwrap();
+        if *s != Stage::Ready {
+            *s = Stage::Missing;
+        }
+    }
+
+    pub async fn remove(&self) -> Result<(), String> {
+        self.turn.fetch_add(1, Ordering::SeqCst);
+        *self.stage.lock().unwrap() = Stage::Missing;
+        let _files = self.files.lock().await;
+        let mut s = self.server.lock().await;
+        stop(&mut s).await;
+        // Windows can hold on to a program's files for a moment after it ends.
+        for wait in [0, 300, 1500] {
+            tokio::time::sleep(Duration::from_millis(wait)).await;
+            if !self.dir.exists() || std::fs::remove_dir_all(&self.dir).is_ok() {
+                return Ok(());
+            }
+        }
+        Err("Some of the model's files are still in use. Restart hum. and remove it again.".into())
+    }
+
+    // ---- Running ----
+
+    async fn start(&self) -> Result<Server, String> {
+        let port = std::net::TcpListener::bind("127.0.0.1:0").and_then(|l| l.local_addr()).map_err(|e| e.to_string())?.port();
+        let key = uuid::Uuid::new_v4().to_string();
+        let log = std::fs::File::create(self.dir.join("engine.log")).map_err(disk)?;
+        let half = std::thread::available_parallelism().map_or(4, |n| n.get().div_ceil(2)).min(12);
+        let mut c = Command::new(self.exe());
+        c.arg("--model").arg(self.model());
+        c.args(["--host", "127.0.0.1", "--port", &port.to_string(), "--ctx-size", "8192", "--parallel", "1", "--threads", &half.to_string()]);
+        // Not on the command line, where every program could read it.
+        c.env("LLAMA_API_KEY", &key);
+        c.stdin(Stdio::null()).stdout(Stdio::null()).stderr(log).kill_on_drop(true);
+        // Behind everything else, above all the Roon Server that may be on this PC: BELOW_NORMAL_PRIORITY_CLASS, CREATE_NO_WINDOW.
+        #[cfg(windows)]
+        c.creation_flags(0x4000 | 0x0800_0000);
+        let child = c.spawn().map_err(|e| format!("The model couldn't start: {e}"))?;
+        let mut s = Server {
+            #[cfg(windows)]
+            _job: job::Job::around(&child),
+            child,
+            url: format!("http://127.0.0.1:{port}"),
+            key,
+            used: Instant::now(),
+        };
+        let by = Instant::now() + Duration::from_secs(240);
+        loop {
+            tokio::time::sleep(Duration::from_millis(250)).await;
+            if let Ok(Some(_)) = s.child.try_wait() {
+                return Err("The model couldn't start. Close other programs that use the graphics card, then try again.".into());
+            }
+            if self.here.get(format!("{}/health", s.url)).timeout(Duration::from_secs(2)).send().await.is_ok_and(|r| r.status().is_success()) {
+                return Ok(s);
+            }
+            if Instant::now() > by {
+                return Err("The model took too long to start.".into());
+            }
+        }
+    }
+
+    /// One question, with the only shape the answer can have.
+    pub async fn ask(&self, text: &str, grammar: &str, most: u32) -> Result<String, String> {
+        let mut held = self.server.lock().await;
+        if !self.ready() {
+            return Err("The model isn't there. Get it in Settings, under Mood playlists.".into());
+        }
+        if held.as_mut().is_some_and(|s| !matches!(s.child.try_wait(), Ok(None))) {
+            *held = None;
+        }
+        if held.is_none() {
+            *held = Some(self.start().await?);
+        }
+        let s = held.as_mut().unwrap();
+        let body = json!({
+            "messages": [{ "role": "user", "content": text }], "grammar": grammar, "temperature": 0.2, "max_tokens": most,
+            "chat_template_kwargs": { "enable_thinking": false }, "cache_prompt": true,
+        });
+        let r = self.here.post(format!("{}/v1/chat/completions", s.url)).bearer_auth(&s.key).header("Content-Type", "application/json").body(body.to_string()).send().await;
+        s.used = Instant::now();
+        let gone = "The model stopped in the middle of an answer. Try again.";
+        let r = match r {
+            Ok(r) => r.bytes().await.ok().and_then(|b| serde_json::from_slice::<Value>(&b).ok()),
+            Err(_) => None,
+        };
+        match r.as_ref().and_then(|v| v["choices"][0]["message"]["content"].as_str()) {
+            Some(t) => Ok(t.to_string()),
+            None => {
+                stop(&mut held).await;
+                Err(gone.into())
+            }
+        }
+    }
+
+    /// Gives the memory back once nobody has asked anything for a while.
+    pub async fn rest(&self) {
+        let Ok(mut s) = self.server.try_lock() else { return };
+        if s.as_ref().is_some_and(|s| s.used.elapsed() > IDLE) {
+            stop(&mut s).await;
+        }
+    }
+    pub async fn quit(&self) {
+        stop(&mut *self.server.lock().await).await;
+    }
+}
+
+async fn stop(s: &mut Option<Server>) {
+    if let Some(mut s) = s.take() {
+        let _ = s.child.kill().await;
+    }
+}
+
+async fn blocking<T: Send + 'static>(f: impl FnOnce() -> Result<T, String> + Send + 'static) -> Result<T, String> {
+    tokio::task::spawn_blocking(f).await.map_err(|e| e.to_string())?
+}
+fn disk(e: std::io::Error) -> String {
+    if e.kind() == std::io::ErrorKind::StorageFull { "The disk is full. The model needs 7 GB.".into() } else { format!("Couldn't save the download: {e}") }
+}
+fn offline(_: reqwest::Error) -> String {
+    "The download stopped. Check the internet connection and try again.".into()
+}
+
+fn digest(p: &Path) -> Result<String, String> {
+    let mut f = std::fs::File::open(p).map_err(disk)?;
+    let (mut h, mut b) = (Sha256::new(), vec![0; 1 << 20]);
+    loop {
+        match f.read(&mut b).map_err(disk)? {
+            0 => return Ok(h.finalize().iter().map(|x| format!("{x:02x}")).collect()),
+            n => h.update(&b[..n]),
+        }
+    }
+}
+
+/// Unpacks beside where it goes and moves it there whole.
+fn unpack(from: &Path, dir: &Path) -> Result<(), String> {
+    let (part, to) = (dir.join("engine.part"), dir.join("engine"));
+    let _ = std::fs::remove_dir_all(&part);
+    let bad = |e: zip::result::ZipError| format!("Couldn't unpack the download: {e}");
+    zip::ZipArchive::new(std::fs::File::open(from).map_err(disk)?).map_err(bad)?.extract(&part).map_err(bad)?;
+    let _ = std::fs::remove_dir_all(&to);
+    std::fs::rename(&part, &to).map_err(disk)
+}
+
+/// Windows ends everything in a job with the program that made it, even if that one crashes, so
+/// the model never stays behind in memory.
+#[cfg(windows)]
+mod job {
+    use windows_sys::Win32::Foundation::{CloseHandle, HANDLE};
+    use windows_sys::Win32::System::JobObjects::{
+        AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE, JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectExtendedLimitInformation, SetInformationJobObject,
+    };
+
+    pub struct Job(HANDLE);
+    // A handle belongs to the process, not to a thread.
+    unsafe impl Send for Job {}
+    impl Job {
+        pub fn around(child: &tokio::process::Child) -> Job {
+            unsafe {
+                let job = CreateJobObjectW(std::ptr::null(), std::ptr::null());
+                let mut l: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = std::mem::zeroed();
+                l.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+                SetInformationJobObject(job, JobObjectExtendedLimitInformation, (&raw const l).cast(), size_of_val(&l) as u32);
+                if let Some(h) = child.raw_handle() {
+                    AssignProcessToJobObject(job, h as HANDLE);
+                }
+                Job(job)
+            }
+        }
+    }
+    impl Drop for Job {
+        fn drop(&mut self) {
+            unsafe { CloseHandle(self.0) };
+        }
+    }
+}
+
+// ---- What's asked, and what the answers mean ----
+
+/// How an album sounds, each from 0 to 9, and how well the model says it knows it.
+#[derive(Clone, Copy, PartialEq, Debug, serde::Serialize, serde::Deserialize)]
+pub struct Feel(pub u8, pub u8, pub u8, pub u8);
+
+const SCALES: &str = "energy: 0 still and quiet, 9 intense and driving\nbrightness: 0 bleak and dark, 9 joyful and sunny\nroughness: 0 soft and smooth, 9 harsh and abrasive";
+
+/// A name as one line, without the odd endless one.
+pub fn line(s: &str) -> String {
+    s.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(90).collect()
+}
+
+/// `albums` are "Title by Artist (genres)".
+pub fn feel_question(albums: &[String]) -> (String, String) {
+    let list: String = albums.iter().enumerate().map(|(i, a)| format!("{}. {a}\n", i + 1)).collect();
+    let rows = (1..=albums.len()).map(|i| format!("\"{i}: \" n \",\" n \",\" n \",\" n")).collect::<Vec<_>>().join(" \"\\n\" ");
+    (
+        format!("Rate how each album sounds, from 0 to 9:\n{SCALES}\nknown: 0 you have never heard of it and go by its genre, 9 you know it well\nJudge the sound of that very album, not its genre. Answer with one line per album, as number: energy,brightness,roughness,known.\n\n{list}"),
+        format!("root ::= {rows}\nn ::= [0-9]"),
+    )
+}
+pub fn feels(answer: &str, n: usize) -> Option<Vec<Feel>> {
+    let l: Vec<Feel> = answer
+        .lines()
+        .filter_map(|x| {
+            let v: Vec<u8> = x.split_once(": ")?.1.split(',').filter_map(|d| d.trim().parse().ok()).collect();
+            (v.len() == 4).then(|| Feel(v[0], v[1], v[2], v[3]))
+        })
+        .collect();
+    (l.len() == n).then_some(l)
+}
+
+/// What a request comes down to: how it should sound, and any genres it asks for.
+#[derive(Clone, PartialEq, Debug)]
+pub struct Want {
+    pub feel: [u8; 3],
+    pub genres: Vec<usize>,
+}
+pub fn want_question(q: &str, genres: &[String]) -> (String, String) {
+    let list = genres.iter().enumerate().map(|(i, g)| format!("{}. {g}", i + 1)).collect::<Vec<_>>().join("\n");
+    let ask = format!(
+        "Someone wants music from their own collection. Their request: \"{}\"\n\nSay how the music should sound, from 0 to 9:\n{SCALES}\nThen the genres, only if the request names a kind of music or an instrument; a mood, a place or an activity alone means none.\nAnswer as energy,brightness,roughness and then the genre numbers or none, like 3,5,1 none.\n\nGenres:\n{list}",
+        line(q)
+    );
+    let g = if genres.is_empty() { "\"none\"".into() } else { format!("\"none\" | g (\",\" g){{0,4}}\ng ::= {}", numbers(genres.len())) };
+    (ask, format!("root ::= n \",\" n \",\" n \" \" w\nn ::= [0-9]\nw ::= {g}"))
+}
+pub fn want(answer: &str) -> Option<Want> {
+    let (f, g) = answer.trim().split_once(' ')?;
+    let f: Vec<u8> = f.split(',').filter_map(|x| x.parse().ok()).collect();
+    Some(Want { feel: f.try_into().ok()?, genres: g.split(',').filter_map(|x| x.trim().parse::<usize>().ok()?.checked_sub(1)).collect() })
+}
+
+pub fn pick_question(q: &str, albums: &[String], n: usize) -> (String, String) {
+    let list: String = albums.iter().enumerate().map(|(i, a)| format!("{}. {a}\n", i + 1)).collect();
+    (
+        format!("Someone wants music for this: \"{}\"\n\nThese albums are in their collection:\n{list}\nPick the {n} that suit it best, the best one first, each only once. Answer with their numbers.", line(q)),
+        format!("root ::= n {}\nn ::= {}", "\",\" n ".repeat(n - 1), numbers(albums.len())),
+    )
+}
+/// The songs of some albums, and two to take from each.
+pub fn songs_question(q: &str, albums: &[(String, Vec<String>)]) -> (String, String) {
+    let list: String = albums.iter().enumerate().map(|(i, (a, l))| format!("Album {}: {a}\n{}\n", i + 1, l.iter().enumerate().map(|(k, t)| format!("  {}. {t}\n", k + 1)).collect::<String>())).collect();
+    let rows = albums.iter().enumerate().map(|(i, (_, l))| {
+        let n = numbers(l.len());
+        if l.len() > 1 { format!("\"{}: \" ({n}) \",\" ({n})", i + 1) } else { format!("\"{}: \" ({n})", i + 1) }
+    });
+    (
+        format!("Someone wants music for this: \"{}\"\n\n{list}From each album, pick the two different songs that suit it best. Leave out spoken parts and interludes. Answer with one line per album, as album: song,song.", line(q)),
+        format!("root ::= {}", rows.collect::<Vec<_>>().join(" \"\\n\" ")),
+    )
+}
+/// The places picked, counted from 0, each once.
+pub fn places(answer: &str) -> Vec<usize> {
+    let mut l = Vec::new();
+    for n in answer.split(',').filter_map(|x| x.trim().parse::<usize>().ok()?.checked_sub(1)) {
+        if !l.contains(&n) {
+            l.push(n);
+        }
+    }
+    l
+}
+fn numbers(n: usize) -> String {
+    (1..=n).map(|i| format!("\"{i}\"")).collect::<Vec<_>>().join(" | ")
+}
+
+/// How far an album is from what's wanted; less is better.
+pub fn far(f: Feel, w: &Want, in_genre: bool) -> f64 {
+    let d = |a: u8, b: u8| (f64::from(a) - f64::from(b)).abs();
+    let genre = if w.genres.is_empty() || in_genre { 0.0 } else { 5.0 };
+    // One that's only guessed at comes a little after one that's known.
+    d(f.0, w.feel[0]) * 1.2 + d(f.1, w.feel[1]) + d(f.2, w.feel[2]) * 0.8 + genre + f64::from(9 - f.3.min(9)) * 0.15
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn answers_are_read_back() {
+        assert_eq!(feels("1: 3,4,1,9\n2: 9,2,8,0", 2), Some(vec![Feel(3, 4, 1, 9), Feel(9, 2, 8, 0)]));
+        assert_eq!(feels("1: 3,4,1,9\n2: 9,2", 2), None);
+        assert_eq!(want("3,5,1 none"), Some(Want { feel: [3, 5, 1], genres: vec![] }));
+        assert_eq!(want("3,5,1 2,7").unwrap().genres, [1, 6]);
+        assert_eq!(want("3,5"), None);
+        assert_eq!(places("4,2,4,0,1"), [3, 1, 0]);
+    }
+
+    #[test]
+    fn what_fits_comes_first() {
+        let calm = Want { feel: [2, 4, 1], genres: vec![] };
+        assert!(far(Feel(2, 4, 1, 9), &calm, false) < far(Feel(3, 5, 1, 9), &calm, false));
+        assert!(far(Feel(2, 4, 1, 9), &calm, false) < far(Feel(2, 4, 1, 1), &calm, false));
+        let jazz = Want { genres: vec![0], ..calm };
+        assert!(far(Feel(3, 5, 2, 9), &jazz, true) < far(Feel(2, 4, 1, 9), &jazz, false));
+    }
+
+    #[test]
+    fn a_damaged_file_is_noticed() {
+        let f = std::env::temp_dir().join(format!("hum-sum-{}", std::process::id()));
+        std::fs::write(&f, "abc").unwrap();
+        assert_eq!(digest(&f).unwrap(), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+        let _ = std::fs::remove_file(f);
+    }
+
+    /// The real downloads, on Windows: `cargo test --lib the_real_engine -- --ignored`.
+    #[tokio::test]
+    #[ignore = "fetches 31 MB"]
+    async fn the_real_engine() {
+        let dir = std::env::temp_dir().join(format!("hum-engine-{}", std::process::id()));
+        let m = Mood::new(&dir);
+        std::fs::create_dir_all(&m.dir).unwrap();
+        let zip = m.dir.join("engine.zip");
+        m.fetch(&ENGINE, &zip, 0, 0, &|| {}).await.unwrap();
+        unpack(&zip, &m.dir).unwrap();
+        let exe = m.dir.join("engine").join("llama-server.exe");
+        assert!(exe.is_file());
+        if cfg!(windows) {
+            let o = std::process::Command::new(exe).arg("--version").output().unwrap();
+            assert!(o.status.success(), "{o:?}");
+        }
+        let _ = std::fs::remove_dir_all(dir);
+    }
+}
