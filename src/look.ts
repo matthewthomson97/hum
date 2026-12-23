@@ -19,18 +19,32 @@ export function wash(img: HTMLImageElement, b: Backdrop): Grid | undefined {
 }
 
 let painter: Worker | undefined, asked = 0;
-/** Has it painted, once for each cover and window size: then it only lies there. */
-export function paint(grid: Grid, w: number, h: number, scale: number) {
+function ask<T>(what: Omit<Ask, "id">) {
   painter ??= new Worker(new URL("./wash.worker.ts", import.meta.url), { type: "module" });
   const id = ++asked, p = painter;
-  return new Promise<ImageBitmap>((ok, no) => {
+  return new Promise<T>((ok, no) => {
     const done = (f: () => void) => (p.removeEventListener("message", heard), p.removeEventListener("error", failed), f());
-    const heard = ({ data }: MessageEvent<{ id: number; picture: ImageBitmap }>) => data.id === id && done(() => ok(data.picture));
+    const heard = ({ data }: MessageEvent<{ id: number; made: T }>) => data.id === id && done(() => ok(data.made));
     const failed = () => done(no);
     p.addEventListener("message", heard);
     p.addEventListener("error", failed);
-    p.postMessage({ id, grid, w, h, scale } satisfies Ask);
+    p.postMessage({ id, ...what });
   });
+}
+/** Has it painted, once for each cover and window size: then it only lies there. */
+export const paint = (grid: Grid, w: number, h: number) => ask<ImageBitmap>({ grid, w, h, scale: devicePixelRatio });
+/** The fine pattern by itself. */
+export const pattern = () => ask<Float32Array>({});
+
+/** Tells how many dots the screen has for an element, now and when that changes. One more or less, and
+ *  the fine pattern would smear. */
+export function eachDot(el: Element, tell: (w: number, h: number) => void) {
+  const o = new ResizeObserver(([e]) => {
+    const d = e.devicePixelContentBoxSize?.[0];
+    tell(d?.inlineSize ?? Math.round(e.contentRect.width * devicePixelRatio), d?.blockSize ?? Math.round(e.contentRect.height * devicePixelRatio));
+  });
+  try { o.observe(el, { box: "device-pixel-content-box" }); } catch { o.observe(el); }
+  return () => o.disconnect();
 }
 
 /** A cover as 12 by 12 pixels, to tell its colours by. */

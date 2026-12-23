@@ -596,7 +596,7 @@ button.dup:hover { background: rgba(255, 255, 255, 0.3); }
    under the mouse is plain light, or plain shade on vinyl that's pale anywhere, where light wouldn't show. */
 .vinyl { --mark: var(--glow); --much: 62%; --little: 36%; --hover: rgba(255, 255, 255, 0.26); }
 .vinyl.light { --mark: oklch(from var(--glow) 0.56 calc(c * 1.25) h); --much: 88%; --little: 64%; --hover: rgba(0, 0, 0, 0.36); }
-.lit {
+.vinyl > .lit {
   --in: 47%; --streak: color-mix(in srgb, var(--mark) var(--much), transparent); --rest: color-mix(in srgb, var(--mark) var(--little), transparent);
   background: conic-gradient(from 41deg, var(--streak), var(--rest) 38deg 142deg, var(--streak) 180deg, var(--rest) 218deg 322deg, var(--streak));
   mask-image: radial-gradient(circle closest-side, transparent calc(var(--in) * 2 - 0.35%), #000 calc(var(--in) * 2) calc(var(--out) * 2 - 0.35%), transparent calc(var(--out) * 2));
@@ -761,7 +761,6 @@ div.side .queue { flex: 0 1 auto; width: calc(100% + 8px); margin-left: -8px; pa
 .drift.touched { cursor: default; }
 .drift > canvas { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; transition: opacity 1.6s ease; }
 .drift.lit > canvas { opacity: 1; }
-.drift.lit.dim > canvas { opacity: 0.35; transition-duration: 4s; }
 .adrift { position: absolute; left: 0; top: 0; width: max-content; will-change: transform; opacity: 0; transition: opacity 0.4s ease; }
 .drift.lit .adrift { opacity: 0.86; transition-duration: 1.6s; }
 .drift.lit.dim .adrift { opacity: 0.3; transition-duration: 4s; }
@@ -783,7 +782,10 @@ div.side .queue { flex: 0 1 auto; width: calc(100% + 8px); margin-left: -8px; pa
 .mate.turn2 .words b, .mate.turn3 .words b { -webkit-line-clamp: 3; }
 .mate .brand { font-size: 9vh; }
 .driftbar { position: absolute; left: 50%; bottom: 5vh; transform: translateX(-50%); display: flex; align-items: center; gap: 10px; padding: 8px 12px; border-radius: 8px; background: rgba(20, 22, 27, 0.9); opacity: 0; transition: opacity 0.35s ease; }
-.drift.touched .driftbar { opacity: 1; }
+.drift.touched:not(.leaving-now) .driftbar { opacity: 1; }
+/* On the way out everything goes at once, so that the click is seen to have worked. */
+.drift.leaving-now > canvas, .drift.leaving-now .adrift { transition-duration: 0.2s; }
+.drift.leaving-now .driftbar { transition-duration: 0.1s; }
 
 /* ---- Nobody there ---- */
 .isnow > :is(main, .queuebox, .player) { translate: var(--shift, 0 0); }
