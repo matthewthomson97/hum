@@ -13,6 +13,12 @@ import { Ring } from "./Ring";
 import { ask, control, pick, playFrom, save, say, seek, set, showNow, setting, transport, use, useSetting, useStarting } from "./store";
 import type { Output, SignalPath, Zone } from "./types";
 
+/** With what Roon sent of the song's sound wave, which shows whether hum could draw the real one. */
+async function copyPath(path: SignalPath) {
+  const wave = await ask("wave");
+  navigator.clipboard.writeText(JSON.stringify({ ...path, wave }, null, 2)).then(() => say("Copied"), () => say("Couldn't copy that.", true));
+}
+
 const LOOPS = { disabled: "loop", loop: "loop_one", loop_one: "disabled" } as const;
 const change = (z: Zone, s: object) => transport("change_settings", { zone_or_output_id: z.zone_id, ...s });
 
@@ -302,7 +308,7 @@ export function Quality() {
             })}
           </ol>
           <div className="acts">
-            <button className="btn small" onClick={() => navigator.clipboard.writeText(JSON.stringify(path, null, 2)).then(() => say("Copied"), () => say("Couldn't copy that.", true))}>Copy details</button>
+            <button className="btn small" onClick={() => copyPath(path)}>Copy details</button>
             <button className="btn small" onClick={() => save("quality", false)}>Turn off</button>
           </div>
         </>

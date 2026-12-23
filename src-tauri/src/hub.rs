@@ -167,6 +167,8 @@ struct State {
     queue_zone: Option<String>,
     queue: Vec<Value>,
     quality: Value,
+    /// What Roon last sent of a song's sound wave, to find out how to draw it.
+    wave: Value,
     quality_note: Option<String>,
     hearing: HashMap<String, Hearing>,
     placed: HashMap<String, Placed>,
@@ -954,7 +956,15 @@ impl Hub {
                 }
                 me.tell("quality", json!({ "paths": v, "note": null }));
             };
-            let r = quality::listen(&host, port, core["id"].as_str().unwrap_or(""), tell, idle).await;
+            let me = self.clone();
+            let wave = move |v: Value| {
+                let mut st = me.state.lock().unwrap();
+                // The last one with something in it: between songs there's none.
+                if !v["value"].is_null() || st.wave["value"].is_null() {
+                    st.wave = v;
+                }
+            };
+            let r = quality::listen(&host, port, core["id"].as_str().unwrap_or(""), tell, wave, idle).await;
             // While the connection is swapped for a fresh one, what's on screen still holds.
             if r == Ok(quality::End::Renew) {
                 continue;
@@ -1260,6 +1270,7 @@ impl Hub {
                 }
                 self.many(refs, act, &zone).await
             }
+            "wave" => Ok(self.state.lock().unwrap().wave.clone()),
             "stop_job" => {
                 self.job.fetch_add(1, Ordering::SeqCst);
                 self.tell("job", Value::Null);
