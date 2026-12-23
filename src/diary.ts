@@ -2,7 +2,7 @@
 // has been forgotten. Everything stays on this PC.
 import { useMemo, useSyncExternalStore } from "react";
 import { call } from "./api";
-import { today } from "./discover";
+import { today } from "./finding";
 import { familiar, placed, spanOf, type Era } from "./eras";
 import { plain } from "./logic";
 import { get, setting, use, useSetting } from "./store";

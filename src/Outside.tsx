@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { call } from "./api";
 import { Cover, Field, Popup } from "./bits";
 import { nowEras, readDiary, useDiary } from "./diary";
-import { credits, day, ideas, mixed, seeds, remember, since, suited, taste, today, type Idea } from "./discover";
+import { credits, day, ideas, mixed, seeds, remember, since, suited, taste, today, type Idea } from "./finding";
 import { isNow } from "./eras";
 import { Icon } from "./Icon";
 import { plain } from "./logic";

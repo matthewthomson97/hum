@@ -1,7 +1,7 @@
 // The pages Discover leads to: as tiles on it, and under it in the left menu.
 import { useMemo } from "react";
 import { useDiary } from "./diary";
-import { playedAlbums } from "./discover";
+import { playedAlbums } from "./finding";
 import type { IconName } from "./Icon";
 import type { Place } from "./Side";
 import { use } from "./store";

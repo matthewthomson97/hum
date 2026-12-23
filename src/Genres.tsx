@@ -2,7 +2,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { call } from "./api";
 import { Dot, Field, Segments, useSize } from "./bits";
-import { breakable, counts, fits, mixing, mixName, pack, PLAIN, rare, today, turn, type Mix, type Up } from "./discover";
+import { breakable, counts, fits, mixing, mixName, pack, PLAIN, rare, today, turn, type Mix, type Up } from "./finding";
 import { plain } from "./logic";
 import { go, save, use, useSetting } from "./store";
 import { Tile } from "./things";

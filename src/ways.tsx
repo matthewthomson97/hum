@@ -2,7 +2,7 @@
 import { useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { useSize } from "./bits";
 import { useFamiliar, useKnown } from "./diary";
-import { credits, mixed, playedAlbums, today } from "./discover";
+import { credits, mixed, playedAlbums, today } from "./finding";
 import { Icon } from "./Icon";
 import { plain } from "./logic";
 import { back, get, go, play, transport, use, useSetting } from "./store";

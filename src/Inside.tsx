@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState, type CSSProperties } from "react";
 import { call } from "./api";
 import { Cover } from "./bits";
 import { nowEras, readDiary } from "./diary";
-import { alike, begun, credits, lastOn, mixed, taste, today, together } from "./discover";
+import { alike, begun, credits, lastOn, mixed, taste, today, together } from "./finding";
 import { isNow } from "./eras";
 import { useGenres } from "./Genres";
 import { Icon } from "./Icon";

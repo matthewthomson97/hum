@@ -1,6 +1,6 @@
 // What playlists named after a time, like "JUL-DEC 2026", say about what was listened to then: a
 // record from before hum. was there. Kept apart from the screens so it can be tested.
-import { credits, mixed } from "./discover";
+import { credits, mixed } from "./finding";
 import { plain, song } from "./logic";
 import type { Item, Play } from "./types";
 

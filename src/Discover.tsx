@@ -2,7 +2,7 @@
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Cover, Dot, Segments } from "./bits";
 import { useDiary } from "./diary";
-import { fits, forgotten, mixed, mixing, mixName, onlyOnes, PLAIN, today } from "./discover";
+import { fits, forgotten, mixed, mixing, mixName, onlyOnes, PLAIN, today } from "./finding";
 import { Front } from "./Front";
 import { FromTidal } from "./FromTidal";
 import { dig, digging, useGenres } from "./Genres";

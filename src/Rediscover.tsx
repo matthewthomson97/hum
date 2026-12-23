@@ -2,7 +2,7 @@
 import { useMemo, useState } from "react";
 import { Popup } from "./bits";
 import { dated, useDiary, useFamiliar, useKnown, useNotDated, type Kept } from "./diary";
-import { finder, mixed, today } from "./discover";
+import { finder, mixed, today } from "./finding";
 import { gone, isNow, lost, travel, type Lost } from "./eras";
 import { play, save, set, use } from "./store";
 import { Append, Row, Tile } from "./things";

@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { alike, begun, counts, fits, forgotten, hoursText, ideas, lastOn, latest, mixName, offers, onlyOnes, pack, PLAIN, playedAlbums, rare, rightNow, seeds, since, stats, suited, taste, today, together, turn } from "./discover";
+import { alike, begun, counts, fits, forgotten, hoursText, ideas, lastOn, latest, mixName, offers, onlyOnes, pack, PLAIN, playedAlbums, rare, rightNow, seeds, since, stats, suited, taste, today, together, turn } from "./finding";
 import type { Item, Play } from "./types";
 
 const albums: Item[] = [["Greatest Hits", "Queen"], ["Greatest Hits", "ABBA"], ["Low", "Bowie"], ["Heroes", "Bowie"]].map(([t, s], i) => ({ i, t, s }));

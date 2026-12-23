@@ -3,7 +3,7 @@
 // kept only while hum. is open.
 import { useEffect, useState } from "react";
 import { call } from "./api";
-import { today } from "./discover";
+import { today } from "./finding";
 import { showSettings, visit } from "./Settings";
 import { go, play, use } from "./store";
 import { Append, Row } from "./things";

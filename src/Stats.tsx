@@ -1,7 +1,7 @@
 // What was played: how much, what, when and where. All from Hum's own history on this PC.
 import { useMemo, useState } from "react";
 import { Cover, Dot, Segments } from "./bits";
-import { hoursText, playedAlbums, stats, type Bar, type Span, type Top } from "./discover";
+import { hoursText, playedAlbums, stats, type Bar, type Span, type Top } from "./finding";
 import { go, openAlbum, openArtist, use } from "./store";
 import type { Item } from "./types";
 

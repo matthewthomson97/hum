@@ -1,5 +1,5 @@
 // What the left menu unfolds to: the last few things played of each kind.
-import { finder } from "./discover";
+import { finder } from "./finding";
 import { plain } from "./logic";
 import type { Item, Kind, List, Play, Ref, Step } from "./types";
 

@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { Cover, Dot, Segments, useSize } from "./bits";
 import { useDiary } from "./diary";
-import { day, latest, mixed, offers, remember, today, type Offer } from "./discover";
+import { day, latest, mixed, offers, remember, today, type Offer } from "./finding";
 import { tidalCovers } from "./FromTidal";
 import { useGenres } from "./Genres";
 import { Icon } from "./Icon";
