@@ -1,25 +1,8 @@
 // The sums behind the string: the song as one sound wave across the window.
 
-/** How tall the song is at each place, from 0 to 1: 0 is its start, 1 its end. */
-export type Shape = (at: number) => number;
+import type { Shape } from "./designs";
 
-const LEAST = 0.34;
 const clamp = (a: number, v: number, b: number) => Math.max(a, Math.min(b, v));
-
-/** A shape made up from the song's name. It's always the same for a song, and stands in for the real one. */
-export function madeUp(song: string): Shape {
-  let seed = 2166136261;
-  for (let i = 0; i < song.length; i++) seed = Math.imul(seed ^ song.charCodeAt(i), 16777619);
-  const next = () => {
-    seed = (Math.imul(seed, 1664525) + 1013904223) | 0;
-    return (seed >>> 8) / 2 ** 24;
-  };
-  const swells = [1, 2, 3].map((n) => ({ times: 1 + n * 1.5 + next() * 1.5, turn: next() * 2 * Math.PI, high: 1 / n }));
-  return (at) => {
-    const v = swells.reduce((sum, s) => sum + s.high * Math.sin(at * s.times * 2 * Math.PI + s.turn), 0);
-    return (LEAST + (1 - LEAST) * clamp(0, 0.5 + v * 0.42, 1)) * clamp(0.25, Math.min(at * 14, (1 - at) * 10), 1);
-  };
-}
 
 export type Wave = {
   width: number;
@@ -37,13 +20,13 @@ export type Wave = {
   pull: { x: number; y: number };
 };
 
-const LONG = 0.062, STEP = 3;
+const STEP = 3;
 /** What's still to come is this much calmer than what has played. */
 const CALM = 0.24;
 
 export function height(w: Wave, x: number): number {
   const played = x < w.at ? clamp(CALM, (w.at - x) / 90, 1) : CALM;
-  let y = w.high * played * clamp(0, Math.min(x, w.width - x) / 50, 1) * Math.sin(x * LONG) * w.shape(x / w.width);
+  let y = w.high * played * clamp(0, Math.min(x, w.width - x) / 50, 1) * w.shape(x / w.width, x);
   if (w.stir > 0.004 || w.ripples.length) {
     const d = Math.abs(x - w.at), off = 1 - Math.exp(-((d / 34) ** 2));
     y += off * w.stir * 16 * Math.exp(-d / (w.width * 0.2)) * Math.sin(d * 0.055 - w.t * 14);

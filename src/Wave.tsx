@@ -3,11 +3,12 @@
 // Everything else moves for a moment and then lies still.
 import { useEffect, useLayoutEffect, useRef } from "react";
 import { asleep } from "./awake";
+import { madeUp, turning, type Shape } from "./designs";
 import { time } from "./logic";
 import { still } from "./motion";
 import { playhead } from "./playhead";
 import { seek, use, useStarting } from "./store";
-import { between, height, line, madeUp, near, type Wave } from "./string";
+import { between, height, line, near, type Wave } from "./string";
 import type { Zone } from "./types";
 import { usePlayhead } from "./usePlayhead";
 
@@ -15,6 +16,8 @@ import { usePlayhead } from "./usePlayhead";
 const MID = 46;
 /** How much taller it is in the full view, and how long it takes to get there. */
 const TALL = 2.5, GROWS = 500;
+/** How long one song's wave takes to become the next one's. */
+const TURNS = 1100;
 const PULL = 20;
 
 /** The volume from 0 to 1, and halfway for a room that doesn't say. */
@@ -94,6 +97,11 @@ class Moving {
   private last = 0;
   private t = 0;
   private shape = madeUp("");
+  /** The wave it was before, while it turns into this one, and the dot's way from the last song to this one. */
+  private was: { shape: Shape; since: number } | null = null;
+  private trip: { from: number; since: number } | null = null;
+  /** Where the dot is drawn, from 0 to 1. */
+  private place = 0;
   /** Seconds into the song, as shown: it glides to a new place. */
   private at = 0;
   private stir = 0;
@@ -112,7 +120,13 @@ class Moving {
     this.draw();
   }
   song(name: string) {
+    // Skipping again before it's done carries on from the wave as it is now.
+    const from = this.now();
     this.shape = madeUp(name);
+    const since = performance.now(), calm = still() || asleep() || this.first;
+    this.was = calm ? null : { shape: from, since };
+    // A dot that's already on its way keeps its pace.
+    this.trip = calm ? null : (this.trip ?? { from: this.place, since });
     this.drawn = "";
     this.wake();
   }
@@ -155,6 +169,14 @@ class Moving {
     return between(this.size.from, this.size.to, (performance.now() - this.size.since) / GROWS);
   }
 
+  private get turned() {
+    return this.was ? (performance.now() - this.was.since) / TURNS : 1;
+  }
+  /** The wave as it is at this moment. */
+  private now() {
+    return this.was ? turning(this.was.shape, this.shape, this.turned) : this.shape;
+  }
+
   private frame = (now: number) => {
     this.id = 0;
     const g = this.goal.current, by = Math.max(0, Math.min(50, now - this.last)), calm = still() || this.first;
@@ -176,10 +198,15 @@ class Moving {
     }
     const pulled = Math.abs(m.v) > 1 || Math.abs(m.y - (m.on ? m.to : 0)) > 0.15;
     if (!pulled) [m.v, m.y] = [0, m.on ? m.to : 0];
+    if (this.was && (calm || this.turned >= 1)) this.was = null;
+    const gone = this.trip ? (performance.now() - this.trip.since) / TURNS : 1;
+    if (calm || gone >= 1 || this.held != null) this.trip = null;
     const at = this.held ?? playhead.at(performance.now()), far = this.far(at);
-    this.at = calm || !far || this.held != null ? at : this.at + (at - this.at) * (1 - Math.exp(-by / 90));
+    // To the next song the dot travels with the wave as it turns. Within a song it goes straight there.
+    if (this.trip && g.len) this.at = between(this.trip.from, at / g.len, gone) * g.len;
+    else this.at = calm || !far || this.held != null ? at : this.at + (at - this.at) * (1 - Math.exp(-by / 90));
     this.first = false;
-    const moving = far || pulled || this.stir > 0 || this.level !== (g.lively ? 1 : 0) || this.loud !== g.loud || this.born.length > 0 || performance.now() - this.size.since < GROWS;
+    const moving = !!this.was || !!this.trip || far || pulled || this.stir > 0 || this.level !== (g.lively ? 1 : 0) || this.loud !== g.loud || this.born.length > 0 || performance.now() - this.size.since < GROWS;
     this.draw(moving);
     if (moving && !asleep()) this.id = requestAnimationFrame(this.frame);
   };
@@ -189,7 +216,8 @@ class Moving {
     if (!el || !width) return;
     // Live radio has no end, so all of it counts as played.
     const at = len ? Math.max(0, Math.min(1, this.at / len)) * width : this.live ? width : 0;
-    const w: Wave = { width, at, high: this.level * (4 + this.loud * 15) * this.grown, shape: this.shape, stir: this.stir, t: this.t, ripples: this.born.map((b) => this.t - b), pull: this.mouse };
+    this.place = at / width;
+    const w: Wave = { width, at, high: this.level * (4 + this.loud * 15) * this.grown, shape: this.now(), stir: this.stir, t: this.t, ripples: this.born.map((b) => this.t - b), pull: this.mouse };
     const [from, to] = near(at, width), [rest, ahead, done, close, dot] = el.children;
     const is = `${from} ${to} ${width} ${w.high} ${this.mouse.y} ${this.mouse.x}`;
     if (moving || is !== this.drawn) {

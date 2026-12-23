@@ -1,14 +1,44 @@
 import { expect, test } from "vitest";
-import { between, height, line, madeUp, near, type Wave } from "./string";
+import { DESIGNS, madeUp, turning } from "./designs";
+import { between, height, line, near, type Wave } from "./string";
 
-const calm: Wave = { width: 1400, at: 700, high: 20, shape: madeUp("a song"), stir: 0, t: 0, ripples: [], pull: { x: 0, y: 0 } };
+const calm: Wave = { width: 1400, at: 700, high: 20, shape: madeUp("a song", 0), stir: 0, t: 0, ripples: [], pull: { x: 0, y: 0 } };
+const places = Array.from({ length: 1401 }, (_, i) => i);
 const tallest = (w: Wave, from: number, to: number) => Math.max(...Array.from({ length: to - from }, (_, i) => Math.abs(height(w, from + i))));
 
 test("a song always has the same shape, and another song has another", () => {
-  const at = Array.from({ length: 50 }, (_, i) => i / 49), of = (s: string) => at.map(madeUp(s));
+  const of = (s: string) => places.map((x) => madeUp(s)(x / 1400, x));
   expect(of("Last Tram")).toEqual(of("Last Tram"));
   expect(of("Last Tram")).not.toEqual(of("Fuse"));
-  for (const v of of("Last Tram")) expect(v).toBeGreaterThan(0), expect(v).toBeLessThanOrEqual(1);
+});
+
+test("every design is lively somewhere, fits the bar and has no steps", () => {
+  DESIGNS.forEach((d, n) => {
+    for (const song of ["Fuse", "Last Tram", "Paper Lanterns", "Undertow", "9"]) {
+      const s = madeUp(song, n), y = places.map((x) => s(x / 1400, x));
+      expect(Math.max(...y.map(Math.abs)), d.name).toBeGreaterThan(0.6);
+      expect(Math.max(...y.map(Math.abs)), d.name).toBeLessThanOrEqual(1.05);
+      for (let i = 1; i < y.length; i++) expect(Math.abs(y[i] - y[i - 1]), d.name).toBeLessThan(0.13);
+    }
+  });
+});
+
+test("songs are spread over all the designs, and two with the same one still differ", () => {
+  const songs = Array.from({ length: 2000 }, (_, i) => `Song ${i}\u0001Artist ${i % 90}\u0001Album ${i % 170}`);
+  const of = (s: string, n?: number) => places.filter((x) => x % 35 === 0).map((x) => madeUp(s, n)(x / 1400, x)).join();
+  const used = DESIGNS.map((_, n) => songs.slice(0, 600).filter((s) => of(s) === of(s, n)).length);
+  for (const n of used) expect(n).toBeGreaterThan(8), expect(n).toBeLessThan(60);
+  expect(of("Fuse", 0)).not.toBe(of("Last Tram", 0));
+});
+
+test("one wave turns into the next without a jump", () => {
+  const a = madeUp("Fuse", 3), b = madeUp("Last Tram", 1);
+  for (const x of places.filter((x) => x % 20 === 0)) {
+    const y = (part: number) => turning(a, b, part)(x / 1400, x);
+    expect(y(0)).toBe(a(x / 1400, x)), expect(y(1)).toBe(b(x / 1400, x));
+    // A sixtieth of a second at a time, and at most a couple of pixels at the usual height.
+    for (let p = 0; p < 1; p += 1 / 66) expect(Math.abs(y(p + 1 / 66) - y(p))).toBeLessThan(0.09);
+  }
 });
 
 test("what's still to come is gentle, wherever the dot is", () => {
