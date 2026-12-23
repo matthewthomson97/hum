@@ -24,6 +24,7 @@ export const RELEASES: Release[] = [
       "The record is already turning when you open its view, and gets going without a pause when you press play",
       "The record shows the whole album, also when you only added a few of its songs or are playing the single. A button cuts it down to only your songs",
       "Mood playlists have one song per artist. Somebody only comes back when there are too few others that fit, and then far apart. Ask for an artist by name and you get as many as suit",
+      "Sorting albums by when you added them now also works for albums you only saved songs from on TIDAL: they go by the newest of those songs. Those albums show their best quality too",
     ],
   },
   {
