@@ -74,7 +74,7 @@ async fn cover(hub: Arc<hum_lib::hub::Hub>, s: tokio::net::TcpStream) {
         }
     }
     let (key, size) = path.split_once('/').unwrap_or((&path, "300"));
-    let (code, body, kind) = match hub.art.get(hub.http(), key, size.parse().unwrap_or(300)).await {
+    let (code, body, kind) = match hub.cover(key, size.parse().unwrap_or(300)).await {
         Some((b, k)) => ("200 OK", b, k),
         None => ("404 Not Found", vec![], "text/plain".into()),
     };

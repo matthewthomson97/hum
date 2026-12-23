@@ -8,6 +8,8 @@ export type Page = { ref: Ref; title: string; subtitle?: string; image?: string;
 export type Act = "now" | "next" | "queue" | "shuffle" | "radio";
 export type Kind = "albums" | "artists" | "playlists" | "tracks" | "genres" | "composers" | "radio";
 export type Tidal = { on: boolean; waiting: boolean; reading: { kind: string; done: number } | null; error: string | null; /** With a date: those saved as an album, and those with a saved song. */ albums: number; saved: number; tracks: number; playlists: number; at: number; /** Whether the sign-in covers TIDAL's own mixes. */ recommends: boolean };
+/** How much of a playlist's songs has been read from TIDAL. */
+export type Far = { done: number; total: number; whole: boolean };
 export type List = { items: Item[]; seen?: number[]; /** When TIDAL says each was added, once connected to it. */ added?: number[]; /** When each playlist was last edited, also from TIDAL. */ edited?: number[]; /** What each comes in on TIDAL, such as "HIRES_LOSSLESS DOLBY_ATMOS". */ best?: (string | null)[]; at: number; total: number };
 
 export type Volume = { type: string; min?: number; max?: number; value?: number; step?: number; is_muted?: boolean; /** The comfortable limit set in Roon. */ soft_limit?: number };

@@ -33,6 +33,9 @@ export const RELEASES: Release[] = [
       "Drift's buttons work with the mouse again: clicks went through to the player underneath. It also closes sooner",
       "With burn-in protection off for a monitor, the cover and title stay in the middle in Drift. Only the colours behind them move",
       "In the left menu the wavy line goes under the page you're on, also when that's one an entry unfolds to, such as Rediscover under Discover",
+      "Playlists show their cover from Roon or TIDAL, or four covers from inside when they have none",
+      "Playlists of more than 5,000 songs are read in full, where hum used to stop at 5,000",
+      "Sorting a playlist by when songs were added puts the newest on top within seconds, and shows how far it is with the rest. A stopped reading goes on where it was, and after the first time only new songs are read",
     ],
   },
   {

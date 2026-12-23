@@ -52,10 +52,11 @@ impl Art {
     }
 }
 
-fn kind(b: &[u8]) -> String {
+pub fn kind(b: &[u8]) -> String {
     match b {
         [0xff, 0xd8, ..] => "image/jpeg",
         [0x89, b'P', ..] => "image/png",
+        [b'R', b'I', b'F', b'F', ..] => "image/webp",
         [b'<', ..] => "image/svg+xml",
         _ => "application/octet-stream",
     }
