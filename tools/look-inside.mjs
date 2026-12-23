@@ -79,7 +79,8 @@ await check("settings, with updates", `!!document.querySelector(".settabs") && /
 await wait(600);
 await shot("settings");
 // The popout by the clock, opened as a click on the icon would.
-await js(`window.__TAURI_INTERNALS__.invoke("popout", { on: true })`);
+const opened = await js(`window.__TAURI_INTERNALS__.invoke("popout", { on: true }).then(() => "", String)`);
+if (opened) console.log("      the popout said:", opened);
 await wait(3000);
 const seen = `window.__TAURI_INTERNALS__.invoke("plugin:window|is_visible", { label: "popout" })`;
 await check("the popout opens and stays", seen);

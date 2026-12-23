@@ -148,6 +148,36 @@ mod popout {
         }
     }
 
+    /// Puts it away once something else comes to the front. The page inside also reports losing the
+    /// focus while the window is still opening, so the events can't be trusted with this.
+    async fn watch(app: AppHandle, w: WebviewWindow) {
+        let mut was = false;
+        loop {
+            tokio::time::sleep(Duration::from_millis(120)).await;
+            if !w.is_visible().unwrap_or(false) {
+                return;
+            }
+            let front = in_front(&w);
+            if was && !front {
+                return hide(&app);
+            }
+            was = front;
+        }
+    }
+
+    #[cfg(windows)]
+    fn in_front(w: &WebviewWindow) -> bool {
+        #[link(name = "user32")]
+        unsafe extern "system" {
+            fn GetForegroundWindow() -> isize;
+        }
+        w.hwnd().is_ok_and(|h| h.0 as isize == unsafe { GetForegroundWindow() })
+    }
+    #[cfg(not(windows))]
+    fn in_front(w: &WebviewWindow) -> bool {
+        w.is_focused().unwrap_or(false)
+    }
+
     /// Where it goes on a screen: centred on the icon, and inside `area` (x, y, width, height).
     pub fn place(icon: Option<(f64, f64)>, area: (f64, f64, f64, f64), size: (f64, f64), gap: f64) -> (f64, f64) {
         let (x, y, w, h) = area;
@@ -173,7 +203,9 @@ mod popout {
             w.set_size(LogicalSize::new(SIZE.0, SIZE.1))?;
         }
         w.show()?;
-        w.set_focus()
+        w.set_focus()?;
+        tauri::async_runtime::spawn(watch(app.clone(), w));
+        Ok(())
     }
 
     #[cfg(test)]
@@ -205,13 +237,9 @@ pub async fn popout(app: AppHandle, on: bool) -> Result<(), String> {
 
 pub fn window_event(w: &Window, e: &WindowEvent) {
     if w.label() == "popout" {
-        match e {
-            WindowEvent::Focused(false) => popout::hide(w.app_handle()),
-            WindowEvent::CloseRequested { api, .. } => {
-                api.prevent_close();
-                popout::hide(w.app_handle());
-            }
-            _ => {}
+        if let WindowEvent::CloseRequested { api, .. } = e {
+            api.prevent_close();
+            popout::hide(w.app_handle());
         }
         return;
     }
