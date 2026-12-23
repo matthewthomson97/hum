@@ -46,6 +46,7 @@ await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-m
 await check("albums from the server", `document.querySelectorAll(".tile").length > 5`);
 await check("covers", `[...document.querySelectorAll(".tile img")].some((i) => i.naturalWidth > 0)`);
 await check("Kal's typeface", `document.fonts.check("700 20px 'DM Sans'")`);
+await check("the top of a page fades only once it is scrolled", `(() => { const e = document.querySelector(".rows"), c = getComputedStyle(e); return e.scrollTop === 0 && c.getPropertyValue("--over") === "0px" && parseFloat(c.getPropertyValue("--under")) > 20; })()`);
 await js(`document.querySelector(".tile .go").click()`);
 await check("playing", `!!document.querySelector(".tile.playing") && !!document.querySelector('.player [aria-label="Pause"]')`);
 await check("glass behind it", `[...document.querySelectorAll(".glass canvas")].some((c) => { const x = new OffscreenCanvas(8, 8).getContext("2d"); return c.width > 300 && (x.drawImage(c, 0, 0, 8, 8), x.getImageData(4, 4, 1, 1).data[3] === 255); })`);

@@ -49,7 +49,8 @@ time, .count, .level { font-variant-numeric: tabular-nums; }
 /* What scrolls fades out at an edge with more beyond it, by as much as there is, up to --fade. It
    eases, and is gone a little before the edge, so nothing looks cut. Both
    ends are clear once you're there. Being see-through, it works over any background, and it's only
-   worked out while something scrolls. The bar itself doesn't fade. */
+   worked out while something scrolls. The bar itself doesn't fade. The time in it means nothing with
+   a scroll timeline, but left out, the build makes it 0s, and then everything counts as scrolled. */
 @property --over { syntax: "<length>"; inherits: false; initial-value: 0px; }
 @property --under { syntax: "<length>"; inherits: false; initial-value: 0px; }
 @keyframes over { from { --over: 0px; } to { --over: var(--top); } }
@@ -60,7 +61,7 @@ time, .count, .level { font-variant-numeric: tabular-nums; }
   --end: #000 calc(100% - var(--under)), rgb(0 0 0 / 0.75) calc(100% - var(--under) * 0.71), rgb(0 0 0 / 0.17) calc(100% - var(--under) * 0.36), transparent calc(100% - var(--under) * 0.12);
   --way: to bottom; --barred: 100% 0 / var(--bar) 100%;
   mask: linear-gradient(#000 0 0) var(--barred) no-repeat, linear-gradient(var(--way), var(--start), var(--end));
-  animation: over linear both, under linear both; animation-timeline: scroll(self); animation-range: 0px var(--top), calc(100% - var(--fade)) 100%; scroll-padding: var(--top) 0 var(--fade);
+  animation: over 1ms linear both, under 1ms linear both; animation-timeline: scroll(self); animation-range: 0px var(--top), calc(100% - var(--fade)) 100%; scroll-padding: var(--top) 0 var(--fade);
 }
 .side nav, .songs { --bar: 0px; }
 .side nav, .songs, .queue, .setside, .found, .within, .pick, .choose { --fade: 64px; --top: 48px; }
@@ -700,7 +701,7 @@ div.side > .listed { flex: 0 1 auto; align-self: stretch; min-height: 158px; dis
 .setfoot { display: flex; flex-direction: column; gap: 8px; }
 .setfoot p, .setfoot .link { margin: 0 8px; font-size: 13px; color: var(--soft); overflow-wrap: anywhere; }
 .setfoot p:empty { display: none; }
-.setbody { container: setbody / inline-size; flex: 1; min-width: 0; overflow: hidden auto; padding: 18px 28px 40px; animation: ease-up 0.24s var(--ease), over linear both, under linear both; animation-timeline: auto, scroll(self), scroll(self); animation-range: normal, 0px var(--top), calc(100% - var(--fade)) 100%; }
+.setbody { container: setbody / inline-size; flex: 1; min-width: 0; overflow: hidden auto; padding: 18px 28px 40px; animation: ease-up 0.24s var(--ease), over 1ms linear both, under 1ms linear both; animation-timeline: auto, scroll(self), scroll(self); animation-range: normal, 0px var(--top), calc(100% - var(--fade)) 100%; }
 .setbody > h2 { font-size: 30px; line-height: 1.05; letter-spacing: -0.03em; }
 :is(h1, h2) .dot { width: 0.19em; height: 0.19em; margin-left: 0.06em; }
 .lead-in { color: var(--soft); padding: 4px 0 6px; }
