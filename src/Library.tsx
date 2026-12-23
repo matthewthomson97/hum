@@ -23,7 +23,9 @@ export function Library({ kind }: { kind: Kind }) {
   const error = use((s) => s.listError[kind]);
   const history = use((s) => s.history);
   const look = useSetting<string>(`view.${kind}`, kind === "tracks" || kind === "genres" ? "list" : "grid");
-  const by = useSetting<Sort>(`sort.${kind}`, "roon");
+  const want = useSetting<Sort>(`sort.${kind}`, "roon");
+  // Only TIDAL knows when songs and playlists were added. For albums hum. keeps a record of its own.
+  const when = list?.added ?? list?.seen, by = want === "added" && !when ? "roon" : want;
   const back = useSetting(`back.${kind}`, false);
   const tiles = useSetting("tiles", 170);
   const [q, setQ] = useState(filters.get(kind) ?? "");
@@ -40,7 +42,7 @@ export function Library({ kind }: { kind: Kind }) {
   const shown = useMemo(() => {
     let l = list?.items ?? [];
     if (genre?.keep) l = l.filter((i) => genre.keep!.has(`${i.t}\u0001${i.s ?? ""}`));
-    return sort(filter(l, q), by, back, { kind, seen: list?.seen, heard: plays, seed: round });
+    return sort(filter(l, q), by, back, { kind, seen: when, dated: !!list?.added, heard: plays, seed: round });
   }, [list, q, by, back, plays, round, genre, kind]);
 
   const once = useRef(false);
@@ -63,13 +65,14 @@ export function Library({ kind }: { kind: Kind }) {
       {kind === "albums" && <GenreFilter value={genre} onChange={setGenre} />}
       {kind === "playlists" && <button className={`btn ${inside ? "on" : ""}`} aria-pressed={inside} title="Look through the songs in every playlist too" onClick={() => setInside(!inside)}>Search inside</button>}
       <select aria-label="Sort by" title="Sort by" value={by} onChange={(e) => save(`sort.${kind}`, e.target.value)}>
-        {SORTS[kind].map(([v, t]) => <option key={v} value={v}>{t}</option>)}
+        {SORTS[kind].filter(([v]) => v !== "added" || when).map(([v, t]) => <option key={v} value={v}>{t}</option>)}
       </select>
       {by === "random" ? (
         <IconButton icon="dice" label="Shuffle the order again" onClick={() => setRound((seed = Math.floor(Math.random() * 1e9)))} />
       ) : (
         <IconButton icon="up" label={back ? "Reversed: click for the usual order" : "Reverse the order"} on={back} className={back ? "down" : ""} onClick={() => save(`back.${kind}`, !back)} />
       )}
+      {kind === "tracks" && by === "added" && shown.length > 0 && <button className="btn" title={`Plays these from the top${shown.length > 500 ? ", the first 500" : ""}`} onClick={() => play(shown.slice(0, 500).map((i) => at(kind, i)))}><Icon name="play" size={16} />Play in this order</button>}
       <Segments label="Layout" value={look} onChange={(v) => save(`view.${kind}`, v)} options={[["grid", "Covers", "grid"], ...(kind === "albums" ? [["shelf", "Shelf", "shelf"] as ["shelf", string, "shelf"]] : []), ["list", "List", "list"]]} />
       <IconButton icon="more" label="More" onClick={(e) => menuAt(e, [
         ...(kind === "genres" ? [] : [{ label: kind === "albums" ? "Play a random album" : "Play something random", run: () => shown.length && play([at(kind, shown[Math.floor(Math.random() * shown.length)])]) }]),
@@ -96,7 +99,7 @@ export function Library({ kind }: { kind: Kind }) {
       )}
       {look === "list" ? (
         <Rows key={id} id={id} n={shown.length} height={() => 56} empty={empty}>
-          {(n) => <Row item={shown[n]} at={at(kind, shown[n])} cover={kind !== "genres"} meta={meta(shown[n], kind, by, list?.seen, plays)} />}
+          {(n) => <Row item={shown[n]} at={at(kind, shown[n])} cover={kind !== "genres"} meta={meta(shown[n], kind, by, when, plays)} />}
         </Rows>
       ) : (
         <Rows key={id} id={id} n={shown.length} min={tiles} gap={8} height={(w) => w + 46} empty={empty}>

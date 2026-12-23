@@ -4,6 +4,7 @@
 // session moves on, lists load at most 100 at a time, and playing needs a zone.
 import http from "node:http";
 import net from "node:net";
+import { createHash } from "node:crypto";
 import { WebSocketServer } from "ws";
 
 const PORT = Number(process.env.FAKE_PORT ?? 9330);
@@ -260,7 +261,59 @@ function databases(u) {
   }
   if (u.pathname === "/1/explore/fresh-releases/") return { payload: { releases: beyond.map((a, i) => ({ release_name: a.title, artist_credit_name: a.artist, release_date: new Date(Date.now() - i * 864e5).toISOString().slice(0, 10), release_group_primary_type: "Album" })) } };
 }
-const server = http.createServer((req, res) => {
+// ---- TIDAL, as far as hum. asks it (point HUM_TIDAL_LOGIN, HUM_TIDAL_AUTH and HUM_TIDAL_API here) ----
+// Strict where TIDAL is: 20 to a page, a sign-in code works once and only with its verifier, and
+// access tokens run out. Two in three albums are there, the last in the list added most recently.
+const TIDAL_LIFE = Number(process.env.FAKE_TIDAL_LIFE ?? 86400);
+const codes = new Map(), tokens = new Map();
+let busyOnce = true, signedIn = process.env.FAKE_TIDAL_REVOKED ? null : "refresh-1";
+const day = (n) => new Date(Date.UTC(2026, 11, 20) - n * 864e5).toISOString();
+const tAlbums = albums.map((a, i) => ({ a, i })).filter(({ i }) => i % 3).reverse().map(({ a, i }, n) => ({ type: "albums", id: `al${i}`, title: a.title.replace(" (Remastered)", ""), artist: a.artist, at: day(n) }));
+const tTracks = albums.slice(0, 30).map((a, i) => ({ type: "tracks", id: `tr${i}`, title: a.tracks[0].title, artist: a.artist, at: day(i * 2) }));
+const tLists = playlists.slice(0, 10).map((p, i) => ({ type: "playlists", id: `pl${i}`, p, at: day(i * 9), items: p.tracks.map((t, n) => ({ type: "tracks", id: `t${i}-${n}`, title: t.title, artist: t.artist, at: day((n * 7) % p.tracks.length) })) }));
+function tidalPage(u, all, base, doc) {
+  const from = Number(u.searchParams.get("page[cursor]")?.slice(1) ?? 0), some = all.slice(from, from + 20), more = from + 20 < all.length;
+  return { ...doc(some), links: { self: base, ...(more ? { next: `${base}?page%5Bcursor%5D=c${from + 20}`, meta: { nextCursor: `c${from + 20}` } } : {}) } };
+}
+const named = (some) => ({
+  data: some.map((x) => ({ type: x.type, id: x.id, meta: { addedAt: x.at } })),
+  included: [...some.map((x) => ({ type: x.type, id: x.id, attributes: { title: x.title }, relationships: { artists: { data: [{ type: "artists", id: `ar-${x.artist}` }] } } })), ...[...new Set(some.map((x) => x.artist))].map((a) => ({ type: "artists", id: `ar-${a}`, attributes: { name: a } }))],
+});
+const listed = (l) => ({ type: "playlists", id: l.id, attributes: { name: l.p.title, numberOfItems: l.items.length, createdAt: l.at, lastModifiedAt: l.at } });
+function tidal(req, u, body) {
+  const q = u.searchParams;
+  if (u.pathname === "/authorize") {
+    const code = crypto.randomUUID();
+    codes.set(code, { challenge: q.get("code_challenge"), id: q.get("client_id"), back: q.get("redirect_uri") });
+    return [302, {}, { Location: `${q.get("redirect_uri")}?code=${code}&state=${q.get("state")}` }];
+  }
+  if (u.pathname === "/v1/oauth2/token") {
+    const f = new URLSearchParams(body), give = (extra) => { const t = crypto.randomUUID(); tokens.set(t, Date.now() + TIDAL_LIFE * 1000); return [200, { access_token: t, token_type: "Bearer", expires_in: 86400, ...extra }]; };
+    if (f.get("grant_type") === "refresh_token") return f.get("refresh_token") === signedIn ? give({}) : [400, { error: "invalid_grant" }];
+    const c = codes.get(f.get("code"));
+    codes.delete(f.get("code"));
+    const right = c && c.id === f.get("client_id") && c.back === f.get("redirect_uri") && createHash("sha256").update(f.get("code_verifier")).digest("base64url") === c.challenge;
+    return right ? give({ refresh_token: (signedIn = "refresh-1") }) : [400, { error: "invalid_grant" }];
+  }
+  if (!u.pathname.startsWith("/v2/")) return;
+  if ((tokens.get(req.headers.authorization?.slice(7)) ?? 0) < Date.now()) return [401, { errors: [{ status: "401" }] }];
+  if (busyOnce) return (busyOnce = false), [429, { errors: [{ status: "429" }] }, { "Retry-After": "1" }];
+  const path = u.pathname.slice(3), page = (all, doc) => [200, tidalPage(u, all, path, doc)];
+  if (path === "/userCollectionAlbums/me/relationships/items") return page(tAlbums, named);
+  if (path === "/userCollectionTracks/me/relationships/items") return page(tTracks, named);
+  if (path === "/userCollectionPlaylists/me/relationships/items") return page(tLists.slice(0, 8), (l) => ({ data: l.map((x) => ({ type: "playlists", id: x.id, meta: { addedAt: x.at } })), included: l.map(listed) }));
+  if (path === "/playlists") return page(tLists.slice(6), (l) => ({ data: l.map(listed) }));
+  const l = tLists.find((x) => path === `/playlists/${x.id}/relationships/items`);
+  return l ? page(l.items, named) : [404, { errors: [{ status: "404" }] }];
+}
+const server = http.createServer(async (req, res) => {
+  let body = "";
+  for await (const part of req) body += part;
+  const t = tidal(req, new URL(req.url, "http://x"), body);
+  if (t) {
+    if (process.env.FAKE_LOG) console.log(req.method, req.url, t[0]);
+    return res.writeHead(t[0], { "Content-Type": "application/vnd.api+json", ...t[2] }).end(JSON.stringify(t[1]));
+  }
   const said = databases(new URL(req.url, "http://x"));
   if (said) {
     if (process.env.FAKE_LOG) console.log(req.url);

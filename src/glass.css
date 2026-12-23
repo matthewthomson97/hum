@@ -525,7 +525,9 @@ option { background: #262a33; color: #fff; }
 .notes li::before { content: ""; position: absolute; left: -14px; top: 0.55em; width: 5px; height: 5px; border-radius: 50%; background: var(--accent); }
 .guide { padding-left: 20px; display: flex; flex-direction: column; gap: 12px; }
 .guide p { margin-top: 4px; color: var(--soft); }
-.guide .btn.main { margin-right: 8px; }
+.guide .btn { margin-right: 8px; }
+.guide .link { text-decoration: underline; }
+.guide code { user-select: text; }
 .guide .done { opacity: 0.8; }
 .acts.wrap { flex-wrap: wrap; }
 .keys { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 24px; }

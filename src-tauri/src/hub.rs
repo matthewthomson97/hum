@@ -16,6 +16,7 @@ use crate::art::Art;
 use crate::browse::{Act, Browser, Item, Ref, Step};
 use crate::moo::{Conn, OFFLINE};
 use crate::outside::Outside;
+use crate::tidal::Tidal;
 use crate::{quality, sood, store};
 
 const TRANSPORT: &str = "com.roonlabs.transport:2";
@@ -104,6 +105,15 @@ struct State {
     sleep: Option<(String, Option<u64>)>,
 }
 
+/// What the connection to TIDAL is up to.
+#[derive(Default)]
+struct TidalNow {
+    waiting: bool,
+    /// What's being read, and how many so far.
+    reading: Option<(String, usize)>,
+    error: Option<String>,
+}
+
 pub type Emit = Box<dyn Fn(&str, Value) + Send + Sync>;
 
 pub struct Hub {
@@ -119,6 +129,11 @@ pub struct Hub {
     seen: Mutex<HashMap<String, u64>>,
     genres: Mutex<Genres>,
     outside: Outside,
+    tidal: Tidal,
+    tidal_now: Mutex<TidalNow>,
+    /// The sign-in that's waiting for the browser, to call off.
+    tidal_wait: Mutex<Option<tokio::task::AbortHandle>>,
+    wants_tidal: Notify,
     busy: Mutex<HashSet<String>>,
     conn: Mutex<Option<Arc<Conn>>>,
     /// The address or the server changed: drop what we have and connect again.
@@ -168,6 +183,10 @@ impl Hub {
             seen: Mutex::new(store::read(&dir.join("seen.json"))),
             genres: Mutex::new(store::read(&dir.join("genres.json"))),
             outside: Outside::new(&dir),
+            tidal: Tidal::new(&dir),
+            tidal_now: Mutex::default(),
+            tidal_wait: Mutex::default(),
+            wants_tidal: Notify::new(),
             busy: Mutex::default(),
             conn: Mutex::default(),
             again: Notify::new(),
@@ -218,6 +237,7 @@ impl Hub {
     /// Runs for as long as the app does.
     pub async fn run(self: Arc<Self>) {
         tokio::spawn(self.clone().quality_loop());
+        tokio::spawn(self.clone().tidal_loop());
         let mut fails = 0u32;
         loop {
             let started = std::time::Instant::now();
@@ -558,6 +578,14 @@ impl Hub {
             let when: Vec<u64> = i.items.iter().map(|x| seen.get(&album_key(&x.t, x.s.as_deref())).copied().unwrap_or(0)).collect();
             out["seen"] = json!(when);
         }
+        // Kept apart from "seen", which Discover uses: these are only for sorting by.
+        if matches!(kind, "albums" | "tracks" | "playlists") && self.tidal.on() {
+            let names: Vec<_> = i.items.iter().map(|x| (x.t.as_str(), x.s.as_deref())).collect();
+            let seen = out["seen"].as_array().cloned();
+            // What TIDAL doesn't know, such as files of one's own, has the day hum. first saw it, if any.
+            let when = self.tidal.dates(kind, &names).into_iter().enumerate();
+            out["added"] = when.map(|(n, d)| d.or_else(|| seen.as_ref()?.get(n)?.as_u64()).unwrap_or(0)).collect();
+        }
         out
     }
 
@@ -635,6 +663,79 @@ impl Hub {
             }
         }
         Ok(json!({ "played": total - missed, "missed": missed }))
+    }
+
+    // ---- Dates from TIDAL ----
+
+    fn tidal_id(&self) -> String {
+        self.setting("tidal.id").as_str().unwrap_or("").to_string()
+    }
+
+    fn tidal_value(&self) -> Value {
+        let mut v = self.tidal.summary();
+        let n = self.tidal_now.lock().unwrap();
+        v["on"] = json!(self.tidal.on());
+        v["waiting"] = json!(n.waiting);
+        v["reading"] = n.reading.as_ref().map_or(Value::Null, |(k, n)| json!({ "kind": k, "done": n }));
+        v["error"] = json!(n.error);
+        v
+    }
+
+    fn tidal_is(&self, change: impl FnOnce(&mut TidalNow)) {
+        change(&mut self.tidal_now.lock().unwrap());
+        self.tell("tidal", self.tidal_value());
+    }
+
+    /// The lists on screen have other dates now.
+    fn redate(&self) {
+        for k in ["albums", "tracks", "playlists"] {
+            if self.index.lock().unwrap().contains_key(k) {
+                self.tell("library", json!({ "kind": k, "error": null }));
+            }
+        }
+    }
+
+    /// Looks for new additions when hum. opens, every hour, and whenever the library is read again.
+    async fn tidal_loop(self: Arc<Self>) {
+        loop {
+            if self.tidal.on() {
+                self.tidal_is(|n| n.reading = Some(("albums".into(), 0)));
+                let r = self.tidal.sync(&self.tidal_id(), now(), |k, done| self.tidal_is(|n| n.reading = Some((k.into(), done)))).await;
+                // Disconnecting halfway isn't something going wrong.
+                self.tidal_is(|n| (n.reading, n.error) = (None, r.err().filter(|e| e != crate::tidal::OFF)));
+                self.redate();
+            }
+            tokio::select! {
+                _ = tokio::time::sleep(Duration::from_secs(60 * 60)) => {}
+                _ = self.wants_tidal.notified() => {}
+            }
+        }
+    }
+
+    fn tidal_stop_waiting(&self) {
+        if let Some(w) = self.tidal_wait.lock().unwrap().take() {
+            w.abort();
+        }
+    }
+
+    /// Says which page to open, and waits for the answer behind the scenes.
+    async fn tidal_connect(self: &Arc<Self>, id: String) -> Result<Value, String> {
+        self.tidal_stop_waiting();
+        // The port of a sign-in just called off takes a moment to come free.
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        let w = self.tidal.begin(&id).await?;
+        let url = w.url.clone();
+        self.saved.lock().unwrap().settings.insert("tidal.id".into(), json!(id.trim()));
+        self.save();
+        self.tidal_is(|n| (n.waiting, n.error) = (true, None));
+        let hub = self.clone();
+        let task = tokio::spawn(async move {
+            let r = hub.tidal.finish(w).await;
+            hub.tidal_is(|n| (n.waiting, n.error) = (false, r.err()));
+            hub.wants_tidal.notify_one();
+        });
+        *self.tidal_wait.lock().unwrap() = Some(task.abort_handle());
+        Ok(json!(url))
     }
 
     // ---- Stream quality ----
@@ -863,7 +964,37 @@ impl Hub {
                 self.conn()?.call(&format!("{TRANSPORT}/{m}"), a["body"].clone()).await
             }
             "list" => Ok(self.list(&arg::<String>(&a, "kind")?)),
-            "refresh" => self.refresh(&arg::<String>(&a, "kind")?).await.map(|_| Value::Null),
+            "refresh" => {
+                self.wants_tidal.notify_one();
+                self.refresh(&arg::<String>(&a, "kind")?).await.map(|_| Value::Null)
+            }
+            "tidal" => Ok(self.tidal_value()),
+            "tidal_connect" => self.tidal_connect(arg(&a, "id")?).await,
+            "tidal_cancel" => {
+                self.tidal_stop_waiting();
+                self.tidal_is(|n| n.waiting = false);
+                Ok(Value::Null)
+            }
+            "tidal_disconnect" => {
+                self.tidal_stop_waiting();
+                self.tidal.disconnect();
+                self.tidal_is(|n| *n = TidalNow::default());
+                self.redate();
+                Ok(Value::Null)
+            }
+            // Whether TIDAL has this playlist; and when each of its songs was added to it.
+            "tidal_has" => Ok(json!(self.tidal.on() && self.tidal.has_playlist(&arg::<String>(&a, "t")?, a["s"].as_str()))),
+            "tidal_inside" => {
+                let items: Vec<Item> = arg(&a, "items")?;
+                let names: Vec<_> = items.iter().map(|x| (x.t.as_str(), x.s.as_deref())).collect();
+                let r = self.tidal.inside(&self.tidal_id(), &arg::<String>(&a, "t")?, a["s"].as_str(), &names).await;
+                if r.is_err() && !self.tidal.on() {
+                    // TIDAL ended the sign-in.
+                    self.tell("tidal", self.tidal_value());
+                    self.redate();
+                }
+                Ok(json!(r?))
+            }
             "open" => {
                 let conn = self.conn()?;
                 let page = self.browser.open(&conn, "hum-view", arg(&a, "ref")?, a["cap"].as_u64().unwrap_or(5000), |_, _| {}).await?;

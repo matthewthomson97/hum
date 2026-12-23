@@ -5,7 +5,7 @@ import { call } from "./api";
 import { Cover, Dot, Field, IconButton, menuAt, Rows, Segments } from "./bits";
 import { Icon } from "./Icon";
 import { ago, filter, heard, heardKey, isPlayAll, plain, song, sort, SORTS, type Sort } from "./logic";
-import { ask, cached, open, openAlbum, openArtist, play, say, swap, use, useSetting } from "./store";
+import { ask, cached, open, openAlbum, openArtist, play, save, say, swap, use, useSetting } from "./store";
 import { openItem, playable, Row, step, Tile, under } from "./things";
 import type { Item, Page as PageT, Ref, Route } from "./types";
 
@@ -16,12 +16,18 @@ export function Page({ route }: { route: Extract<Route, { at: "page" }> }) {
   const connected = use((s) => s.status.status === "connected");
   const tiles = useSetting("tiles", 170);
   const [q, setQ] = useState("");
-  const [by, setBy] = useState<Sort>("roon");
+  const [picked, setBy] = useState<Sort>();
   const [back, setBack] = useState(false);
   const [seed, setSeed] = useState(1);
   const load = () => {
     setError("");
     open(route.ref).then(setPage, (e) => setError(String(e)));
+  };
+  const isList = route.ref.h === "playlists" && route.ref.path.length === 1;
+  const kept = useSetting<Sort>(`sort.in.${route.title}`, "roon");
+  const choose = (s: Sort) => {
+    setBy(s);
+    if (isList && (s === "added") !== (kept === "added")) save(`sort.in.${route.title}`, s === "added" ? s : null);
   };
   // Shows what it had, and reads it again: playlists change.
   useEffect(() => void (connected && load()), [connected]);
@@ -31,7 +37,10 @@ export function Page({ route }: { route: Extract<Route, { at: "page" }> }) {
   const items = useMemo(() => all.filter((i) => !isPlayAll(i)), [page]);
   const songs = items.length > 0 && items.every((i) => playable(i) || i.h === "header" || !i.h) && items.some(playable);
   const plays = useMemo(() => heard(history, "songs"), [history]);
-  const shown = useMemo(() => sort(filter(items, q), by, back, { kind: "songs", heard: plays, seed }), [items, q, by, back, plays, seed]);
+  const { dates, has, reading } = useDates(isList ? page : undefined, items, (picked ?? kept) === "added");
+  // A playlist opens by date again if that's how it was left.
+  const by = picked ?? (kept === "added" && has ? "added" : "roon");
+  const shown = useMemo(() => sort(filter(items, q), by, back, { kind: "songs", seen: dates, dated: true, heard: plays, seed }), [items, q, by, back, plays, seed, dates]);
   const own = by !== "roon" || back || q.trim() !== "";
   const mine = shown.filter(playable);
   const refs = () => mine.slice(0, 500).map((i) => under(page!.ref, i));
@@ -50,7 +59,7 @@ export function Page({ route }: { route: Extract<Route, { at: "page" }> }) {
           {sub && (at.h === "albums" || numbered ? <button className="link big" onClick={() => openArtist(sub)}>{sub}</button> : <p>{sub}</p>)}
           {(everything || songs) && (
             <p className="acts">
-              <button className="btn main" disabled={own && !mine.length} onClick={() => start("now")}><Icon name="play" size={18} />{own && songs ? "Play in this order" : "Play"}</button>
+              <button className="btn main" disabled={own && (!mine.length || (by === "added" && reading))} onClick={() => start("now")}><Icon name="play" size={18} />{own && songs ? "Play in this order" : "Play"}</button>
               <button className="btn" onClick={() => start("shuffle")}>Shuffle</button>
               <button className="btn" onClick={() => start("queue")}>Add to queue</button>
               <button className="btn" onClick={() => start("next")}>Play next</button>
@@ -64,9 +73,10 @@ export function Page({ route }: { route: Extract<Route, { at: "page" }> }) {
         <div className="tools sub">
           <Field id="filter" value={q} onChange={setQ} label={isPlaylist ? "Filter this playlist" : "Filter this page"} />
           <small className="count">{shown.length === items.length ? `${items.length.toLocaleString()} ${songs ? "tracks" : "items"}` : `${shown.length} of ${items.length}`}</small>
+          {by === "added" && reading && <small className="count">Reading the dates from TIDAL…</small>}
           <span className="grow" />
-          <select aria-label="Sort by" title="Sort by" value={by} onChange={(e) => setBy(e.target.value as Sort)}>
-            {SORTS.songs.filter(([s]) => songs || !["last", "most"].includes(s)).map(([v, t]) => <option key={v} value={v}>{v === "roon" ? (isPlaylist ? "Playlist order" : numbered ? "Album order" : t) : t}</option>)}
+          <select aria-label="Sort by" title="Sort by" value={by} onChange={(e) => choose(e.target.value as Sort)}>
+            {SORTS.songs.filter(([s]) => (s === "added" ? has : songs || !["last", "most"].includes(s))).map(([v, t]) => <option key={v} value={v}>{v === "roon" ? (isPlaylist ? "Playlist order" : numbered ? "Album order" : t) : t}</option>)}
           </select>
           {by === "random" ? <IconButton icon="dice" label="Shuffle the order again" onClick={() => setSeed(seed + 1)} /> : <IconButton icon="up" label="Reverse the order" on={back} className={back ? "down" : ""} onClick={() => setBack(!back)} />}
         </div>
@@ -91,7 +101,7 @@ export function Page({ route }: { route: Extract<Route, { at: "page" }> }) {
         if (!i.h || i.h === "header") return <h3 className="divider">{i.t}</h3>;
         // On an album, the artist is only worth a line when it isn't the album's.
         const line = numbered && plain(i.s ?? "") === albumArtist ? { ...i, s: undefined } : i;
-        const meta = by === "most" && h ? `${h.n} play${h.n === 1 ? "" : "s"}` : by === "last" && h ? ago(h.last) : undefined;
+        const meta = by === "most" && h ? `${h.n} play${h.n === 1 ? "" : "s"}` : by === "last" && h ? ago(h.last) : by === "added" && dates?.[i.i] ? ago(dates[i.i]) : undefined;
         return (
           <Row item={line} at={under(page!.ref, i)} cover={!!i.k && !numbered} n={song(i.t).n ?? String(n + 1)} meta={meta}
             extra={songs && mine.length > 1 ? [{ label: "Play from here", run: () => play(mine.slice(mine.indexOf(i), mine.indexOf(i) + 500).map((x) => under(page!.ref, x))) }] : []} />
@@ -99,6 +109,37 @@ export function Page({ route }: { route: Extract<Route, { at: "page" }> }) {
       }}
     </Rows>
   );
+}
+
+/** When the songs of a playlist were added to it, by their place in it. Read from TIDAL once they're
+ *  asked for, and only for a playlist it has. */
+function useDates(page: PageT | undefined, items: Item[], wanted: boolean) {
+  const on = use((s) => s.tidal?.on), checked = use((s) => s.tidal?.at);
+  const [has, setHas] = useState(false);
+  const [got, setGot] = useState<{ of: Item[]; dates: number[] }>();
+  const about = page && { t: page.title, s: page.subtitle };
+  useEffect(() => {
+    let stop = false;
+    if (!on || !about) setHas(false);
+    else call<boolean>("tidal_has", about).then((h) => !stop && setHas(h), () => {});
+    return () => void (stop = true);
+  }, [on, checked, about?.t, about?.s]);
+  useEffect(() => {
+    if (!has || !wanted || !about) return;
+    let stop = false;
+    const songs = items.filter(playable);
+    call<(number | null)[]>("tidal_inside", { ...about, items: songs }).then(
+      (l) => {
+        if (stop) return;
+        const dates: number[] = [];
+        songs.forEach((i, n) => (dates[i.i] = l[n] ?? 0));
+        setGot({ of: items, dates });
+      },
+      (e) => !stop && (say(String(e), true), setGot({ of: items, dates: [] })),
+    );
+    return () => void (stop = true);
+  }, [has, wanted, items, checked]);
+  return { has, dates: got?.dates, reading: got?.of !== items };
 }
 
 type Found = { q: string; best?: Item | null; groups: { title: string; step: { i?: number; t: string; s?: string }; total: number; items: Item[] }[] };

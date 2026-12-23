@@ -1,0 +1,722 @@
+//! When things were added on TIDAL, which Roon knows but doesn't tell extensions. Read through
+//! TIDAL's official API with a read-only sign-in, and matched to Roon's lists by title and artist,
+//! as names are all Roon gives.
+//!
+//! TIDAL's developer terms shape this file: what's read is a temporary copy, kept up to date,
+//! dropped after a week without contact and deleted on signing out. They also rule out any use
+//! with AI, so nothing from here may reach a model.
+
+use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+use std::time::Duration;
+
+use base64::Engine;
+use base64::prelude::BASE64_URL_SAFE_NO_PAD;
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::{TcpListener, TcpStream};
+use tokio::time::Instant;
+use unicode_normalization::{UnicodeNormalization, char::is_combining_mark};
+
+use crate::{store, vault};
+
+/// Where TIDAL sends the browser after signing in. It has to be registered in exactly this form.
+pub const PORT: u16 = 47863;
+const BACK: &str = "http://127.0.0.1:47863/tidal";
+const SCOPES: &str = "collection.read playlists.read";
+const WEEK: u64 = 7 * 24 * 60 * 60;
+/// TIDAL doesn't say how much it allows, so this is gentle, and slower when told so.
+const APART: Duration = Duration::from_millis(400);
+const SIGN_IN: Duration = Duration::from_secs(5 * 60);
+const GONE: &str = "TIDAL has signed hum. out. Connect again in Settings, Library.";
+pub const OFF: &str = "hum. isn't connected to TIDAL.";
+
+/// An album or song, and when it was added, in seconds since 1970.
+#[derive(Clone, Serialize, Deserialize, PartialEq, Debug)]
+pub struct One {
+    id: String,
+    t: String,
+    a: Vec<String>,
+    at: u64,
+}
+#[derive(Clone, Serialize, Deserialize, PartialEq, Debug)]
+struct Playlist {
+    id: String,
+    t: String,
+    n: u64,
+    at: u64,
+    changed: String,
+}
+#[derive(Default, Serialize, Deserialize)]
+struct Kept {
+    /// When everything was last read from the start, and when anything was last checked.
+    #[serde(default)]
+    full: u64,
+    #[serde(default)]
+    checked: u64,
+    #[serde(default)]
+    albums: Vec<One>,
+    #[serde(default)]
+    tracks: Vec<One>,
+    #[serde(default)]
+    playlists: Vec<Playlist>,
+    /// The songs of playlists that were asked about, with the `changed` they were read at.
+    #[serde(default)]
+    inside: HashMap<String, (String, Vec<One>)>,
+}
+
+#[derive(Default)]
+struct Grant {
+    refresh: Option<String>,
+    access: Option<(String, Instant)>,
+}
+
+pub struct Tidal {
+    token_file: PathBuf,
+    file: PathBuf,
+    http: reqwest::Client,
+    grant: Mutex<Grant>,
+    kept: Mutex<Kept>,
+    /// When the last question went out. Holding it keeps them one at a time.
+    last: tokio::sync::Mutex<Option<Instant>>,
+    /// Held while asking for a new access token, so two askers don't both use the refresh token.
+    renewing: tokio::sync::Mutex<()>,
+    login: String,
+    auth: String,
+    api: String,
+}
+
+/// A sign-in that's waiting for the browser to come back.
+pub struct Waiting {
+    pub url: String,
+    listener: TcpListener,
+    id: String,
+    verifier: String,
+    state: String,
+}
+
+impl Tidal {
+    pub fn new(dir: &Path) -> Tidal {
+        let base = |k: &str, or: &str| std::env::var(k).unwrap_or(or.into());
+        let (file, token_file) = (dir.join("tidal.json"), dir.join("tidal.key"));
+        Tidal {
+            grant: Mutex::new(Grant { refresh: vault::read(&token_file), access: None }),
+            kept: Mutex::new(store::read(&file)),
+            token_file,
+            file,
+            http: reqwest::Client::builder()
+                .user_agent(concat!("hum-player/", env!("CARGO_PKG_VERSION")))
+                .timeout(Duration::from_secs(40))
+                // A redirect could carry the token to somewhere else.
+                .redirect(reqwest::redirect::Policy::none())
+                .build()
+                .unwrap_or_default(),
+            last: Default::default(),
+            renewing: Default::default(),
+            // Tests point these at the pretend server.
+            login: base("HUM_TIDAL_LOGIN", "https://login.tidal.com"),
+            auth: base("HUM_TIDAL_AUTH", "https://auth.tidal.com"),
+            api: base("HUM_TIDAL_API", "https://openapi.tidal.com"),
+        }
+    }
+
+    pub fn on(&self) -> bool {
+        self.grant.lock().unwrap().refresh.is_some()
+    }
+
+    /// Forgets the sign-in and everything that was read with it.
+    pub fn disconnect(&self) {
+        *self.grant.lock().unwrap() = Grant::default();
+        *self.kept.lock().unwrap() = Kept::default();
+        let _ = std::fs::remove_file(&self.token_file);
+        let _ = std::fs::remove_file(&self.file);
+    }
+
+    /// Drops a copy that couldn't be brought up to date for a week.
+    pub fn expire(&self, now: u64) {
+        let mut k = self.kept.lock().unwrap();
+        if k.checked > 0 && now > k.checked + WEEK {
+            *k = Kept::default();
+            let _ = std::fs::remove_file(&self.file);
+        }
+    }
+
+    /// Albums and playlists known, and when they were last checked.
+    pub fn summary(&self) -> Value {
+        let k = self.kept.lock().unwrap();
+        json!({ "albums": k.albums.len(), "tracks": k.tracks.len(), "playlists": k.playlists.len(), "at": k.checked })
+    }
+
+    // ---- Signing in ----
+
+    /// Gets ready for the browser to come back, and says which page to open.
+    pub async fn begin(&self, id: &str) -> Result<Waiting, String> {
+        let id = id.trim();
+        if id.is_empty() || !id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_') {
+            return Err("That doesn't look like a Client ID. Copy it from your app on TIDAL's developer dashboard.".into());
+        }
+        let listener = TcpListener::bind(("127.0.0.1", PORT)).await.map_err(|_| format!("Another program is using port {PORT}, which TIDAL's answer comes back on."))?;
+        let random = || format!("{}{}", uuid::Uuid::new_v4().simple(), uuid::Uuid::new_v4().simple());
+        let (verifier, state) = (random(), random());
+        let challenge = BASE64_URL_SAFE_NO_PAD.encode(Sha256::digest(verifier.as_bytes()));
+        let mut url = reqwest::Url::parse(&format!("{}/authorize", self.login)).map_err(|e| e.to_string())?;
+        url.query_pairs_mut().extend_pairs([
+            ("response_type", "code"),
+            ("client_id", id),
+            ("redirect_uri", BACK),
+            ("scope", SCOPES),
+            ("code_challenge_method", "S256"),
+            ("code_challenge", &challenge),
+            ("state", &state),
+        ]);
+        // Some sign-in pages take a plus for a plus, not a space.
+        let url = url.to_string().replace('+', "%20");
+        Ok(Waiting { url, listener, id: id.into(), verifier, state })
+    }
+
+    /// Waits for the browser, then trades its code for a sign-in.
+    pub async fn finish(&self, w: Waiting) -> Result<(), String> {
+        let code = tokio::time::timeout(SIGN_IN, answer(&w.listener, &w.state)).await.map_err(|_| "Signing in to TIDAL took too long. Try again.".to_string())??;
+        drop(w.listener);
+        let form = [("grant_type", "authorization_code"), ("client_id", &w.id), ("code", &code), ("redirect_uri", BACK), ("code_verifier", &w.verifier)];
+        let r = self.token(&form).await.map_err(|e| match e {
+            Refused::No => "TIDAL didn't accept the sign-in. Check the Client ID and try again.".to_string(),
+            Refused::Later(e) => e,
+        })?;
+        if r["refresh_token"].as_str().is_none() {
+            return Err("TIDAL didn't give a lasting sign-in.".into());
+        }
+        // Another account may have been signed in before.
+        self.disconnect();
+        self.keep(&r)
+    }
+
+    fn keep(&self, r: &Value) -> Result<(), String> {
+        let access = r["access_token"].as_str().ok_or("TIDAL gave an answer hum. can't read.")?;
+        let life = Duration::from_secs(r["expires_in"].as_u64().unwrap_or(3600).saturating_sub(60));
+        let mut g = self.grant.lock().unwrap();
+        g.access = Some((access.into(), Instant::now() + life));
+        if let Some(t) = r["refresh_token"].as_str() {
+            g.refresh = Some(t.into());
+            vault::write(&self.token_file, t);
+        }
+        Ok(())
+    }
+
+    async fn token(&self, form: &[(&str, &str)]) -> Result<Value, Refused> {
+        let mut body = reqwest::Url::parse("http://x").expect("a plain address");
+        body.query_pairs_mut().extend_pairs(form);
+        let r = self
+            .http
+            .post(format!("{}/v1/oauth2/token", self.auth))
+            .header("Content-Type", "application/x-www-form-urlencoded")
+            .body(body.query().unwrap_or("").to_string())
+            .send()
+            .await
+            .map_err(|_| Refused::Later("Couldn't reach TIDAL. Check the internet connection.".into()))?;
+        match r.status().as_u16() {
+            200 => {}
+            400 | 401 => return Err(Refused::No),
+            c => return Err(Refused::Later(format!("TIDAL's sign-in isn't working right now ({c})."))),
+        }
+        let b = r.bytes().await.map_err(|_| Refused::Later("TIDAL's answer broke off.".into()))?;
+        serde_json::from_slice(&b).map_err(|_| Refused::Later("TIDAL gave an answer hum. can't read.".into()))
+    }
+
+    async fn access(&self, id: &str) -> Result<String, String> {
+        let _one = self.renewing.lock().await;
+        let refresh = {
+            let g = self.grant.lock().unwrap();
+            if let Some((t, until)) = &g.access
+                && Instant::now() < *until
+            {
+                return Ok(t.clone());
+            }
+            g.refresh.clone().ok_or(OFF)?
+        };
+        match self.token(&[("grant_type", "refresh_token"), ("client_id", id.trim()), ("refresh_token", &refresh)]).await {
+            Ok(r) => {
+                // Signed out while this was on its way: stay signed out.
+                if self.grant.lock().unwrap().refresh.as_ref() != Some(&refresh) {
+                    return Err(OFF.into());
+                }
+                self.keep(&r)?;
+                Ok(r["access_token"].as_str().unwrap_or("").into())
+            }
+            Err(Refused::No) => {
+                self.disconnect();
+                Err(GONE.into())
+            }
+            Err(Refused::Later(e)) => Err(e),
+        }
+    }
+
+    // ---- Reading ----
+
+    async fn get(&self, id: &str, path: &str, query: &[(&str, &str)]) -> Result<Value, String> {
+        let mut url = reqwest::Url::parse(&format!("{}/v2{path}", self.api)).map_err(|e| e.to_string())?;
+        url.query_pairs_mut().extend_pairs(query);
+        let mut renewed = false;
+        for tries in 0u32..6 {
+            let token = self.access(id).await?;
+            let r = {
+                let mut last = self.last.lock().await;
+                if let Some(t) = *last {
+                    tokio::time::sleep_until(t + APART).await;
+                }
+                let r = self.http.get(url.clone()).bearer_auth(&token).header("Accept", "application/vnd.api+json").send().await;
+                *last = Some(Instant::now());
+                r.map_err(|_| "Couldn't reach TIDAL. Check the internet connection.".to_string())?
+            };
+            match r.status().as_u16() {
+                200 => {
+                    let b = r.bytes().await.map_err(|_| "TIDAL's answer broke off.".to_string())?;
+                    return serde_json::from_slice(&b).map_err(|_| "TIDAL gave an answer hum. can't read.".into());
+                }
+                401 if !renewed => {
+                    renewed = true;
+                    self.grant.lock().unwrap().access = None;
+                }
+                401 | 403 => return Err("TIDAL won't show your library. Check that collection.read and playlists.read are switched on for your app, then connect again.".into()),
+                429 | 500..=599 => {
+                    let said = r.headers().get("Retry-After").and_then(|v| v.to_str().ok()).and_then(|v| v.parse().ok());
+                    tokio::time::sleep(Duration::from_secs(said.unwrap_or(2u64.pow(tries)).min(120))).await;
+                }
+                c => return Err(format!("TIDAL said no ({c}).")),
+            }
+        }
+        Err("TIDAL is busy. hum. will try again later.".into())
+    }
+
+    /// Goes through a list page by page, until it ends or `each` has had enough.
+    async fn pages(&self, id: &str, path: &str, query: &[(&str, &str)], mut each: impl FnMut(&Value) -> bool) -> Result<(), String> {
+        let mut cursor: Option<String> = None;
+        loop {
+            let mut q = query.to_vec();
+            if let Some(c) = &cursor {
+                q.push(("page[cursor]", c));
+            }
+            let page = self.get(id, path, &q).await?;
+            let next = next(&page);
+            if !each(&page) || next.is_none() || next == cursor {
+                return Ok(());
+            }
+            cursor = next;
+        }
+    }
+
+    /// Newest first. Stops at the first page with nothing new in it, unless `full`. When it breaks
+    /// off halfway, what was read still counts: those are the newest ones.
+    async fn collection(&self, id: &str, kind: &str, known: Vec<One>, full: bool, step: impl Fn(usize)) -> (Vec<One>, Result<(), String>) {
+        let had: HashSet<(&str, u64)> = known.iter().map(|o| (o.id.as_str(), o.at)).collect();
+        let mut new: Vec<One> = Vec::new();
+        let mut ended = true;
+        let r = self.pages(id, &format!("/userCollection{kind}/me/relationships/items"), &[("include", "items.artists"), ("sort", "-addedAt")], |p| {
+            let some = ones(p);
+            let nothing_new = !full && !some.is_empty() && some.iter().all(|o| had.contains(&(o.id.as_str(), o.at)));
+            new.extend(some);
+            step(new.len());
+            ended = !nothing_new;
+            ended
+        })
+        .await;
+        if !ended || r.is_err() {
+            let got: HashSet<String> = new.iter().map(|o| o.id.clone()).collect();
+            new.extend(known.into_iter().filter(|o| !got.contains(&o.id)));
+        }
+        (new, r)
+    }
+
+    /// Brings the dates up to date. The first time takes minutes for a big library; after that only
+    /// what's new is read, except once a week, to notice what was removed.
+    pub async fn sync(&self, id: &str, now: u64, step: impl Fn(&str, usize)) -> Result<(), String> {
+        self.expire(now);
+        let full = now > self.kept.lock().unwrap().full + WEEK;
+        for (kind, name) in [("Albums", "albums"), ("Tracks", "songs")] {
+            let known = {
+                let k = self.kept.lock().unwrap();
+                if kind == "Albums" { k.albums.clone() } else { k.tracks.clone() }
+            };
+            let (l, r) = self.collection(id, kind, known, full, |n| step(name, n)).await;
+            if !self.on() {
+                return r.and(Err(OFF.into()));
+            }
+            let mut k = self.kept.lock().unwrap();
+            *if kind == "Albums" { &mut k.albums } else { &mut k.tracks } = l;
+            k.checked = now;
+            store::write(&self.file, &*k);
+            drop(k);
+            r?;
+        }
+        let mut playlists: Vec<Playlist> = Vec::new();
+        let mut add = |p: &Value, own: bool| {
+            for l in lists(p, own) {
+                if !playlists.iter().any(|x| x.id == l.id) {
+                    playlists.push(l);
+                }
+            }
+            true
+        };
+        self.pages(id, "/userCollectionPlaylists/me/relationships/items", &[("include", "items"), ("collectionView", "FLAT")], |p| add(p, false)).await?;
+        self.pages(id, "/playlists", &[("filter[owners.id]", "me")], |p| add(p, true)).await?;
+        if !self.on() {
+            return Err(OFF.into());
+        }
+        let mut k = self.kept.lock().unwrap();
+        k.inside.retain(|id, (changed, _)| playlists.iter().any(|p| p.id == *id && p.changed == *changed));
+        (k.playlists, k.checked) = (playlists, now);
+        if full {
+            k.full = now;
+        }
+        store::write(&self.file, &*k);
+        Ok(())
+    }
+
+    // ---- Matching to Roon ----
+
+    /// When each of these was added, for those TIDAL knows.
+    pub fn dates(&self, kind: &str, items: &[(&str, Option<&str>)]) -> Vec<Option<u64>> {
+        let k = self.kept.lock().unwrap();
+        match kind {
+            "albums" => dates(&k.albums, items),
+            "tracks" => dates(&k.tracks, items),
+            "playlists" => items.iter().map(|(t, s)| find(&k.playlists, t, *s).map(|p| p.at)).collect(),
+            _ => vec![None; items.len()],
+        }
+    }
+
+    pub fn has_playlist(&self, t: &str, s: Option<&str>) -> bool {
+        find(&self.kept.lock().unwrap().playlists, t, s).is_some()
+    }
+
+    /// When each song of a playlist was added to it.
+    pub async fn inside(&self, id: &str, t: &str, s: Option<&str>, items: &[(&str, Option<&str>)]) -> Result<Vec<Option<u64>>, String> {
+        let (list, kept) = {
+            let k = self.kept.lock().unwrap();
+            let l = find(&k.playlists, t, s).cloned().ok_or("TIDAL has no playlist with this name.")?;
+            let kept = k.inside.get(&l.id).filter(|(changed, songs)| *changed == l.changed && songs.len() >= items.len()).map(|x| x.1.clone());
+            (l, kept)
+        };
+        let songs = match kept {
+            Some(l) => l,
+            None => {
+                let mut l = Vec::new();
+                // In the playlist's own order, so that a song that's in it twice gets the right date each time.
+                self.pages(id, &format!("/playlists/{}/relationships/items", list.id), &[("include", "items.artists"), ("sort", "itemIndex")], |p| {
+                    l.extend(ones(p));
+                    true
+                })
+                .await?;
+                if !self.on() {
+                    return Err(OFF.into());
+                }
+                let mut k = self.kept.lock().unwrap();
+                k.inside.insert(list.id, (list.changed, l.clone()));
+                store::write(&self.file, &*k);
+                l
+            }
+        };
+        Ok(dates(&songs, items))
+    }
+}
+
+enum Refused {
+    /// The sign-in itself is no good.
+    No,
+    Later(String),
+}
+
+/// The browser coming back from TIDAL. Anything else that knocks is turned away.
+async fn answer(l: &TcpListener, state: &str) -> Result<String, String> {
+    loop {
+        let Ok((mut s, _)) = l.accept().await else { continue };
+        let Ok(Some(path)) = tokio::time::timeout(Duration::from_secs(3), request(&mut s)).await else { continue };
+        let url = reqwest::Url::parse(&format!("http://127.0.0.1{path}")).ok().filter(|u| u.path() == "/tidal");
+        let of = |k: &str| url.as_ref().and_then(|u| u.query_pairs().find(|p| p.0 == k).map(|p| p.1.into_owned()));
+        if of("state").as_deref() != Some(state) {
+            say(&mut s, "404 Not Found", "There's nothing here.").await;
+            continue;
+        }
+        if let Some(code) = of("code") {
+            say(&mut s, "200 OK", "TIDAL is connected. You can close this page and go back to hum.").await;
+            return Ok(code);
+        }
+        say(&mut s, "200 OK", "TIDAL wasn't connected. You can close this page and go back to hum.").await;
+        return Err(match of("error").as_deref() {
+            Some("access_denied") => "TIDAL wasn't connected, because the sign-in was turned down.".into(),
+            _ => "TIDAL didn't allow the sign-in. Check the Client ID, and that the redirect address and the two scopes are saved in your app.".into(),
+        });
+    }
+}
+
+async fn request(s: &mut TcpStream) -> Option<String> {
+    let mut b = Vec::new();
+    while !b.windows(2).any(|w| w == b"\r\n") {
+        let mut part = [0; 2048];
+        let n = s.read(&mut part).await.ok()?;
+        if n == 0 || b.len() > 16_000 {
+            return None;
+        }
+        b.extend_from_slice(&part[..n]);
+    }
+    let line = String::from_utf8_lossy(&b);
+    line.strip_prefix("GET ")?.split(' ').next().map(str::to_string)
+}
+
+async fn say(s: &mut TcpStream, code: &str, text: &str) {
+    let page = format!("<!doctype html><meta charset=utf-8><title>hum.</title><body style=\"background:#14161b;color:#ead8b6;font:600 20px system-ui;display:grid;place-items:center;height:95vh\"><p>{text}</p>");
+    let head = format!("HTTP/1.1 {code}\r\nContent-Type: text/html\r\nContent-Length: {}\r\nReferrer-Policy: no-referrer\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n", page.len());
+    let _ = s.write_all(format!("{head}{page}").as_bytes()).await;
+    let _ = s.shutdown().await;
+}
+
+/// The cursor of the page after this one.
+fn next(page: &Value) -> Option<String> {
+    let l = &page["links"];
+    if let Some(c) = l["meta"]["nextCursor"].as_str() {
+        return Some(c.into());
+    }
+    let u = reqwest::Url::parse("http://x").ok()?.join(l["next"].as_str()?).ok()?;
+    u.query_pairs().find(|p| p.0 == "page[cursor]").map(|p| p.1.into_owned())
+}
+
+/// The albums or songs of a page, in its order. What TIDAL no longer has comes without a name, and is left out.
+fn ones(page: &Value) -> Vec<One> {
+    let about: HashMap<(&str, &str), &Value> = page["included"].as_array().into_iter().flatten().filter_map(|x| Some(((x["type"].as_str()?, x["id"].as_str()?), x))).collect();
+    let mut out = Vec::new();
+    for d in page["data"].as_array().into_iter().flatten() {
+        let (Some(kind), Some(id), Some(at)) = (d["type"].as_str(), d["id"].as_str(), d["meta"]["addedAt"].as_str().and_then(seconds)) else { continue };
+        let Some(x) = about.get(&(kind, id)).filter(|_| kind != "videos") else { continue };
+        let Some(t) = x["attributes"]["title"].as_str() else { continue };
+        let t = match x["attributes"]["version"].as_str().filter(|v| !v.is_empty() && !plain(t).contains(&plain(v))) {
+            Some(v) => format!("{t} ({v})"),
+            None => t.to_string(),
+        };
+        let artists = x["relationships"]["artists"]["data"].as_array().into_iter().flatten();
+        let a = artists.filter_map(|a| about.get(&("artists", a["id"].as_str()?))?["attributes"]["name"].as_str().map(str::to_string)).collect();
+        out.push(One { id: id.into(), t, a, at });
+    }
+    out
+}
+
+/// The playlists of a page: saved ones come with a date beside them, one's own with the day they were made.
+fn lists(page: &Value, own: bool) -> Vec<Playlist> {
+    let of = |x: &Value, at: Option<u64>| {
+        let a = &x["attributes"];
+        let n = a["numberOfTrackItems"].as_u64().or_else(|| a["numberOfItems"].as_u64()).unwrap_or(0);
+        Some(Playlist { id: x["id"].as_str()?.into(), t: a["name"].as_str()?.into(), n, at: at?, changed: a["lastModifiedAt"].as_str().unwrap_or("").into() })
+    };
+    let data = page["data"].as_array().into_iter().flatten();
+    if own {
+        return data.filter_map(|x| of(x, x["attributes"]["createdAt"].as_str().and_then(seconds))).collect();
+    }
+    let about: HashMap<&str, &Value> = page["included"].as_array().into_iter().flatten().filter(|x| x["type"] == "playlists").filter_map(|x| Some((x["id"].as_str()?, x))).collect();
+    data.filter_map(|d| of(about.get(d["id"].as_str()?)?, d["meta"]["addedAt"].as_str().and_then(seconds))).collect()
+}
+
+/// "2024-05-01T12:00:00.000Z", or with an offset such as +0200, as seconds since 1970.
+fn seconds(s: &str) -> Option<u64> {
+    let n = |a: usize, b: usize| s.get(a..b)?.parse::<i64>().ok();
+    let (y, m, d) = (n(0, 4)?, n(5, 7)?, n(8, 10)?);
+    let (h, min, sec) = (n(11, 13)?, n(14, 16)?, n(17, 19)?);
+    if !(1..=12).contains(&m) {
+        return None;
+    }
+    let zone = s.get(19..)?.trim_start_matches(|c: char| c == '.' || c.is_ascii_digit());
+    let off = match zone.as_bytes().first() {
+        Some(sign @ (b'+' | b'-')) => {
+            let z: String = zone[1..].chars().filter(char::is_ascii_digit).collect();
+            let v = z.get(0..2)?.parse::<i64>().ok()? * 3600 + z.get(2..4).and_then(|m| m.parse::<i64>().ok()).unwrap_or(0) * 60;
+            if *sign == b'+' { v } else { -v }
+        }
+        _ => 0,
+    };
+    // Days since 1970, counting years from March so that a leap day comes last.
+    let (y, m) = if m > 2 { (y, m - 3) } else { (y - 1, m + 9) };
+    let days = y * 365 + y / 4 - y / 100 + y / 400 + (m * 153 + 2) / 5 + d - 1 - 719_468;
+    u64::try_from(days * 86_400 + h * 3600 + min * 60 + sec - off).ok()
+}
+
+/// Without accents, capitals or punctuation: "Björk & Co." and "bjork and co" are the same.
+fn plain(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for c in s.nfd().filter(|c| !is_combining_mark(*c)).flat_map(char::to_lowercase) {
+        if c.is_alphanumeric() {
+            out.push(c);
+        } else if c == '&' {
+            out.push_str(" and ");
+        } else if c != '\'' && c != '\u{2019}' {
+            out.push(' ');
+        }
+    }
+    let out = out.split_whitespace().collect::<Vec<_>>().join(" ");
+    // Some titles are nothing but signs.
+    if out.is_empty() { s.trim().to_lowercase() } else { out }
+}
+
+/// Whether these words only say which pressing it is, not that it's another recording.
+fn pressing(s: &str) -> bool {
+    const SAME: [&str; 15] = ["deluxe", "edition", "remaster", "remastered", "expanded", "anniversary", "bonus", "explicit", "reissue", "mono", "stereo", "feat", "ft", "featuring", "with"];
+    const OTHER: [&str; 8] = ["live", "acoustic", "demo", "demos", "remix", "remixes", "instrumental", "session"];
+    let s = plain(s);
+    s.split(' ').any(|w| SAME.contains(&w)) && !s.split(' ').any(|w| OTHER.contains(&w))
+}
+
+/// A title without "(Deluxe Edition)", "[2011 Remaster]" or " - Remastered".
+fn base(t: &str) -> String {
+    let mut out = t.to_string();
+    let mut from = 0;
+    while let Some(a) = out[from..].find(['(', '[']).map(|a| a + from) {
+        let Some(b) = out[a..].find([')', ']']).map(|b| a + b) else { break };
+        if a > 0 && pressing(&out[a + 1..b]) {
+            out.replace_range(a..=b, " ");
+            from = a;
+        } else {
+            from = b + 1;
+        }
+    }
+    if let Some(i) = out.rfind(" - ").filter(|i| *i > 0 && pressing(&out[i + 3..])) {
+        out.truncate(i);
+    }
+    plain(&out)
+}
+
+/// Roon puts several artists on one line; any of them will do.
+fn names(s: &str) -> Vec<String> {
+    let mut out = vec![plain(s)];
+    for p in s.split(" / ").flat_map(|p| p.split(", ")).flat_map(|p| p.split(" & ")).flat_map(|p| p.split(" feat. ")) {
+        let p = plain(p);
+        if !out.contains(&p) {
+            out.push(p);
+        }
+    }
+    out
+}
+
+/// First by the whole title, then what's left by the title without its pressing. A song that's
+/// there twice gets TIDAL's dates in turn, and the last one again when TIDAL has fewer.
+fn dates(ones: &[One], items: &[(&str, Option<&str>)]) -> Vec<Option<u64>> {
+    let mut out = vec![None; items.len()];
+    let mut used = vec![false; ones.len()];
+    let mut taken = vec![false; ones.len()];
+    for title in [plain as fn(&str) -> String, base] {
+        let mut by: HashMap<(String, String), Vec<usize>> = HashMap::new();
+        for (n, o) in ones.iter().enumerate().filter(|(n, _)| !used[*n]) {
+            let t = title(&o.t);
+            for a in &o.a {
+                by.entry((t.clone(), plain(a))).or_default().push(n);
+            }
+        }
+        for (i, (t, s)) in items.iter().enumerate() {
+            if out[i].is_some() {
+                continue;
+            }
+            let Some(s) = s else { continue };
+            let t = title(t);
+            let Some(l) = names(s).into_iter().find_map(|a| by.get(&(t.clone(), a))) else { continue };
+            let n = l.iter().copied().find(|n| !taken[*n]).unwrap_or(l[l.len() - 1]);
+            taken[n] = true;
+            out[i] = Some(ones[n].at);
+        }
+        used.clone_from(&taken);
+    }
+    out
+}
+
+/// By name; between two with the same name, the one with as many songs.
+fn find<'a>(all: &'a [Playlist], t: &str, s: Option<&str>) -> Option<&'a Playlist> {
+    let name = plain(t);
+    let n: Option<u64> = s.and_then(|s| s.split(' ').next()).and_then(|w| w.replace([',', '.'], "").parse().ok());
+    let mut same = all.iter().filter(|p| plain(&p.t) == name);
+    let first = same.next()?;
+    if Some(first.n) == n {
+        return Some(first);
+    }
+    Some(same.find(|p| Some(p.n) == n).unwrap_or(first))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn one(t: &str, a: &str, at: u64) -> One {
+        One { id: format!("{t}{at}"), t: t.into(), a: a.split('|').map(str::to_string).collect(), at }
+    }
+
+    #[test]
+    fn dates_as_seconds() {
+        assert_eq!(seconds("1970-01-01T00:00:00Z"), Some(0));
+        assert_eq!(seconds("2024-02-29T12:30:15.123Z"), Some(1_709_209_815));
+        assert_eq!(seconds("2024-02-29T14:30:15.123+0200"), Some(1_709_209_815));
+        assert_eq!(seconds("2024-02-29T07:00:15-05:30"), Some(1_709_209_815));
+        assert_eq!(seconds("2026-12-23T00:00:00.000+00:00"), Some(1_797_984_000));
+        assert_eq!(seconds("yesterday"), None);
+    }
+
+    #[test]
+    fn names_that_mean_the_same() {
+        let all = [
+            one("Homogenic", "Björk", 1),
+            one("Kind of Blue (Legacy Edition)", "Miles Davis", 2),
+            one("Rumours", "Fleetwood Mac", 3),
+            one("Rumours (Live)", "Fleetwood Mac", 4),
+            one("Red (Taylor's Version)", "Taylor Swift", 5),
+            one("Collab", "A One|B Two", 6),
+            one("Bridge Over Troubled Water", "Simon & Garfunkel", 7),
+            one("Let It Be - Remastered 2009", "The Beatles", 8),
+            one("???", "Q", 9),
+        ];
+        let ask = |t: &str, s: &str| dates(&all, &[(t, Some(s))])[0];
+        assert_eq!(ask("HOMOGENIC", "Bjork"), Some(1));
+        assert_eq!(ask("Kind of Blue", "Miles Davis"), Some(2));
+        assert_eq!(ask("Rumours (Super Deluxe)", "Fleetwood Mac"), Some(3));
+        assert_eq!(ask("Rumours (Live)", "Fleetwood Mac"), Some(4));
+        // Another recording isn't the same album, nor is another artist's.
+        assert_eq!(ask("Red", "Taylor Swift"), None);
+        assert_eq!(ask("Homogenic", "Someone Else"), None);
+        assert_eq!(ask("Homogenic", ""), None);
+        assert_eq!(ask("Collab", "B Two / C Three"), Some(6));
+        assert_eq!(ask("Bridge over Troubled Water", "Simon & Garfunkel"), Some(7));
+        assert_eq!(ask("Let It Be", "The Beatles"), Some(8));
+        assert_eq!(ask("???", "Q"), Some(9));
+    }
+
+    #[test]
+    fn the_right_edition_first_and_repeats_in_turn() {
+        let all = [one("Blue", "J", 10), one("Blue (Deluxe Edition)", "J", 20)];
+        assert_eq!(dates(&all, &[("Blue (Deluxe Edition)", Some("J")), ("Blue", Some("J"))]), [Some(20), Some(10)]);
+        let all = [one("Song", "J", 10), one("Other", "J", 15), one("Song", "J", 30)];
+        assert_eq!(dates(&all, &[("Song", Some("J")), ("Song", Some("J")), ("Song", Some("J")), ("Song", None)]), [Some(10), Some(30), Some(30), None]);
+    }
+
+    #[test]
+    fn the_playlist_with_as_many_songs() {
+        let l = |id: &str, n| Playlist { id: id.into(), t: "Late".into(), n, at: 1, changed: "".into() };
+        let all = [l("a", 3), l("b", 1200)];
+        assert_eq!(find(&all, "late", Some("1,200 Tracks")).unwrap().id, "b");
+        assert_eq!(find(&all, "Late", Some("4 Tracks")).unwrap().id, "a");
+        assert!(find(&all, "Later", None).is_none());
+    }
+
+    #[test]
+    fn reads_tidals_pages() {
+        let p = json!({
+            "data": [
+                { "id": "1", "type": "tracks", "meta": { "addedAt": "2026-01-01T00:00:00Z" } },
+                { "id": "2", "type": "videos", "meta": { "addedAt": "2026-01-01T00:00:00Z" } },
+                { "id": "3", "type": "tracks", "meta": { "addedAt": "2026-01-01T00:00:00Z" } } ],
+            "included": [
+                { "id": "1", "type": "tracks", "attributes": { "title": "Song", "version": "2011 Remaster" }, "relationships": { "artists": { "data": [{ "id": "9", "type": "artists" }] } } },
+                { "id": "2", "type": "videos", "attributes": { "title": "Film" } },
+                { "id": "9", "type": "artists", "attributes": { "name": "Someone" } } ],
+            "links": { "next": "/playlists/x/relationships/items?page%5Bcursor%5D=abc%3D&include=items" }
+        });
+        let l = ones(&p);
+        assert_eq!((l.len(), l[0].t.as_str(), &l[0].a[..]), (1, "Song (2011 Remaster)", &["Someone".to_string()][..]));
+        assert_eq!(next(&p).as_deref(), Some("abc="));
+        assert_eq!(next(&json!({ "links": { "self": "/x" } })), None);
+    }
+}
