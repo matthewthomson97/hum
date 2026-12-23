@@ -12,7 +12,7 @@ import { placeOf, playKeeping, SINGLE, useNext, useRecord, type Rec } from "./re
 import { useGuard } from "./screens";
 import { useRooms } from "./Speaker";
 import { play, playFrom, save, say, showNow, use, useSetting } from "./store";
-import { Credits, itemMenu, lineMenu, Row } from "./things";
+import { Best, Credits, itemMenu, lineMenu, Row, whoOf } from "./things";
 import type { Item } from "./types";
 
 export type Look = "record" | "title" | "cover";
@@ -74,7 +74,7 @@ function Soon() {
     <div className="soon">
       <h3>Next</h3>
       <ol className="queue">
-        {soon.map((i) => <li key={i.queue_item_id} onContextMenu={(e) => lineMenu(e, i.three_line, i.image_key)}><button title={`Play from ${i.two_line.line1}`} onClick={() => playFrom(i.queue_item_id)}><Cover k={i.image_key} size={44} /><span><b>{i.two_line.line1}</b><small>{i.two_line.line2}</small></span><time>{time(i.length || undefined)}</time></button></li>)}
+        {soon.map((i) => <li key={i.queue_item_id} onContextMenu={(e) => lineMenu(e, i.three_line, i.image_key)}><button title={`Play from ${i.two_line.line1}`} onClick={() => playFrom(i.queue_item_id)}><Cover k={i.image_key} size={44} /><span><b>{i.two_line.line1}</b><small title={i.two_line.line2}>{whoOf({ t: i.three_line.line1, a: i.three_line.line2 ?? "", al: i.three_line.line3, k: i.image_key })}</small></span><Best t={i.three_line.line1} a={i.three_line.line2} al={i.three_line.line3} /><time>{time(i.length || undefined)}</time></button></li>)}
       </ol>
     </div>
   );
@@ -153,7 +153,7 @@ function Songs({ rec, t }: { rec: Rec; t: string }) {
   }, [rec, on]);
   return (
     <ol className="songs" ref={ref} aria-label={`Songs of ${rec.title}`}>
-      {rec.tracks.map((i, k) => <li key={k} onContextMenu={(e) => (e.stopPropagation(), menuAt(e, itemMenu(i.at!, i, [], rec.title)))}><button aria-current={k === on || undefined} title={k === on ? undefined : `Play ${song(i.t).t}`} onClick={() => k !== on && void playKeeping(i.at!, i.t)}><i>{k + 1}</i><span>{song(i.t).t}</span></button></li>)}
+      {rec.tracks.map((i, k) => <li key={k} onContextMenu={(e) => (e.stopPropagation(), menuAt(e, itemMenu(i.at!, i, [], rec.title)))}><button aria-current={k === on || undefined} title={k === on ? undefined : `Play ${song(i.t).t}`} onClick={() => k !== on && void playKeeping(i.at!, i.t)}><i>{k + 1}</i><span>{song(i.t).t}</span><Best t={song(i.t).t} a={i.s ?? rec.artist} al={rec.title} /></button></li>)}
     </ol>
   );
 }

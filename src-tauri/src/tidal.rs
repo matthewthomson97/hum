@@ -589,6 +589,28 @@ impl Tidal {
         let k = self.kept.lock().unwrap();
         best(if kind == "albums" { &k.albums } else { &k.tracks }, items)
     }
+
+    /// The same for songs from anywhere, each with its artists and the album it's on, if known: from
+    /// whatever was read already. A song that isn't saved by itself has what its album has.
+    pub fn best_songs(&self, items: &[(&str, Option<&str>, Option<&str>)]) -> Vec<Option<String>> {
+        let (k, read) = (self.kept.lock().unwrap(), self.songs.lock().unwrap());
+        let mut out = vec![None; items.len()];
+        let mut fill = |ones: &[One], by_album: bool| {
+            let left: Vec<_> = (0..items.len()).filter(|i| out[*i].is_none() && (!by_album || items[*i].2.is_some())).collect();
+            if left.is_empty() {
+                return;
+            }
+            let ask: Vec<_> = left.iter().map(|i| (if by_album { items[*i].2.unwrap() } else { items[*i].0 }, items[*i].1)).collect();
+            for (i, q) in left.into_iter().zip(best(ones, &ask)) {
+                out[i] = q;
+            }
+        };
+        fill(&k.tracks, false);
+        fill(&k.albums, true);
+        k.inside.values().for_each(|(_, l)| fill(l, false));
+        read.values().for_each(|l| fill(l, false));
+        out
+    }
 }
 
 enum Refused {
@@ -893,6 +915,20 @@ mod tests {
         assert_eq!(ask("Bridge over Troubled Water", "Simon & Garfunkel"), Some(7));
         assert_eq!(ask("Let It Be", "The Beatles"), Some(8));
         assert_eq!(ask("???", "Q"), Some(9));
+    }
+
+    #[test]
+    fn what_a_song_comes_in_by_itself_or_by_its_album() {
+        let with = |t: &str, a: &str, q: &str| One { q: vec![q.into()], ..one(t, a, 1) };
+        let t = Tidal::new(&std::env::temp_dir().join("hum-test-best-songs"));
+        {
+            let mut k = t.kept.lock().unwrap();
+            k.tracks = vec![with("Undertow", "Low Tide", "HIRES_LOSSLESS")];
+            k.albums = vec![with("Salt", "Low Tide", "LOSSLESS")];
+            k.inside.insert("x".into(), ("".into(), vec![with("Fuse", "Someone", "DOLBY_ATMOS")]));
+        }
+        let l = [("Undertow", Some("Low Tide, A Writer"), Some("Salt")), ("Carousel", Some("A Writer, Low Tide"), Some("Salt")), ("Fuse", Some("Someone"), None), ("Fuse", Some("Nobody"), Some("Salt"))];
+        assert_eq!(t.best_songs(&l), [Some("HIRES_LOSSLESS".into()), Some("LOSSLESS".into()), Some("DOLBY_ATMOS".into()), None]);
     }
 
     #[test]

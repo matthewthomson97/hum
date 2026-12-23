@@ -8,7 +8,7 @@ import { RoomLook, Speaker, useRooms } from "./Speaker";
 import { usePlayhead } from "./usePlayhead";
 import { EASE, regrow, still, titleWidth } from "./motion";
 import { Clock, SongString } from "./Wave";
-import { Credits, lineMenu } from "./things";
+import { Best, Credits, lineMenu, whoOf } from "./things";
 import { Ring } from "./Ring";
 import { ask, control, pick, playFrom, save, say, seek, set, showNow, setting, transport, use, useSetting, useStarting } from "./store";
 import type { Output, SignalPath, Zone } from "./types";
@@ -352,7 +352,8 @@ export function QueueList({ limit }: { limit?: number }) {
         <li key={i.queue_item_id} className={n === 0 && z?.now_playing ? "playing" : ""}>
           <button onClick={() => playFrom(i.queue_item_id)} title={`Play from ${i.two_line.line1}`} onContextMenu={(e) => lineMenu(e, i.three_line, i.image_key)}>
             <Cover k={i.image_key} size={36} />
-            <span><b>{i.two_line.line1}</b><small>{i.two_line.line2}</small></span>
+            <span><b>{i.two_line.line1}</b><small title={i.two_line.line2}>{whoOf({ t: i.three_line.line1, a: i.three_line.line2 ?? "", al: i.three_line.line3, k: i.image_key })}</small></span>
+            <Best t={i.three_line.line1} a={i.three_line.line2} al={i.three_line.line3} />
             <time>{time(i.length || undefined)}</time>
           </button>
         </li>

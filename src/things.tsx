@@ -1,12 +1,13 @@
 // Albums, songs and the rest as they appear in lists, and what a click on them does.
-import { useEffect, useState, type MouseEvent } from "react";
+import { useEffect, useMemo, useState, type MouseEvent } from "react";
 import { Icon, type IconName } from "./Icon";
 import { Cover, menuAt } from "./bits";
-import { bestOf, plain, song } from "./logic";
+import { useBest } from "./best";
+import { performers, plain, song } from "./logic";
 import { Ring } from "./Ring";
 import { albumOf, openAlbum } from "./record";
-import { ask, go, openArtist, play, say, setting, use, useStarting, type MenuItem } from "./store";
-import type { Act, Found, Item, Play, Ref } from "./types";
+import { ask, get, go, openArtist, play, say, setting, use, useStarting, type MenuItem } from "./store";
+import type { Act, Found, Item, Ref } from "./types";
 
 export const step = (i: Item) => ({ i: i.i, t: i.t, s: i.s });
 export const under = (r: Ref, i: Item): Ref => i.at ?? ({ ...r, path: [...r.path, step(i)] });
@@ -24,13 +25,16 @@ function toAlbum(l: { t: string; a: string; al?: string; k?: string }): MenuItem
   return { label: "Go to album", more: l.al || albumOf(l)?.t, run: () => void openAlbum(l) };
 }
 /** `al` is a song's album where that's known, and false on the album's own page. */
-export function itemMenu(ref: Ref, i: Item, extra: MenuItem[] = [], al?: string | false): MenuItem[] {
+export function itemMenu(ref: Ref, i: Item, extra: MenuItem[] = [], al?: string | false, by?: string): MenuItem[] {
   const isSong = playable(i), radio = i.h === "action";
   const acts = ACTS.filter(([a]) => (radio ? a === "now" : !(isSong && a === "shuffle"))).map(([a, label]) => ({ label, run: () => void play([ref], a) }));
   const more: MenuItem[] = [...extra];
   if (!isSong) more.push({ label: "Open", run: () => openItem(ref, i) });
   if (isSong && !radio && al !== false) more.push(toAlbum({ t: i.t, a: i.s ?? "", al, k: i.k }));
-  if (i.s && (isSong ? !radio : ref.h === "albums" || /albums/i.test(ref.path[0]?.t ?? ""))) more.push({ label: `Go to ${i.s}`, run: () => openArtist(i.s!) });
+  if (i.s && (isSong ? !radio : ref.h === "albums" || /albums/i.test(ref.path[0]?.t ?? ""))) {
+    const s = isSong ? whoOf({ t: i.t, a: i.s, al: al || undefined, k: i.k }, by) : i.s;
+    more.push({ label: `Go to ${s}`, run: () => openArtist(s) });
+  }
   return more.length ? [...acts, null, ...more] : acts;
 }
 
@@ -51,7 +55,7 @@ export async function playSong({ t, a }: Song, act: Act = "now"): Promise<boolea
 }
 export const songMenu = (p: Song): MenuItem[] => ACTS.filter(([a]) => a === "now" || a === "next" || a === "queue").map(([a, label]) => ({ label, run: () => void playSong(p, a) }));
 /** For what's playing now, or waiting in the queue. */
-export const lineMenu = (e: MouseEvent, l: { line1: string; line2?: string; line3?: string }, k?: string) => menuAt(e, [...songMenu({ t: l.line1, a: l.line2 ?? "" }), null, toAlbum({ t: l.line1, a: l.line2 ?? "", al: l.line3, k }), ...(l.line2 ? [{ label: `Go to ${l.line2}`, run: () => openArtist(l.line2!) }] : [])]);
+export const lineMenu = (e: MouseEvent, l: { line1: string; line2?: string; line3?: string }, k?: string) => menuAt(e, [...songMenu({ t: l.line1, a: l.line2 ?? "" }), null, toAlbum({ t: l.line1, a: l.line2 ?? "", al: l.line3, k }), ...(l.line2 ? [whoOf({ t: l.line1, a: l.line2, al: l.line3, k })].map((s) => ({ label: `Go to ${s}`, run: () => openArtist(s) })) : [])]);
 
 /** Adds to the end of the queue in one click, and says so where it was clicked. */
 export function Append({ what, add }: { what: string; add: () => Promise<boolean> }) {
@@ -95,36 +99,46 @@ export function Tile({ item, at, w, round }: { item: Item; at: Ref; w: number; r
   );
 }
 
-/** The quality a song can be had in, at the end of its row. */
-function Best({ t, a, tidal }: { t: string; a?: string; tidal?: string | null }) {
-  const played = use((s) => formats(s.history).get(`${plain(t)}\u0001${plain(a ?? "")}`));
-  const l = bestOf(tidal, played);
+/** The quality a song can be had in, on its row. Nothing where it isn't known. */
+export function Best({ t, a, al, tidal }: { t: string; a?: string; al?: string; tidal?: string | null }) {
+  const l = useBest({ t, a: a ?? "", al }, tidal);
   return l.length ? <span className="best">{l.map((x) => <small key={x.t} className="tag" title={x.about}>{x.t}</small>)}</span> : null;
 }
-let read: Play[] | undefined;
-const known = new Map<string, string>();
-/** What each song was last played from, by its name and artist, and by its name alone. */
-function formats(history: Play[]) {
-  if (history !== read) {
-    const from = read && history.length > read.length && history[0] === read[0] ? read.length : 0;
-    if (!from) known.clear();
-    for (const p of history.slice(from)) if (p.q) known.set(`${plain(p.t)}\u0001${plain(p.a)}`, p.q);
-    read = history;
-  }
-  return known;
+
+let names: { of?: Item[]; set: Set<string> } = { set: new Set() };
+/** The people to show under a song. Roon also names its writers and producers, often first. */
+export function whoOf(l: { t: string; a: string; al?: string; k?: string }, lead = albumOf(l)?.s): string {
+  const of = get().lists.artists?.items;
+  if (names.of !== of) names = { of, set: new Set(of?.map((x) => plain(x.t))) };
+  return l.a && performers(l.a, l.t, lead, names.set);
 }
 
 /** For what isn't a song and has no cover: a genre, or a way further in. */
 const sign = (i: Item, at: Ref): IconName => (/^albums$/i.test(i.t) ? "disc" : /^artists$/i.test(i.t) ? "person" : at.h === "genres" ? "tag" : "folder");
 
-export function Row({ item, at, n, cover, extra, onPlay, meta, best, by, al }: { item: Item; at: Ref; n?: string; cover?: boolean; extra?: MenuItem[]; onPlay?: () => void; meta?: string; /** What TIDAL has it in. */ best?: string | null; /** Whose it is, when that isn't shown. */ by?: string; /** The album it's on, or false on that album's own page. */ al?: string | false }) {
-  const { t } = song(item.t);
+type RowProps = {
+  item: Item; at: Ref; n?: string; cover?: boolean; extra?: MenuItem[]; onPlay?: () => void; meta?: string;
+  /** What TIDAL has it in. */
+  best?: string | null;
+  /** Whose album it's on. */
+  by?: string;
+  /** The album it's on, where the list knows. */
+  al?: string;
+  /** On that album's own page, which needn't say so on every song. */
+  home?: boolean;
+  /** What to say in place of the album, for a song from outside the library. */
+  fresh?: string;
+};
+export function Row({ item, at, n, cover, extra, onPlay, meta, best, by, al, home, fresh }: RowProps) {
+  const { t } = song(item.t), isSong = playable(item) && item.h !== "action", albums = use((s) => s.lists.albums?.items), artists = use((s) => s.lists.artists?.items);
   const now = use((s) => {
     const l = s.zone?.now_playing?.three_line;
     return !!l && playable(item) && l.line1 === t && (!item.s || !l.line2 || l.line2 === item.s);
   });
+  const mine = useMemo(() => (isSong && !home ? albumOf({ t, a: item.s ?? "", al, k: item.k }) : undefined), [albums, isSong, home, t, item.s, al, item.k]);
+  const who = useMemo(() => (isSong && item.s ? whoOf({ t, a: item.s }, by ?? mine?.s) : item.s), [artists, mine, isSong, t, item.s, by]), on = al ?? mine?.t;
   const go = onPlay ?? (() => openItem(at, item));
-  const menu = (e: MouseEvent) => menuAt(e, itemMenu(at, item, extra, al));
+  const menu = (e: MouseEvent) => menuAt(e, itemMenu(at, item, extra, home ? false : al, by));
   return (
     <div className={`row ${now ? "playing" : ""}`} onContextMenu={menu} onDoubleClick={() => playable(item) && go()}>
       <button className="lead" aria-label={playable(item) ? `Play ${t}` : `Open ${t}`} onClick={go}>
@@ -133,11 +147,12 @@ export function Row({ item, at, n, cover, extra, onPlay, meta, best, by, al }: {
       </button>
       <span className="name" onClick={() => !playable(item) && go()}>
         <b title={t}>{t}</b>
-        {item.s && (playable(item) && item.h !== "action" ? <button className="link" onClick={() => openArtist(item.s!)}>{item.s}</button> : <small>{item.s}</small>)}
+        {who && (isSong ? <button className="link" title={item.s} onClick={() => openArtist(who)}>{who}</button> : <small>{item.s}</small>)}
       </span>
-      {playable(item) && <Best a={item.s ?? by} t={t} tidal={best} />}
+      {isSong && !home && <span className="from">{fresh ? <small className="newto"><i className="dot" />{fresh}</small> : on && <button className="link" title={on} onClick={() => void openAlbum({ t, a: item.s ?? "", al: on, k: item.k })}>{on}</button>}</span>}
+      {isSong && <Best a={item.s ?? by} t={t} al={on} tidal={best} />}
       {meta && <small className="meta">{meta}</small>}
-      {(playable(item) ? item.h !== "action" : at.path.length === 1 && /^(albums|playlists)$/.test(at.h)) && <Append what={t} add={() => play([at], "queue")} />}
+      {(playable(item) ? isSong : at.path.length === 1 && /^(albums|playlists)$/.test(at.h)) && <Append what={t} add={() => play([at], "queue")} />}
       <button className="ib" aria-label={`More for ${t}`} title="More" onClick={menu}><Icon name="more" size={18} /></button>
     </div>
   );

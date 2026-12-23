@@ -25,7 +25,7 @@ export type Rec = {
 /** No more tracks than this and it's a single. */
 export const SINGLE = 3;
 
-const people = (s = "") => s.split(/, | \/ | & /).map((x) => plain(x.trim())).filter(Boolean);
+export const people = (s = "") => s.split(/, | \/ | & /).map((x) => plain(x.trim())).filter(Boolean);
 const by = (a: string | undefined, b: string) => people(a).some((x) => people(b).includes(x));
 export const placeOf = (tracks: Item[], t: string) => tracks.findIndex((i) => bare(i.t) === bare(t));
 
@@ -68,16 +68,33 @@ async function find(n: Line): Promise<Rec | null> {
   return rec;
 }
 
+const none: Item[] = [];
+let indexed: { of: Item[]; covers: Map<string, Item>; names: Map<string, Item[]> } | undefined;
+/** The library's albums by their covers and by their names. */
+function index(of: Item[]) {
+  if (indexed?.of === of) return indexed;
+  const covers = new Map<string, Item>(), names = new Map<string, Item[]>();
+  for (const a of of) {
+    for (const k of [a.k, ...(a.v ?? []).map((x) => x.k)]) if (k && !covers.has(k)) covers.set(k, a);
+    const t = plain(a.t);
+    names.set(t, [...(names.get(t) ?? []), a]);
+  }
+  return (indexed = { of, covers, names });
+}
+
 type Where = { t: string; a: string; al?: string; k?: string };
 /** The album in the library that a song is on. Songs share its cover, which tells it apart even
  *  where only the song's own name is known. */
 export function albumOf(l: Where): Item | undefined {
-  const all = get().lists.albums?.items ?? [], named = (a: Item) => !l.al || plain(a.t) === plain(l.al);
+  const all = get().lists.albums?.items ?? none, { covers, names } = index(all);
   const same = (a: Item) => !!l.k && (a.k === l.k || !!a.v?.some((x) => x.k === l.k));
-  if (l.al) return all.find((a) => named(a) && same(a)) ?? all.find((a) => named(a) && (!l.a || by(a.s, l.a) || plain(a.s ?? "") === "various artists"));
+  if (l.al) {
+    const named = names.get(plain(l.al)) ?? [];
+    return named.find(same) ?? named.find((a) => !l.a || by(a.s, l.a) || plain(a.s ?? "") === "various artists");
+  }
   const heard = (p: { t: string; a: string }) => bare(p.t) === bare(l.t) && by(p.a, l.a);
   // Without its cover among them, it may have been played before, when Roon said what it was on.
-  return all.find(same) ?? (l.k ? undefined : get().history.filter((p) => p.al && heard(p)).slice(-1).map((p) => finder(all)(p))[0]);
+  return covers.get(l.k ?? "") ?? (l.k ? undefined : get().history.filter((p) => p.al && heard(p)).slice(-1).map((p) => finder(all)(p))[0]);
 }
 
 /** Opens the album a song is on, in the library or not. */
