@@ -11,6 +11,15 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: "0.7",
+    date: "Dec 2026",
+    headline: "Mood playlists that stay out of the way",
+    notes: [
+      "A sign in the title bar shows when a mood playlist is being made, albums are being rated or the model downloads, and when a playlist is ready",
+      "The model waits while a game is open, also in the middle of a playlist. Carry on anyway makes it go on. Stop now really stops it",
+    ],
+  },
+  {
     version: "0.6",
     date: "Dec 2026",
     headline: "Records that change over smoothly, and lists that open up",
