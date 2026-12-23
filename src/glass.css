@@ -44,21 +44,25 @@ time, .count, .level { font-variant-numeric: tabular-nums; }
 ::-webkit-scrollbar-thumb:hover { background-color: rgba(255, 255, 255, 0.5); }
 ::-webkit-scrollbar-corner { background: none; }
 
-/* What scrolls fades out at an edge with more beyond it, by as much as there is, up to --fade. Both
+/* What scrolls fades out at an edge with more beyond it, by as much as there is, up to --fade. It
+   eases, and is gone a little before the edge, so nothing looks cut. Both
    ends are clear once you're there. Being see-through, it works over any background, and it's only
    worked out while something scrolls. The bar itself doesn't fade. */
 @property --over { syntax: "<length>"; inherits: false; initial-value: 0px; }
 @property --under { syntax: "<length>"; inherits: false; initial-value: 0px; }
-@keyframes over { from { --over: 0px; } to { --over: var(--fade); } }
+@keyframes over { from { --over: 0px; } to { --over: var(--top); } }
 @keyframes under { from { --under: var(--fade); } to { --under: 0px; } }
 .side nav, div.side, .rows, .dig, .found, .queue, .songs, .setside, .setbody, .within, .pick, .choose, .shelf, .aside div {
-  --fade: 40px; --bar: 12px; --way: to bottom; --barred: 100% 0 / var(--bar) 100%;
-  mask: linear-gradient(#000 0 0) var(--barred) no-repeat, linear-gradient(var(--way), transparent, #000 var(--over), #000 calc(100% - var(--under)), transparent);
-  animation: over linear both, under linear both; animation-timeline: scroll(self); animation-range: 0px var(--fade), calc(100% - var(--fade)) 100%; scroll-padding: var(--fade) 0;
+  --fade: clamp(84px, 15vh, 150px); --top: clamp(56px, 9vh, 90px); --bar: 12px;
+  --start: transparent calc(var(--over) * 0.12), rgb(0 0 0 / 0.17) calc(var(--over) * 0.36), rgb(0 0 0 / 0.75) calc(var(--over) * 0.71), #000 var(--over);
+  --end: #000 calc(100% - var(--under)), rgb(0 0 0 / 0.75) calc(100% - var(--under) * 0.71), rgb(0 0 0 / 0.17) calc(100% - var(--under) * 0.36), transparent calc(100% - var(--under) * 0.12);
+  --way: to bottom; --barred: 100% 0 / var(--bar) 100%;
+  mask: linear-gradient(#000 0 0) var(--barred) no-repeat, linear-gradient(var(--way), var(--start), var(--end));
+  animation: over linear both, under linear both; animation-timeline: scroll(self); animation-range: 0px var(--top), calc(100% - var(--fade)) 100%; scroll-padding: var(--top) 0 var(--fade);
 }
 .side nav, .songs { --bar: 0px; }
-.found, .within, .pick, .choose { --fade: 26px; }
-.shelf, .aside div { --way: to right; --barred: 0 100% / 100% var(--bar); animation-timeline: scroll(self inline); scroll-padding: 0 var(--fade); }
+.side nav, .songs, .queue, .setside, .found, .within, .pick, .choose { --fade: 64px; --top: 48px; }
+.shelf, .aside div { --fade: 90px; --top: 90px; --way: to right; --barred: 0 100% / 100% var(--bar); animation-timeline: scroll(self inline); scroll-padding: 0 var(--fade); }
 
 /* ---- Behind everything ---- */
 .glass { position: fixed; inset: 0; z-index: -1; overflow: hidden; background: #151516; }
@@ -522,7 +526,7 @@ button.dup:hover { background: rgba(255, 255, 255, 0.3); }
 .giant.wide > .credit { grid-area: 3 / 1; }
 /* As many as fit, right to the foot of the panel, the last ones fading away. It scrolls for the rest. */
 .soon { grid-area: 2 / 2 / 4 / 3; align-self: stretch; margin-bottom: -36px; min-height: 0; display: flex; flex-direction: column; }
-.soon .queue { --long: min(220px, 55%); flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: none; padding-bottom: 120px; mask: linear-gradient(transparent, #000 var(--over), #000 calc(100% - var(--long)), transparent calc(100% - 8px)); }
+.soon .queue { --long: min(220px, 55%); flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: none; padding-bottom: 120px; mask: linear-gradient(var(--start), #000 calc(100% - var(--long)), transparent calc(100% - 8px)); }
 .soon h3 { padding-bottom: 6px; }
 .soon .queue { padding-top: 0; padding-inline: 0; margin: 0 -8px; }
 .titlebox { flex: 1; min-width: 0; min-height: 0; display: flex; align-items: center; }
@@ -640,7 +644,7 @@ div.side .queue { flex: 0 1 auto; width: calc(100% + 8px); margin-left: -8px; pa
 .setfoot { display: flex; flex-direction: column; gap: 8px; }
 .setfoot p, .setfoot .link { margin: 0 8px; font-size: 13px; color: var(--soft); overflow-wrap: anywhere; }
 .setfoot p:empty { display: none; }
-.setbody { flex: 1; min-width: 0; overflow: hidden auto; padding: 18px 28px 40px; animation: ease-up 0.24s var(--ease), over linear both, under linear both; animation-timeline: auto, scroll(self), scroll(self); animation-range: normal, 0px var(--fade), calc(100% - var(--fade)) 100%; }
+.setbody { flex: 1; min-width: 0; overflow: hidden auto; padding: 18px 28px 40px; animation: ease-up 0.24s var(--ease), over linear both, under linear both; animation-timeline: auto, scroll(self), scroll(self); animation-range: normal, 0px var(--top), calc(100% - var(--fade)) 100%; }
 .setbody > h2 { font-size: 30px; line-height: 1.05; letter-spacing: -0.03em; }
 :is(h1, h2) .dot { width: 0.19em; height: 0.19em; margin-left: 0.06em; }
 .lead-in { color: var(--soft); padding: 4px 0 6px; }
