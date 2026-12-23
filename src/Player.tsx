@@ -298,7 +298,7 @@ export function Quality() {
           <ol className="path">
             {path.steps.map((s, n) => {
               const { title, text } = stepText(s);
-              return <li key={n} className={`q-${s.quality}`}><i>{n && n === path.steps.length - 1 && stepIcon(s.kind) === "room" ? <Speaker look={rooms.look(z?.outputs[0])} size={19} /> : <Icon name={stepIcon(s.kind)} size={15} />}</i><b>{title}</b>{text.map((t) => <small key={t}>{t}</small>)}</li>;
+              return <li key={n} className={`q-${s.quality}`}><i>{n && n === path.steps.length - 1 && stepIcon(s.kind) === "room" ? <Speaker look={rooms.look(z?.outputs[0])} size={29} /> : <Icon name={stepIcon(s.kind)} size={25} />}</i><b>{title}</b>{text.map((t) => <small key={t}>{t}</small>)}</li>;
             })}
           </ol>
           <div className="acts">

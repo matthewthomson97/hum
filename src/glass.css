@@ -471,7 +471,7 @@ button.dup:hover { background: rgba(255, 255, 255, 0.3); }
 .popup > header { flex: none; padding: 0 16px; display: flex; justify-content: space-between; align-items: center; }
 .within > .btn { align-self: flex-start; }
 /* Over what opens it. */
-.popup.quality { left: 18px; right: auto; transform-origin: bottom left; }
+.popup.quality { left: 18px; right: auto; width: 460px; transform-origin: bottom left; font-size: 15px; }
 .zone { padding: 8px; border-radius: 6px; background: rgba(255, 255, 255, 0.05); display: flex; flex-direction: column; gap: 6px; }
 .zone .out, .level { min-width: 0; }
 .zone.here { background: var(--chosen); }
@@ -485,13 +485,25 @@ button.dup:hover { background: rgba(255, 255, 255, 0.3); }
 .check span { flex: 1; }
 .check input { width: 18px; height: 18px; accent-color: var(--accent); }
 .check.off { opacity: 0.6; }
-.verdict { display: flex; align-items: center; gap: 9px; font-size: 16px; }
+.verdict { display: flex; align-items: center; gap: 10px; font-size: 18px; }
+.path b { font-size: 16px; }
+.path small { font-size: 14px; }
 .path { list-style: none; padding: 0; }
-.path li { position: relative; min-height: 28px; padding: 3px 0 16px 40px; }
-.path li > i { position: absolute; left: 0; top: 0; width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; color: var(--q); background: color-mix(in srgb, var(--q) 20%, transparent); }
-.path li:not(:last-child)::before { content: ""; position: absolute; left: 13.5px; top: 32px; bottom: 4px; width: 1px; background: rgba(255, 255, 255, 0.35); }
+.path li { position: relative; min-height: 66px; padding: 3px 0 20px 62px; display: grid; align-content: center; }
+.path li:last-child { min-height: 46px; padding-bottom: 3px; }
+.path li > i { position: absolute; left: 0; top: 0; width: 46px; height: 46px; border-radius: 50%; display: grid; place-items: center; color: color-mix(in srgb, var(--q, #fff) 55%, #fff); background: color-mix(in srgb, var(--q, #fff) 32%, transparent); }
+.path .icon path[fill="none"] { stroke-width: 2; }
+.path li:not(:last-child)::before { content: ""; position: absolute; left: 22px; top: 50px; bottom: 4px; width: 2px; background: rgba(255, 255, 255, 0.35); }
 .path b, .path small { display: block; }
 .path small span { color: #fff; user-select: text; }
+/* In a low window the steps close up, so that most of them show at once. */
+@media (max-height: 760px) {
+  .popup.quality .within { gap: 8px; }
+  .path li { min-height: 48px; padding: 0 0 10px 52px; }
+  .path li:last-child { min-height: 38px; }
+  .path li > i { width: 38px; height: 38px; }
+  .path li:not(:last-child)::before { left: 18px; top: 41px; bottom: 3px; }
+}
 
 .notices { position: fixed; left: 50%; bottom: calc(var(--foot) + 4px); transform: translateX(-50%); z-index: 20; display: flex; flex-direction: column; align-items: center; gap: 8px; pointer-events: none; }
 .notices p { padding: 9px 16px; pointer-events: auto; max-width: 70vw; }
