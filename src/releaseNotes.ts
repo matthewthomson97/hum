@@ -86,6 +86,7 @@ export const RELEASES: Release[] = [
         title: "Look",
         gist: "The icon's beige is the colour of whatever is on, and the shelf is softer",
         notes: [
+          "Albums, artists, playlists, genres and live radio unfold in the left menu to the last five you played, to open or play from there",
           "A new icon: h. on beige. The same beige is on the sliders, the play button and whatever is chosen",
           "On the shelf, covers melt into their spines and unfold in one movement when you pull one out",
         ],

@@ -74,7 +74,7 @@ button, .btn, select, .field, .row, .tile, .quick, .ib, .link, .toggle input, .l
 /* The mark behind what's chosen, which slides to the next one. */
 .glide { position: absolute; left: 0; top: 0; width: 0; height: 0; pointer-events: none; border-radius: 5px; background: color-mix(in srgb, var(--accent) 24%, transparent); transition: transform 0.34s var(--ease), width 0.34s var(--ease), height 0.34s var(--ease), opacity 0.18s; }
 :has(> .glide) { position: relative; }
-:has(> .glide) > button { position: relative; }
+:has(> .glide) > :is(button, .navb) { position: relative; }
 .flying { position: fixed; z-index: 5; object-fit: cover; transform-origin: 0 0; pointer-events: none; box-shadow: 0 12px 40px rgba(0, 0, 0, 0.35); }
 
 .panel { background: var(--pane); border: 1px solid var(--edge); border-radius: 8px; min-width: 0; min-height: 0; }
@@ -172,19 +172,47 @@ option { background: #262a33; color: #fff; }
 .navb.on { background: none; font-weight: 600; }
 .navb.on .icon { color: var(--accent); }
 .playingnow { margin-top: auto; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
-/* As big as fits under the buttons. */
-.playingnow .big { width: 100%; max-width: calc(100vh - 760px); }
+/* As big as fits under the buttons, and what's unfolded there. */
+.playingnow .big { width: 100%; max-width: calc(100vh - 760px - var(--more)); transition: max-width 0.28s var(--ease); }
 .playingnow > div { min-width: 0; display: flex; flex-direction: column; align-items: flex-start; }
 .playingnow h2 { font-size: 24px; line-height: 1.15; max-width: 100%; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
 .playingnow .artist { font-size: 15px; color: #fff; }
-@media (max-height: 910px) {
-  .playingnow { flex-direction: row; align-items: center; }
-  .playingnow .big { flex: none; width: 72px; max-width: none; }
-  .playingnow h2 { font-size: 16px; -webkit-line-clamp: 1; }
-  .playingnow .artist { font-size: 13px; }
-}
+.playingnow.tight { flex-direction: row; align-items: center; }
+.playingnow.tight .big { flex: none; width: 72px; max-width: none; transition: none; }
+.playingnow.tight h2 { font-size: 16px; -webkit-line-clamp: 1; }
+.playingnow.tight .artist { font-size: 13px; }
 @media (max-height: 770px) { .side nav { gap: 0; } .navb { height: 32px; } }
 @media (max-height: 640px) { .side nav .navb { height: 27px; } .side .playingnow .big { width: 48px; } }
+
+/* With lists unfolded the menu can outgrow its place. It then scrolls, and fades where there's more. */
+@property --over { syntax: "<length>"; inherits: false; initial-value: 0px; }
+@property --under { syntax: "<length>"; inherits: false; initial-value: 0px; }
+.side nav { flex: 0 1 auto; min-height: 0; overflow: hidden auto; scrollbar-width: none; scroll-padding: 32px 0; mask-image: linear-gradient(transparent, #000 var(--over), #000 calc(100% - var(--under)), transparent); animation: edges linear; animation-timeline: scroll(self); }
+@keyframes edges { from { --over: 0px; --under: 36px; } 12%, 88% { --over: 36px; --under: 36px; } to { --over: 36px; --under: 0px; } }
+.side nav > * { flex: none; }
+.lately { margin-top: -2px; }
+@media (max-height: 770px) { .lately { margin-top: 0; } }
+.playingnow { flex: none; }
+.folds-out { position: relative; padding: 0; }
+.folds-out .to { flex: 1; min-width: 0; height: 100%; display: flex; align-items: center; gap: 12px; padding: 0 12px; border-radius: 5px; }
+.chev { flex: none; width: 34px; height: 100%; display: grid; place-items: center; border-radius: 5px; color: var(--soft); }
+.chev:hover { background: rgba(255, 255, 255, 0.12); color: #fff; }
+.folds-out.on .chev .icon { color: inherit; }
+.chev .icon { transition: transform 0.28s var(--ease); }
+.chev.open .icon { transform: rotate(180deg); }
+/* As tall as Side.tsx counts on. */
+.lately small { display: block; height: 22px; padding: 4px 12px 0; font-size: 12px; line-height: 16px; }
+.lately ul { list-style: none; margin: 0; padding: 0 0 10px; }
+.lately ul:first-child { padding-top: 4px; }
+.lately li { position: relative; display: flex; align-items: center; height: 36px; border-radius: 5px; }
+.lately li:hover { background: rgba(255, 255, 255, 0.1); }
+.lately .it { flex: 1; min-width: 0; height: 100%; padding: 0 12px 0 8px; display: flex; align-items: center; gap: 10px; border-radius: 5px; }
+.lately .cover, .nopic { flex: none; width: 26px; height: 26px; border-radius: 4px; }
+.nopic { display: grid; place-items: center; background: rgba(0, 0, 0, 0.22); color: var(--soft); }
+.lately .it > span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lately .it[aria-current] { font-weight: 600; color: var(--accent); }
+.lately .go { flex: none; width: 0; height: 26px; border-radius: 50%; display: grid; place-items: center; background: var(--accent); color: #15171c; opacity: 0; overflow: hidden; }
+.lately li:hover .go, .lately .go:focus-visible { width: 26px; margin-right: 6px; opacity: 1; }
 
 /* ---- Lists ---- */
 .tools { display: flex; align-items: center; gap: 8px; padding: 14px 16px 12px 20px; flex-wrap: wrap; }

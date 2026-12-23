@@ -13,7 +13,7 @@ import { LOOKS, type Look } from "./Now";
 import { ABOUT_QUALITY } from "./Player";
 import { RELEASES, type Release } from "./releaseNotes";
 import type { Kind } from "./types";
-import { ask, get, pick, refresh, save, say, use, useSetting } from "./store";
+import { ask, clearHistory, get, pick, refresh, save, say, use, useSetting } from "./store";
 import { checkForUpdates, clearAnswer, installUpdate, useUpdates, type UpdateState } from "./updates";
 
 export const visit = (url: string) => (inApp ? openUrl(url).catch((e) => say(String(e), true)) : void window.open(url));
@@ -251,7 +251,7 @@ function LibraryPage() {
       </Part>
       <Part title="History" note="Roon doesn't share what was played before, so hum. keeps its own record on this PC. Stats, Discover and sorting by plays use it.">
         <Line title={`${n.toLocaleString()} play${n === 1 ? "" : "s"} remembered`} note={sure ? "This can't be undone." : undefined}>
-          {sure ? <><button className="btn" onClick={() => setSure(false)}>Keep it</button><button className="btn main" onClick={() => ask("clear_history").then(() => setSure(false))}>Clear it</button></> : <button className="btn" disabled={!n} onClick={() => setSure(true)}>Clear history</button>}
+          {sure ? <><button className="btn" onClick={() => setSure(false)}>Keep it</button><button className="btn main" onClick={() => clearHistory().then(() => setSure(false))}>Clear it</button></> : <button className="btn" disabled={!n} onClick={() => setSure(true)}>Clear history</button>}
         </Line>
       </Part>
     </>
