@@ -16,6 +16,24 @@ export const RELEASES: Release[] = [
     headline: "Smoother all round, and a view to leave running",
     groups: [
       {
+        title: "Discover",
+        gist: "Ways to dig through your library, and artists you don't have yet",
+        notes: [
+          "Dig goes through your albums one sleeve at a time, starting with the ones you haven't played",
+          "Albums not played yet, artists you have one album of, a random album, or album after album",
+          "New to you suggests artists and new releases by what you listen to most, or from playlists you choose",
+          "Only artist names are looked up online for that, and it can be turned off",
+        ],
+      },
+      {
+        title: "Stats",
+        gist: "How much you listened, to what, when and where",
+        notes: [
+          "By week, month, year or all time, with your most played artists, albums and songs",
+          "The history keeps up to 100,000 songs instead of 5,000, with how long you listened",
+        ],
+      },
+      {
         title: "Drift",
         gist: "A dark, full screen view to leave running, kind to OLED screens",
         notes: [

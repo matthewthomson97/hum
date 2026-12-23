@@ -30,7 +30,9 @@ export type Zone = {
   now_playing?: { seek_position?: number; length?: number; image_key?: string; two_line: Lines; three_line: Lines };
 };
 export type QueueItem = { queue_item_id: number; length: number; image_key?: string; two_line: Lines; three_line: Lines };
-export type Play = { t: string; a: string; al: string; k?: string; z: string; at: number };
+export type Play = { t: string; a: string; al: string; k?: string; z: string; at: number; /** Seconds of it heard. */ s?: number };
+export type Near = { name: string; score: number };
+export type Release = { t: string; a: string; on: string };
 
 export type PathStep = { kind: string; quality?: unknown; details: Record<string, unknown> };
 export type SignalPath = { quality?: unknown; steps: PathStep[] };
@@ -42,5 +44,9 @@ export type Route =
   | { at: "list"; kind: Kind }
   | { at: "page"; ref: Ref; title: string; sub?: string; image?: string }
   | { at: "search"; q: string }
+  | { at: "discover" }
+  | { at: "dig" }
+  | { at: "new" }
+  | { at: "stats" }
   | { at: "history" }
   | { at: "settings" };

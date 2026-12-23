@@ -15,11 +15,13 @@ use tokio::sync::Notify;
 use crate::art::Art;
 use crate::browse::{Act, Browser, Item, Ref, Step};
 use crate::moo::{Conn, OFFLINE};
+use crate::outside::Outside;
 use crate::{quality, sood, store};
 
 const TRANSPORT: &str = "com.roonlabs.transport:2";
 const QUEUE_MAX: u64 = 500;
-const HISTORY_MAX: usize = 5000;
+/// Years of listening: about seven at 40 songs a day.
+const HISTORY_MAX: usize = 100_000;
 /// Playing a sorted or filtered list means adding its songs one by one; past this it takes too long.
 const MANY_MAX: usize = 500;
 
@@ -44,6 +46,38 @@ struct Play {
     z: String,
     /// Seconds since 1970.
     at: u64,
+    /// How many seconds of it were heard. Plays from before 0.3 don't have it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    s: Option<u64>,
+}
+
+/// The song a room is on, and how much of it has been heard so far.
+struct Hearing {
+    song: String,
+    pos: f64,
+    seen: std::time::Instant,
+    heard: f64,
+    /// When it was written down as played, once it was.
+    logged: Option<u64>,
+}
+impl Hearing {
+    /// Adds what was heard since the last look. A jump ahead isn't listening, so no more counts
+    /// than the time that went by.
+    fn look(&mut self, pos: f64, now: std::time::Instant) {
+        let (on, by) = (pos - self.pos, now.duration_since(self.seen).as_secs_f64());
+        if on > 0.0 {
+            self.heard += on.min(by + 1.0);
+        }
+        (self.pos, self.seen) = (pos, now);
+    }
+}
+
+/// Which genres each album is in, as numbers into `names`.
+#[derive(Default, Clone, Serialize, Deserialize)]
+struct Genres {
+    at: u64,
+    names: Vec<String>,
+    of: HashMap<String, Vec<u16>>,
 }
 
 /// One kind of thing in the library, as last read from the server.
@@ -65,7 +99,7 @@ struct State {
     queue: Vec<Value>,
     quality: Value,
     quality_note: Option<String>,
-    logged: HashMap<String, String>,
+    hearing: HashMap<String, Hearing>,
     /// The room, and when; no time means at the end of the song.
     sleep: Option<(String, Option<u64>)>,
 }
@@ -83,6 +117,8 @@ pub struct Hub {
     index: Mutex<HashMap<String, Index>>,
     /// When each album was first seen in the library, for "Recently added".
     seen: Mutex<HashMap<String, u64>>,
+    genres: Mutex<Genres>,
+    outside: Outside,
     busy: Mutex<HashSet<String>>,
     conn: Mutex<Option<Arc<Conn>>>,
     /// The address or the server changed: drop what we have and connect again.
@@ -130,6 +166,8 @@ impl Hub {
             history: Mutex::new(store::read(&dir.join("history.json"))),
             index: Mutex::new(store::read(&dir.join("library.json"))),
             seen: Mutex::new(store::read(&dir.join("seen.json"))),
+            genres: Mutex::new(store::read(&dir.join("genres.json"))),
+            outside: Outside::new(&dir),
             busy: Mutex::default(),
             conn: Mutex::default(),
             again: Notify::new(),
@@ -294,6 +332,10 @@ impl Hub {
             for k in ["albums", "playlists", "artists", "genres", "radio"] {
                 let _ = me.refresh(k).await;
             }
+            let old = me.genres.lock().unwrap().at + 24 * 60 * 60 < now();
+            if old {
+                let _ = me.read_genres().await;
+            }
         });
         while let Some(m) = zones.recv().await {
             self.zones_changed(&m.name, &m.body);
@@ -349,35 +391,59 @@ impl Hub {
         self.log_plays();
     }
 
-    /// A song counts as played after 30 seconds, or half of a shorter one.
+    /// A song counts as played after 30 seconds, or half of a shorter one. How much of it was
+    /// heard is known once the room moves on.
     fn log_plays(&self) {
-        let mut add = Vec::new();
+        let (mut add, mut done) = (Vec::new(), Vec::new());
         {
-            let mut st = self.state.lock().unwrap();
-            let zones = std::mem::take(&mut st.zones);
-            for z in zones.iter().filter(|z| z["state"] == "playing") {
+            let t = std::time::Instant::now();
+            let mut guard = self.state.lock().unwrap();
+            let st = &mut *guard;
+            let gone: Vec<String> = st.hearing.keys().filter(|id| !st.zones.iter().any(|z| z["zone_id"] == ***id)).cloned().collect();
+            done.extend(gone.iter().filter_map(|id| st.hearing.remove(id)));
+            for z in &st.zones {
                 let n = &z["now_playing"];
                 let line = |k: &str| crate::browse::clean(n["three_line"][k].as_str().unwrap_or(""));
                 let id = z["zone_id"].as_str().unwrap_or("").to_string();
-                let (t, a, al) = (line("line1"), line("line2"), line("line3"));
+                let (title, a, al) = (line("line1"), line("line2"), line("line3"));
                 let pos = n["seek_position"].as_f64().unwrap_or(0.0);
                 // Radio has no length; its titles come and go, so it's left out.
-                let Some(len) = n["length"].as_f64().filter(|l| *l > 0.0) else { continue };
-                let key = album_key(&t, Some(&format!("{a}\u{1}{al}")));
-                if pos < 5.0 {
-                    st.logged.remove(&id);
-                } else if pos >= (len / 2.0).min(30.0) && st.logged.get(&id) != Some(&key) {
-                    st.logged.insert(id, key);
+                let Some(len) = n["length"].as_f64().filter(|l| *l > 0.0) else {
+                    done.extend(st.hearing.remove(&id));
+                    continue;
+                };
+                let song = album_key(&title, Some(&format!("{a}\u{1}{al}")));
+                // From the top again is another play.
+                if st.hearing.get(&id).is_some_and(|h| h.song != song || (pos < 5.0 && h.pos > pos && h.logged.is_some())) {
+                    done.extend(st.hearing.remove(&id));
+                }
+                if z["state"] != "playing" {
+                    if let Some(h) = st.hearing.get_mut(&id) {
+                        h.look(pos, t);
+                    }
+                    continue;
+                }
+                let h = st.hearing.entry(id).or_insert(Hearing { song, pos, seen: t, heard: 0.0, logged: None });
+                h.look(pos, t);
+                if h.logged.is_none() && pos >= (len / 2.0).min(30.0) {
+                    let at = now();
+                    h.logged = Some(at);
                     let k = n["image_key"].as_str().map(str::to_string);
-                    add.push(Play { t, a, al, k, z: z["display_name"].as_str().unwrap_or("").into(), at: now() });
+                    add.push(Play { t: title, a, al, k, z: z["display_name"].as_str().unwrap_or("").into(), at, s: Some(h.heard.round() as u64) });
                 }
             }
-            st.zones = zones;
         }
-        if add.is_empty() {
+        done.retain(|h| h.logged.is_some());
+        if add.is_empty() && done.is_empty() {
             return;
         }
         let mut h = self.history.lock().unwrap();
+        for d in done {
+            let same = |p: &&mut Play| Some(p.at) == d.logged && album_key(&p.t, Some(&format!("{}\u{1}{}", p.a, p.al))) == d.song;
+            if let Some(p) = h.iter_mut().rev().take(200).find(same) {
+                p.s = Some(d.heard.round() as u64);
+            }
+        }
         h.extend(add);
         let extra = h.len().saturating_sub(HISTORY_MAX);
         h.drain(..extra);
@@ -493,6 +559,47 @@ impl Hub {
             out["seen"] = json!(when);
         }
         out
+    }
+
+    /// Reads which albums are in each genre: Roon doesn't say it on the album itself.
+    async fn read_genres(&self) -> Result<(), String> {
+        let genres = self.index.lock().unwrap().get("genres").map(|i| i.items.clone()).unwrap_or_default();
+        if genres.is_empty() || !self.busy.lock().unwrap().insert("genremap".into()) {
+            return Ok(());
+        }
+        let r = async {
+            let conn = self.conn()?;
+            let mut g = Genres { at: now(), ..Genres::default() };
+            for i in genres {
+                let mut at = root("genres")?;
+                at.path.push(Step { i: Some(i.i), t: i.t.clone(), s: i.s.clone() });
+                let page = self.browser.open(&conn, "hum-genres", at, 200, |_, _| {}).await?;
+                let albums = page.items.iter().find(|x| x.t.eq_ignore_ascii_case("albums"));
+                let items = match albums {
+                    Some(a) => {
+                        let mut at = page.at.clone();
+                        at.path.push(Step { i: Some(a.i), t: a.t.clone(), s: a.s.clone() });
+                        self.browser.open(&conn, "hum-genres", at, 200_000, |_, _| {}).await?.items
+                    }
+                    None => page.items.into_iter().filter(|x| x.h.as_deref() == Some("list") && x.k.is_some()).collect(),
+                };
+                if items.is_empty() {
+                    continue;
+                }
+                let n = g.names.len() as u16;
+                g.names.push(i.t);
+                for a in items {
+                    g.of.entry(album_key(&a.t, a.s.as_deref())).or_default().push(n);
+                }
+            }
+            store::write(&self.dir.join("genres.json"), &g);
+            *self.genres.lock().unwrap() = g;
+            Ok(())
+        }
+        .await;
+        self.busy.lock().unwrap().remove("genremap");
+        self.tell("genremap", Value::Null);
+        r
     }
 
     /// Plays several things in the order given: the first starts, the rest join the queue.
@@ -796,6 +903,22 @@ impl Hub {
                 Ok(Value::Null)
             }
             "history" => Ok(json!(*self.history.lock().unwrap())),
+            // The genres of every album, in the order of the album list.
+            "genremap" => {
+                let g = self.genres.lock().unwrap();
+                let ix = self.index.lock().unwrap();
+                let of: Vec<&[u16]> = ix.get("albums").map_or(vec![], |l| l.items.iter().map(|x| g.of.get(&album_key(&x.t, x.s.as_deref())).map_or(&[][..], |v| v)).collect());
+                Ok(json!({ "names": g.names, "of": of }))
+            }
+            // Outside help, unless it's been switched off.
+            "near" | "fresh" if self.setting("newmusic") == false => Err("Looking for new music is switched off in Settings.".into()),
+            "near" => Ok(json!(self.outside.near(&arg::<String>(&a, "artist")?, now()).await?)),
+            "fresh" => {
+                // The names only pick from what was fetched for everybody; they aren't sent.
+                let mut mine: Vec<String> = arg(&a, "names").unwrap_or_default();
+                mine.extend(self.index.lock().unwrap().get("artists").iter().flat_map(|l| l.items.iter().map(|i| i.t.clone())));
+                Ok(json!(self.outside.fresh(&mine, now()).await?))
+            }
             "clear_history" => {
                 self.history.lock().unwrap().clear();
                 store::write(&self.dir.join("history.json"), &json!([]));
@@ -890,6 +1013,18 @@ mod tests {
         let mut s = SongEnd::default();
         s.look(&zone("b", 98, "playing"), t);
         assert_eq!(s.look(&zone("b", 0, "playing"), after(900)), Ending::Over);
+    }
+
+    #[test]
+    fn jumping_ahead_is_not_listening() {
+        let t = std::time::Instant::now();
+        let after = |s: u64| t + Duration::from_secs(s);
+        let mut h = Hearing { song: "a".into(), pos: 0.0, seen: t, heard: 0.0, logged: None };
+        h.look(10.0, after(10));
+        h.look(200.0, after(11));
+        h.look(150.0, after(12));
+        h.look(160.0, after(22));
+        assert_eq!(h.heard, 22.0);
     }
 
     #[test]

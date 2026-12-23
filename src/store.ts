@@ -7,7 +7,7 @@ import { turn } from "./motion";
 import { playhead } from "./playhead";
 import type { Act, Kind, List, Page, Play, QueueItem, Ref, Route, SignalPath, Start, Status, Zone } from "./types";
 
-export type Popup = "rooms" | "quality" | "sleep" | null;
+export type Popup = "rooms" | "quality" | "sleep" | "sources" | null;
 export type MenuItem = { label: string; run: () => void } | null;
 type State = {
   ready: boolean;
@@ -21,6 +21,8 @@ type State = {
   indexing: Partial<Record<Kind, { done: number; total: number }>>;
   listError: Partial<Record<Kind, string>>;
   history: Play[];
+  /** Goes up each time the genres of the albums have been read. */
+  genresRead: number;
   job: { done: number; total: number } | null;
   sleep: { zone: string; /** Seconds since 1970, or nothing when it waits for the song to end. */ until: number | null } | null;
   toast: { text: string; bad: boolean; n: number } | null;
@@ -41,7 +43,7 @@ type State = {
 
 let state: State = {
   ready: false, status: { status: "searching" }, zones: [], queue: [], quality: { paths: {} }, settings: {}, lists: {}, indexing: {}, listError: {},
-  history: [], job: null, sleep: null, toast: null, routes: [{ at: "list", kind: "albums" }], forward: [], starting: null, glow: "#dfe6f2", drift: "", now: false, queueOpen: false, popup: null, menu: null,
+  history: [], genresRead: 0, job: null, sleep: null, toast: null, routes: [{ at: "list", kind: "albums" }], forward: [], starting: null, glow: "#dfe6f2", drift: "", now: false, queueOpen: false, popup: null, menu: null,
 };
 const listeners = new Set<() => void>();
 export const get = () => state;
@@ -251,6 +253,7 @@ export async function start() {
   });
   on<State["job"]>("job", (job) => set({ job }));
   on<State["sleep"]>("sleep", (sleep) => set({ sleep }));
+  on("genremap", () => set({ genresRead: state.genresRead + 1 }));
   on("history", async () => set({ history: (await ask<Play[]>("history")) ?? [] }));
   const s = await ask<{ status: Status; sleep: State["sleep"]; settings: State["settings"]; zones: Zone[]; queue: { items: QueueItem[] }; quality: State["quality"] }>("state");
   if (!s) return;
@@ -258,8 +261,8 @@ export async function start() {
   // Settings can name a room and a page to open with; otherwise it's the room used last, and albums.
   const room = setting("room.first", "");
   if (s.zones.some((z) => z.outputs.some((o) => o.output_id === room))) set({ settings: { ...s.settings, output: room } });
-  const page = setting<Kind | "history">("page.first", "albums");
-  set({ routes: [page === "history" ? { at: "history" } : { at: "list", kind: page }] });
+  const page = setting<Kind | "history" | "discover" | "stats">("page.first", "albums");
+  set({ routes: [page === "history" || page === "discover" || page === "stats" ? { at: page } : { at: "list", kind: page }] });
   zones(s.zones);
   // Follow the room even if it's the one followed already: another window may have been in charge.
   if (state.zone) call("follow", { zone: state.zone.zone_id }).catch(() => {});

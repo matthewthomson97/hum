@@ -171,7 +171,7 @@ function Playing() {
         </Line>
         <Line title="Page">
           <select aria-label="Page to open on" value={page} onChange={(e) => save("page.first", e.target.value)}>
-            {["albums", "artists", "playlists", "tracks", "genres", "radio", "history"].map((k) => <option key={k} value={k}>{TITLES[k as Kind] ?? "History"}</option>)}
+            {["discover", "albums", "artists", "playlists", "tracks", "genres", "radio", "history", "stats"].map((k) => <option key={k} value={k}>{TITLES[k as Kind] ?? k[0].toUpperCase() + k.slice(1)}</option>)}
           </select>
         </Line>
       </Part>
@@ -231,6 +231,7 @@ function ThisPc() {
 
 function LibraryPage() {
   const lists = use((s) => s.lists), busy = use((s) => s.indexing), n = use((s) => s.history.length), on = use((s) => s.status.status === "connected");
+  const outside = useSetting("newmusic", true), hidden = useSetting<string[]>("notforme", []);
   const [sure, setSure] = useState(false);
   const KINDS = ["albums", "artists", "playlists"] as const, reading = KINDS.some((k) => busy[k]);
   const said = KINDS.filter((k) => lists[k]).map((k) => `${lists[k]!.total.toLocaleString()} ${k}`).join(", ");
@@ -241,7 +242,11 @@ function LibraryPage() {
           <button className="btn" disabled={reading || !on} onClick={() => Promise.all(KINDS.map(refresh)).then(() => say("Read again"))}>{reading ? "Reading…" : "Read again"}</button>
         </Line>
       </Part>
-      <Part title="History" note="Roon doesn't share what was played before, so hum. keeps its own record on this PC. Sorting by most or last played uses it.">
+      <Part title="New music">
+        <Toggle on={outside} label="Look for artists you don't have" note="Sends the names of some of your artists to MusicBrainz and ListenBrainz, two open music databases. When and how often you play them isn't sent" onChange={(v) => save("newmusic", v)} />
+        {hidden.length > 0 && <Line title={`${hidden.length} artist${hidden.length === 1 ? "" : "s"} marked not for me`}><button className="btn" onClick={() => save("notforme", [])}>Suggest them again</button></Line>}
+      </Part>
+      <Part title="History" note="Roon doesn't share what was played before, so hum. keeps its own record on this PC. Stats, Discover and sorting by plays use it.">
         <Line title={`${n.toLocaleString()} play${n === 1 ? "" : "s"} remembered`} note={sure ? "This can't be undone." : undefined}>
           {sure ? <><button className="btn" onClick={() => setSure(false)}>Keep it</button><button className="btn main" onClick={() => ask("clear_history").then(() => setSure(false))}>Clear it</button></> : <button className="btn" disabled={!n} onClick={() => setSure(true)}>Clear history</button>}
         </Line>
