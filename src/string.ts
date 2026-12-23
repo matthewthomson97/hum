@@ -1,6 +1,6 @@
 // The sums behind the string: the song as one sound wave across the window.
 
-import type { Shape } from "./designs";
+import type { Shape } from "./shape";
 
 const clamp = (a: number, v: number, b: number) => Math.max(a, Math.min(b, v));
 
