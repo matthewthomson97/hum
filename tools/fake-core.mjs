@@ -190,6 +190,8 @@ let zones = [
   zone("z3", [out("o3", "Study", { type: "db", min: -80, max: 0, value: -32, step: 0.5, is_muted: false })]),
   zone("z4", [out("o4", "Workshop", { type: "incremental" })]),
 ];
+// FAKE_ROOMS="KEF LSX II,Kitchen" gives them other names.
+(process.env.FAKE_ROOMS ?? "").split(",").forEach((n, i) => { if (n && zones[i]) zones[i].outs[0].display_name = n; });
 const findZone = (id) => zones.find((z) => z.id === id || z.outs.some((o) => o.output_id === id));
 const name = (z) => z.outs.map((o) => o.display_name).join(" + ");
 const view = (z) => {
@@ -320,9 +322,11 @@ function tidalPage(u, all, base, doc) {
   const from = Number(u.searchParams.get("page[cursor]")?.slice(1) ?? 0), some = all.slice(from, from + 20), more = from + 20 < all.length;
   return { ...doc(some), links: { self: base, ...(more ? { next: `${base}?page%5Bcursor%5D=c${from + 20}`, meta: { nextCursor: `c${from + 20}` } } : {}) } };
 }
+// Some in high resolution, some of those in Dolby Atmos as well.
+const tagsOf = (x) => { const n = [...x.title].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 997, 7) % 6; return [n < 3 ? "HIRES_LOSSLESS" : "LOSSLESS", ...(n === 0 ? ["DOLBY_ATMOS"] : [])]; };
 const named = (some) => ({
   data: some.map((x) => ({ type: x.type, id: x.id, meta: { addedAt: x.at } })),
-  included: [...some.map((x) => ({ type: x.type, id: x.id, attributes: { title: x.title }, relationships: { artists: { data: [{ type: "artists", id: `ar-${x.artist}` }] } } })), ...[...new Set(some.map((x) => x.artist))].map((a) => ({ type: "artists", id: `ar-${a}`, attributes: { name: a } }))],
+  included: [...some.map((x) => ({ type: x.type, id: x.id, attributes: { title: x.title, mediaTags: tagsOf(x) }, relationships: { artists: { data: [{ type: "artists", id: `ar-${x.artist}` }] } } })), ...[...new Set(some.map((x) => x.artist))].map((a) => ({ type: "artists", id: `ar-${a}`, attributes: { name: a } }))],
 });
 const listed = (l) => ({ type: "playlists", id: l.id, attributes: { name: l.p.title, numberOfItems: l.items.length, createdAt: l.at, lastModifiedAt: l.edited } });
 function tidal(req, u, body) {
@@ -356,6 +360,8 @@ function tidal(req, u, body) {
     if (!scope.includes("recommendations.read")) return [403, { errors: [{ status: "403" }] }];
     return page(tMixes.filter((m) => path.includes(m.of)), (l) => ({ data: l.map((x) => ({ type: "playlists", id: x.id })), included: l.map((m) => ({ type: "playlists", id: m.id, attributes: { name: m.name, description: m.sub, numberOfTrackItems: m.items.length, playlistType: "MIX" } })) }));
   }
+  const of = tAlbums.find((x) => path === `/albums/${x.id}/relationships/items`), songsOf = of && albums.find((a) => a.title === of.title && a.artist === of.artist);
+  if (songsOf) return page(songsOf.tracks.map((t, n) => ({ type: "tracks", id: `${of.id}-${n}`, title: t.title, artist: songsOf.artist })), named);
   const l = [...tMixes, ...tLists].find((x) => path === `/playlists/${x.id}/relationships/items`);
   return l ? page(l.items, named) : [404, { errors: [{ status: "404" }] }];
 }

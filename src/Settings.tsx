@@ -17,6 +17,7 @@ import { LOOKS, type Look } from "./Now";
 import { ABOUT_QUALITY } from "./Player";
 import { RELEASES, type Release } from "./releaseNotes";
 import type { Kind } from "./types";
+import { useRooms } from "./Speaker";
 import { ask, clearHistory, get, pick, refresh, save, say, settingsAt, use, useSetting } from "./store";
 import { checkForUpdates, clearAnswer, installUpdate, useUpdates, type UpdateState } from "./updates";
 
@@ -125,7 +126,7 @@ function Pictured<T extends string>({ label, value, options, onChange }: { label
 
 function LookPage() {
   const look = useSetting<Look>("look", "record"), albums = useSetting("view.albums", "grid"), tiles = useSetting("tiles", 170);
-  const glass = useSetting("glass", "cover"), moves = useSetting("moves", true), discover = useSetting<Layout>("discover", "wall");
+  const records = useSetting("records", "mixed"), glass = useSetting("glass", "cover"), moves = useSetting("moves", true), discover = useSetting<Layout>("discover", "wall");
   return (
     <>
       <Part title="Albums"><Pictured label="Albums" value={albums} options={[["grid", "Covers"], ["shelf", "Shelf"], ["list", "List"]]} onChange={(v) => save("view.albums", v)} /></Part>
@@ -133,6 +134,7 @@ function LookPage() {
       <Part title="Details">
         <Line title="Discover" note="A wall of tiles shows everything at once. The front page is one to scroll, with your newest albums on it too"><Segments label="Discover" value={discover} options={LAYOUTS} onChange={(v) => save("discover", v)} /></Line>
         <Line title="Cover size"><Slider label="Cover size" value={tiles} min={120} max={280} step={10} text={(v) => `${v} pixels`} onChange={(v) => save("tiles", v)} onDone={(v) => save("tiles", v)} /></Line>
+        <Line title="Records" note="Coloured, marbled and see-through vinyl in the colours of the cover, always the same for an album. Click the label of a record to pick another"><Segments label="Records" value={records} options={[["mixed", "All kinds"], ["black", "Always black"]]} onChange={(v) => save("records", v)} /></Line>
         <Line title="Background" note="The cover that's playing, blurred, or the same dark blue all the time"><Segments label="Background" value={glass} options={[["cover", "From the cover"], ["plain", "Plain"]]} onChange={(v) => save("glass", v)} /></Line>
         <Toggle on={moves} label="Movement" note="Pages, covers and buttons ease from one place to the next. Always off when Windows' animation effects are off" onChange={(v) => save("moves", v)} />
       </Part>
@@ -161,7 +163,7 @@ function Resting() {
 
 function Playing() {
   const tap = useSetting("tap", "now"), skip = useSetting("skip", "10"), first = useSetting("room.first", ""), page = useSetting("page.first", "albums");
-  const rooms = use((s) => s.zones).flatMap((z) => z.outputs);
+  const rooms = use((s) => s.zones).flatMap((z) => z.outputs), names = useRooms();
   return (
     <>
       <Part title="Songs">
@@ -172,7 +174,7 @@ function Playing() {
         <Line title="Room">
           <select aria-label="Room to open with" value={first} onChange={(e) => save("room.first", e.target.value)}>
             <option value="">The one used last</option>
-            {rooms.map((o) => <option key={o.output_id} value={o.output_id}>{o.display_name}</option>)}
+            {rooms.map((o) => <option key={o.output_id} value={o.output_id}>{names.out(o)}</option>)}
             {first && !rooms.some((o) => o.output_id === first) && <option value={first}>A room that's off now</option>}
           </select>
         </Line>
@@ -214,7 +216,7 @@ function ThisPc() {
     addEventListener("focus", look);
     return () => removeEventListener("focus", look);
   }, []);
-  const pc = zones.find((z) => z.outputs.some((o) => o.display_name === name));
+  const names = useRooms(), pc = zones.find((z) => z.outputs.some((o) => o.display_name === name));
   return (
     <section className="part">
       <p>Roon sends sound to this PC through its own free helper, Roon Bridge. It plays the original file bit for bit, up to what your sound card can take, and then this PC shows up under Rooms like any other speaker.</p>
@@ -226,8 +228,8 @@ function ThisPc() {
         <li><b>Turn this PC on in Roon</b><p>In Roon's own app, open Settings, then Audio. Find this PC in the list, press Enable next to the WASAPI line for your headphones or speakers, and give it a name such as “This PC”. If there's an ASIO line for your sound card, that one works too.</p></li>
         <li><b>For full quality, turn on Exclusive Mode</b><p>On the same line, open Device setup and switch Exclusive Mode on. Without it, Windows mixes everything down to one sample rate. With it, other sounds on the PC stay quiet while music plays. <button className="link" onClick={() => visit("https://help.roonlabs.com/portal/en/kb/articles/exclusive-mode")}>Roon's page about it</button></p></li>
         <li><b>Pick it as the room</b>
-          <p className="acts wrap">{zones.length ? zones.map((z) => <button key={z.zone_id} className={`btn small ${z.zone_id === zone?.zone_id ? "on" : ""}`} onClick={() => (setName(z.outputs[0].display_name), pick(z))}>{z.display_name}</button>) : "No rooms yet."}</p>
-          {pc && <p>Hum now plays in {pc.display_name}, and remembers it.</p>}
+          <p className="acts wrap">{zones.length ? zones.map((z) => <button key={z.zone_id} className={`btn small ${z.zone_id === zone?.zone_id ? "on" : ""}`} onClick={() => (setName(z.outputs[0].display_name), pick(z))}>{names.room(z)}</button>) : "No rooms yet."}</p>
+          {pc && <p>hum now plays in {names.room(pc)}, and remembers it.</p>}
         </li>
       </ol>
     </section>

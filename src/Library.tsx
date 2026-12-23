@@ -102,7 +102,7 @@ export function Library({ kind }: { kind: Kind }) {
       )}
       {look === "list" ? (
         <Rows key={id} id={id} n={shown.length} height={() => 56} empty={empty}>
-          {(n) => <Row item={shown[n]} at={at(kind, shown[n])} cover={kind !== "genres"} meta={meta(shown[n], kind, by, when, plays)} />}
+          {(n) => <Row item={shown[n]} at={at(kind, shown[n])} cover={kind !== "genres"} meta={meta(shown[n], kind, by, when, plays)} best={list?.best?.[shown[n].i]} />}
         </Rows>
       ) : (
         <Rows key={id} id={id} n={shown.length} min={tiles} gap={8} height={(w) => w + 46} empty={empty}>

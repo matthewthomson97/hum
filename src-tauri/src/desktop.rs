@@ -5,15 +5,35 @@ use std::sync::Arc;
 use serde_json::Value;
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::{App, AppHandle, Manager, WebviewUrl, WebviewWindowBuilder, Window, WindowEvent};
+use tauri::{App, AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder, Window, WindowEvent};
 
 use crate::hub::Hub;
+
+/// The windows nobody can see: minimised, or hidden with their page kept ready.
+#[tauri::command]
+pub fn asleep(app: AppHandle) -> Vec<String> {
+    let gone = |w: &tauri::WebviewWindow| !w.is_visible().unwrap_or(true) || w.is_minimized().unwrap_or(false);
+    app.webview_windows().into_iter().filter(|(_, w)| gone(w)).map(|(l, _)| l).collect()
+}
+
+/// Tells the pages, so that what can't be seen isn't drawn either. Hiding a window reports nothing by
+/// itself, and minimising says so a moment early, so it looks twice.
+fn rest(app: &AppHandle) {
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        for ms in [0, 250] {
+            tokio::time::sleep(std::time::Duration::from_millis(ms)).await;
+            let _ = app.emit("asleep", asleep(app.clone()));
+        }
+    });
+}
 
 pub fn show(app: &AppHandle) {
     if let Some(w) = app.get_webview_window("main") {
         let _ = w.show();
         let _ = w.unminimize();
         let _ = w.set_focus();
+        rest(app);
     }
 }
 
@@ -183,6 +203,7 @@ mod popout {
         {
             *HIDDEN.lock().unwrap() = Some(Instant::now());
             let _ = w.hide();
+            super::rest(app);
         }
     }
 
@@ -241,6 +262,7 @@ mod popout {
             w.set_size(LogicalSize::new(SIZE.0, SIZE.1))?;
         }
         w.show()?;
+        super::rest(app);
         w.set_focus()?;
         tauri::async_runtime::spawn(watch(app.clone(), w));
         Ok(())
@@ -274,6 +296,10 @@ pub async fn popout(app: AppHandle, on: bool) -> Result<(), String> {
 }
 
 pub fn window_event(w: &Window, e: &WindowEvent) {
+    // Minimised or brought back, by whatever means.
+    if matches!(e, WindowEvent::Focused(_)) {
+        rest(w.app_handle());
+    }
     if w.label() == "popout" {
         if let WindowEvent::CloseRequested { api, .. } = e {
             api.prevent_close();
@@ -292,6 +318,7 @@ pub fn window_event(w: &Window, e: &WindowEvent) {
         if app.state::<Arc<Hub>>().setting("tray") == true {
             api.prevent_close();
             let _ = w.hide();
+            rest(app);
         } else {
             app.exit(0);
         }
@@ -326,6 +353,7 @@ pub async fn mini(app: AppHandle, on: bool) -> Result<(), String> {
     if let Some(w) = app.get_webview_window("main") {
         let _ = w.hide();
     }
+    rest(&app);
     Ok(())
 }
 

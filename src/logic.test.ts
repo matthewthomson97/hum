@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
-import { ago, backdrop, colours, count, filter, giant, heard, isPlayAll, notches, pickZone, song, sort, sourceText, startOf, stepText, waitOn, time, volumeAfter, words } from "./logic";
-import { Playhead } from "./playhead";
+import { ago, backdrop, bestOf, colours, count, filter, giant, heard, isPlayAll, notches, pickZone, song, sort, sourceText, startOf, stepText, waitOn, time, volumeAfter, words } from "./logic";
+import { Playhead, wait } from "./playhead";
 import type { Item, Zone } from "./types";
 
 const items: Item[] = [
@@ -103,12 +103,24 @@ test("the wait for a room ends when the song moves, not before", () => {
 
 test("bright covers are dimmed, colourless ones tinted", () => {
   const px = (...c: number[]) => Array.from({ length: 144 }, () => [...c, 255]).flat();
-  expect(backdrop(px(255, 255, 255))).toMatchObject({ dim: 0.25, tint: "rgba(26,46,84,.6)" });
+  expect(backdrop(px(255, 255, 255))).toMatchObject({ dim: 0.25, tint: "rgba(24,22,22,.68)" });
   expect(backdrop(px(0, 0, 0)).dim).toBe(1.15);
   expect(backdrop(px(200, 30, 40)).tint).toBe("transparent");
   expect(backdrop(px(180, 200, 20)).tint).not.toBe("transparent");
 });
 
+test("the best a song comes in, from TIDAL and from what was played", () => {
+  const t = (...a: Parameters<typeof bestOf>) => bestOf(...a).map((x) => x.t).join(" ");
+  expect(t()).toBe("");
+  expect(t("HIRES_LOSSLESS DOLBY_ATMOS")).toBe("Hi-Res Atmos");
+  expect(t("HIRES_LOSSLESS", "FLAC 96kHz 24bit 2ch")).toBe("24/96");
+  expect(t("HIRES_LOSSLESS", "FLAC 44.1kHz 16bit 2ch")).toBe("Hi-Res");
+  expect(t("LOSSLESS")).toBe("CD");
+  expect(t(null, "FLAC 44.1kHz 16bit 2ch")).toBe("CD");
+  expect(t(null, "MP3 44.1kHz 16bit 2ch")).toBe("MP3");
+  expect(t(null, "MQA 48kHz 24bit 2ch")).toBe("24/48 MQA");
+  expect(t(null, "DSD64 2.8MHz 1bit 2ch")).toBe("DSD64");
+});
 test("the giant title takes the lines that let it be biggest", () => {
   // Four words, each two letters-widths long: one line on a wide window, two on a squarer one.
   const words = [2, 2, 2, 2];
@@ -121,6 +133,13 @@ test("the giant title takes the lines that let it be biggest", () => {
   expect(giant([0.5], 0.25, 3000, 600)).toBeLessThanOrEqual(372);
 });
 
+test("the place in the song is drawn no more often than it shows", () => {
+  // 1200 pixels in five minutes: a pixel every quarter of a second.
+  expect(wait(10.2, 4)).toBe(125);
+  expect(wait(10.95, 4)).toBeCloseTo(55);
+  expect(wait(10.2, 0)).toBeCloseTo(805);
+  expect(wait(10.2, 500)).toBe(33);
+});
 test("the playhead moves evenly, whenever Roon's word arrives", () => {
   const p = new Playhead();
   p.report("a", 10, true, 0);

@@ -249,6 +249,16 @@ async fn dates_from_tidal() {
     assert!(dated.iter().all(|d| *d > 0) && dated.is_sorted(), "{dated:?}");
     assert!(seen.iter().all(|s| s == 0));
 
+    // What the albums come in, and each song of one. The first isn't on TIDAL.
+    assert!(l["best"][0].is_null() && l["best"][1].as_str().unwrap().ends_with("LOSSLESS") || l["best"][1].as_str().unwrap().contains("ATMOS"));
+    let a = &l["items"][1];
+    let songs = hub.call("open", json!({ "ref": { "h": "albums", "path": [step(a)] } })).await.unwrap();
+    let items: Vec<Value> = songs["items"].as_array().unwrap()[1..].iter().map(|i| json!({ "i": i["i"], "t": i["t"].as_str().unwrap().split_once(". ").unwrap().1, "s": a["s"] })).collect();
+    let best = hub.call("tidal_best", json!({ "kind": "albums", "t": a["t"], "s": a["s"], "items": items })).await.unwrap();
+    assert!(best.as_array().unwrap().len() == items.len() && best.as_array().unwrap().iter().all(|b| b.as_str().unwrap().contains("LOSSLESS")), "{best}");
+    let none = hub.call("tidal_best", json!({ "kind": "albums", "t": "Not there", "s": "Nobody", "items": items })).await.unwrap();
+    assert!(none.as_array().unwrap().iter().all(Value::is_null));
+
     // Inside a playlist, each song has its own day.
     let lists = hub.call("list", json!({ "kind": "playlists" })).await.unwrap();
     // When a playlist was last edited, for telling the current half-year ones from the old.

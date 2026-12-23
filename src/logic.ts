@@ -185,6 +185,23 @@ export function sourceText(p: SignalPath): string {
 }
 const nice = (s: string) => s.replace(/(\d)\s*k?hz/gi, (m, d) => `${d} ${/k/i.test(m) ? "kHz" : "Hz"}`).replace(/(\d+)\s*-?\s*bits?\b/gi, "$1 bit").replace(/\s*\b2\s*ch\b/i, "").replace(/\s+/g, " ").trim();
 
+/** The best a song can be had in, in a word or two for its row: from what TIDAL says it has, and from
+ *  what Roon was playing the last time, which has the exact numbers. */
+export function bestOf(tidal?: string | null, played?: string): { t: string; about: string }[] {
+  const has = (re: RegExp) => !!tidal && re.test(tidal), text = played ? sourceText({ steps: [{ kind: "Source", details: { Format: played } }] }) : "";
+  const [, rate, bits] = /([\d.]+) kHz(?: (\d+) bit)?/.exec(text) ?? [], dsd = /DSD\s?\d*/i.exec(text)?.[0].toUpperCase(), lossy = /\b(MP3|AAC|Vorbis|Opus|WMA)\b/i.exec(text)?.[0];
+  const high = Number(bits) > 16 || Number(rate) > 48, out: { t: string; about: string }[] = [];
+  if (dsd) out.push({ t: dsd, about: `Played from ${text}` });
+  else if (high && !lossy) out.push({ t: bits ? `${bits}/${rate}` : `${rate} kHz`, about: `Hi-res: ${text}` });
+  else if (has(/HI_?RES/)) out.push({ t: "Hi-Res", about: `TIDAL has this in better than CD quality${text ? `. Roon last played it from ${text}` : ""}` });
+  else if (lossy && !has(/LOSSLESS/)) out.push({ t: codecName(lossy), about: `Compressed: ${text}` });
+  else if (has(/LOSSLESS/) || rate) out.push({ t: "CD", about: `CD quality: ${text || "16 bit, 44.1 kHz"}` });
+  if (has(/MQA/) || /MQA/i.test(played ?? "")) out.push({ t: "MQA", about: "Packed with MQA" });
+  if (has(/ATMOS/)) out.push({ t: "Atmos", about: "TIDAL also has a Dolby Atmos version. Roon plays the stereo one" });
+  if (has(/360/)) out.push({ t: "360", about: "TIDAL also has a 360 Reality Audio version" });
+  return out;
+}
+
 /** "SampleRateConversion" → "Sample rate conversion". */
 export function words(s: string) {
   const w = s.replace(/SignalPathElement$/, "").replace(/([a-z\d])([A-Z])/g, "$1 $2").replace(/_/g, " ").trim();
@@ -260,11 +277,13 @@ export function waitOn(s: Start, z: Zone | undefined, ticked = false): Start | n
 
 // ---- The glass behind everything ----
 
-export type Backdrop = { dim: number; tint: string; glow: string };
-export const PLAIN: Backdrop = { dim: 0.6, tint: "rgba(26,46,84,.6)", glow: "#dfe6f2" };
+export type Backdrop = { dim: number; tint: string; glow: string; /** Colours to let glow in the dark. */ pools: string[] };
+export const PLAIN: Backdrop = { dim: 0.6, tint: "rgba(26,46,84,.6)", glow: "#dfe6f2", pools: [] };
+const WARM = "#efe8de";
 
-/** How much to darken a cover's blur so white text stays readable on it, and what to add when it
- *  has no colour of its own. `px` is the cover shrunk to a few pixels, as RGBA. */
+/** How much to darken a cover's blur so white text stays readable on it, and what to add when there's
+ *  little colour in it: black, white and grey covers get a charcoal that's a touch warm, with what
+ *  colour they do have glowing in it. Nothing turns blue that isn't blue on the cover. `px` is the cover shrunk to a few pixels, as RGBA. */
 export function backdrop(px: ArrayLike<number>): Backdrop {
   const lights: number[] = [];
   let r = 0, g = 0, b = 0, colour = 0, w = 0, best = -1, glow = [223, 230, 242];
@@ -281,10 +300,12 @@ export function backdrop(px: ArrayLike<number>): Backdrop {
   lights.sort((a, c) => a - c);
   const bright = lights[Math.floor(n * 0.9)] ?? 0;
   const dim = Math.min(1.15, Math.max(0.25, 0.25 / Math.max(bright, 0.05)));
-  // Yellows and yellow-greens turn olive when darkened, so they get some of the slate too.
+  // Yellows and yellow-greens turn olive when darkened, so they get some brown.
   const hue = hueOf(r, g, b), murky = hue > 38 && hue < 100;
-  const tint = colour / n < 0.09 ? "rgba(26,46,84,.6)" : murky ? "rgba(26,46,84,.42)" : "transparent";
-  return { dim: Math.round(dim * 100) / 100, tint, glow: best < 0.12 ? "#dfe6f2" : lift(glow) };
+  const grey = colour / n < 0.09, tint = grey ? "rgba(24,22,22,.68)" : murky ? "rgba(44,42,38,.5)" : "transparent";
+  // Faint casts, as black has in a photo, aren't colours: only what stands out on the cover glows.
+  const pools = !grey ? [] : best < 0.12 ? ["rgba(150,132,114,.2)", "rgba(120,110,104,.14)"] : colours(px).slice(0, 2).map(([R, G, B]) => `rgba(${R | 0},${G | 0},${B | 0},.42)`);
+  return { dim: Math.round(dim * 100) / 100, tint, glow: best < 0.12 ? WARM : lift(glow), pools };
 }
 function hueOf(r: number, g: number, b: number) {
   const max = Math.max(r, g, b), d = max - Math.min(r, g, b);
@@ -306,9 +327,15 @@ export function colours(px: ArrayLike<number>): number[][] {
     const most = Math.max(r, g, b) / n;
     return [r, g, b].map((v) => ((v / n) * 210) / most);
   });
-  // A grey cover gets the app's own slate blues.
-  const spare = [[84, 118, 186], [70, 92, 150], [110, 98, 176]];
+  // A grey cover gets warm greys.
+  const spare = [[176, 156, 136], [128, 120, 114], [156, 134, 122]];
   return [0, 1, 2].map((i) => found[i] ?? (found.length ? found[i % found.length] : spare[i]));
+}
+/** Whether a cover has colour worth speaking of, and not just a tinge or a spot. */
+export function colourful(px: ArrayLike<number>) {
+  let n = 0;
+  for (let i = 0; i < px.length; i += 4) if (Math.max(px[i], px[i + 1], px[i + 2]) - Math.min(px[i], px[i + 1], px[i + 2]) > 34) n++;
+  return n / (px.length / 4) > 0.08;
 }
 /** Bright enough to show on dark glass. */
 function lift([r, g, b]: number[]) {

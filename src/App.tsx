@@ -9,10 +9,12 @@ import { readDiary, useNotDated } from "./diary";
 import { PlaylistPicker } from "./Outside";
 import { EraPicker } from "./Rediscover";
 import { Duplicates } from "./Copies";
+import { Records } from "./Records";
 import { Icon } from "./Icon";
 import { Library } from "./Library";
 import { backdrop, PLAIN, type Backdrop } from "./logic";
-import { alone, idle, pixels, win } from "./look";
+import { asleep } from "./awake";
+import { alone, idle, pixels, washed, win } from "./look";
 import { across } from "./motion";
 import { MoodPage } from "./Mood";
 import { Now } from "./Now";
@@ -64,7 +66,7 @@ export function App() {
         <Leaving>{queueOpen && <Queue />}</Leaving>
         <Footer />
       </div>
-      <Leaving>{popup === "rooms" ? <Rooms /> : popup === "quality" ? <Quality /> : popup === "sleep" ? <Sleep /> : popup === "sources" ? <PlaylistPicker /> : popup === "eras" ? <EraPicker /> : null}</Leaving>
+      <Leaving>{popup === "rooms" ? <Rooms /> : popup === "quality" ? <Quality /> : popup === "sleep" ? <Sleep /> : popup === "sources" ? <PlaylistPicker /> : popup === "eras" ? <EraPicker /> : popup === "records" ? <Records /> : null}</Leaving>
       <Menu />
       <Notices />
       {drift && <Drift />}
@@ -79,7 +81,10 @@ export function Glass() {
   useEffect(() => {
     if (!key) return setLayers([]);
     let stop = false;
-    pixels(key).then(({ url, px }) => !stop && setLayers((l) => [...l.filter((y) => y.key !== key).slice(-1), { key, url, b: px ? backdrop(px) : PLAIN }]), () => !stop && setLayers([]));
+    pixels(key).then(({ img, px }) => {
+      const b = px ? backdrop(px) : PLAIN, url = washed(img, b);
+      if (!stop) setLayers((l) => [...l.filter((y) => y.key !== key).slice(-1), { key, url, b }]);
+    }, () => !stop && setLayers([]));
     return () => void (stop = true);
   }, [key]);
   const top = layers[layers.length - 1]?.b ?? PLAIN;
@@ -89,7 +94,7 @@ export function Glass() {
   }, [top.glow]);
   return (
     <div className="glass" aria-hidden="true">
-      {layers.map((l) => <div key={l.key} className="wash"><i style={{ backgroundImage: `url("${l.url}")`, filter: `blur(100px) saturate(1.25) brightness(${l.b.dim})` }} /><i style={{ background: l.b.tint }} /></div>)}
+      {layers.map((l) => <div key={l.key} className="wash"><i style={{ backgroundImage: `url("${l.url}")` }} /></div>)}
       {!layers.length && <div className="wash"><i className="nothing" /></div>}
     </div>
   );
@@ -166,19 +171,30 @@ function Notices() {
   );
 }
 
-/** Small steps round the middle, so that no edge stays on the same pixels. */
-const STEPS = [[0, 0], [3, 1], [4, 4], [1, 3], [-2, 4], [-4, 1], [-3, -3], [0, -4], [3, -2]];
+/** Round the middle one pixel at a time, so that no edge stays on the same ones. Each step is too
+ *  small to notice, and it stays where it is when someone comes back: it must never seem to jump. */
+let steps = 0;
+const place = (n: number) => {
+  if (n < 3) return [n, 0];
+  const at = (n - 3) % 24, side = Math.floor(((at + 3) % 24) / 6), along = ((at + 3) % 6) - 3;
+  return [[3, along], [-along, 3], [-3, -along], [along, -3]][side];
+};
 /** Looks after the screen when nobody touches Hum: in now playing the controls fade, everything
- *  moves over by a few pixels each minute, and Drift can open by itself. */
+ *  moves over by a pixel now and then, and Drift can open by itself. */
 function useAlone() {
   const guard = useSetting("guard", true), after = Number(useSetting("drift.after", "0"));
   useEffect(() => {
     const root = document.documentElement;
+    let waited = 0;
     const look = async () => {
       const s = get(), long = guard && alone() >= 60 && !s.drift && !s.popup && !s.menu;
       root.dataset.alone = long ? "yes" : "";
-      const [x, y] = long ? STEPS[Math.floor(alone() / 60) % STEPS.length] : [0, 0];
-      root.style.setProperty("--shift", `${x}px ${y}px`);
+      // Every 20 seconds, as this looks every 5.
+      if (long && !asleep() && ++waited % 4 === 0) {
+        const [x, y] = place(++steps);
+        root.style.setProperty("--shift", `${x}px ${y}px`);
+      }
+      if (!guard) root.style.removeProperty("--shift");
       // Only over Hum itself: someone at work in another window shouldn't lose it.
       if (after && !s.drift && s.zone?.state === "playing" && document.hasFocus() && !s.popup && !s.menu && alone() > after * 60 && (await idle()) > after * 60) openDrift("itself");
     };

@@ -4,7 +4,8 @@ import { Cover, IconButton, Popup, Slider } from "./bits";
 import { Icon } from "./Icon";
 import { MEANS, notches, qualityName, queueLength, roughly, sourceText, stepText, time, volumeAfter, volumeText } from "./logic";
 import { QualityMark, stepIcon } from "./Mark";
-import { usePlayhead } from "./playhead";
+import { RoomLook, Speaker, useRooms } from "./Speaker";
+import { usePlayhead } from "./usePlayhead";
 import { lineMenu } from "./things";
 import { Ring } from "./Ring";
 import { ask, control, pick, playFrom, save, say, seek, set, setting, transport, use, useSetting, useStarting } from "./store";
@@ -14,12 +15,13 @@ const LOOPS = { disabled: "loop", loop: "loop_one", loop_one: "disabled" } as co
 const change = (z: Zone, s: object) => transport("change_settings", { zone_or_output_id: z.zone_id, ...s });
 
 export function Buttons({ big }: { big?: boolean }) {
+  const rooms = useRooms();
   const z = use((s) => s.zone);
   const starting = useStarting(), on = z?.state === "playing" || starting;
   return (
     <span className={`buttons ${big ? "big" : ""}`}>
       <IconButton icon="prev" label="Previous" disabled={!z?.is_previous_allowed && !z?.now_playing?.length} onClick={() => control("previous")} />
-      <button className={`play ${starting ? "starting" : ""}`} aria-label={on ? "Pause" : "Play"} aria-busy={starting} title={starting ? `Waiting for ${z?.display_name}. Press to stop` : on ? "Pause" : "Play"} disabled={!z?.now_playing && !starting} onClick={() => control("playpause")}>
+      <button className={`play ${starting ? "starting" : ""}`} aria-label={on ? "Pause" : "Play"} aria-busy={starting} title={starting ? `Waiting for ${rooms.room(z)}. Press to stop` : on ? "Pause" : "Play"} disabled={!z?.now_playing && !starting} onClick={() => control("playpause")}>
         <Icon key={String(on)} name={on ? "pause" : "play"} size={22} />
         <Ring on={starting} playing={z?.state === "playing"} />
       </button>
@@ -31,7 +33,7 @@ export function Buttons({ big }: { big?: boolean }) {
 export function Seek() {
   const n = use((s) => s.zone?.now_playing), len = n?.length ?? 0;
   const bar = useRef<HTMLSpanElement>(null), input = useRef<HTMLInputElement>(null), clock = useRef<HTMLTimeElement>(null);
-  const held = useRef(false);
+  const held = useRef(false), wide = useRef(0);
   const show = (at: number) => {
     bar.current?.style.setProperty("--p", String(len ? Math.min(1, at / len) : 0));
     const said = n ? time(at) : "";
@@ -39,9 +41,15 @@ export function Seek() {
   };
   usePlayhead((at) => {
     if (held.current) return;
-    if (input.current) input.current.value = String(at);
+    // The part that's dragged can't be seen, so it needn't keep up with every pixel.
+    if (input.current && Math.abs(Number(input.current.value) - at) >= 0.95) input.current.value = String(at);
     show(at);
-  });
+  }, () => (len ? (wide.current * devicePixelRatio) / len : 0));
+  useEffect(() => {
+    const o = new ResizeObserver(([e]) => (wide.current = e.contentRect.width));
+    o.observe(bar.current!);
+    return () => o.disconnect();
+  }, []);
   const done = () => {
     if (held.current && input.current) seek(Number(input.current.value));
     held.current = false;
@@ -65,6 +73,7 @@ export function Seek() {
 }
 
 export function Footer() {
+  const rooms = useRooms();
   const z = use((s) => s.zone), popup = use((s) => s.popup), queueOpen = use((s) => s.queueOpen), sleep = use((s) => s.sleep);
   const s = z?.settings, one = z?.outputs[0];
   const toggle = (p: typeof popup) => set({ popup: popup === p ? null : p });
@@ -78,7 +87,7 @@ export function Footer() {
         <IconButton icon="radio" label={`Keep playing similar music when the queue ends (Roon Radio): ${s?.auto_radio ? "on" : "off"}`} on={s?.auto_radio} disabled={!z} onClick={() => change(z!, { auto_radio: !s!.auto_radio })} />
       </span>
       <Badge />
-      <button className={`btn room ${popup === "rooms" ? "on" : ""}`} aria-expanded={popup === "rooms"} title="Rooms" onClick={() => toggle("rooms")}><Icon name="room" size={18} /><span>{z?.display_name ?? "No room"}</span></button>
+      <button className={`btn room ${popup === "rooms" ? "on" : ""}`} aria-expanded={popup === "rooms"} title="Rooms" onClick={() => toggle("rooms")}><Speaker look={rooms.look(z?.outputs[0])} size={26} /><span>{rooms.room(z) ?? "No room"}</span></button>
       {one?.volume && <span className="vol"><Volume o={one} z={z!} /></span>}
       <IconButton icon="moon" label={sleep ? "Sleep timer is on" : "Sleep timer"} on={!!sleep} onClick={() => toggle("sleep")} />
       <IconButton icon="queue" label="Queue" on={queueOpen} onClick={() => set({ queueOpen: !queueOpen })} />
@@ -101,6 +110,7 @@ function louder(o: Output, by: 1 | -1, notch: boolean) {
 
 /** One output's volume; with `z`, every output of that room moves together. */
 export function Volume({ o, z }: { o: Output; z?: Zone }) {
+  const rooms = useRooms();
   const v = o.volume, many = !!z && z.outputs.length > 1, all = many ? z.outputs : [o];
   const box = useRef<HTMLSpanElement>(null), [want, setWant] = useState<number | null>(null);
   // The slider holds on to where it was dragged for a moment; an arrow or the wheel takes over.
@@ -143,7 +153,7 @@ export function Volume({ o, z }: { o: Output; z?: Zone }) {
     <span className="volume" ref={box}>
       {mute}
       <button className="ib nudge" aria-label="Quieter" title="Quieter by 1" onClick={() => move(-1)}><Icon name="back" size={16} /></button>
-      <Slider key={moves} label={`Volume of ${o.display_name}`} value={now} min={v.min ?? 0} max={v.max ?? 100} step={v.step || 1} text={(n) => volumeText({ type: v.type, value: n })} onChange={go} onDone={go} />
+      <Slider key={moves} label={`Volume of ${rooms.out(o)}`} value={now} min={v.min ?? 0} max={v.max ?? 100} step={v.step || 1} text={(n) => volumeText({ type: v.type, value: n })} onChange={go} onDone={go} />
       <button className="ib nudge" aria-label="Louder" title="Louder by 1" onClick={() => move(1)}><Icon name="ahead" size={16} /></button>
       <small className="level">{volumeText({ type: v.type, value: now })}</small>
     </span>
@@ -153,8 +163,9 @@ export function Volume({ o, z }: { o: Output; z?: Zone }) {
 // ---- Rooms ----
 
 export function Rooms() {
+  const rooms = useRooms();
   const zones = use((s) => s.zones), zone = use((s) => s.zone);
-  const [picked, setPicked] = useState<string[] | null>(null);
+  const [picked, setPicked] = useState<string[] | null>(null), [editing, setEditing] = useState("");
   const outs = zones.flatMap((z) => z.outputs);
   const main = zone?.outputs[0], can = new Set(main?.can_group_with_output_ids ?? []);
   const apply = async () => {
@@ -167,14 +178,14 @@ export function Rooms() {
     setPicked(null);
   };
   return (
-    <Popup title={picked ? `Play together with ${main?.display_name}` : "Rooms"} className="rooms" onClose={() => set({ popup: null })}>
+    <Popup title={picked ? `Play together with ${main && rooms.out(main)}` : "Rooms"} className="rooms" onClose={() => set({ popup: null })}>
       {!zones.length && <p className="note">Roon has no rooms to play in right now. Turn on a speaker, or set up this PC in Settings.</p>}
       {picked ? (
         <>
           {outs.map((o) => (
             <label key={o.output_id} className={`check ${can.has(o.output_id) ? "" : "off"}`}>
               <input type="checkbox" disabled={o === main || !can.has(o.output_id)} checked={picked.includes(o.output_id)} onChange={(e) => setPicked(e.target.checked ? [...picked, o.output_id] : picked.filter((x) => x !== o.output_id))} />
-              <span>{o.display_name}</span>
+              <Speaker look={rooms.look(o)} size={26} /><span>{rooms.out(o)}</span>
               {!can.has(o.output_id) && <small>a different kind of device</small>}
             </label>
           ))}
@@ -186,16 +197,18 @@ export function Rooms() {
           return (
             <section key={z.zone_id} className={`zone ${here ? "here" : ""}`}>
               <button className="who" aria-pressed={here} onClick={() => pick(z)}>
-                <Cover k={n?.image_key} size={44} />
-                <span><b>{z.display_name}</b><small>{n && z.state !== "stopped" ? `${z.state === "playing" ? "" : "Paused: "}${n.two_line.line1}` : "Nothing playing"}</small></span>
+                <Speaker look={rooms.look(z.outputs[0])} size={38} />
+                <span><b>{rooms.room(z)}</b><small>{n && z.state !== "stopped" ? `${z.state === "playing" ? "" : "Paused: "}${n.two_line.line1}` : "Nothing playing"}</small></span>
                 {here && <Icon name="check" size={18} />}
               </button>
-              {z.outputs.map((o) => <div key={o.output_id} className="out">{z.outputs.length > 1 && <small>{o.display_name}</small>}<Volume o={o} /></div>)}
+              {z.outputs.map((o) => <div key={o.output_id} className="out">{z.outputs.length > 1 && <small>{rooms.out(o)}</small>}<Volume o={o} /></div>)}
               <div className="acts">
                 {here && (main?.can_group_with_output_ids?.length ?? 0) > 1 && <button className="btn small" onClick={() => setPicked(z.outputs.map((o) => o.output_id))}>{z.outputs.length > 1 ? "Change group" : "Group"}</button>}
                 {!here && zone?.now_playing && <button className="btn small" onClick={() => transport("transfer_zone", { from_zone_or_output_id: zone.zone_id, to_zone_or_output_id: z.zone_id }).then((r) => r !== undefined && pick(z))}>Move the music here</button>}
                 {z.outputs.some((o) => o.source_controls?.some((c) => c.supports_standby)) && <button className="btn small" onClick={() => z.outputs.forEach((o) => o.source_controls?.filter((c) => c.supports_standby).forEach((c) => transport("standby", { output_id: o.output_id, control_key: c.control_key })))}>Standby</button>}
+                {z.outputs.map((o) => <button key={o.output_id} className="btn small" aria-expanded={editing === o.output_id} onClick={() => setEditing(editing === o.output_id ? "" : o.output_id)}>{z.outputs.length > 1 ? `Edit ${rooms.out(o)}` : "Edit"}</button>)}
               </div>
+              {z.outputs.map((o) => editing === o.output_id && <RoomLook key={o.output_id} o={o} done={() => setEditing("")} />)}
             </section>
           );
         })
@@ -224,6 +237,7 @@ export function Badge() {
 
 export const ABOUT_QUALITY = "Format, sample rate and every step on the way to the speaker. Roon has no official way to share this, so hum reads it from the connection Roon's own apps use. It only reads, it hangs up two minutes after the music stops, and it swaps the connection for a fresh one now and then so nothing builds up on your server. A Roon update can still break it.";
 export function Quality() {
+  const rooms = useRooms();
   const on = useSetting("quality", false), path = usePath(), note = use((s) => s.quality.note), z = use((s) => s.zone);
   return (
     <Popup title="Stream quality" className="quality" onClose={() => set({ popup: null })}>
@@ -231,12 +245,12 @@ export function Quality() {
         <><p className="note">{ABOUT_QUALITY}</p><button className="btn main" onClick={() => save("quality", true)}>Show stream quality</button></>
       ) : path ? (
         <>
-          <p className={`verdict q-${path.quality}`}><QualityMark q={path.quality} /><b>{qualityName(path.quality)}</b> to {z?.display_name}</p>
+          <p className={`verdict q-${path.quality}`}><QualityMark q={path.quality} /><b>{qualityName(path.quality)}</b> to {rooms.room(z)}</p>
           {MEANS[String(path.quality)] && <p className="note">{MEANS[String(path.quality)]}</p>}
           <ol className="path">
             {path.steps.map((s, n) => {
               const { title, text } = stepText(s);
-              return <li key={n} className={`q-${s.quality}`}><i><Icon name={stepIcon(s.kind)} size={15} /></i><b>{title}</b>{text.map((t) => <small key={t}>{t}</small>)}</li>;
+              return <li key={n} className={`q-${s.quality}`}><i>{n && n === path.steps.length - 1 && stepIcon(s.kind) === "room" ? <Speaker look={rooms.look(z?.outputs[0])} size={19} /> : <Icon name={stepIcon(s.kind)} size={15} />}</i><b>{title}</b>{text.map((t) => <small key={t}>{t}</small>)}</li>;
             })}
           </ol>
           <div className="acts">
@@ -254,6 +268,7 @@ export function Quality() {
 // ---- Sleep timer ----
 
 export function Sleep() {
+  const rooms = useRooms();
   const z = use((s) => s.zone), sleep = use((s) => s.sleep), n = z?.now_playing;
   const [, tick] = useState(0);
   useEffect(() => {
@@ -267,7 +282,7 @@ export function Sleep() {
         <><p>{sleep.until ? `Pauses in ${Math.max(1, Math.round((sleep.until - Date.now() / 1000) / 60))} min.` : "Pauses when this song ends."}</p><button className="btn main" onClick={() => start(0)}>Cancel it</button></>
       ) : (
         <>
-          <p className="note">Pauses {z?.display_name ?? "the music"} after</p>
+          <p className="note">Pauses {rooms.room(z) ?? "the music"} after</p>
           <p className="acts wrap">
             {[15, 30, 45, 60, 90].map((m) => <button key={m} className="btn" disabled={!z} onClick={() => start(m)}>{m} min</button>)}
             {n?.length ? <button className="btn" onClick={() => start("song")}>When this song ends</button> : null}

@@ -4,6 +4,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { inApp } from "./api";
 import { Cover, IconButton } from "./bits";
 import { colours } from "./logic";
+import { useAsleep } from "./awake";
 import { pixels, win } from "./look";
 import { playhead } from "./playhead";
 import { control, get, set, use, useSetting } from "./store";
@@ -110,7 +111,7 @@ export function Drift() {
   }, [n?.image_key]);
 
   // One slow clock moves everything, and stops when there's nothing to see.
-  const dark = rest === "dark";
+  const away = useAsleep(), dark = rest === "dark" || away;
   useLayoutEffect(() => {
     if (dark) return;
     const now = tints.current.map((c) => [...c]), x = canvas.current!.getContext("2d")!;
