@@ -3,10 +3,12 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { art, call } from "./api";
 import { Cover, Dot, Field, IconButton, Leaving, Rows, Segments, menuAt, useSize } from "./bits";
 import { useGenreCovers, useGenres } from "./Genres";
+import { heardBy } from "./artists";
 import { Icon } from "./Icon";
 import { settle, still } from "./motion";
 import { ago, filter, heard, heardKey, plain, sort, song, SORTS, type Sort } from "./logic";
 import { cached, go, loadList, open, play, refresh, save, say, use, useSetting, useTiles } from "./store";
+import { oncePerAlbum } from "./versions";
 import { isOn, itemMenu, openItem, playable, Row, step, Tile } from "./things";
 import { usePicks } from "./select";
 import type { Item, Kind, Page, Ref } from "./types";
@@ -21,10 +23,12 @@ let seed = Math.floor(Math.random() * 1e9);
 
 const none: Item[] = [];
 export function Library({ kind }: { kind: Kind }) {
-  const list = use((s) => s.lists[kind]);
+  const all = use((s) => s.lists[kind]), albums = use((s) => s.lists.albums?.items) ?? none;
+  // With an album there twice, its songs are too.
+  const list = useMemo(() => (all && kind === "tracks" ? { ...all, items: oncePerAlbum(all.items, albums) } : all), [all, kind === "tracks" && albums]);
   const busy = use((s) => s.indexing[kind]);
   const error = use((s) => s.listError[kind]);
-  const history = use((s) => s.history), albums = use((s) => s.lists.albums?.items) ?? none;
+  const history = use((s) => s.history);
   const look = useSetting<string>(`view.${kind}`, kind === "tracks" ? "list" : "grid");
   const want = useSetting<Sort>(`sort.${kind}`, "roon");
   // Only TIDAL knows when songs and playlists were added. For albums hum keeps a record of its own.
@@ -41,7 +45,7 @@ export function Library({ kind }: { kind: Kind }) {
     if ((kind === "tracks" || kind === "composers") && !list?.items.length) loadList(kind).then(() => call("list", { kind }).then((l) => !(l as { at: number }).at && refresh(kind)));
   }, [kind]);
 
-  const plays = useMemo(() => heard(history, kind), [history, kind]);
+  const plays = useMemo(() => (kind === "artists" ? heardBy(history, list?.items ?? []) : heard(history, kind)), [history, kind, kind === "artists" && list]);
   // Roon has no covers for genres.
   const covers = useGenreCovers(kind === "genres" ? albums : none, useGenres(kind === "genres" ? albums : none));
   const shown = useMemo(() => {
@@ -88,6 +92,7 @@ export function Library({ kind }: { kind: Kind }) {
           ...(kind === "genres" ? [] : [{ label: kind === "albums" ? "Play a random album" : "Play something random", run: () => shown.length && play([at(kind, shown[Math.floor(Math.random() * shown.length)])]) }]),
           ...(kind === "tracks" ? [{ label: `Play these in this order${shown.length > 500 ? " (first 500)" : ""}`, run: () => play(shown.slice(0, 500).map((i) => at(kind, i))) }] : []),
           ...(kind === "albums" && list?.items.some((i) => i.v) ? [{ label: "Albums you have more than once", run: () => go({ at: "copies" }) }] : []),
+          ...(kind === "artists" && list?.items.some((i) => i.al) ? [{ label: "Artists with the same name", run: () => go({ at: "namesakes" }) }] : []),
           { label: "Look for changes in Roon", run: () => refresh(kind).then(() => say("Up to date")) },
         ])} />
       </span>

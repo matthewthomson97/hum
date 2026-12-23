@@ -851,6 +851,12 @@ div.side .queue { flex: 0 1 auto; width: calc(100% + 8px); margin-left: -8px; pa
 .pick { overflow: auto; min-height: 0; }
 .pick .check span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pick .check small { flex: none; }
+.popup.people { width: min(460px, calc(100vw - 32px)); }
+.person { padding: 5px 0; }
+.person > .cover { flex: none; width: 40px; }
+.person > span:not(.cover) { display: flex; flex-direction: column; min-width: 0; }
+.person > span:not(.cover) > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.person small { color: var(--soft); }
 
 .strip.many { row-gap: 14px; }
 .discover .from, .discover .finer { margin: 0; }

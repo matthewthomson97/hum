@@ -14,7 +14,7 @@ import { LostAlbums, OldPlaylists } from "./Rediscover";
 import { go, openArtist, play, save, use, useSetting } from "./store";
 import { openItem } from "./things";
 import type { Item, Step, Way } from "./types";
-import { AlbumGrid, albumRef, radio, ToDiscover, useScroll, useSorted } from "./ways";
+import { AlbumGrid, albumRef, none, radio, ToDiscover, useScroll, useSorted } from "./ways";
 
 /** Where Discover starts, or one of the pages behind it. */
 export function Discover({ way }: { way?: Way }) {
@@ -43,8 +43,8 @@ function Feature({ way }: { way: Way }) {
 
 type Tab = { name: string; note: string; page: ReactNode };
 function usePages(): Record<Way, Tab[]> {
-  const { albums, unplayed } = useSorted(), history = use((s) => s.history), shared = useShared(albums), dated = useDiary();
-  const old = useMemo(() => forgotten(albums, history, Date.now() / 1000), [albums, history]), single = useMemo(() => mixed(onlyOnes(albums), today() + 1), [albums]);
+  const { albums, unplayed } = useSorted(), history = use((s) => s.history), shared = useShared(albums), dated = useDiary(), artists = use((s) => s.lists.artists?.items) ?? none;
+  const old = useMemo(() => forgotten(albums, history, Date.now() / 1000), [albums, history]), single = useMemo(() => mixed(onlyOnes(albums, artists), today() + 1), [albums, artists]);
   const like: Tab[] = [{ name: "What’s playing", note: "Albums in your library close to what’s playing, or was played last", page: <MoreLikeThis albums={albums} /> }];
   if (shared) like.push({ name: "Played together", note: "Hop from one artist to the next through the albums they share", page: <Together albums={albums} /> });
   const again: Tab[] = [{ name: "Lost albums", note: "Not on your newest playlists, not played in hum lately, and in a new order every day. Artists you hear a lot come last.", page: <LostAlbums albums={albums} /> }];
@@ -140,7 +140,7 @@ export function Dig() {
         </div>
         <div className="about">
           <h2 title={cur.t}>{cur.t}</h2>
-          {cur.s && <button className="link big" onClick={() => openArtist(cur.s!)}>{cur.s}</button>}
+          {cur.s && <button className="link big" onClick={() => openArtist(cur.s!, cur.t)}>{cur.s}</button>}
           <p className="note">{[mine.slice(0, 2).join(", "), played.has(cur.i) ? "Played before" : "Not played yet"].filter(Boolean).join(". ")}.</p>
           <p className="acts">
             <button className="btn main" onClick={() => play([albumRef(cur)])}><Icon name="play" size={18} />Play</button>

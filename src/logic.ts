@@ -28,7 +28,7 @@ export const plain = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").to
 
 /** Who a song is by, out of all the people Roon names on it, writers and producers included: the
  *  album's own artists first, then guests in the title and people `known` from the library. */
-export function performers(line: string, title: string, lead: string | undefined, known: Set<string>): string {
+export function performers(line: string, title: string, lead: string | undefined, known: { has(name: string): boolean }): string {
   const owned = plain(lead ?? ""), parts = (s: string) => {
     const l = s.split(/, | \/ /).map((x) => x.trim()).filter(Boolean), out: string[] = [];
     // "Tyler, The Creator" is one name.
@@ -83,11 +83,11 @@ export const SORTS: Record<Kind | "songs", [Sort, string][]> = {
   songs: [["roon", "Roon's order"], ["title", "Title"], ["artist", "Artist"], ["added", "Recently added"], ["last", "Recently played"], ["most", "Most played"], ["random", "Random"]],
 };
 
-/** How often, and when last, each title was played, for lists of one kind of thing. */
+/** How often, and when last, each title was played, for lists of one kind of thing. For artists there's `heardBy`. */
 export function heard(history: Play[], kind: Kind | "songs"): Heard {
   const out: Heard = new Map();
   for (const p of history) {
-    const keys = kind === "albums" ? [plain(p.al)] : kind === "artists" ? p.a.split(/, | \/ /).map(plain) : [`${plain(p.t)}\u0001${plain(p.a)}`];
+    const keys = kind === "albums" ? [plain(p.al)] : [`${plain(p.t)}\u0001${plain(p.a)}`];
     for (const k of keys) {
       if (!k) continue;
       const o = out.get(k);
@@ -97,7 +97,7 @@ export function heard(history: Play[], kind: Kind | "songs"): Heard {
   }
   return out;
 }
-export const heardKey = (i: Item, kind: Kind | "songs") => (kind === "albums" || kind === "artists" ? plain(i.t) : `${plain(song(i.t).t)}\u0001${plain(i.s ?? "")}`);
+export const heardKey = (i: Item, kind: Kind | "songs") => (kind === "artists" ? String(i.i) : kind === "albums" ? plain(i.t) : `${plain(song(i.t).t)}\u0001${plain(i.s ?? "")}`);
 
 /** The same shuffle for the same seed, so the list holds still while it's on screen. */
 export function scatter(i: number, seed: number) {

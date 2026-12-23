@@ -1,5 +1,6 @@
 // The sums behind Stats: what was played, narrowed down as far as someone likes. Kept apart from the
 // screen so it can be tested. Everything comes from hum's own history on this PC and from Roon's library.
+import type { Names, People } from "./artists";
 import { credits, finder } from "./finding";
 import { bestOf, performers, plain } from "./logic";
 import type { Item, Play } from "./types";
@@ -10,7 +11,8 @@ export const DAYS: Record<Span, number> = { week: 7, month: 30, year: 365, all: 
 
 /** One way of narrowing down. Several together leave only what fits them all. */
 export type Cut =
-  | { by: "artist"; name: string }
+  /** With an album of theirs when others have the same name. */
+  | { by: "artist"; name: string; al?: string }
   | { by: "album"; name: string; a: string }
   | { by: "song"; name: string; a: string }
   /** One of the genres with a colour, or "" for all the others. */
@@ -73,8 +75,9 @@ export function soundOf(q?: string): string {
   return !t ? "" : t === "CD" ? "CD quality" : /\d+\/|kHz|DSD/i.test(t) ? "Hi-Res" : /MQA/i.test(t) ? "" : "Compressed";
 }
 
-export type Library = { albums: Item[]; /** Artists' names, as compared. */ known: Set<string>; genres: Genres; kinds: ReturnType<typeof kindsOf> };
-export function tell(history: Play[], { albums, known, genres, kinds }: Library): Told[] {
+export type Library = { albums: Item[]; /** Artists' names, as compared. */ known: Names; /** Tells apart those with the same name. */ people?: People; genres: Genres; kinds: ReturnType<typeof kindsOf> };
+export const artistKey = (c: { name: string; al?: string }, people?: People) => people?.key(c.name, c.al) ?? plain(c.name);
+export function tell(history: Play[], { albums, known, people: lib, genres, kinds }: Library): Told[] {
   const find = finder(albums), flat = new Map<string, string>(), people = new Map<string, { who: string[]; keys: string[] }>(), sounds = new Map<string, string>(), found = new Map<string, Item | undefined>();
   const low = (s: string) => {
     let v = flat.get(s);
@@ -86,11 +89,11 @@ export function tell(history: Play[], { albums, known, genres, kinds }: Library)
     const at = `${p.al}\u0001${p.a}`;
     let item = found.get(at);
     if (!item && !found.has(at)) found.set(at, (item = p.al ? find(p) : undefined));
-    const by = `${p.a}\u0001${p.t}\u0001${item?.s ?? ""}`;
+    const by = `${p.a}\u0001${p.t}\u0001${item?.s ?? ""}\u0001${lib ? p.al : ""}`;
     let w = people.get(by);
     if (!w) {
-      const who = p.a ? credits(performers(p.a, p.t, item?.s, known) || p.a, known) : NONE;
-      people.set(by, (w = { who, keys: who.map(low) }));
+      const who = p.a ? credits(performers(p.a, p.t, item?.s, known) || p.a, known) : NONE, one = new Map(who.map((n) => [lib ? lib.key(n, p.al) : low(n), n]));
+      people.set(by, (w = { who: [...one.values()], keys: [...one.keys()] }));
     }
     const g = (item && genres.of.get(item.i)) ?? NONE;
     if (p.q && !sounds.has(p.q)) sounds.set(p.q, soundOf(p.q));
@@ -99,9 +102,9 @@ export function tell(history: Play[], { albums, known, genres, kinds }: Library)
 }
 
 /** Whether a play fits. `tones` says which genres have a colour. */
-export function fitting(cuts: Cut[], tones: Record<string, number>, all: Told[]): (e: Told) => boolean {
+export function fitting(cuts: Cut[], tones: Record<string, number>, all: Told[], people?: People): (e: Told) => boolean {
   const l = cuts.map((c): ((e: Told) => boolean) => {
-    if (c.by === "artist") return ((k) => (e: Told) => e.keys.includes(k))(plain(c.name));
+    if (c.by === "artist") return ((k) => (e: Told) => e.keys.includes(k))(artistKey(c, people));
     if (c.by === "song") return ((k) => (e: Told) => e.tune === k)(`${plain(c.name)}\u0001${plain(c.a)}`);
     if (c.by === "album") {
       // Songs with a guest are by other people, and still on the same album.
@@ -137,7 +140,8 @@ function top(l: Told[], keys: (e: Told) => string[], show: (e: Told, i: number) 
     });
   return [...m.values()].sort((a, b) => b.n - a.n || b.sec - a.sec);
 }
-export const artistsIn = (l: Told[]) => top(l, (e) => e.keys, (e, i) => ({ t: e.who[i], cut: { by: "artist", name: e.who[i] } }));
+export const artistCut = (e: Told, i: number): Cut => ({ by: "artist", name: e.who[i], ...(e.keys[i].includes("\u0001") && { al: e.p.al }) });
+export const artistsIn = (l: Told[]) => top(l, (e) => e.keys, (e, i) => ({ t: e.who[i], cut: artistCut(e, i) }));
 export const albumsIn = (l: Told[]) => top(l, (e) => [e.al], (e) => ({ t: e.item?.t ?? e.p.al, s: e.item?.s ?? e.who.join(", "), cut: { by: "album", name: e.p.al, a: e.p.a } }));
 export const songsIn = (l: Told[]) => top(l, (e) => [e.tune], (e) => ({ t: e.p.t, s: e.who.join(", ") || e.p.a, cut: { by: "song", name: e.p.t, a: e.p.a } }));
 export const byTime = (l: Top[]) => [...l].sort((a, b) => b.sec - a.sec || b.n - a.n);
@@ -347,7 +351,7 @@ export type Sums = ReturnType<typeof sums>;
 /** The albums of an artist or a genre that haven't been played. */
 export function waiting(albums: Item[], played: Set<number>, c: Cut | undefined, lib: Library): { of: number; l: Item[] } | undefined {
   if (!c) return;
-  const k = plain(c.name), all = c.by === "artist" ? albums.filter((a) => credits(a.s ?? "", lib.known).some((x) => plain(x) === k)) : c.by === "genre" ? albums.filter((a) => lib.genres.of.get(a.i)?.includes(c.name)) : c.by === "kind" && c.name ? albums.filter((a) => lib.kinds.of(lib.genres.of.get(a.i) ?? []).includes(c.name)) : undefined;
+  const k = c.by === "artist" ? artistKey(c, lib.people) : "", all = c.by === "artist" ? albums.filter((a) => credits(a.s ?? "", lib.known).some((x) => artistKey({ name: x, al: a.t }, lib.people) === k)) : c.by === "genre" ? albums.filter((a) => lib.genres.of.get(a.i)?.includes(c.name)) : c.by === "kind" && c.name ? albums.filter((a) => lib.kinds.of(lib.genres.of.get(a.i) ?? []).includes(c.name)) : undefined;
   return all && { of: all.length, l: all.filter((a) => !played.has(a.i)) };
 }
 

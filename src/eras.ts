@@ -1,5 +1,6 @@
 // What playlists named after a time, like "JUL-DEC 2026", say about what was listened to then: a
 // record from before hum was there. Kept apart from the screens so it can be tested.
+import type { Names } from "./artists";
 import { credits, mixed } from "./finding";
 import { plain, song } from "./logic";
 import type { Item, Play } from "./types";
@@ -82,7 +83,7 @@ export const addedIn = (at: number) => ((d) => `Added ${SHORT[d.getMonth()]} ${d
 const nameOf = (i: { t: string; s?: string }) => `${plain(song(i.t).t)}\u0001${plain(i.s ?? "")}`;
 /** Artists there's no need to be reminded of: on the newest dated playlists, or played a few
  *  times in the last three months. */
-export function familiar(eras: Era[], history: Play[], known: Set<string>, now: Date): Set<string> {
+export function familiar(eras: Era[], history: Play[], known: Names, now: Date): Set<string> {
   const out = new Set<string>(), n = new Map<string, number>(), since = now.getTime() / 1000 - 90 * DAY;
   for (const e of eras) if (isNow(e, now)) for (const i of e.songs) for (const c of credits(i.s ?? "", known)) out.add(plain(c));
   for (const p of history) if (p.at >= since) for (const c of credits(p.a, known)) n.set(plain(c), (n.get(plain(c)) ?? 0) + 1);
@@ -92,7 +93,7 @@ export function familiar(eras: Era[], history: Play[], known: Set<string>, now: 
 
 /** The songs of an older playlist that aren't on the newest ones and weren't played since hum has
  *  been there. Those by artists who are gone from them altogether come first. */
-export function gone(e: Era, eras: Era[], history: Play[], fam: Set<string>, known: Set<string>, now: Date, seed: number): Item[] {
+export function gone(e: Era, eras: Era[], history: Play[], fam: Set<string>, known: Names, now: Date, seed: number): Item[] {
   const since = new Set(eras.filter((x) => isNow(x, now)).flatMap((x) => x.songs.map(nameOf)));
   for (const p of history) since.add(nameOf({ t: p.t, s: p.a }));
   const l = mixed(e.songs.filter((i) => !since.has(nameOf(i))), seed), usual = (i: Item) => credits(i.s ?? "", known).some((c) => fam.has(plain(c)));
@@ -103,7 +104,7 @@ export type Lost = { album: Item; /** In a few words, and as a sentence would ha
 /** Albums not heard for a long time, as far as can be told: on an older playlist but not on the
  *  newest, or added more than a year ago, and not played in hum for half a year. Artists who are
  *  still played a lot are left for last; so are albums that nothing is known about. */
-export function lost(albums: Item[], o: { eras: Era[]; history: Play[]; last: Map<number, number>; fam: Set<string>; known: Set<string>; added?: number[]; now: Date; seed: number }): Lost[] {
+export function lost(albums: Item[], o: { eras: Era[]; history: Play[]; last: Map<number, number>; fam: Set<string>; known: Names; added?: number[]; now: Date; seed: number }): Lost[] {
   const { eras, last, fam, known, added = [], now } = o, secs = now.getTime() / 1000;
   const bulk = imports(albums.map((a) => added[a.i] ?? 0)), covers = new Set<string>(), old = new Map<string, Era>(), who = new Map<string, Era>(), dates = new Map<string, number>();
   for (const e of eras)

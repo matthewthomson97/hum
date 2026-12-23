@@ -2,16 +2,17 @@
 // it is in here too.
 import { useSyncExternalStore } from "react";
 import { call, on } from "./api";
-import { pickZone, same, startOf, waitOn } from "./logic";
+import * as people from "./artists";
+import { isPlayAll, pickZone, same, startOf, waitOn } from "./logic";
 import { nothingYet } from "./doing";
 import { turn } from "./motion";
 import { playhead } from "./playhead";
 import { remember, type Recent } from "./recent";
-import { combine, complete, doubles, fold, holds, judge, type Verdicts } from "./versions";
+import { combine, complete, doubles, fold, holds, judge, nameOf, type Verdicts } from "./versions";
 import { adopt } from "./moods";
 import type { Act, Far, Item, Kind, List, MoodList, MoodState, Page, Play, QueueItem, Ref, Route, Screen, SignalPath, Start, Status, Tidal, Zone } from "./types";
 
-export type Popup = "rooms" | "quality" | "sleep" | "sources" | "eras" | "records" | null;
+export type Popup = "rooms" | "quality" | "sleep" | "sources" | "eras" | "records" | "people" | null;
 export type MenuItem = { label: string; /** Said quietly after it. */ more?: string; run: () => void } | null;
 type State = {
   ready: boolean;
@@ -60,6 +61,8 @@ type State = {
   now: boolean;
   queueOpen: boolean;
   popup: Popup;
+  /** The artist the popup "people" is about. */
+  person?: Item;
   menu: { x: number; y: number; items: MenuItem[] } | null;
 };
 
@@ -224,15 +227,12 @@ export function ahead() {
   if (state.forward.length) turn("on", () => set({ routes: [...state.routes, state.forward[0]], forward: state.forward.slice(1), now: false }));
 }
 
-/** Opens someone by name, from the line under a song. */
-export function openArtist(name: string) {
-  const list = state.lists.artists?.items ?? [];
-  // "A, B" is one name for some artists and two people for others: try the whole line first.
-  for (const n of [name, ...name.split(/, | \/ | & /)]) {
-    const i = list.find((x) => x.t.toLowerCase() === n.trim().toLowerCase());
-    if (i) return go({ at: "page", ref: { h: "artists", path: [{ i: i.i, t: i.t, s: i.s }] }, title: i.t, sub: i.s, image: i.k });
-  }
-  go({ at: "search", q: name });
+/** Opens someone by name, from the line under a song. The album tells two people with one name apart. */
+export function openArtist(name: string, album?: string) {
+  // "A, B" is one name for some artists and two people for others: the whole line goes first.
+  const [i] = people.inLine(people.peopleIn(state.lists.artists?.items ?? []), name, album);
+  if (i) go({ at: "page", ref: artistRef(people.entries(i)[0]), title: i.t, sub: i.s, image: i.k });
+  else go({ at: "search", q: name });
 }
 
 // ---- Pages already opened, so going back is instant ----
@@ -242,12 +242,30 @@ const pages = new Map<string, Page>();
 const keyOf = (r: Ref) => JSON.stringify([r.h, r.input, r.path.map((s) => [s.t, s.s, s.i])]);
 export const cached = (r: Ref) => pages.get(keyOf(r));
 const refOf = (a: Item): Ref => ({ h: "albums", path: [{ i: a.i, t: a.t, s: a.s }] });
+const artistRef = (a: Item): Ref => ({ ...refOf(a), h: "artists" });
 
 /** The album this points at, if the library has it several times. */
 export function severalOf(ref: Ref, albums = state.lists.albums?.items ?? []): Item | undefined {
   const [p] = ref.path;
   return ref.h === "albums" && ref.path.length === 1 ? albums.find((a) => a.v?.some((x) => x.i === p.i && x.t === p.t)) : undefined;
 }
+/** The artist this points at, whichever of their entries it is. */
+export function artistOf(ref: Ref, artists = state.lists.artists?.items ?? []): Item | undefined {
+  const [p] = ref.path;
+  return ref.h === "artists" && ref.path.length === 1 ? artists.find((a) => people.entries(a).some((x) => x.i === p.i && x.t === p.t)) : undefined;
+}
+const whole = (a: Item, l: Page[]): Page => ({ ...l[0], title: a.t, subtitle: a.s, image: a.k ?? l[0].image, items: people.together(l.map((p) => ({ items: p.items.map((i) => ({ ...i, at: { ...p.ref, path: [...p.ref.path, { i: i.i, t: i.t, s: i.s }] } })) }))) });
+/** The page of an artist with several entries, with what all of those have. */
+export function cachedArtist(a: Item): Page | undefined {
+  const l = people.entries(a).map((x) => cached(artistRef(x)));
+  return l.every((p) => !!p) ? whole(a, l) : undefined;
+}
+export async function openArtistPage(a: Item): Promise<Page> {
+  const l: Page[] = [];
+  for (const x of people.entries(a)) l.push(await open(artistRef(x)));
+  return whole(a, l);
+}
+
 /** What it has of an album's copies already, or all of them read. */
 export function cachedAlbum(a: Item): Page | undefined {
   const l = pagesOf(a).map((r) => cached(r));
@@ -266,6 +284,11 @@ const joined = (l: Page[]) => (l.length > 1 ? combine(l) : l[0]);
 async function spread(refs: Ref[], act: Act): Promise<Ref[]> {
   const out: Ref[] = [];
   for (const r of refs) {
+    const one = artistOf(r);
+    if (one?.same && act !== "radio") {
+      out.push(...(act === "shuffle" ? await shuffled(one) : one.same.map(artistRef)));
+      continue;
+    }
     const a = severalOf(r);
     // Roon starts its radio from a single album.
     if (!a || complete(a) || act === "radio") {
@@ -277,6 +300,18 @@ async function spread(refs: Ref[], act: Act): Promise<Ref[]> {
   }
   return out;
 }
+
+/** Roon can only shuffle one entry of an artist, so for several it's done here: songs from up to
+ *  twenty of their albums. */
+async function shuffled(a: Item): Promise<Ref[]> {
+  const albums = (await openArtistPage(a)).items.filter((i) => i.h === "list" && i.at), songs: Ref[] = [];
+  for (const i of mix(albums).slice(0, 20)) {
+    const p = await open(i.at!, true).catch(() => undefined);
+    for (const s of p?.items ?? []) if (s.h === "action_list" && !isPlayAll(s)) songs.push({ ...p!.ref, path: [...p!.ref.path, { i: s.i, t: s.t, s: s.s }] });
+  }
+  return songs.length ? mix(songs).slice(0, 100) : a.same!.map(artistRef);
+}
+const mix = <T,>(l: T[]) => l.map((x) => [Math.random(), x] as const).sort((a, b) => a[0] - b[0]).map((x) => x[1]);
 
 /** Reads all of a page. A long one goes to `first` as soon as its beginning is there. */
 export async function open(ref: Ref, quiet = false, first?: (p: Page) => void): Promise<Page> {
@@ -301,6 +336,12 @@ export async function loadList(kind: Kind) {
     every = l.items;
     l.items = fold(every, setting<Verdicts>("versions", {}));
     compare();
+  }
+  if (kind === "artists") {
+    everyone = l.items;
+    own = people.pictures(everyone, l.lent);
+    l.items = foldArtists();
+    compareArtists();
   }
   set({ lists: { ...state.lists, [kind]: l } });
 }
@@ -335,6 +376,59 @@ async function compare() {
   // The library was read again in the meantime.
   if (of !== every) compare();
 }
+
+/** The artists as Roon lists them, and which have a picture of Roon's. */
+let everyone: Item[] = [], own = new Map<number, string>(), comparingArtists = false;
+const foldArtists = () => people.fold(everyone, own, setting<people.Verdicts>("artists.known", {}), setting<people.Said[]>("artists.said", []));
+function refoldArtists() {
+  const l = state.lists.artists;
+  if (!l) return;
+  const items = foldArtists(), names: Record<string, string> = {};
+  for (const a of items) for (const x of a.same ?? []) if (x.t !== a.t) names[x.t] = a.t;
+  // Mood playlists are put together on the other side, by name.
+  if (JSON.stringify(names) !== JSON.stringify(setting("artists.names", {}))) save("artists.names", names);
+  set({ lists: { ...state.lists, artists: { ...l, items } } });
+}
+/** What was read of them since hum started, and with which genres. */
+const met = new Map<string, number>();
+/** Reads the albums of artists whose names are alike, to tell one with several entries from two people. */
+async function compareArtists() {
+  if (comparingArtists || state.status.status !== "connected") return;
+  comparingArtists = true;
+  const of = everyone, pics = own, read = state.genresRead, known = setting<people.Verdicts>("artists.known", {}), found: people.Verdicts = {}, groups = people.namesakes(of);
+  // The numbers in it go by the albums as Roon lists them.
+  const g = groups.size ? await call<{ names: string[]; up?: (number | null)[]; of: number[][] }>("genremap").catch(() => undefined) : undefined, albums = every, at = new Map(albums.map((a, n) => [nameOf(a), n])), n = new Map<string, number>();
+  for (const l of g?.of ?? []) for (const x of l) n.set(g!.names[x], (n.get(g!.names[x]) ?? 0) + 1);
+  const genres: people.Genres = g ? { of: (a) => (g.of[at.get(nameOf(a)) ?? -1] ?? []).map((x) => g.names[x]), up: new Map(g.names.flatMap((x, i) => (g.up?.[i] == null ? [] : [[x, g.names[g.up[i]!]] as [string, string]]))), n, all: albums.length } : people.NOGENRES;
+  for (const [name, l] of groups) {
+    const had = people.holds(known[name], l, pics);
+    if (had && met.get(name) === read) continue;
+    if (of !== everyone || state.status.status !== "connected") break;
+    try {
+      const pages: Item[][] = [];
+      for (const a of l) pages.push((await open(artistRef(a), true)).items);
+      const v = people.judge(l, pics, pages, genres);
+      met.set(name, read);
+      // Without the genres there's less to go by than there was.
+      if (had && !g?.names.length) v.of = known[name].of;
+      if (JSON.stringify(v) !== JSON.stringify(known[name])) found[name] = v;
+    } catch { /* one that can't be read stays as it is until the next time */ }
+  }
+  comparingArtists = false;
+  if (Object.keys(found).length) save("artists.known", Object.fromEntries(Object.entries({ ...known, ...found }).filter(([k]) => groups.has(k))));
+  if (of === everyone) refoldArtists();
+  if (of !== everyone || read !== state.genresRead) compareArtists();
+}
+/** Says by hand whether two artists are the same, for this PC. */
+export function sayArtists(a: Item, b: Item, same: boolean) {
+  const groups = people.namesakes(everyone), known = setting<people.Verdicts>("artists.known", {}), who = (i: Item) => people.whoIs(i, own, known, groups);
+  const is = (x: people.Who, i: Item) => JSON.stringify([x.t, x.k, x.k ? 0 : x.al]) === JSON.stringify([i.t, own.get(i.i), own.get(i.i) ? 0 : who(i).al]);
+  const [l, m] = [people.entries(a), people.entries(b)], pairs = l.flatMap((x) => m.map((y) => [x, y] as const));
+  // What was said before about any of these makes way.
+  const rest = setting<people.Said[]>("artists.said", []).filter((s) => !pairs.some(([x, y]) => (is(s.a, x) && is(s.b, y)) || (is(s.a, y) && is(s.b, x))));
+  save("artists.said", [...rest, ...(same ? pairs.slice(0, 1) : pairs).map(([x, y]) => ({ a: who(x), b: who(y), same }))]);
+  refoldArtists();
+}
 export const refresh = (kind: Kind) => ask("refresh", { kind });
 
 /** Tells the playhead what Roon last said about the room on screen. */
@@ -357,7 +451,7 @@ let started = false;
 export async function start() {
   if (started) return;
   started = true;
-  on<Status>("status", (status) => (set({ status }), !small && compare()));
+  on<Status>("status", (status) => (set({ status }), !small && (compare(), compareArtists())));
   on<Zone[]>("zones", zones);
   on<{ zone_id: string; seek_position: number }[]>("seek", (seeks) => {
     const list = state.zones.map((z) => {
@@ -392,7 +486,7 @@ export async function start() {
   if (!small) on<MoodState>("mood", (mood) => set({ mood }));
   // Only while it's waited for: after "Stop" the rest still trickles in.
   if (!small) on<string>("moodstep", (moodStep) => state.moodStep && set({ moodStep }));
-  on("genremap", () => set({ genresRead: state.genresRead + 1 }));
+  on("genremap", () => (set({ genresRead: state.genresRead + 1 }), !small && compareArtists()));
   if (!small) on("history", async () => set({ history: (await ask<Play[]>("history")) ?? [] }));
   const s = await ask<{ status: Status; sleep: State["sleep"]; settings: State["settings"]; zones: Zone[]; queue: { items: QueueItem[] }; quality: State["quality"]; waves: State["waves"] }>("state");
   if (!s) return;

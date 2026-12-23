@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import type { Item } from "./types";
-import { combine, complete, doubles, fold, isSame, judge, once, songsOf, kindOf } from "./versions";
+import { combine, complete, doubles, fold, isSame, judge, once, oncePerAlbum, songsOf, kindOf } from "./versions";
 
 const album = (i: number, t: string, s: string, k = `k${i}`): Item => ({ i, t, s, k, h: "list" });
 const l = [album(0, "Honest", "Future"), album(1, "Honestly, Nevermind", "Drake"), album(2, "Honestly, Nevermind", "Drake"), album(3, "Honestly,  nevermind", "Drake"), album(4, "Honey", "Robyn"), album(5, "Honey (Remix EP)", "Robyn")];
@@ -32,6 +32,13 @@ test("an artist's page has each once too", () => {
   const out = once(page, all);
   expect(out.map((x) => x.t)).toEqual(["Honestly, Nevermind", "Views"]);
   expect(out[0].at?.path[0].i).toBe(1);
+});
+
+test("a song is in the library once, however many copies of its album are", () => {
+  const all = fold(l, { [name]: judge(three, [songs("a"), songs("a"), songs("a")]) }), song = (i: number, t: string, k: string): Item => ({ i, t, s: "Drake", k, h: "action_list" });
+  const tracks = [song(0, "Sticky", "k1"), song(1, "Sticky", "k2"), song(2, "Sticky", "elsewhere"), song(3, "Texts", "k3"), song(4, "Sticky", "elsewhere")];
+  expect(oncePerAlbum(tracks, all).map((i) => i.i)).toEqual([0, 2, 3, 4]);
+  expect(oncePerAlbum(tracks, l)).toBe(tracks);
 });
 
 test("songs are compared without their guests", () => {

@@ -122,7 +122,7 @@ function Now({ tall, rows }: { tall?: boolean; rows?: number }) {
       <div className="what">
         <p className="forwhen">For {part(hour)}</p>
         <h2 title={a.t}>{a.t}</h2>
-        {a.s && <button className="link big" onClick={() => openArtist(a.s!)}>{a.s}</button>}
+        {a.s && <button className="link big" onClick={() => openArtist(a.s!, a.t)}>{a.s}</button>}
         <p className="because">{why}</p>
         <p className="acts wrap">
           <button className="btn main" onClick={() => play([albumRef(a)])}><Icon name="play" size={18} />Play</button>
