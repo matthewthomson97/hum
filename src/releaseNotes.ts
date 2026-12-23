@@ -14,7 +14,7 @@ export const RELEASES: Release[] = [
     version: "0.6",
     date: "Dec 2026",
     headline: "Waves as loud as the song",
-    notes: ["With stream quality on, the wave follows how loud the song really is, once Roon has worked that out: tall where it's loud and nearly flat where it's quiet. Until then, and with stream quality off, hum makes one up as before", "Pages, menus, lists and popups fade out where there's more to scroll to, where they used to be cut off in a straight line", "On a record, the song that's playing and the one under the mouse are easy to see on every kind of vinyl", "Right-click a song anywhere to go to its album, in your library or not", "The stream quality panel is bigger, with icons you can make out"],
+    notes: ["With stream quality on, the wave follows how loud the song really is, once Roon has worked that out: tall where it's loud and nearly flat where it's quiet. Until then, and with stream quality off, hum makes one up as before", "Pages, menus, lists and popups fade out where there's more to scroll to, where they used to be cut off in a straight line", "On a record, the song that's playing and the one under the mouse are easy to see on every kind of vinyl", "Right-click a song anywhere to go to its album, in your library or not", "The stream quality panel is bigger, with icons you can make out", "Mood playlists have one song per artist. Somebody only comes back when there are too few others that fit, and then far apart. Ask for an artist by name and you get as many as suit"],
   },
   {
     version: "0.5",

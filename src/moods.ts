@@ -20,17 +20,25 @@ export function keep(l: MoodList[], one: MoodList): MoodList[] {
   return all.filter((x) => x.saved || x.id === one.id || ++recent < RECENT);
 }
 
+/** Who's on a song, as hum compares names. Lists from before only know the album's artist. */
+export const who = (s: MoodSong): string[] => {
+  const by = s.who ?? [` ${(s.of.split("\u0001")[1] ?? "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim()} `];
+  return by.filter((w) => w.trim());
+};
+
 /** The songs that show. The best come first in the list itself, so a short one has those; then it
  *  goes the way the moment does, without two of one artist in a row where that can be helped. */
 export function shown(l: MoodList): MoodSong[] {
   const songs = l.songs.slice(0, l.n);
   if (l.way !== "up" && l.way !== "down") return songs;
-  const by = l.way === "up" ? 1 : -1, who = (s: MoodSong) => s.of.split("\u0001")[1] ?? "";
+  const by = l.way === "up" ? 1 : -1, has = (o: MoodSong, s: MoodSong) => who(o).some((w) => who(s).includes(w));
   const left = songs.map((s, i) => ({ s, i })).sort((a, b) => by * ((a.s.e ?? 5) - (b.s.e ?? 5)) || a.i - b.i).map((x) => x.s), out: MoodSong[] = [];
+  // Nobody can be further apart than their number of songs lets them.
+  const most = Math.max(1, ...left.map((s) => left.filter((o) => has(o, s)).length)), gaps = [8, 5, 3, 2, 1].filter((g) => (g + 1) * (most - 1) < left.length);
   while (left.length) {
-    const i = left.findIndex((s) => !who(s) || out.slice(-2).every((o) => who(o) !== who(s)));
-    // Someone further on would break the rise more than two in a row do.
-    out.push(...left.splice(i >= 0 && i < 8 ? i : 0, 1));
+    // Someone further on would break the rise more than two close together do.
+    const near = left.slice(0, 8), i = gaps.map((gap) => near.findIndex((s) => !out.slice(-gap).some((o) => has(o, s)))).find((x) => x >= 0);
+    out.push(...left.splice(i ?? 0, 1));
   }
   return out;
 }

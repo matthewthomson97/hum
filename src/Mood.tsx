@@ -6,7 +6,7 @@ import { Cover, Dot, Field, Rows, Segments, Toggle } from "./bits";
 import { Wave } from "./Mark";
 import { Icon } from "./Icon";
 import { ago } from "./logic";
-import { keep, known, previous, refreshed, shown, swapped } from "./moods";
+import { keep, known, previous, refreshed, shown, swapped, who } from "./moods";
 import { ask, get, go, openSettings, play, save, say, set, setting, use, useSetting } from "./store";
 import { Row } from "./things";
 import type { MoodList, MoodSong, MoodState } from "./types";
@@ -42,7 +42,7 @@ const FRESH: [string, string][] = [["0", "None"], ["1", "A few"], ["2", "More"]]
 /** How many of `n` songs come from outside the library: none, one in five, or two in five. */
 const fresh = (n: number) => Math.round((n * Number(setting("mood.new", "0"))) / 5);
 /** Asks the model, and hands over the answer unless it was called off. */
-async function pick(args: { q: string; n: number; fresh: number; not?: string[]; add?: boolean }, done: (a: Answer) => void) {
+async function pick(args: { q: string; n: number; fresh: number; not?: string[]; had?: string[][]; add?: boolean }, done: (a: Answer) => void) {
   const me = ++turn;
   set({ moodStep: "Starting the model" });
   try {
@@ -64,7 +64,7 @@ function resize(l: MoodList, n: number) {
   save("mood.n", String(n));
   if (l.songs.length >= n || l.all) return put({ ...l, n });
   const more = n - l.songs.length;
-  pick({ q: l.q, n: more, fresh: fresh(more), not: l.songs.map((s) => s.of), add: true }, (a) => {
+  pick({ q: l.q, n: more, fresh: fresh(more), not: l.songs.map((s) => s.of), had: l.songs.map(who), add: true }, (a) => {
     const is = now(l.id);
     if (is) put({ ...is, n, songs: [...is.songs, ...a.songs], spare: [...(is.spare ?? []), ...(a.spare ?? [])], all: a.all });
   });
