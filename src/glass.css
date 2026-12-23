@@ -1108,8 +1108,11 @@ progress::-webkit-progress-value { background: var(--accent); border-radius: 3px
 .moments span:not(.cover) { min-width: 0; }
 .moments b { display: block; font: 700 17px/1.25 var(--display); letter-spacing: -0.02em; }
 .moments small { display: block; }
+.log { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 620px), 1fr)); column-gap: 16px; }
+.log > header, .log > .acts { grid-column: 1 / -1; }
 .log > header { padding-bottom: 6px; }
-.log .row { height: 56px; max-width: none; margin: 0 -8px; }
+.log .row { height: 56px; max-width: none; min-width: 0; margin: 0 -8px; }
+.row .rank { flex: none; min-width: 28px; text-align: right; color: var(--soft); font-variant-numeric: tabular-nums; }
 .name .title { color: #fff; font-size: inherit; }
 .log .acts { padding-top: 10px; }
 

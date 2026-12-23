@@ -73,7 +73,7 @@ export function Stats({ cuts = NO_CUTS, list }: { cuts?: Cut[]; list?: What }) {
             {!timed && !song && (span === "year" || span === "all") && <Months l={l} tones={tones} called={called} more={more} />}
             {!song && <Moments l={l} before={before} now={now.now} more={more} />}
             <div className="column"><Rooms l={l} more={more} /><Sound l={l} more={more} /></div>
-            <Ends l={l} skips={skips} see={see} more={more} song={song} />
+            {!song && <Ends l={l} skips={skips} see={see} more={more} />}
             {!here && <Collected all={all} lib={lib} />}
           </div>
           {here && !has("song") && <Unplayed cut={here} told={told} />}
@@ -163,7 +163,7 @@ function Lead({ s, l, span, more, onRecap }: { s: Sums; l: Told[]; span: Span; m
 
 function Figures({ s, l, since, skips, drilled, dated, song, album, see }: { s: Sums; l: Told[]; /** The first play there ever was. */ since: Told; skips: Play[]; drilled: boolean; dated: boolean; song: boolean; album: boolean; see: (w: What) => void }) {
   const one = (n: ReactNode, what: string, w?: What) => (w ? <button key={what} onClick={() => see(w)}><b>{n}</b><span>{what}</span></button> : <div key={what}><b>{n}</b><span>{what}</span></div>);
-  const first = since.p.at, last = l[l.length - 1]?.p.at;
+  const first = since.p.at, last = l[l.length - 1]?.p.at, ends = song ? l.filter((e) => e.p.d) : [];
   return (
     <div className="figures">
       {one(hoursText(s.seconds), "listened", song ? undefined : "time")}
@@ -174,6 +174,7 @@ function Figures({ s, l, since, skips, drilled, dated, song, album, see }: { s: 
       {!drilled && s.first.length > 0 && one(s.first.length.toLocaleString(), s.first.length === 1 ? "album for the first time" : "albums for the first time", "first")}
       {drilled && dated && one(ago(first), `first played, ${clock(first)}`)}
       {drilled && dated && one(ago(last), `last played, ${clock(last)}`)}
+      {ends.length > 0 && one(`${ends.filter((e) => finished(e.p)).length} of ${ends.length}`, "times heard to the end")}
       {skips.length > 0 && one(skips.length.toLocaleString(), "skipped", "skipped")}
     </div>
   );
@@ -418,12 +419,8 @@ function Sound({ l, more }: { l: Told[]; more: (...c: Cut[]) => void }) {
 }
 
 /** Songs that were passed over, and those that never are. */
-function Ends({ l, skips, see, more, song }: { l: Told[]; skips: Play[]; see: (w: What) => void; more: (...c: Cut[]) => void; song: boolean }) {
+function Ends({ l, skips, see, more }: { l: Told[]; skips: Play[]; see: (w: What) => void; more: (...c: Cut[]) => void }) {
   const left = useMemo(() => skipped(skips), [skips]), whole = useMemo(() => always(l), [l]);
-  if (song) {
-    const ends = l.filter((e) => e.p.d);
-    return ends.length ? <section className="card"><header><h2>To the end</h2></header><p className="note">Heard to the end {ends.filter((e) => finished(e.p)).length} of the {ends.length} times hum saw how it ended.</p></section> : null;
-  }
   const part = (title: string, list: Top[], w: What, say: (t: Top) => string) => list.length > 0 && (
     <section className="card"><header><h2>{title}</h2>{list.length > MOST && <button className="link" onClick={() => see(w)}>See all {list.length.toLocaleString()}</button>}</header>
       <ol className="top">{list.slice(0, MOST).map((t) => <li key={t.key}><button onClick={() => more(t.cut)}><Cover k={t.k} size={44} /><span><b>{t.t}</b><small>{t.s}</small></span><em>{say(t)}</em></button></li>)}</ol></section>
@@ -472,7 +469,7 @@ function Unplayed({ cut, told: { lib } }: { cut: Cut; told: ReturnType<typeof us
 
 /** Each time something was played, the latest first. */
 function Log({ l, more, song }: { l: Told[]; more: (...c: Cut[]) => void; song: boolean }) {
-  const [n, setN] = useState(30), shown = useMemo(() => [...l].reverse().slice(0, n), [l, n]);
+  const [n, setN] = useState(36), shown = useMemo(() => [...l].reverse().slice(0, n), [l, n]);
   return (
     <section className="log">
       <header><h2>{song ? "Every time" : "What was played"}</h2></header>
@@ -494,19 +491,20 @@ function Line({ e: { p, who }, more }: { e: Told; more: (...c: Cut[]) => void })
   );
 }
 
-/** The list behind a number, however long. */
+/** The list behind a number, however long, in as many columns as fit. */
 function Behind({ list, s, l, skips, head, id, more }: { list: What; s: Sums; l: Told[]; skips: Play[]; head: ReactNode; id: string; more: (...c: Cut[]) => void }) {
   const pics = useFaces();
   const rows = useMemo<Top[]>(() => (list === "time" ? byTime(s.tunes) : list === "songs" ? s.tunes : list === "artists" ? artistsIn(l) : list === "albums" ? albumsIn(l) : list === "first" ? s.first : list === "skipped" ? skipped(skips) : list === "finished" ? always(l) : []), [list, s, l, skips]);
   const plays = useMemo(() => (list === "plays" ? [...l].reverse() : []), [list, l]), n = rows.length + plays.length;
   return (
-    <Rows key={id} id={`stats|${id}`} n={n} height={() => 60} top={<>{head}<div className="behind"><h2>{BEHIND[list]}</h2><small className="count">{n.toLocaleString()}</small>{n > 0 && !["artists", "albums", "first"].includes(list) && <button className="btn small" onClick={() => void replay(plays.length ? [...new Map(plays.map((e) => [e.tune, e.p])).values()] : rows.map((t) => t.play))}><Icon name="play" size={15} />Play {n > REPLAY ? `the first ${REPLAY}` : "these"}</button>}</div></>}
+    <Rows key={id} id={`stats|${id}`} n={n} height={() => 60} min={620} top={<>{head}<div className="behind"><h2>{BEHIND[list]}</h2><small className="count">{n.toLocaleString()}</small>{n > 0 && !["artists", "albums", "first"].includes(list) && <button className="btn small" onClick={() => void replay(plays.length ? [...new Map(plays.map((e) => [e.tune, e.p])).values()] : rows.map((t) => t.play))}><Icon name="play" size={15} />Play {n > REPLAY ? `the first ${REPLAY}` : "these"}</button>}</div></>}
       empty={<div className="empty"><p>Nothing in this time.</p></div>}>
       {(i) => {
         if (plays.length) return <Line e={plays[i]} more={more} />;
         const t = rows[i], isSong = t.cut.by === "song", open = () => more(t.cut);
         return (
           <div className="row" onContextMenu={(e) => menuAt(e, menuOf(t))}>
+            {list !== "first" && <span className="rank">{i + 1}</span>}
             <button className="lead" aria-label={isSong ? `Play ${t.t}` : `Stats of ${t.t}`} onClick={isSong ? () => void playSong(t.play) : open}><Cover k={(list === "artists" && pics.get(t.key)) || t.k} size={40} className={list === "artists" ? "round" : ""} />{isSong && <Icon name="play" size={16} />}</button>
             <span className="name"><button className="link title" title={`Stats of ${t.t}`} onClick={open}>{t.t}</button>{t.s && <small>{t.s}</small>}</span>
             <small className="meta">{list === "skipped" ? `${t.n}×` : list === "time" ? `${hoursText(t.sec)}, ${plural(t.n, "play")}` : `${plural(t.n, "play")}${t.sec ? `, ${hoursText(t.sec)}` : ""}`}</small>
