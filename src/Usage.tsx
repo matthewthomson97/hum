@@ -2,6 +2,7 @@
 // page asks for it, and only while it's open.
 import { useEffect, useState } from "react";
 import { call } from "./api";
+import { asleep } from "./awake";
 import { gb, Pause, ratingText } from "./Mood";
 import { ask, openSettings, use, useSetting } from "./store";
 import type { Usage } from "./types";
@@ -32,7 +33,7 @@ export function UsagePage() {
   useEffect(() => {
     let n = 0, timer = 0, gone = false;
     const look = async () => {
-      if (!document.hidden) {
+      if (!asleep()) {
         const u = await call<Usage>("usage", { disk: n++ % DISK === 0 }).catch(() => null);
         if (gone) return;
         if (u) setNow(u);

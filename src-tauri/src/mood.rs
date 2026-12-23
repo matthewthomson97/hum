@@ -506,10 +506,10 @@ pub struct Want {
     pub only: bool,
     pub genres: Vec<usize>,
 }
-pub fn want_question(q: &str, genres: &[String]) -> (String, String) {
+pub fn want_question(q: &str, need: &str, genres: &[String]) -> (String, String) {
     let list = genres.iter().enumerate().map(|(i, g)| format!("{}. {g}", i + 1)).collect::<Vec<_>>().join("\n");
     let ask = format!(
-        "Genres in someone's music collection:\n{list}\n\nHow music can sound, from 0 to 9:\n{SCALES}\n\nHow a playlist can go: up when it should build, like before a party; down when it should wind down, like before sleep; even otherwise.\n\nThen the genres: \"only\" and their numbers if the request names a kind of music or an instrument; otherwise \"best\" and the numbers of those that serve the moment best. Think of whether words would distract.\n\nAnswer as energy,brightness,roughness way genres, like 3,5,1 even best 4,12.\n\nTheir request: \"{}\"",
+        "Genres in someone's music collection:\n{list}\n\nHow music can sound, from 0 to 9:\n{SCALES}\n\nHow a playlist can go: up when it should build, like before a party; down when it should wind down, like before sleep; even otherwise.\n\nThen the genres: \"only\" and their numbers if the request names a kind of music or an instrument; otherwise \"best\" and the numbers of those that serve the moment best. Think of whether words would distract.\n\nAnswer as energy,brightness,roughness way genres, like 1,8,2 even best 4,12.\n\nTheir request: \"{}\"\nWhat it needs: {need}",
         line(q)
     );
     let g = if genres.is_empty() { "\"best none\"".into() } else { format!("(\"only \" | \"best \") g (\",\" g){{0,6}}\ng ::= {}", numbers(genres.len())) };

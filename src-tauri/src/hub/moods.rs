@@ -288,13 +288,16 @@ impl Hub {
             l.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(b.0)));
             l.into_iter().take(70).map(|x| x.0.to_string()).collect()
         };
-        let (text, grammar) = mood::want_question(q, &genres);
-        let want = mood::want(&self.mood.ask(&text, &grammar, 60).await?).ok_or("The model gave an answer hum can't read. Try again.")?;
+        // First in words: asked for numbers right away, it takes a party for a quiet evening.
         let (text, grammar) = mood::need_question(q);
         let need = self.mood.ask(&text, &grammar, 150).await?;
+        let (text, grammar) = mood::want_question(q, &need, &genres);
+        let mut want = mood::want(&self.mood.ask(&text, &grammar, 60).await?).ok_or("The model gave an answer hum can't read. Try again.")?;
         let wanted: HashSet<&str> = want.genres.iter().filter_map(|i| genres.get(*i)).map(String::as_str).collect();
 
         let said = words(q);
+        // "Some jazz for dinner" means jazz.
+        want.only |= wanted.iter().any(|g| said.contains(&words(g)));
         let named = |a: &Album| a.item.s.as_deref().is_some_and(|s| words(s).len() > 5 && said.contains(&words(s)));
         let mut near: Vec<(f64, Album)> = rated
             .into_iter()

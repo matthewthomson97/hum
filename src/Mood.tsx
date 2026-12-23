@@ -188,7 +188,7 @@ export function MoodSettings() {
   return (
     <>
       <section className="part">
-        <Toggle on={on} label="Mood playlists" note="Type a mood and get a playlist from your own library. A language model picks the songs, on this PC. It sees the names and genres of your albums and songs, and nothing leaves the PC" onChange={(v) => save("mood", v)} />
+        <Toggle on={on} label="Mood playlists" note="Type a mood and get a playlist from your own library. A language model picks the songs, on this PC. It sees the names and genres of your albums and songs, and nothing leaves the PC. Only if you mix in songs you don't have, artists' names are looked up online" onChange={(v) => save("mood", v)} />
         {on && <p className="acts"><button className="btn" onClick={() => go({ at: "mood" })}>Open Mood</button></p>}
       </section>
       {(on || stage !== "missing") && (

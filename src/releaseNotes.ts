@@ -44,6 +44,20 @@ export const RELEASES: Release[] = [
         ],
       },
       {
+        title: "Mood playlists",
+        gist: "Better picks, kept lists, and new artists if you like",
+        notes: [
+          "Every song is judged by itself, against what the moment needs: few words for deep work, nothing slow before a party. It takes a little longer. When too few songs fit, the list is shorter instead of padded",
+          "A list can build up or wind down, and an artist comes back less often",
+          "Every list is kept. Ask for the same thing and it opens at once, Refresh finds other songs, and the version before stays a click away. Save the ones you like",
+          "12, 24 and 48 songs change the list you're looking at",
+          "Mix in a few songs by artists you don't have, marked as new to you, and swap any of them",
+          "The model took far too much memory, up to 8 GB more than it needed. It also closes sooner after its work, and at once when you pause it",
+          "The album ratings pause for full-screen games, and from the menu by the clock",
+          "Settings has a Usage page: what hum is doing, and what each part takes from this PC",
+        ],
+      },
+      {
         title: "Around the app",
         gist: "Volume, stream quality, and a deeper beige",
         notes: [
