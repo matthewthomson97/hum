@@ -107,7 +107,7 @@ function Fitted({ title, most, share = 1 }: { title: string; most: number; share
     const h1 = ref.current!, col = h1.parentElement!;
     const fit = () => {
       const rest = [...col.children].reduce((n, el) => (el === h1 || el.matches(".queue") ? n : n + (el as HTMLElement).offsetHeight + parseFloat(getComputedStyle(el).marginTop)), 0);
-      setSize(giant(words, space, col.clientWidth, Math.min((col.clientHeight - rest - 14) * share, most * 6), most));
+      setSize(giant(words, space, col.clientWidth - parseFloat(getComputedStyle(col).paddingLeft), Math.min((col.clientHeight - rest - 14) * share, most * 6), most));
     };
     fit();
     const o = new ResizeObserver(fit);
@@ -129,6 +129,7 @@ function Big() {
 
 function Record() {
   const z = use((s) => s.zone)!, n = z.now_playing!, queue = use((s) => s.queue);
+  const album = n.three_line.line3, mixed = queue.slice(0, 60).some((i) => i.three_line.line3 !== album);
   const spinning = z.state === "playing";
   return (
     <div className="recordbox">
@@ -140,7 +141,7 @@ function Record() {
         <Fitted title={n.three_line.line1} most={Math.max(28, Math.min(46, innerWidth * 0.03))} share={0.5} />
         <Credits artist={n.three_line.line2} album={n.three_line.line3} />
         <Badge />
-        <h3>On this record</h3>
+        <h3>{mixed ? "In the queue" : "On this record"}</h3>
         <QueueList limit={60} />
       </div>
     </div>
