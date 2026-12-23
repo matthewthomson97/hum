@@ -6,8 +6,8 @@ import { finder } from "./finding";
 import { plain, song } from "./logic";
 import { get, go, openAlbumPage, playFrom, play, say, use } from "./store";
 import { playable, under } from "./things";
-import type { Found, Item, Page, Ref } from "./types";
-import { bare, combine, songsIn } from "./versions";
+import type { Found, Item, Page, Ref, Route } from "./types";
+import { bare, combine, kindOf, songsIn } from "./versions";
 
 export type Line = { t: string; a: string; al: string };
 export type Rec = {
@@ -17,6 +17,10 @@ export type Rec = {
   tracks: Item[];
   /** What adds the whole of it. */
   whole: Ref[];
+  /** An album, a single, or just some songs of an album that couldn't be found. */
+  kind?: "album" | "single" | "songs";
+  /** The page of the album as it came out. */
+  full?: Extract<Route, { at: "page" }>;
   /** Which of them are in the library, if any are. */
   have?: boolean[];
   /** What it can be cut down to: the songs of it that were added, or the single that's playing. */
@@ -24,7 +28,7 @@ export type Rec = {
   /** For a single that isn't on one: other songs by the same people. */
   more?: Item[];
 };
-/** No more tracks than this and it's a single. */
+/** A single has no more tracks than this. */
 export const SINGLE = 3;
 
 export const people = (s = "") => s.split(/, | \/ | & /).map((x) => plain(x.trim())).filter(Boolean);
@@ -44,6 +48,43 @@ export function press(pages: Page[]): Rec {
   return { title: p.title, artist: p.subtitle ?? "", tracks: p.items, whole: used.length === 1 ? [used[0].ref] : p.items.map((i) => i.at!) };
 }
 
+/** "Chapter II (Deluxe Edition)" and "Chapter II" are the same album. */
+const simple = (t: string) => plain(t.replace(/\s*[([].*?[)\]]/g, "")).trim() || plain(t);
+/** The page of an album. Roon can put one in between with the versions there are of it, such as the
+ *  songs in the library and the album as it came out: then the one with the most songs counts. */
+async function longest(at: Ref, t: string): Promise<Page | undefined> {
+  const p = await peek(at).catch(() => undefined);
+  if (!p) return;
+  const all = songsIn(p.items).length ? [p] : (await Promise.all(p.items.filter((i) => i.h === "list" && simple(i.t) === simple(p.title)).slice(0, 4).map((i) => peek(under(p.ref, i)).catch(() => undefined)))).filter((x) => !!x);
+  return all.filter((x) => placeOf(songsIn(x.items), t) >= 0).sort((a, b) => songsIn(b.items).length - songsIn(a.items).length)[0];
+}
+/** The album as it came out, from everything Roon can find. */
+async function complete(n: Line, least: number): Promise<Page | undefined> {
+  const seen = new Set<string>(), who = people(n.a)[0] ?? n.a;
+  let best: Page | undefined;
+  const look = async (l: (Item & { at: Ref })[]) => {
+    const same = l.filter((i) => simple(i.t) === simple(n.al) && (!i.s || by(i.s, n.a)) && (!TAKES.test(i.t) || TAKES.test(n.al)));
+    // The very same name first: another edition only when that's all there is.
+    for (const i of [...same.filter((i) => plain(i.t) === plain(n.al)), ...same.filter((i) => plain(i.t) !== plain(n.al))].slice(0, 6)) {
+      const k = JSON.stringify([i.t, i.s, i.k, i.at.path.length > 2]);
+      if (seen.has(k)) continue;
+      seen.add(k);
+      if (best && plain(i.t) !== plain(n.al) && songsIn(best.items).length > least) continue;
+      const p = await longest(i.at, n.t);
+      if (p && songsIn(p.items).length > songsIn(best?.items ?? []).length) best = p;
+    }
+    return songsIn(best?.items ?? []).length > least;
+  };
+  const first = await search(`${n.al} ${n.a}`, 24);
+  if (await look(group(first, "Albums"))) return best;
+  if (await look(group(await search(n.al, 48), "Albums"))) return best;
+  // An artist's own page lists what they made, in the library or not.
+  const one = [...group(first, "Artists"), ...group(await search(who, 6), "Artists")].find((i) => plain(i.t) === who);
+  const page = one && (await peek(one.at).catch(() => undefined));
+  if (page) await look(page.items.filter((i) => i.h === "list").map((i) => ({ ...i, at: under(page.ref, i) })));
+  return best;
+}
+
 /** The album of this name with every song Roon knows on it, whichever of them were added. */
 async function whole(n: Line): Promise<Rec | null> {
   const has = (p: Page) => placeOf(songsIn(p.items), n.t) >= 0, pages: Page[] = [];
@@ -53,28 +94,24 @@ async function whole(n: Line): Promise<Rec | null> {
     added = await openAlbumPage(mine, true);
     if (has(added)) pages.push(added);
   }
-  // The library can hold only a few of its songs, so Roon is asked for the album as well.
-  const same = group(await search(`${n.al} ${n.a}`, 12), "Albums").filter((i) => plain(i.t) === plain(n.al) && by(i.s, n.a)).slice(0, 4);
-  let full: Page | undefined;
-  for (const i of same) {
-    const p = await peek(i.at).catch(() => undefined);
-    if (p && has(p) && songsIn(p.items).length > songsIn(full?.items ?? []).length) full = p;
-  }
+  // Most albums can be there for a song or two, so Roon is asked for the album as well.
+  const full = await complete(n, songsIn(added?.items ?? []).length).catch(() => undefined);
   if (full) pages.push(full);
   if (!pages.length) return null;
-  const rec = press(pages);
+  const rec: Rec = { ...press(pages), full: full && { at: "page", ref: full.ref, title: full.title, sub: full.subtitle ?? n.a, image: full.image } };
   if (added) {
     const names = new Set(songsIn(added.items).map((i) => bare(i.t)));
     rec.have = rec.tracks.map((i) => names.has(bare(i.t)));
     if (has(added) && rec.have.includes(false)) rec.less = { ...press([added]), of: "mine" };
   }
+  rec.kind = kindOf(rec.tracks.map((i) => i.t), n);
   return rec;
 }
 
 async function find(n: Line): Promise<Rec | null> {
   const rec = await whole(n);
-  if (!rec || rec.tracks.length > SINGLE) return rec;
-  const album = await fuller(n);
+  if (!rec || rec.kind === "album") return rec;
+  const album = rec.kind === "single" ? await fuller(n) : undefined;
   if (album) {
     const { less: _, ...all } = (await whole({ ...n, al: album.title }).catch(() => null)) ?? album;
     // With only the single added, its song is the one that's there.
@@ -204,6 +241,19 @@ export function useRecord(n: Line, next?: Line): Rec | null | undefined {
     return () => (clearTimeout(t), void (stop = true));
   }, [key, then]);
   return known(n);
+}
+const fulls = new Map<string, Rec | null>();
+/** The album as it came out, for the page of one that's in the library for only some of its songs. */
+export function useFull(l: Line | undefined): Rec | undefined {
+  const [, redraw] = useState(0), key = l && keyOf(l);
+  useEffect(() => {
+    if (!key || fulls.has(key)) return;
+    let stop = false;
+    const t = setTimeout(() => whole(l).then((r) => (fulls.set(key, r), !stop && redraw((n) => n + 1)), () => {}), 500);
+    return () => (clearTimeout(t), void (stop = true));
+  }, [key]);
+  const r = key ? fulls.get(key) : undefined;
+  return r?.less && r.full ? r : undefined;
 }
 export const useNext = () => use((s) => s.queue[1]);
 

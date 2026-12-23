@@ -56,6 +56,15 @@ function alike(a: Song[], b: Song[]) {
 /** A song's name without its number, guests and "[Explicit]". */
 export const bare = (name: string) => tidy(song(name).t.replace(/[([](?:feat|ft|featuring|with|explicit|clean)\b[^)\]]*[)\]]/gi, "").replace(/\s(?:feat|ft)\. .*$/i, ""));
 
+/** What the songs found of an album are. Few of them doesn't make it a single: that's named after its
+ *  song, and has no gap where the others would be. */
+export function kindOf(songs: string[], n: { t: string; al: string }): "album" | "single" | "songs" {
+  if (songs.length > 3) return "album";
+  const top = Math.max(0, ...songs.map((t) => Number(/(\d+)$/.exec(song(t).n ?? "")?.[1] ?? 0)));
+  const name = (s: string) => bare(s.replace(/ - (single|ep)$/i, "")).replace(/\s*[([].*?[)\]]/g, "").trim() || bare(s);
+  return top <= songs.length && (name(n.al) === name(n.t) || songs.some((t) => name(t) === name(n.al))) ? "single" : "songs";
+}
+
 /** Tells songs apart within an album: only a guest's name and "[Explicit]" don't matter, as a remix
  *  or a live take is another song. The second song of the same name on one copy is another one too. */
 export function keysOf(names: string[]): string[] {

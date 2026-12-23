@@ -1,5 +1,5 @@
 // What a click on the icon by the clock opens.
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { inApp } from "./api";
 import { Glass } from "./App";
@@ -7,6 +7,8 @@ import { Cover } from "./bits";
 import { Icon } from "./Icon";
 import { Buttons, Seek, Volume } from "./Player";
 import { Speaker, useRooms } from "./Speaker";
+import { Melting } from "./melt";
+import { idOf, useShown } from "./scene";
 import { pick, use } from "./store";
 
 const popout = (on: boolean) => inApp && invoke("popout", { on });
@@ -15,7 +17,7 @@ export function Popout() {
   const z = use((s) => s.zone), zones = use((s) => s.zones), up = use((s) => s.status.status === "connected");
   const rooms = useRooms();
   const [choosing, setChoosing] = useState(false);
-  const n = z?.now_playing, o = z?.outputs[0];
+  const box = useRef<HTMLDivElement>(null), n = useShown(), o = z?.outputs[0];
   const esc = (e: React.KeyboardEvent) => {
     if (e.key !== "Escape") return;
     if (choosing) setChoosing(false);
@@ -39,9 +41,10 @@ export function Popout() {
           </ul>
         ) : (
           <>
-            <div className="what">
-              <Cover k={n?.image_key} size={96} />
-              <p><b>{n?.three_line.line1 || (up ? "Nothing playing" : "Looking for Roon")}</b>{n && <><span>{n.three_line.line2}</span><small>{n.three_line.line3}</small></>}</p>
+            <div className="what" ref={box}>
+              <Melting k={idOf(n)} box={() => box.current} />
+              <Cover k={n?.image_key} size={96} now />
+              <p data-melt={idOf(n)}><b>{n?.three_line.line1 || (up ? "Nothing playing" : "Looking for Roon")}</b>{n && <><span>{n.three_line.line2}</span><small>{n.three_line.line3}</small></>}</p>
             </div>
             <Seek />
             <Buttons />

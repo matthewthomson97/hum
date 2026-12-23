@@ -4,11 +4,13 @@ import { Cover, Field, Fold, IconButton, menuAt } from "./bits";
 import { Icon, type IconName } from "./Icon";
 import { rootOf, TITLES } from "./Library";
 import { same } from "./logic";
+import { Melting } from "./melt";
 import { still } from "./motion";
 import { usePlaces } from "./places";
 import { putCover, useCoverAt } from "./Player";
 import { FOLDS, lately, type Recent } from "./recent";
 import { go, play, save, setting, showNow, use, useRoute, useSetting, type MenuItem } from "./store";
+import { idOf, useShown } from "./scene";
 import { itemMenu, lineMenu, openItem, under } from "./things";
 import type { Kind, Route } from "./types";
 
@@ -77,7 +79,7 @@ function played(kind: Kind, icon: IconName, l: ReturnType<typeof lately>, route:
 const places = (l: Place[], route: Route): Part => ({ lines: l.map((p) => ({ key: p.id, name: p.title, pic: noPic(p.icon), here: same(route, p.route), open: () => go(p.route) })) });
 
 export function Side() {
-  const route = useRoute(), n = use((s) => s.zone?.now_playing), lists = use((s) => s.lists), history = use((s) => s.history), discover = usePlaces(), at = useCoverAt();
+  const cover = useRef<HTMLDivElement>(null), route = useRoute(), n = useShown(), lists = use((s) => s.lists), history = use((s) => s.history), discover = usePlaces(), at = useCoverAt();
   const [q, setQ] = useState("");
   const open = useSetting<string[]>("side.open", NONE), recent = useSetting<Recent>("recent", NOTHING);
   const mood = useSetting("mood", false);
@@ -105,9 +107,10 @@ export function Side() {
         <Nav icon="settings" on={route.at === "settings"} to={() => go({ at: "settings" })}>Settings</Nav>
       </nav>
       {n && at === "side" && (
-        <div className="playingnow" onContextMenu={(e) => lineMenu(e, n.three_line, n.image_key)}>
-          <button className="big" aria-label="Open now playing" title="Full view" onClick={() => showNow(true)}><Cover k={n.image_key} size={430} /></button>
+        <div className="playingnow" ref={cover} onContextMenu={(e) => lineMenu(e, n.three_line, n.image_key)}>
+          <button className="big" aria-label="Open now playing" title="Full view" onClick={() => showNow(true)}><Cover k={n.image_key} size={430} now /></button>
           <span className="sizes"><IconButton icon="tobar" label="Move the cover to the bar" onClick={() => putCover("bar")} /><IconButton icon="full" label="Full view" onClick={() => showNow(true)} /></span>
+          <Melting k={idOf(n)} box={() => cover.current} />
         </div>
       )}
     </aside>

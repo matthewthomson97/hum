@@ -6,8 +6,8 @@ import { Cover, Dot, Field, IconButton, menuAt, Rows, Segments } from "./bits";
 import { Copies } from "./Copies";
 import { Icon } from "./Icon";
 import { ago, filter, heard, heardKey, isPlayAll, plain, song, sort, SORTS, type Sort } from "./logic";
-import { clearHistory, cached, cachedAlbum, open, openAlbumPage, openArtist, play, severalOf, save, say, swap, use, useSetting, useTiles } from "./store";
-import { openAlbum } from "./record";
+import { clearHistory, go, cached, cachedAlbum, open, openAlbumPage, openArtist, play, severalOf, save, say, swap, use, useSetting, useTiles } from "./store";
+import { openAlbum, useFull } from "./record";
 import { Append, Best, openItem, playable, playSong, Row, songMenu, Tile, under, whoOf } from "./things";
 import type { Found, Item, Page as PageT, Ref, Route } from "./types";
 import { once } from "./versions";
@@ -55,6 +55,7 @@ export function Page({ route }: { route: Extract<Route, { at: "page" }> }) {
   const mine = shown.filter(playable);
   const refs = () => mine.slice(0, 500).map((i) => under(page!.ref, i));
   const numbered = items.some((i) => song(i.t).n);
+  const full = useFull(at.h === "albums" && at.path.length === 1 && songs && page ? { t: song(items.find(playable)!.t).t, a: sub ?? "", al: title } : undefined);
   const start = (act: "now" | "shuffle" | "next" | "queue") => play(own && songs ? (act === "shuffle" ? refs().sort(() => Math.random() - 0.5) : refs()) : [everything && !several ? under(page!.ref, everything) : at], act);
   const covers = !songs && items.some((i) => i.k);
 
@@ -73,6 +74,7 @@ export function Page({ route }: { route: Extract<Route, { at: "page" }> }) {
               <button className="btn" onClick={() => start("next")}>Play next</button>
               <button className="btn" onClick={() => start("queue")}>Add to end of queue</button>
               {!own && <button className="btn" onClick={() => play([everything && !several ? under(page!.ref, everything) : at], "radio")}>Start radio</button>}
+              {full && <button className="btn" title={`You have ${full.less!.tracks.length} of its ${full.tracks.length} songs`} onClick={() => go(full.full!)}>Full album</button>}
             </p>
           )}
           {own && songs && mine.length > 500 && <p className="note">Roon takes these one at a time, so the first 500 are played.</p>}

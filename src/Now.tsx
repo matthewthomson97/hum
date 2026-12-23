@@ -1,5 +1,5 @@
 // Now playing, full screen: as a record, as a giant title that fills up, or simply the cover.
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Cover, IconButton, menuAt, Segments } from "./bits";
 import { Disc } from "./Disc";
 import { openDrift } from "./Drift";
@@ -8,7 +8,10 @@ import { Icon } from "./Icon";
 import { giant, song, time, untilNext } from "./logic";
 import { QueueList } from "./Player";
 import { usePlayhead } from "./usePlayhead";
-import { placeOf, playKeeping, SINGLE, useNext, useRecord, type Rec } from "./record";
+import { placeOf, playKeeping, useNext, useRecord, type Rec } from "./record";
+import { Gliding, Melting } from "./melt";
+import { still } from "./motion";
+import { idOf, settled, useShown } from "./scene";
 import { useGuard } from "./screens";
 import { useRooms } from "./Speaker";
 import { play, playFrom, save, say, showNow, use, useSetting } from "./store";
@@ -19,7 +22,7 @@ export type Look = "record" | "title" | "cover";
 export const LOOKS: [Look, string][] = [["record", "Record"], ["title", "Giant title"], ["cover", "Cover"]];
 
 export function Now() {
-  const z = use((s) => s.zone), n = z?.now_playing;
+  const z = use((s) => s.zone), n = useShown();
   const look = useSetting<Look>("look", "record"), rooms = useRooms();
   if (!n)
     return <main className="now"><Bar look={look} /><div className="empty"><p>Nothing is playing in {rooms.room(z) ?? "any room"}.</p><button className="btn" onClick={() => showNow(false)}>Pick something</button></div></main>;
@@ -53,9 +56,9 @@ function Guard() {
 }
 
 function Next() {
-  const next = use((s) => s.queue[1]), z = use((s) => s.zone), left = untilNext(z);
+  const next = use((s) => s.line[1]), z = use((s) => s.zone), left = untilNext(z);
   if (!next) return null;
-  return <p className="nextup"><small>Next{left != null ? `, in ${time(left)}` : ""}</small><b>{next.two_line.line1}</b><span>{next.two_line.line2}</span></p>;
+  return <p className="nextup" data-melt={`next ${next.queue_item_id}`}><small>Next{left != null ? `, in ${time(left)}` : ""}</small><b>{next.two_line.line1}</b><span>{next.two_line.line2}</span></p>;
 }
 
 let pen: CanvasRenderingContext2D | null;
@@ -68,20 +71,21 @@ function measure(title: string) {
 }
 /** The songs after this one, for windows with room for them. */
 function Soon() {
-  const soon = use((s) => s.queue).slice(1, 41);
+  const soon = use((s) => s.line).slice(1, 41), ref = useRef<HTMLOListElement>(null);
   if (!soon.length) return null;
   return (
     <div className="soon">
       <h3>Next</h3>
-      <ol className="queue">
-        {soon.map((i) => <li key={i.queue_item_id} onContextMenu={(e) => lineMenu(e, i.three_line, i.image_key)}><button title={`Play from ${i.two_line.line1}`} onClick={() => playFrom(i.queue_item_id)}><Cover k={i.image_key} size={44} /><span><b>{i.two_line.line1}</b><small title={i.two_line.line2}>{whoOf({ t: i.three_line.line1, a: i.three_line.line2 ?? "", al: i.three_line.line3, k: i.image_key })}</small></span><Best t={i.three_line.line1} a={i.three_line.line2} al={i.three_line.line3} /><time>{time(i.length || undefined)}</time></button></li>)}
+      <ol className="queue" ref={ref}>
+        <Gliding k={soon.map((i) => i.queue_item_id).join()} box={() => ref.current} />
+        {soon.map((i) => <li key={i.queue_item_id} data-id={i.queue_item_id} onContextMenu={(e) => lineMenu(e, i.three_line, i.image_key)}><button title={`Play from ${i.two_line.line1}`} onClick={() => playFrom(i.queue_item_id)}><Cover k={i.image_key} size={44} /><span><b>{i.two_line.line1}</b><small title={i.two_line.line2}>{whoOf({ t: i.three_line.line1, a: i.three_line.line2 ?? "", al: i.three_line.line3, k: i.image_key })}</small></span><Best t={i.three_line.line1} a={i.three_line.line2} al={i.three_line.line3} /><time>{time(i.length || undefined)}</time></button></li>)}
       </ol>
     </div>
   );
 }
 
 function Giant() {
-  const n = use((s) => s.zone?.now_playing)!, fill = useRef<HTMLSpanElement>(null), all = useRef<HTMLDivElement>(null), box = useRef<HTMLDivElement>(null);
+  const n = useShown()!, fill = useRef<HTMLSpanElement>(null), all = useRef<HTMLDivElement>(null), box = useRef<HTMLDivElement>(null);
   const title = n.three_line.line1, [words, space] = useMemo(() => measure(title), [title]);
   const queue = use((s) => s.queueOpen), [alone, setAlone] = useState(queue), [wide, setWide] = useState(false), [{ w, h }, setSize] = useState({ w: 0, h: 0 }), flow = useRef<Flow>(null);
   const read = () => setSize({ w: box.current!.clientWidth, h: box.current!.clientHeight });
@@ -103,14 +107,15 @@ function Giant() {
     if (queue !== alone) queueMicrotask(() => flow.current?.change(() => setAlone(queue), true));
   }, [queue, alone]);
   useLayoutEffect(() => flow.current?.remember());
-  usePlayhead((at) => fill.current?.style.setProperty("--at", `${n.length ? Math.min(100, (at / n.length) * 100) : 100}%`), () => (n.length ? (w * 1.5) / n.length : 0));
+  usePlayhead((at) => settled() && fill.current?.style.setProperty("--at", `${n.length ? Math.min(100, (at / n.length) * 100) : 100}%`), () => (n.length ? (w * 1.5) / n.length : 0));
   return (
     <div className="giantbox" ref={all}><div className={`giant ${wide ? "wide" : ""} ${alone ? "alone" : ""}`}>
       <div className="titlebox" ref={box}>
-        <h1 key={title} style={{ fontSize: giant(words, space, w, h) }}><span ref={fill}>{title}</span></h1>
+        <h1 key={title} data-melt={title} style={{ fontSize: giant(words, space, w, h) }}><span ref={fill}>{title}</span></h1>
       </div>
-      <Cover k={n.image_key} size={700} />
-      <div className="credit"><Credits artist={n.three_line.line2} album={n.three_line.line3} /></div>
+      <Cover k={n.image_key} size={700} now />
+      <Melting k={idOf(n)} box={() => all.current} stay=".giant > *" />
+      <div className="credit" data-melt={`${n.three_line.line2} ${n.three_line.line3}`}><Credits artist={n.three_line.line2} album={n.three_line.line3} /></div>
       {alone ? null : wide ? <Soon /> : <Next />}
     </div></div>
   );
@@ -122,7 +127,7 @@ function Fitted({ title, most, share = 1 }: { title: string; most: number; share
   useLayoutEffect(() => {
     const h1 = ref.current!, col = h1.parentElement!;
     const fit = () => {
-      const rest = [...col.children].reduce((n, el) => (el === h1 || el.matches(".queue, .songs") ? n : n + (el as HTMLElement).offsetHeight + parseFloat(getComputedStyle(el).marginTop)), 0);
+      const rest = [...col.children].reduce((n, el) => (el === h1 || el.matches(".queue, .songs, .ghost") ? n : n + (el as HTMLElement).offsetHeight + parseFloat(getComputedStyle(el).marginTop)), 0);
       setSize(giant(words, space, col.clientWidth - parseFloat(getComputedStyle(col).paddingLeft), Math.min((col.clientHeight - rest - 14) * share, most * 6), most));
     };
     fit();
@@ -130,16 +135,17 @@ function Fitted({ title, most, share = 1 }: { title: string; most: number; share
     o.observe(col);
     return () => o.disconnect();
   });
-  return <h1 key={title} ref={ref} style={{ fontSize: size }}>{title}</h1>;
+  return <h1 key={title} data-melt={title} ref={ref} style={{ fontSize: size }}>{title}</h1>;
 }
 
 function Big() {
-  const n = use((s) => s.zone?.now_playing)!, next = useNext(), rec = useRecord(lineOf(n), next && lineOf(next));
+  const box = useRef<HTMLDivElement>(null), n = useShown()!, next = useNext(), rec = useRecord(lineOf(n), next && lineOf(next));
   const album = !!rec && rec.tracks.length > 1;
   return (
-    <div className="bigbox"><div className="bigcover">
-      <Cover k={n.image_key} size={1100} />
-      <div><Fitted title={n.three_line.line1} most={Math.max(38, Math.min(130, innerWidth * 0.042, innerHeight * 0.1))} share={album ? 0.45 : 1} /><Credits artist={n.three_line.line2} album={n.three_line.line3} />{album ? <Songs rec={rec} t={n.three_line.line1} /> : <Next />}</div>
+    <div className="bigbox" ref={box}><div className="bigcover">
+      <Melting k={`${idOf(n)} ${album && rec.title}`} box={() => box.current} stay=".bigcover > div > *" />
+      <Cover k={n.image_key} size={1100} now />
+      <div><Fitted title={n.three_line.line1} most={Math.max(38, Math.min(130, innerWidth * 0.042, innerHeight * 0.1))} share={album ? 0.45 : 1} /><Credits melts artist={n.three_line.line2} album={n.three_line.line3} />{album ? <Songs rec={rec} t={n.three_line.line1} /> : <Next />}</div>
     </div></div>
   );
 }
@@ -147,12 +153,14 @@ function Big() {
 /** The songs of the album that's playing. One that's clicked goes in next and is skipped to, so the queue stays. */
 function Songs({ rec, t }: { rec: Rec; t: string }) {
   const on = placeOf(rec.tracks, t), ref = useRef<HTMLOListElement>(null);
+  const was = useRef(rec);
   useLayoutEffect(() => {
-    const el = ref.current!, li = el.children[on] as HTMLElement | undefined;
-    if (li) el.scrollTo({ top: li.offsetTop - el.offsetTop - (el.clientHeight - li.offsetHeight) / 2, behavior: "instant" });
+    const el = ref.current!, li = el.children[on] as HTMLElement | undefined, smooth = was.current === rec && !still();
+    was.current = rec;
+    if (li) el.scrollTo({ top: li.offsetTop - el.offsetTop - (el.clientHeight - li.offsetHeight) / 2, behavior: smooth ? "smooth" : "instant" });
   }, [rec, on]);
   return (
-    <ol className="songs" ref={ref} aria-label={`Songs of ${rec.title}`}>
+    <ol className="songs" data-melt={`songs ${rec.title}`} ref={ref} aria-label={`Songs of ${rec.title}`}>
       {rec.tracks.map((i, k) => <li key={k} className={rec.have?.includes(true) && !rec.have[k] ? "away" : ""} onContextMenu={(e) => (e.stopPropagation(), menuAt(e, itemMenu(i.at!, i, [], rec.title)))}><button aria-current={k === on || undefined} title={k === on ? undefined : `Play ${song(i.t).t}${rec.have?.includes(true) && !rec.have[k] ? ", which isn't in your library" : ""}`} onClick={() => k !== on && void playKeeping(i.at!, i.t)}><i>{k + 1}</i><span>{song(i.t).t}</span><Best t={song(i.t).t} a={i.s ?? rec.artist} al={rec.title} /></button></li>)}
     </ol>
   );
@@ -160,30 +168,36 @@ function Songs({ rec, t }: { rec: Rec; t: string }) {
 
 const lineOf = (n: { three_line: { line1: string; line2?: string; line3?: string } }) => ({ t: n.three_line.line1, a: n.three_line.line2 ?? "", al: n.three_line.line3 ?? "" });
 const none: Item[] = [];
+/** Between two songs Roon can say it's loading: the record just goes on as it was. */
+function useSpinning() {
+  const state = use((s) => s.zone?.state), last = useRef(false);
+  if (state !== "loading") last.current = state === "playing";
+  return last.current;
+}
 function Record() {
-  const z = use((s) => s.zone)!, n = z.now_playing!, next = useNext(), line = lineOf(n);
-  const rec = useRecord(line, next && lineOf(next)), [few, setFew] = useState(false);
-  useEffect(() => setFew(false), [rec]);
-  const spinning = z.state === "playing", less = few ? rec?.less : undefined, shown = less ?? rec, single = !!shown && shown.tracks.length <= SINGLE && less?.of !== "mine";
-  const what = less?.of === "mine" ? "these" : single ? "single" : "album";
+  const box = useRef<HTMLDivElement>(null), n = useShown()!, next = useNext(), line = lineOf(n);
+  const rec = useRecord(line, next && lineOf(next)), [cut, setCut] = useState<Rec>(), few = !!rec && cut === rec;
+  const spinning = useSpinning(), less = few ? rec?.less : undefined, shown = less ?? rec, single = shown?.kind === "single";
+  const what = less?.of === "mine" ? "these" : shown?.kind === "songs" ? (shown.tracks.length > 1 ? "songs" : "song") : single ? "single" : "album";
   return (
-    <div className="recordbox">
+    <div className="recordbox" ref={box}>
+      <Melting k={`${idOf(n)} ${shown?.title} ${what} ${!!rec?.more?.length}`} box={() => box.current} stay=".side > *" />
       <div className="deck">
         <div className={`disc ${spinning ? "out" : ""} ${single ? "seven" : ""}`}><Disc have={less ? undefined : rec?.have} tracks={shown?.tracks ?? none} on={shown ? placeOf(shown.tracks, line.t) : 0} title={line.t} len={n.length} k={n.image_key} spinning={spinning} small={single} album={line.al} artist={shown?.artist || line.a} /></div>
-        <Cover k={n.image_key} size={600} className="sleeve" />
+        <Cover k={n.image_key} size={600} className="sleeve" now />
       </div>
       <div className="side">
         <Fitted title={n.three_line.line1} most={Math.max(28, Math.min(46, innerWidth * 0.03))} share={0.5} />
-        <Credits artist={n.three_line.line2} album={n.three_line.line3} />
+        <Credits melts artist={n.three_line.line2} album={n.three_line.line3} />
         {/* Its place is kept, so the queue doesn't move down once the record is known. */}
-        <p className={`acts wrap whole ${shown ? "seen" : ""}`}>
+        <p className={`acts wrap whole ${shown ? "seen" : ""}`} data-melt={shown && `acts ${shown.title} ${what}`}>
           {shown && <>
             <button className="btn small" title={`All ${shown.tracks.length} songs of ${shown.title}`} onClick={() => play(shown.whole, "next")}>Add {what} next</button>
             <button className="btn small" title={`All ${shown.tracks.length} songs of ${shown.title}`} onClick={() => play(shown.whole, "queue")}>Add {what} to end of queue</button>
-            {rec?.less && <button className="btn small also" title={few ? `All of ${rec.title} on the record` : rec.less.of === "mine" ? "Only the songs in your library on the record" : "Only the single on the record"} onClick={() => setFew(!few)}><span>{few ? "Full album" : rec.less.of === "mine" ? "Only my songs" : "Only the single"}</span></button>}
+            {rec?.less && <button className="btn small also" title={few ? `All of ${rec.title} on the record` : rec.less.of === "mine" ? "Only the songs in your library on the record" : "Only the single on the record"} onClick={() => setCut(few ? undefined : rec)}><span>{few ? "Full album" : rec.less.of === "mine" ? "Only my songs" : "Only the single"}</span></button>}
           </>}
         </p>
-        {!!rec?.more?.length && <><h3>More by {rec.artist || line.a}</h3><div className="moreby">{rec.more.map((i) => <Row key={i.i} item={i} at={i.at!} cover />)}</div></>}
+        {!!rec?.more?.length && <><h3 data-melt={`by ${rec.artist}`}>More by {rec.artist || line.a}</h3><div className="moreby" data-melt={`more ${rec.title}`}>{rec.more.map((i) => <Row key={i.i} item={i} at={i.at!} cover />)}</div></>}
         <h3>In the queue</h3>
         <QueueList limit={60} />
       </div>

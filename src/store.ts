@@ -18,6 +18,9 @@ type State = {
   zones: Zone[];
   zone?: Zone;
   queue: QueueItem[];
+  /** The song and queue on screen: these, once the pictures for them are in. See scene.ts. */
+  shown?: Zone["now_playing"];
+  line: QueueItem[];
   quality: { paths: Record<string, SignalPath>; note?: string | null };
   /** How loud the song on each output is along its length, where Roon has said. */
   waves: Record<string, number[]>;
@@ -56,7 +59,7 @@ type State = {
 };
 
 let state: State = {
-  ready: false, status: { status: "searching" }, zones: [], queue: [], quality: { paths: {} }, waves: {}, settings: {}, lists: {}, indexing: {}, listError: {},
+  ready: false, status: { status: "searching" }, zones: [], queue: [], quality: { paths: {} }, line: [], waves: {}, settings: {}, lists: {}, indexing: {}, listError: {},
   history: [], tidal: null, mood: null, moodStep: "", moods: [], moodOpen: "", genresRead: 0, job: null, sleep: null, toast: null, routes: [{ at: "list", kind: "albums" }], forward: [], starting: null, glow: "#dfe6f2", drift: "", screens: [], now: false, queueOpen: false, popup: null, menu: null,
 };
 const listeners = new Set<() => void>();

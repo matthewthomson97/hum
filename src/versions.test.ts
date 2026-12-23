@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import type { Item } from "./types";
-import { combine, complete, doubles, fold, judge, once, songsOf } from "./versions";
+import { combine, complete, doubles, fold, judge, once, songsOf, kindOf } from "./versions";
 
 const album = (i: number, t: string, s: string, k = `k${i}`): Item => ({ i, t, s, k, h: "list" });
 const l = [album(0, "Honest", "Future"), album(1, "Honestly, Nevermind", "Drake"), album(2, "Honestly, Nevermind", "Drake"), album(3, "Honestly,  nevermind", "Drake"), album(4, "Honey", "Robyn"), album(5, "Honey (Remix EP)", "Robyn")];
@@ -60,4 +60,13 @@ test("only a copy with nothing of its own can go, and one always stays", () => {
   expect(judge(three, [songs("a", "b", "c"), songs("a", "b", "c"), songs("a", "b", "c")]).spare.sort()).toEqual([1, 2]);
   expect(judge(three, [songs("a", "b", "c"), songs("a", "b", "c (remix)"), songs("a")]).spare).toEqual([2]);
   expect(judge(three, [songs("a", "skit", "skit"), songs("a", "skit"), []]).spare).toEqual([1]);
+});
+
+test("one added song doesn't make an album a single", () => {
+  expect(kindOf(["2. Rock Wit U (Awww Baby)"], { t: "Rock Wit U (Awww Baby)", al: "Chapter II" })).toBe("songs");
+  expect(kindOf(["1. Rock Wit U (Awww Baby)"], { t: "Rock Wit U (Awww Baby)", al: "Chapter II" })).toBe("songs");
+  expect(kindOf(["7. Thriller"], { t: "Thriller", al: "Thriller" })).toBe("songs");
+  expect(kindOf(["1. Gone"], { t: "Gone", al: "Gone" })).toBe("single");
+  expect(kindOf(["1. Slide (feat. Frank Ocean & Migos)"], { t: "Slide (feat. Frank Ocean & Migos)", al: "Slide - Single" })).toBe("single");
+  expect(kindOf(["1. A", "2. B", "3. C", "4. D"], { t: "A", al: "A" })).toBe("album");
 });

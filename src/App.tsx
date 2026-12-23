@@ -12,11 +12,12 @@ import { Duplicates } from "./Copies";
 import { Records } from "./Records";
 import { Icon } from "./Icon";
 import { Library } from "./Library";
-import { backdrop, PLAIN, type Backdrop } from "./logic";
+import { backdrop, PLAIN } from "./logic";
 import { asleep } from "./awake";
 import { alone, eachDot, idle, paint, pixels, wash, win } from "./look";
 import { nothing, type Grid } from "./wash";
 import { across } from "./motion";
+import { useScene } from "./scene";
 import { MoodPage } from "./Mood";
 import { Now } from "./Now";
 import { History, Page, Search } from "./Pages";
@@ -78,9 +79,9 @@ export function App() {
 
 /** The cover of what's playing, blurred across the whole window. */
 export function Glass() {
-  const plain = useSetting<string>("glass", "cover") === "plain", key = use((s) => (plain ? undefined : s.zone?.now_playing?.image_key));
+  const plain = useSetting<string>("glass", "cover") === "plain";
   const box = useRef<HTMLDivElement>(null), size = useRef({ w: 0, h: 0 });
-  const [layers, setLayers] = useState<{ key: string; grid: Grid; picture: ImageBitmap; b: Backdrop }[]>([]);
+  const [layers, setLayers] = useState<{ key: string; grid: Grid; picture: ImageBitmap }[]>([]);
   const last = useRef(layers);
   last.current = layers;
   useLayoutEffect(() => {
@@ -97,22 +98,19 @@ export function Glass() {
     });
     return () => (clearTimeout(later), stop());
   }, []);
-  useEffect(() => {
-    let stop = false;
-    const show = async (key: string, grid: Grid | undefined, b: Backdrop) => {
-      const { w, h } = size.current;
-      const picture = grid && (await paint(grid, w || Math.round(innerWidth * devicePixelRatio) || 1, h || Math.round(innerHeight * devicePixelRatio) || 1));
-      if (!stop) setLayers((l) => (grid && picture ? [...l.filter((y) => y.key !== key).slice(-1), { key, grid, picture, b }] : []));
+  useScene(async (key) => {
+    const got = key && !plain ? await pixels(key).catch(() => undefined) : undefined, b = got?.px ? backdrop(got.px) : PLAIN, on = got ? key! : "", top = last.current[last.current.length - 1];
+    const grid = top?.key === on ? undefined : got ? wash(got.img, b) : nothing(), { w, h } = size.current;
+    const picture = grid && (await paint(grid, w || Math.round(innerWidth * devicePixelRatio) || 1, h || Math.round(innerHeight * devicePixelRatio) || 1).catch(() => undefined));
+    return () => {
+      if (grid && picture) setLayers((l) => [...l.filter((y) => y.key !== on).slice(-1), { key: on, grid, picture }]);
+      else if (top?.key !== on) setLayers([]);
+      set({ glow: b.glow });
     };
-    const none = () => show("", nothing(), PLAIN);
-    (key ? pixels(key).then(({ img, px }) => show(key, wash(img, px ? backdrop(px) : PLAIN), px ? backdrop(px) : PLAIN), none) : none()).catch(() => !stop && setLayers([]));
-    return () => void (stop = true);
-  }, [key]);
-  const top = layers[layers.length - 1]?.b ?? PLAIN;
-  useEffect(() => {
-    document.documentElement.style.setProperty("--glow", top.glow);
-    set({ glow: top.glow });
-  }, [top.glow]);
+  }, plain);
+  // Along with the rest of the page, so that the old song's pictures keep their colour.
+  const glow = use((x) => x.glow);
+  useLayoutEffect(() => document.documentElement.style.setProperty("--glow", glow), [glow]);
   return (
     <div className="glass" aria-hidden="true" ref={box}>
       {layers.map((l) => <Wash key={l.key} picture={l.picture} />)}

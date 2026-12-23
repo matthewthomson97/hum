@@ -5,7 +5,9 @@ import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent } from "r
 import { Cover, useSize } from "./bits";
 import { colourful, colours, song } from "./logic";
 import { pixels } from "./look";
-import { still } from "./motion";
+import { EASE, still } from "./motion";
+import { Melting } from "./melt";
+import { settled } from "./scene";
 import { usePlayhead } from "./usePlayhead";
 import { albumKey, GAP, INNER, INNER7, KINDS, LABEL, LABEL7, OUTER, EDGE, paleness, pour, press, pressingOf, print, rgb, type Chosen } from "./pressing";
 import { useAsleep } from "./awake";
@@ -22,11 +24,17 @@ export function useDye(k?: string): Dye | undefined {
   useEffect(() => {
     if (!k || dyes.has(k)) return;
     let stop = false;
-    const keep = (px?: ArrayLike<number>) => (dyes.size > 300 && dyes.clear(), dyes.set(k, { k, tints: colours(px ?? []), colourful: !!px && colourful(px) }), !stop && redraw((n) => n + 1));
-    pixels(k).then(({ px }) => keep(px), () => keep());
+    dyed(k).then(() => !stop && redraw((n) => n + 1));
     return () => void (stop = true);
   }, [k]);
   return k ? dyes.get(k) : GREY;
+}
+/** Has them looked up already. */
+export async function dyed(k: string) {
+  if (dyes.has(k)) return;
+  const px = await pixels(k).then((p) => p.px, () => undefined);
+  if (dyes.size > 300) dyes.clear();
+  dyes.set(k, { k, tints: colours(px ?? []), colourful: !!px && colourful(px) });
 }
 const GREY: Dye = { tints: colours([]), colourful: false };
 
@@ -42,24 +50,29 @@ export function Disc({ tracks, have, on, title, len, k, spinning, small, album, 
   const key = albumKey(album, title), dye = useDye(k), chosen = useSetting<Record<string, Chosen>>("pressings", NONE)[key], mixed = useSetting("records", "mixed") === "mixed";
   const { kind, paper } = pressingOf(key, !!dye?.colourful, chosen, mixed), tints = dye?.tints ?? GREY.tints, pale = paleness(kind, tints);
   const side = tracks.length > SINGLE && on >= Math.ceil(tracks.length / 2) ? "B" : "A";
+  const glides = useRef("");
   // The edges of a band, as a dark line with a light one inside it, so they show on any vinyl.
   const edges = (i: number, as: string) => i >= 0 && i < count && (
-    <g key={`${as} ${i}`} className={`edges ${as}`}>
-      {[bands[i] - gap / 2, bands[i] - wide + gap / 2].map((r) => [<circle key={r} cx="300" cy="300" r={r} />, <circle key={`${r} in`} cx="300" cy="300" r={r} />])}
+    <g key={as === "now" ? `now ${looks}` : `${as} ${i}`} className={`edges ${as}`}>
+      {[bands[i] - gap / 2, bands[i] - wide + gap / 2].map((r, n) => [<circle key={n} cx="300" cy="300" style={{ r }} />, <circle key={`${n} in`} cx="300" cy="300" style={{ r }} />])}
     </g>
   );
   const missing = (i: number) => !!have?.includes(true) && have[i] === false;
-  const looks = `${count} ${small} ${glow} ${kind} ${dye?.k}`, body = useRef<HTMLCanvasElement>(null), printed = useRef<HTMLCanvasElement>(null);
+  const looks = `${key} ${paper} ${count} ${small} ${glow} ${kind} ${dye?.k}`, body = useRef<HTMLCanvasElement>(null), printed = useRef<HTMLCanvasElement>(null);
   const worn = useRef<HTMLCanvasElement>(null), shone = useRef<HTMLCanvasElement>(null);
   useTurning(box, spinning);
+  const wore = useRef("");
   useEffect(() => {
     if (!w) return;
+    // At once for another record, but not at every step of the window being resized.
+    const first = wore.current !== key;
+    wore.current = key;
     const t = setTimeout(() => {
       wear(worn.current!, Math.min(1200, Math.round(w * devicePixelRatio)), key, inner);
       const c = shone.current!;
       c.width = c.height = worn.current!.width;
       c.getContext("2d")!.drawImage(worn.current!, 0, 0);
-    }, drawn.current ? 60 : 0);
+    }, drawn.current && !first ? 60 : 0);
     return () => clearTimeout(t);
   }, [w, key, inner]);
   useEffect(() => {
@@ -75,13 +88,6 @@ export function Disc({ tracks, have, on, title, len, k, spinning, small, album, 
   useEffect(() => {
     if (!w || !dye) return;
     const draw = () => {
-      // The grooves of the one before melt into the new ones, while it keeps turning.
-      if (drawn.current && drawn.current !== looks && !still()) {
-        const was = vinyl.current!, old = was.cloneNode() as HTMLCanvasElement;
-        old.getContext("2d")!.drawImage(was, 0, 0);
-        was.after(old);
-        old.animate({ opacity: [1, 0] }, { duration: 600, easing: "ease-out", fill: "forwards" }).onfinish = () => old.remove();
-      }
       drawn.current = looks;
       const size = Math.min(1500, Math.round(w * devicePixelRatio));
       pour(body.current!, Math.min(1200, size), key, kind, tints);
@@ -95,13 +101,20 @@ export function Disc({ tracks, have, on, title, len, k, spinning, small, album, 
   }, [w, looks]);
   const playing = tracks.length ? on : 0, from = bands[playing], seen = useRef(-1);
   const show = (at: number) => {
-    if (from == null || !len || !lit.current) return;
+    if (from == null || !len || !lit.current || !settled()) return;
     // Only when it has got a noticeable bit further, about once a second.
     const to = Math.round((from - Math.max(0.8, (wide - gap / 2) * Math.min(1, at / len))) * 4) / 4;
     if (to !== seen.current) lit.current.style.setProperty("--in", `${((seen.current = to) / 300) * 50}%`);
   };
   usePlayhead(show);
-  useLayoutEffect(() => void (seen.current = -1), [looks, playing]);
+  // On to another song of the same record: the mark moves over to it.
+  useLayoutEffect(() => {
+    const el = lit.current, [was, out] = glides.current.split("\u0001"), start = `${(from / 300) * 50}%`, begin = `${((from - 0.8) / 300) * 50}%`;
+    seen.current = -1;
+    glides.current = [looks, start].join("\u0001");
+    if (!el || was !== looks || !out || out === start || still()) return;
+    el.animate({ "--out": [out, start], "--in": [`${(parseFloat(out) - ((wide - gap) / 300) * 50 * 0.5).toFixed(2)}%`, begin] }, { duration: 460, easing: EASE });
+  }, [looks, playing]);
   useEffect(() => setOver(-1), [tracks]);
 
   const name = (i: number) => (tracks[i] ? song(tracks[i].t).t : title);
@@ -128,7 +141,8 @@ export function Disc({ tracks, have, on, title, len, k, spinning, small, album, 
     if (said.current) said.current.style.transform = `translate(${e.clientX - b.left + 16}px, ${e.clientY - b.top + 14}px)`;
   };
   return (
-    <div className={`vinyl ${pale > 0.6 || kind === "marble" || kind === "halves" ? "light" : ""}`} ref={box} onMouseMove={follow} onMouseLeave={() => setOver(-1)}>
+    <div className={`vinyl ${pale > 0.6 || kind === "marble" || kind === "halves" ? "light" : ""}`} ref={box} data-melt={looks} onMouseMove={follow} onMouseLeave={() => setOver(-1)}>
+      <Melting k={looks} box={() => box.current?.parentElement} of=".vinyl:not(.ghost)" />
       <canvas ref={body} className="turns" />
       <canvas ref={vinyl} />
       <canvas ref={worn} className="worn turns" />
