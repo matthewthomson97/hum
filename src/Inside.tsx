@@ -1,6 +1,7 @@
 // Ways into the library that start from what's playing or what has been played.
 import { useEffect, useMemo, useState, type CSSProperties } from "react";
 import { call } from "./api";
+import { peopleIn } from "./artists";
 import { Cover } from "./bits";
 import { nowEras, readDiary } from "./diary";
 import { alike, begun, credits, lastOn, mixed, taste, today, together } from "./finding";
@@ -27,7 +28,7 @@ export function useLike(albums: Item[], look: boolean): { who: string; now: bool
   // With nothing on, it goes by what was played last.
   const n = line ?? (last && { line2: last.a, line3: last.al }), artists = use((s) => s.lists.artists?.items) ?? none, online = useSetting("newmusic", true) && look;
   const genres = useGenres(albums), [near, setNear] = useState<{ of: string; l: Near[] }>({ of: "", l: [] });
-  const known = useMemo(() => new Set(artists.map((a) => plain(a.t))), [artists]), who = credits(n?.line2 ?? "", known)[0] ?? "";
+  const people = peopleIn(artists), known = people.names, who = credits(n?.line2 ?? "", known)[0] ?? "";
   useEffect(() => {
     let stop = false;
     if (who && online) call<Near[]>("near", { artist: who }).then((l) => !stop && setNear({ of: who, l }), () => {});
@@ -36,7 +37,8 @@ export function useLike(albums: Item[], look: boolean): { who: string; now: bool
   const album = n?.line3 ?? "";
   const l = useMemo(() => {
     if (!who) return none;
-    const his = albums.filter((a) => credits(a.s ?? "", known).some((x) => plain(x) === plain(who)));
+    // Not those of somebody else with the same name.
+    const me = people.who(who, album), his = albums.filter((a) => credits(a.s ?? "", known).some((x) => plain(x) === plain(who) && people.who(x, a.t) === me));
     const here = his.find((a) => plain(a.t) === plain(album));
     const from = (here ? [here] : his).flatMap((a) => genres.of.get(a.i) ?? []), same = alike([...new Set(from)], genres.of, genres.n), top = Math.max(1e-9, ...same.values());
     const by = new Map((near.of === who ? near.l : []).map((x) => [plain(x.name), x.score]));
@@ -76,13 +78,15 @@ export function DeepCuts({ albums }: { albums: Item[] }) {
     (async () => {
       setBusy(true);
       setL([]);
-      const known = new Set(artists.map((a) => plain(a.t))), heard = new Set(history.map((p) => `${plain(p.t)}\u0001${plain(p.al)}`)), out: Song[] = [];
+      const people = peopleIn(artists), known = people.names, played = new Set(history.flatMap((p) => credits(p.a, known).map((c) => people.who(c, p.al)))), heard = new Set(history.map((p) => `${plain(p.t)}\u0001${plain(p.al)}`)), out: Song[] = [];
       await readDiary();
       const now = nowEras().filter((e) => isNow(e, new Date())).map((e) => e.songs), listed = new Set(now.flat().map((x) => `${named(x.t)}\u0001${plain(x.s ?? "")}`));
+      // Of two people with one name, the one that's played.
+      const mine = (c: string, al: string) => played.has(people.who(c, al)) || !played.has(people.who(c));
       const top = [...taste(history, now, artists, Date.now() / 1000).values()].sort((a, b) => b.w - a.w).slice(0, 40);
       for (const t of mixed(top.map((x, i) => ({ i, t: x.name })), today() + deal)) {
         if (stop || out.length >= 10) break;
-        const a = mixed(albums.filter((x) => credits(x.s ?? "", known).some((c) => plain(c) === plain(t.t))), today() + deal)[0];
+        const a = mixed(albums.filter((x) => credits(x.s ?? "", known).some((c) => plain(c) === plain(t.t) && mine(c, x.t))), today() + deal)[0];
         if (!a) continue;
         const songs = (await tracks(a).catch(() => [])).filter((x) => !heard.has(`${named(x.item.t)}\u0001${plain(a.t)}`) && !listed.has(`${named(x.item.t)}\u0001${plain(x.item.s ?? a.s ?? "")}`));
         const picks = mixed(songs.map((x, i) => ({ ...x.item, i, x })), today() + deal).slice(0, 2);
@@ -137,7 +141,7 @@ export function Unfinished({ albums }: { albums: Item[] }) {
         <div className="what">
           <p className="forwhen">You stopped here {lastOn(first.at)}</p>
           <h2 title={a.t}>{a.t}</h2>
-          {a.s && <button className="link big" onClick={() => openArtist(a.s!)}>{a.s}</button>}
+          {a.s && <button className="link big" onClick={() => openArtist(a.s!, a.t)}>{a.s}</button>}
           <Heard x={first} />
           <p className="acts wrap"><button className="btn main" onClick={() => play(first.left)}><Icon name="play" size={18} />Carry on, {n} {n === 1 ? "song" : "songs"} left</button><Append what={`the rest of ${a.t}`} add={() => play(first.left, "queue")} /></p>
         </div>

@@ -954,7 +954,8 @@ impl Hub {
                 return Ok(json!({ "stopped": true }));
             }
             let a = match act {
-                Act::Now if n > 0 => Act::Queue,
+                // Shuffled ones come in their order already. Starting each would leave only the last.
+                Act::Now | Act::Shuffle | Act::Radio if n > 0 => Act::Queue,
                 Act::Shuffle | Act::Radio => Act::Now,
                 a => a,
             };

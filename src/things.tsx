@@ -2,14 +2,16 @@
 import { useEffect, useMemo, useState, type MouseEvent } from "react";
 import { Icon, type IconName } from "./Icon";
 import { Cover, menuAt } from "./bits";
+import { entries, peopleIn } from "./artists";
 import { useBest } from "./best";
 import { performers, plain, song } from "./logic";
 import { Ring } from "./Ring";
 import { albumOf, openAlbum } from "./record";
-import { ask, get, go, openArtist, play, say, setting, use, useStarting, type MenuItem } from "./store";
+import { ask, get, go, openArtist, play, say, set, setting, use, useStarting, type MenuItem } from "./store";
 import type { Act, Found, Item, Ref } from "./types";
 
-export const step = (i: Item) => ({ i: i.i, t: i.t, s: i.s });
+/** For an artist who stands for several, the way to the one in front: Roon only knows that by its own line. */
+export const step = (i: Item) => ((x) => ({ i: x.i, t: x.t, s: x.s }))(i.same?.[0] ?? i);
 export const under = (r: Ref, i: Item): Ref => i.at ?? ({ ...r, path: [...r.path, step(i)] });
 export const playable = (i: Item) => i.h === "action_list" || i.h === "action";
 
@@ -18,6 +20,9 @@ export function openItem(ref: Ref, i: Item) {
   if (playable(i)) play([ref], i.h === "action" ? "now" : setting<Act>("tap", "now"));
   else go({ at: "page", ref, title: i.t, sub: i.s, image: i.k });
 }
+
+/** One of the library's artists, and not something of theirs. */
+const isArtist = (ref: Ref, i: Item) => ref.h === "artists" && ref.path.length === 1 && !playable(i);
 
 const ACTS: [Act, string][] = [["now", "Play now"], ["shuffle", "Shuffle"], ["next", "Play next"], ["queue", "Add to end of queue"], ["radio", "Start radio"]];
 /** The way to the album a song is on. Which one that is is only looked up once it's clicked. */
@@ -33,11 +38,13 @@ export function itemMenu(ref: Ref, i: Item, extra: MenuItem[] = [], al?: string 
   if (isSong && !radio && al !== false) more.push(toAlbum({ t: i.t, a: i.s ?? "", al, k: i.k }));
   if (i.s && (isSong ? !radio : ref.h === "albums" || /albums/i.test(ref.path[0]?.t ?? ""))) {
     const s = isSong ? whoOf({ t: i.t, a: i.s, al: al || undefined, k: i.k }, by) : i.s;
-    more.push({ label: `Go to ${s}`, run: () => openArtist(s) });
+    more.push({ label: `Go to ${s}`, run: () => openArtist(s, isSong ? al || undefined : i.t) });
   }
+  if (isArtist(ref, i)) more.push({ label: "Same as another artist…", run: () => set({ popup: "people", person: get().lists.artists?.items.find((a) => entries(a).some((x) => x.i === step(i).i)) }) });
   return more.length ? [...acts, null, ...more] : acts;
 }
 
+const none: Item[] = [];
 type Song = { t: string; a: string };
 /** A song that's only known by its name, from the queue or the history. Songs have no address of
  *  their own in Roon, so it's found again by searching. */
@@ -55,7 +62,7 @@ export async function playSong({ t, a }: Song, act: Act = "now"): Promise<boolea
 }
 export const songMenu = (p: Song): MenuItem[] => ACTS.filter(([a]) => a === "now" || a === "next" || a === "queue").map(([a, label]) => ({ label, run: () => void playSong(p, a) }));
 /** For what's playing now, or waiting in the queue. */
-export const lineMenu = (e: MouseEvent, l: { line1: string; line2?: string; line3?: string }, k?: string) => menuAt(e, [...songMenu({ t: l.line1, a: l.line2 ?? "" }), null, toAlbum({ t: l.line1, a: l.line2 ?? "", al: l.line3, k }), ...(l.line2 ? [whoOf({ t: l.line1, a: l.line2, al: l.line3, k })].map((s) => ({ label: `Go to ${s}`, run: () => openArtist(s) })) : [])]);
+export const lineMenu = (e: MouseEvent, l: { line1: string; line2?: string; line3?: string }, k?: string) => menuAt(e, [...songMenu({ t: l.line1, a: l.line2 ?? "" }), null, toAlbum({ t: l.line1, a: l.line2 ?? "", al: l.line3, k }), ...(l.line2 ? [whoOf({ t: l.line1, a: l.line2, al: l.line3, k })].map((s) => ({ label: `Go to ${s}`, run: () => openArtist(s, l.line3) })) : [])]);
 
 /** Adds to the end of the queue in one click, and says so where it was clicked. */
 export function Append({ what, add }: { what: string; add: () => Promise<boolean> }) {
@@ -106,12 +113,9 @@ export function Best({ t, a, al, tidal }: { t: string; a?: string; al?: string; 
   return l.length ? <span className="best">{l.map((x) => <small key={x.t} className="tag" title={x.about}>{x.t}</small>)}</span> : null;
 }
 
-let names: { of?: Item[]; set: Set<string> } = { set: new Set() };
 /** The people to show under a song. Roon also names its writers and producers, often first. */
 export function whoOf(l: { t: string; a: string; al?: string; k?: string }, lead = albumOf(l)?.s): string {
-  const of = get().lists.artists?.items;
-  if (names.of !== of) names = { of, set: new Set(of?.map((x) => plain(x.t))) };
-  return l.a && performers(l.a, l.t, lead, names.set);
+  return l.a && performers(l.a, l.t, lead, peopleIn(get().lists.artists?.items ?? none).names);
 }
 
 /** For what isn't a song and has no cover: a genre, or a way further in. */
@@ -148,7 +152,7 @@ export function Row({ item, at, n, cover, extra, onPlay, meta, best, by, al, hom
       </button>
       <span className="name" onClick={() => !playable(item) && go()}>
         <b title={t}>{t}</b>
-        {who && (isSong ? <button className="link" title={item.s} onClick={() => openArtist(who)}>{who}</button> : <small>{item.s}</small>)}
+        {who && (isSong ? <button className="link" title={item.s} onClick={() => openArtist(who, on)}>{who}</button> : <small>{item.s}</small>)}
       </span>
       {isSong && !home && <span className="from">{fresh ? <small className="newto"><i className="dot" />{fresh}</small> : on && <button className="link" title={on} onClick={() => void openAlbum({ t, a: item.s ?? "", al: on, k: item.k })}>{on}</button>}</span>}
       {isSong && <Best a={item.s ?? by} t={t} al={on} tidal={best} />}
@@ -163,7 +167,7 @@ export function Row({ item, at, n, cover, extra, onPlay, meta, best, by, al, hom
 export function Credits({ artist, album, melts }: { artist?: string; album?: string; melts?: boolean }) {
   return (
     <>
-      {artist && <button className="link artist" data-melt={melts ? `artist ${artist}` : undefined} title={artist} onClick={() => openArtist(artist)}>{artist}</button>}
+      {artist && <button className="link artist" data-melt={melts ? `artist ${artist}` : undefined} title={artist} onClick={() => openArtist(artist, album)}>{artist}</button>}
       {album && <button className="link album" data-melt={melts ? `album ${album}` : undefined} title={album} onClick={() => void openAlbum({ t: "", a: artist ?? "", al: album })}>{album}</button>}
     </>
   );

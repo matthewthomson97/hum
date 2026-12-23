@@ -1,6 +1,6 @@
 // What the left menu unfolds to: the last few things played of each kind.
+import { inLine, peopleIn } from "./artists";
 import { finder } from "./finding";
-import { plain } from "./logic";
 import type { Item, Kind, List, Play, Ref, Step } from "./types";
 
 export type Named = { t: string; s?: string };
@@ -39,10 +39,9 @@ export function remember(was: Recent, refs: Ref[]): Recent {
 export function lately(kind: Kind, list: List, history: Play[], recent: Recent): { what: string; items: Item[] } {
   const { items } = list, out = new Set<Item>();
   if (kind === "albums" || kind === "artists") {
-    const album = kind === "albums" ? finder(items) : undefined, by = new Map(album ? [] : items.map((i) => [plain(i.t), i]));
-    const artist = (a: string) => [a, ...a.split(/, | \/ | & /)].map((n) => by.get(plain(n.trim()))).find(Boolean);
+    const album = kind === "albums" ? finder(items) : undefined, people = peopleIn(album ? [] : items);
     for (let n = history.length - 1; n >= 0 && out.size < MOST; n--) {
-      const i = album ? album(history[n]) : artist(history[n].a);
+      const i = album ? album(history[n]) : inLine(people, history[n].a, history[n].al)[0];
       if (i) out.add(i);
     }
   } else

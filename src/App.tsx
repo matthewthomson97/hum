@@ -10,6 +10,7 @@ import { PlaylistPicker } from "./Outside";
 import { EraPicker } from "./Rediscover";
 import { Duplicates } from "./Copies";
 import { Records } from "./Records";
+import { NamesakeList, SamePeople } from "./People";
 import { Icon } from "./Icon";
 import { Library } from "./Library";
 import { backdrop, PLAIN } from "./logic";
@@ -63,13 +64,13 @@ export function App() {
         {!now && <Side />}
         {waiting && !(route.at === "settings") ? <Welcome /> : now ? <Now /> : (
           <main className="lib">
-            {route.at === "list" ? <Library key={route.kind} kind={route.kind} /> : route.at === "page" ? <Page key={JSON.stringify(route.ref)} route={route} /> : route.at === "search" ? <Search q={route.q} /> : route.at === "discover" ? <Discover way={route.way} /> : route.at === "dig" ? <Dig /> : route.at === "mix" ? <Mixer /> : route.at === "mood" ? <MoodPage /> : route.at === "copies" ? <Duplicates /> : route.at === "stats" ? <Stats /> : route.at === "history" ? <History /> : <Settings />}
+            {route.at === "list" ? <Library key={route.kind} kind={route.kind} /> : route.at === "page" ? <Page key={JSON.stringify(route.ref)} route={route} /> : route.at === "search" ? <Search q={route.q} /> : route.at === "discover" ? <Discover way={route.way} /> : route.at === "dig" ? <Dig /> : route.at === "mix" ? <Mixer /> : route.at === "mood" ? <MoodPage /> : route.at === "copies" ? <Duplicates /> : route.at === "namesakes" ? <NamesakeList /> : route.at === "stats" ? <Stats /> : route.at === "history" ? <History /> : <Settings />}
           </main>
         )}
         <Leaving>{queueOpen && <Queue />}</Leaving>
         <Footer />
       </div>
-      <Leaving>{popup === "rooms" ? <Rooms /> : popup === "quality" ? <Quality /> : popup === "sleep" ? <Sleep /> : popup === "sources" ? <PlaylistPicker /> : popup === "eras" ? <EraPicker /> : popup === "records" ? <Records /> : null}</Leaving>
+      <Leaving>{popup === "rooms" ? <Rooms /> : popup === "quality" ? <Quality /> : popup === "sleep" ? <Sleep /> : popup === "sources" ? <PlaylistPicker /> : popup === "eras" ? <EraPicker /> : popup === "records" ? <Records /> : popup === "people" ? <SamePeople /> : null}</Leaving>
       <Menu />
       <Notices />
       {drift && <Drift />}

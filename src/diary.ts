@@ -2,9 +2,9 @@
 // has been forgotten. Everything stays on this PC.
 import { useMemo, useSyncExternalStore } from "react";
 import { call } from "./api";
+import { peopleIn, type Names } from "./artists";
 import { today } from "./finding";
 import { familiar, placed, spanOf, type Era } from "./eras";
-import { plain } from "./logic";
 import { get, setting, use, useSetting } from "./store";
 import { playable, under } from "./things";
 import type { Item, List, Page, Ref } from "./types";
@@ -48,9 +48,9 @@ export const nowEras = () => eras;
 export const useDiary = () => useSyncExternalStore(subscribe, () => eras);
 
 const none: Item[] = [];
-export function useKnown(): Set<string> {
+export function useKnown(): Names {
   const artists = use((s) => s.lists.artists?.items) ?? none;
-  return useMemo(() => new Set(artists.map((a) => plain(a.t))), [artists]);
+  return peopleIn(artists).names;
 }
 export function useFamiliar(): Set<string> {
   const eras = useDiary(), history = use((s) => s.history), known = useKnown();

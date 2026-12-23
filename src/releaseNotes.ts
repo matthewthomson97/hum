@@ -36,6 +36,9 @@ export const RELEASES: Release[] = [
       "Playlists of more than 5,000 songs are read in full, where hum used to stop at 5,000",
       "Sorting a playlist by when songs were added puts the newest on top within seconds, and shows how far it is with the rest. A stopped reading goes on where it was, and after the first time only new songs are read",
       "Artists and albums Roon has no picture for get TIDAL's, once it's connected. An artist TIDAL has none of either shows one of their album covers",
+      "An artist Roon lists twice is shown once, with all their albums together, when their albums make clear it's the same one. Two people who only share a name stay apart. A button on their page puts it right where hum got it wrong",
+      "Tracks shows a song once when its album is in your library more than once",
+      "Shuffling a playlist you sorted or filtered, or an album in several copies, plays all of it. It used to leave only one song in the queue",
     ],
   },
   {

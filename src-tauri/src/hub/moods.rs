@@ -141,6 +141,14 @@ fn people(credits: &str, by: &str, known: &HashSet<String>) -> Vec<String> {
     out
 }
 
+/// Artists who go by several names in Roon count as one: how each of the others is known.
+fn aliases(names: &Value) -> HashMap<String, String> {
+    names.as_object().into_iter().flatten().filter_map(|(from, to)| Some((words(from), words(to.as_str()?)))).collect()
+}
+fn known_as(w: String, names: &HashMap<String, String>) -> String {
+    names.get(&w).cloned().unwrap_or(w)
+}
+
 /// A song that may go in, with how well it suits.
 struct Song {
     v: Value,
@@ -365,6 +373,8 @@ impl Hub {
         let wanted: HashSet<&str> = want.genres.iter().filter_map(|i| genres.get(*i)).map(String::as_str).collect();
 
         let said = words(q);
+        let names = aliases(&self.setting("artists.names"));
+        let by_whom = |a: &Album| known_as(words(a.item.s.as_deref().unwrap_or_default()), &names);
         // "Some jazz for dinner" means jazz.
         want.only |= wanted.iter().any(|g| said.contains(&words(g)));
         let named = |a: &Album| a.item.s.as_deref().is_some_and(|s| words(s).len() > 5 && said.contains(&words(s)));
@@ -378,7 +388,7 @@ impl Hub {
                 let mut d = mood::far(f, &want, a.genres.iter().any(|g| wanted.contains(g.as_str()))) + dice() * 1.5;
                 if named(&a) {
                     d -= 8.0;
-                } else if there.contains(&words(a.item.s.as_deref().unwrap_or_default())) {
+                } else if there.contains(&by_whom(&a)) {
                     d += 20.0;
                 }
                 if been.contains(&album_of(&a.key)) {
@@ -393,11 +403,11 @@ impl Hub {
         near.retain(|(_, a)| seen.insert(album_of(&a.key)));
         // One song for each artist takes more albums than there will be songs: not all have one that suits.
         let some = n * 5 / 4 + 1;
-        let artists = near.iter().map(|(_, a)| words(a.item.s.as_deref().unwrap_or_default())).collect::<HashSet<_>>().len();
+        let artists = near.iter().map(|(_, a)| by_whom(a)).collect::<HashSet<_>>().len();
         let each = if artists >= some * 2 { 1 } else { 2 };
         let mut by: HashMap<String, usize> = HashMap::new();
         near.retain(|(_, a)| {
-            let k = by.entry(words(a.item.s.as_deref().unwrap_or_default())).or_default();
+            let k = by.entry(by_whom(a)).or_default();
             *k += 1;
             *k <= if named(a) { 8 } else { each }
         });
@@ -426,7 +436,9 @@ impl Hub {
             let l = page.items.into_iter().filter(|x| x.h.as_deref() == Some("action_list") && !x.t.to_lowercase().starts_with("play ")).take(OF_ALBUM).collect();
             for s in shuffle(l).into_iter().take(if named(a) { OF_ALBUM } else { A_FEW }) {
                 // Roon names the writers too, behind the artist. On a guest's song the artist is someone else.
-                let on = people(s.s.as_deref().unwrap_or(&by), &by, &known);
+                let mut on: Vec<String> = people(s.s.as_deref().unwrap_or(&by), &by, &known).into_iter().map(|w| known_as(w, &names)).collect();
+                let mut once = HashSet::new();
+                on.retain(|w| once.insert(w.clone()));
                 let who = s.s.clone().filter(|s| !s.starts_with(&by)).unwrap_or(by.clone());
                 songs.push(Song {
                     v: json!({
@@ -464,7 +476,7 @@ impl Hub {
         let (near_by, other): (Vec<Song>, Vec<Song>) = arranged(songs.split_off(own), usize::MAX, &[], &HashSet::new()).into_iter().partition(|s| s.v["new"] != "");
         let mut new = dealt(near_by, other);
         let spare = new.split_off(fresh.min(new.len()));
-        let free = known.into_iter().filter(|w| w.len() > 5 && said.contains(w.as_str())).collect();
+        let free = known.into_iter().filter(|w| w.len() > 5 && said.contains(w.as_str())).map(|w| known_as(w, &names)).collect();
         let mut l = arranged(songs, n - new.len(), if add { &had } else { &[] }, &free);
         // Spread through the list, and never the first.
         let every = (l.len() + new.len()) / (new.len() + 1);
@@ -649,6 +661,14 @@ mod tests {
         assert_eq!(on("Wham!, George Michael", "Various Artists"), ["wham", "george michael"]);
         assert_eq!(on("Louis the Child, Foster the People", "Louis the Child, Foster the People"), ["louis the child foster the people", "louis the child", "foster the people"]);
         assert_eq!(on("", ""), [""]);
+    }
+
+    #[test]
+    fn other_names_of_an_artist() {
+        let names = aliases(&json!({ "The Night Owls": "Night Owls" }));
+        assert_eq!(known_as(words("the night owls"), &names), words("Night Owls"));
+        assert_eq!(known_as(words("Owls"), &names), words("Owls"));
+        assert!(aliases(&Value::Null).is_empty());
     }
 
     #[test]

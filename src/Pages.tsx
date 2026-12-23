@@ -2,12 +2,14 @@
 // Also Roon's own search, and what was played before.
 import { useEffect, useMemo, useState } from "react";
 import { call } from "./api";
+import { once as oneEach, peopleIn } from "./artists";
 import { Cover, Dot, Field, IconButton, menuAt, Rows, Segments } from "./bits";
 import { Copies } from "./Copies";
+import { Namesakes } from "./People";
 import { Icon } from "./Icon";
 import { useListed } from "./listed";
 import { ago, filter, four, heard, heardKey, isPlayAll, plain, song, sort, SORTS, type Sort } from "./logic";
-import { clearHistory, go, cached, cachedAlbum, open, openAlbumPage, openArtist, play, severalOf, save, say, swap, use, useSetting, useTiles } from "./store";
+import { clearHistory, artistOf, go, cached, cachedAlbum, cachedArtist, open, openAlbumPage, openArtist, openArtistPage, play, severalOf, save, say, swap, use, useSetting, useTiles } from "./store";
 import { openAlbum, useFull } from "./record";
 import { Append, Best, openItem, playable, playSong, Row, songMenu, Tile, under, whoOf } from "./things";
 import type { Found, Item, Page as PageT, Ref, Route } from "./types";
@@ -18,7 +20,9 @@ const none: Item[] = [];
 export function Page({ route }: { route: Extract<Route, { at: "page" }> }) {
   const albums = use((s) => s.lists.albums?.items) ?? none;
   const several = useMemo(() => severalOf(route.ref, albums), [route.ref, albums]);
-  const [page, setPage] = useState<PageT | undefined>(() => (several ? cachedAlbum(several) : cached(route.ref)));
+  const artists = use((s) => s.lists.artists?.items) ?? none, person = useMemo(() => artistOf(route.ref, artists), [route.ref, artists]), joined = person?.same && person;
+  const names = joined?.same!.map((x) => x.i).join();
+  const [page, setPage] = useState<PageT | undefined>(() => (several ? cachedAlbum(several) : joined ? cachedArtist(joined) : cached(route.ref)));
   const [error, setError] = useState("");
   const history = use((s) => s.history);
   const connected = use((s) => s.status.status === "connected");
@@ -29,7 +33,7 @@ export function Page({ route }: { route: Extract<Route, { at: "page" }> }) {
   const [seed, setSeed] = useState(1);
   const load = () => {
     setError("");
-    (several ? openAlbumPage(several) : open(route.ref, false, (p) => setPage((was) => (was && was.items.length > p.items.length ? was : p)))).then(setPage, (e) => setError(String(e)));
+    (several ? openAlbumPage(several) : joined ? openArtistPage(joined) : open(route.ref, false, (p) => setPage((was) => (was && was.items.length > p.items.length ? was : p)))).then(setPage, (e) => setError(String(e)));
   };
   const isList = route.ref.h === "playlists" && route.ref.path.length === 1;
   const kept = useSetting<Sort>(`sort.in.${route.title}`, "roon");
@@ -38,14 +42,14 @@ export function Page({ route }: { route: Extract<Route, { at: "page" }> }) {
     if (isList && (s === "added") !== (kept === "added")) save(`sort.in.${route.title}`, s === "added" ? s : null);
   };
   // Shows what it had, and reads it again: playlists change.
-  useEffect(() => void (connected && load()), [connected, several]);
+  useEffect(() => void (connected && load()), [connected, several, names]);
 
   const all = page?.items ?? none;
   const everything = all.find(isPlayAll);
-  const items = useMemo(() => once(all.filter((i) => !isPlayAll(i)), albums), [page, albums]);
+  const items = useMemo(() => oneEach(once(all.filter((i) => !isPlayAll(i)), albums), artists), [page, albums, artists]);
   const songs = items.length > 0 && items.every((i) => playable(i) || i.h === "header" || !i.h) && items.some(playable);
   const plays = useMemo(() => heard(history, "songs"), [history]);
-  const more = !!page && page.items.length < page.total;
+  const more = !!page && !joined && page.items.length < page.total;
   const listed = useListed(isList && page ? page.title : "", page?.subtitle, items), { dates, has, far } = listed;
   const at = route.ref, isPlaylist = at.h === "playlists";
   const lists = use((s) => s.lists.playlists?.items);
@@ -63,7 +67,7 @@ export function Page({ route }: { route: Extract<Route, { at: "page" }> }) {
   const refs = () => mine.slice(0, 500).map((i) => under(page!.ref, i));
   const numbered = items.some((i) => song(i.t).n);
   const full = useFull(at.h === "albums" && at.path.length === 1 && songs && page ? { t: song(items.find(playable)!.t).t, a: sub ?? "", al: title } : undefined);
-  const start = (act: "now" | "shuffle" | "next" | "queue") => play(own && songs ? (act === "shuffle" ? refs().sort(() => Math.random() - 0.5) : refs()) : [everything && !several ? under(page!.ref, everything) : at], act);
+  const start = (act: "now" | "shuffle" | "next" | "queue") => play(own && songs ? (act === "shuffle" ? refs().sort(() => Math.random() - 0.5) : refs()) : [everything && !several && !joined ? under(page!.ref, everything) : at], act);
   const covers = !songs && items.some((i) => i.k);
 
   const head = (
@@ -72,15 +76,16 @@ export function Page({ route }: { route: Extract<Route, { at: "page" }> }) {
         {(image || songs) && <Cover k={image} size={220} />}
         <div>
           <h1>{at.h === "browse" && !at.path.length ? <>Browse<Dot /></> : title}</h1>
-          {sub && (at.h === "albums" || numbered ? <button className="link big" onClick={() => openArtist(sub)}>{sub}</button> : <p>{sub}</p>)}
+          {sub && (at.h === "albums" || numbered ? <button className="link big" onClick={() => openArtist(sub, title)}>{sub}</button> : <p>{sub}</p>)}
           {several && <Copies a={several} />}
+          {person && <Namesakes a={person} />}
           {(everything || songs) && (
             <p className="acts">
               <button className="btn main" disabled={own && (!mine.length || wait)} title={wait ? "Waiting for the dates from TIDAL" : undefined} onClick={() => start("now")}><Icon name="play" size={18} />{own && songs ? "Play in this order" : "Play"}</button>
               <button className="btn" onClick={() => start("shuffle")}>Shuffle</button>
               <button className="btn" onClick={() => start("next")}>Play next</button>
               <button className="btn" onClick={() => start("queue")}>Add to end of queue</button>
-              {!own && <button className="btn" onClick={() => play([everything && !several ? under(page!.ref, everything) : at], "radio")}>Start radio</button>}
+              {!own && <button className="btn" onClick={() => play([everything && !several && !joined ? under(page!.ref, everything) : at], "radio")}>Start radio</button>}
               {full && <button className="btn" title={`You have ${full.less!.tracks.length} of its ${full.tracks.length} songs`} onClick={() => go(full.full!)}>Full album</button>}
             </p>
           )}
@@ -172,9 +177,9 @@ export function Search({ q }: { q: string }) {
     return () => (clearTimeout(t), void (stop = true));
   }, [text]);
   const root: Ref = { h: "search", input: got?.q, path: [] };
-  const albums = use((s) => s.lists.albums?.items) ?? none;
-  const groups = useMemo(() => got?.groups.filter((g) => g.items.length).map((g) => ({ ...g, items: once(g.items, albums) })) ?? [], [got, albums]);
-  const best = got?.best ? once([got.best], albums)[0] : undefined;
+  const albums = use((s) => s.lists.albums?.items) ?? none, artists = use((s) => s.lists.artists?.items) ?? none;
+  const groups = useMemo(() => got?.groups.filter((g) => g.items.length).map((g) => ({ ...g, items: /^artists$/i.test(g.title) ? oneEach(g.items, artists) : once(g.items, albums) })) ?? [], [got, albums, artists]);
+  const best = got?.best ? oneEach(once([got.best], albums), artists)[0] : undefined;
   const some = only !== "all" && groups.some((g) => g.title === only) ? groups.filter((g) => g.title === only) : groups;
   return (
     <div className="rows">
@@ -207,21 +212,21 @@ export function Search({ q }: { q: string }) {
 }
 
 export function History() {
-  const history = use((s) => s.history);
+  const history = use((s) => s.history), artists = use((s) => s.lists.artists?.items) ?? none;
   const [q, setQ] = useState("");
   const [look, setLook] = useState<"recent" | "songs" | "albums" | "artists">("recent");
   const rows = useMemo(() => {
     const items = [...history].reverse().map((p) => ({ ...p, s: p.a, n: 0 }));
     if (look === "recent") return filter(items, q);
-    const top = new Map<string, (typeof items)[0]>();
+    const top = new Map<string, (typeof items)[0]>(), people = peopleIn(artists);
     for (const p of items) {
-      const key = look === "songs" ? p.t + p.a : look === "albums" ? p.al : p.a;
-      const o = top.get(key) ?? { ...p, t: look === "songs" ? p.t : look === "albums" ? p.al : p.a, s: look === "artists" ? "" : p.a, n: 0 };
+      const key = look === "songs" ? p.t + p.a : look === "albums" ? p.al : (people.who(p.a, p.al)?.i.toString() ?? p.a);
+      const o = top.get(key) ?? { ...p, t: look === "songs" ? p.t : look === "albums" ? p.al : (people.who(p.a, p.al)?.t ?? p.a), s: look === "artists" ? "" : p.a, n: 0 };
       o.n++;
       top.set(key, o);
     }
     return filter([...top.values()].filter((o) => o.t).sort((a, b) => b.n - a.n), q);
-  }, [history, look, q]);
+  }, [history, look, q, artists]);
   return (
     <Rows id={`history|${look}|${q}`} key={look} n={rows.length} height={() => 56}
       top={
@@ -235,9 +240,9 @@ export function History() {
       }
       empty={<div className="empty"><p>{history.length ? "Nothing matches." : "What you play from now on shows up here, in every room, while hum is running."}</p></div>}>
       {(n) => {
-        const p = rows[n], songs = look === "recent" || look === "songs", goto = () => (look === "artists" ? openArtist(p.a) : look === "albums" ? openAlbum({ ...p, t: "" }) : playSong(p));
+        const p = rows[n], songs = look === "recent" || look === "songs", goto = () => (look === "artists" ? openArtist(p.a, p.al) : look === "albums" ? openAlbum({ ...p, t: "" }) : playSong(p));
         return (
-          <div className="row" onDoubleClick={goto} onContextMenu={(e) => menuAt(e, [...(songs ? songMenu(p) : []), { label: "Go to album", more: p.al, run: () => openAlbum({ ...p, t: songs ? p.t : "" }) }, { label: `Go to ${p.a}`, run: () => openArtist(p.a) }])}>
+          <div className="row" onDoubleClick={goto} onContextMenu={(e) => menuAt(e, [...(songs ? songMenu(p) : []), { label: "Go to album", more: p.al, run: () => openAlbum({ ...p, t: songs ? p.t : "" }) }, { label: `Go to ${p.a}`, run: () => openArtist(p.a, p.al) }])}>
             <button className="lead" aria-label={`${songs ? "Play" : "Open"} ${p.t}`} onClick={goto}><Cover k={p.k} size={40} />{songs && <Icon name="play" size={16} />}</button>
             <span className="name"><b title={p.t}>{p.t}</b><small title={p.s}>{songs ? whoOf({ t: p.t, a: p.a, al: p.al, k: p.k }) : p.s}</small></span>
             {songs && <span className="from">{p.al && <button className="link" title={p.al} onClick={() => void openAlbum(p)}>{p.al}</button>}</span>}

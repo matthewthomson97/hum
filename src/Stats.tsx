@@ -11,11 +11,11 @@ let lastSpan: Span = "month", lastTop: "artists" | "tops" | "tunes" = "artists";
 const plural = (n: number, w: string) => `${n.toLocaleString()} ${w}${n === 1 ? "" : "s"}`;
 
 export function Stats() {
-  const history = use((s) => s.history), albums = use((s) => s.lists.albums?.items) ?? none;
+  const history = use((s) => s.history), albums = use((s) => s.lists.albums?.items) ?? none, artists = use((s) => s.lists.artists?.items) ?? none;
   const [span, setSpan] = useState(lastSpan), [top, setTop] = useState(lastTop);
-  const s = useMemo(() => stats(history, albums, span), [history, albums, span]);
+  const s = useMemo(() => stats(history, albums, span, undefined, artists), [history, albums, span, artists]);
   const played = useMemo(() => playedAlbums(albums, history).size, [albums, history]);
-  const open = (t: Top) => (top === "artists" ? openArtist(t.t) : openAlbum({ ...t.play, t: "" }));
+  const open = (t: Top) => (top === "artists" ? openArtist(t.t, t.play.al) : openAlbum({ ...t.play, t: "" }));
   const list = s[top], most = list[0]?.n ?? 1;
   return (
     <div className="rows stats">
@@ -46,7 +46,7 @@ export function Stats() {
             <header><h2>Most played</h2><Segments label="Most played" value={top} onChange={(v) => setTop((lastTop = v))} options={[["artists", "Artists"], ["tops", "Albums"], ["tunes", "Songs"]]} /></header>
             <ol className="top">
               {list.map((t) => (
-                <li key={`${t.t}|${t.s}`}><button onClick={() => open(t)} title={`${t.t}: ${plural(t.n, "play")}`}>
+                <li key={`${t.t}|${t.s}|${t.play.al}`}><button onClick={() => open(t)} title={`${t.t}: ${plural(t.n, "play")}`}>
                   <Cover k={t.k} size={40} />
                   <span><b>{t.t}</b>{t.s && <small>{t.s}</small>}<i style={{ width: `${(t.n / most) * 100}%` }} /></span>
                   <em>{t.n.toLocaleString()}</em>

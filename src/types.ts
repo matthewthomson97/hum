@@ -1,7 +1,7 @@
 export type Step = { i?: number; t: string; s?: string };
 /** The way to something in Roon's lists: which list, and what to open at each level. */
 export type Ref = { h: string; input?: string; path: Step[] };
-export type Item = { i: number; t: string; s?: string; k?: string; h?: string; prompt?: string; /** Every copy of an album that stands for several, itself among them. */ v?: Copy[]; /** Its own address, when it isn't simply inside of what's shown. */ at?: Ref };
+export type Item = { i: number; t: string; s?: string; k?: string; h?: string; prompt?: string; /** Every copy of an album that stands for several, itself among them. */ v?: Copy[]; /** Its own address, when it isn't simply inside of what's shown. */ at?: Ref; /** Every entry Roon has of an artist who stands for several, the one in front first. */ same?: Item[]; /** The names of an artist's albums, where more than one entry has a name like theirs. */ al?: string[] };
 /** One copy of an album: how many songs it has, and whether the copies that stay have them all. */
 export type Copy = Item & { n: number; spare: boolean };
 export type Page = { ref: Ref; title: string; subtitle?: string; image?: string; total: number; items: Item[] };
@@ -56,6 +56,7 @@ export type Route =
   | { at: "mix" }
   | { at: "mood" }
   | { at: "copies" }
+  | { at: "namesakes" }
   | { at: "stats" }
   | { at: "history" }
   | { at: "settings" };

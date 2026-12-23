@@ -115,6 +115,18 @@ export function fold(albums: Item[], verdicts: Verdicts): Item[] {
 /** Whether the album in front has every song the others have. */
 export const complete = (a: Item) => !a.v || a.v.every((c) => c.spare || c.i === a.i);
 
+/** The songs of the library, with those that are only there again because their album is, once. */
+export function oncePerAlbum(tracks: Item[], albums: Item[]): Item[] {
+  const of = new Map<string, number>();
+  for (const a of albums) for (const c of a.v ?? []) if (c.k) of.set(c.k, a.i);
+  if (!of.size) return tracks;
+  const had = new Set<string>();
+  return tracks.filter((i) => {
+    const a = i.k ? of.get(i.k) : undefined, k = `${a}\u0001${bare(i.t)}\u0001${tidy(i.s)}`;
+    return a === undefined || (!had.has(k) && !!had.add(k));
+  });
+}
+
 /** Every song of these copies of an album once, in album order. The first page is the one in front.
  *  Each song remembers which copy it's from. */
 export function combine(pages: Page[]): Page {

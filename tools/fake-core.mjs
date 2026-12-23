@@ -84,6 +84,19 @@ if (process.env.FAKE_TWICE) {
   console.log("one song of:", b.title);
   console.log("partly here:", whole.title, "| single:", of.tracks[3].title, "from", of.title);
 }
+// Artists that Roon has twice, and people who only share a name: FAKE_SAME=1. `entry` says whose it is.
+if (process.env.FAKE_SAME) {
+  const add = (artist, entry, title, genres) => {
+    const key = `c${97000 + albums.length}`;
+    albums.push({ title, artist, entry, key, genre: genres[0], genres, format: FORMATS[0], tracks: [1, 2, 3, 4].map((n) => ({ title: `${title} ${n}`, artist, album: title, key, len: 200 + n, format: FORMATS[0] })) });
+  };
+  add("¿Téo?", 1, "Sol", ["R&B", "Soul", "Pop/Rock", "Dream Pop"]), add("¿Téo?", 2, "Luna Park", ["R&B", "Soul", "Pop/Rock", "Dream Pop"]), add("¿Téo?", 2, "Mañana Blue", ["R&B", "Soul"]);
+  add("Dan Smith", 1, "Porch Songs", ["Folk", "Traditional Folk"]), add("Dan Smith", 1, "Barn Door", ["Folk", "Contemporary Folk"]), add("Dan Smith", 2, "Warehouse", ["Electronic", "Techno"]);
+  add("The Night Owls", 1, "Hoot", ["Jazz", "Fusion", "Vocal Jazz"]), add("Night Owls", 1, "Late Flight", ["Jazz", "Fusion", "Vocal Jazz"]);
+  add("Rosé", 1, "Pink Hour", ["Pop/Rock", "Punk"]), add("Rose", 1, "Thorns", ["Classical", "Piano"]);
+  // Nothing says whether these are the same.
+  add("Juno Vale", 1, "Atlas", ["Pop/Rock"]), add("Juno Vale", 2, "Meridian", ["Ambient"]);
+}
 // Roon sorts by title, ignoring case.
 albums.sort((x, y) => x.title.localeCompare(y.title));
 const playlists = ["Sunday, slowly", "Loud ones", "Driving after dark", "Dinner", "Headphones only", "New to me", "Rain", "Kitchen dancing", "Deep focus", "Best of 2026", "Road trip", "Late"].map((title, i) => {
@@ -115,14 +128,14 @@ const actions = (tracks, extra = []) => ({
 const trackItem = (t, n) => ({ title: n ? `${n}. ${t.title}` : t.title, subtitle: `[[1|${t.artist}]]`, image_key: t.key, hint: "action_list", open: () => ({ ...actions([t]), title: t.title }) });
 const albumPage = (a) => ({ title: a.title, subtitle: a.artist, image_key: noArt.has(a) ? null : a.key, items: () => [{ title: "Play Album", hint: "action_list", open: () => actions(a.tracks, ["Shuffle"]) }, ...a.tracks.map((t, i) => trackItem(t, t.n ?? i + 1))] });
 const albumItem = (a, nested) => ({ title: a.title, subtitle: a.artist, image_key: noArt.has(a) ? null : a.key, hint: "list", open: () => (nested ? { title: a.title, items: () => [albumItem(a), ...(a.whole ? [albumItem(a.whole)] : [])] } : albumPage(a)) });
-const artistItem = (name) => {
-  const mine = () => albums.filter((a) => a.artist === name);
+const artistItem = (name, entry) => {
+  const mine = () => albums.filter((a) => a.artist === name && a.entry === entry);
   return { title: name, subtitle: `${mine().length} Albums`, image_key: noFace.has(name) ? null : mine()[0]?.key, hint: "list", open: () => ({ title: name, items: () => [{ title: "Play Artist", hint: "action_list", open: () => actions(mine().flatMap((a) => a.tracks), ["Shuffle"]) }, ...mine().map((a) => albumItem(a))] }) };
 };
 const playlistItem = (p) => ({ title: p.title, subtitle: `${p.tracks.length} Tracks`, image_key: BARE.includes(p.title) ? null : p.tracks[0].key, hint: "list", open: () => ({ title: p.title, subtitle: `${p.tracks.length} Tracks`, items: () => [{ title: "Play Playlist", hint: "action_list", open: () => actions(p.tracks, ["Shuffle"]) }, ...p.tracks.map((t) => trackItem(t))] }) });
 const list = (title, items) => ({ title, items });
 const listItem = (title, items, subtitle) => ({ title, subtitle, hint: "list", open: () => list(title, items) });
-const allArtists = () => [...new Set(albums.flatMap((a) => a.artist.split(", ")))].sort().map(artistItem);
+const allArtists = () => [...new Set(albums.flatMap((a) => a.artist.split(", ").map((n) => `${n}|${a.entry ?? ""}`)))].sort().map((x) => artistItem(x.split("|")[0], Number(x.split("|")[1]) || undefined));
 const inGenre = (g) => albums.filter((a) => a.genres.includes(g));
 const genreItem = (g) => ({ title: g, subtitle: `${new Set(inGenre(g).map((a) => a.artist)).size} Artists, ${inGenre(g).length} Albums`, hint: "list", open: () => list(g, () => [{ title: "Play Genre", hint: "action_list", open: () => actions(inGenre(g)[0].tracks) }, listItem("Artists", () => allArtists().slice(0, 9)), listItem("Albums", () => inGenre(g).map((a) => albumItem(a))), ...(INSIDE[g] ?? []).map(genreItem)]) });
 const stationItem = (s) => ({ title: s, subtitle: "Live radio", hint: "action", run: (zone) => { zone.queue = [{ title: s, artist: "Live radio", album: "", key: null, len: 0, format: ["AAC 320kbps", 44100, 16], id: qid++ }]; zone.pos = 0; zone.state = "playing"; changed(zone, true); } });

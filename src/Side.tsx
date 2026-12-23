@@ -1,6 +1,7 @@
 // The menu down the side, whose lists unfold to what was played last, and what's playing under it.
 import { useMemo, useRef, useState, type ReactNode } from "react";
 import { Cover, Field, Fold, IconButton, menuAt } from "./bits";
+import { entries } from "./artists";
 import { Icon, type IconName } from "./Icon";
 import { rootOf, TITLES } from "./Library";
 import { same } from "./logic";
@@ -71,7 +72,7 @@ function played(kind: Kind, icon: IconName, l: ReturnType<typeof lately>, route:
   const here = route.at === "page" && route.ref.h === rootOf(kind).h ? route.ref.path[0] : undefined;
   const lines = l.items.map((i): Line => {
     const at = under(rootOf(kind), i);
-    return { key: `${i.i}${i.t}`, name: i.t, hint: i.s, pic: i.k ? <Cover k={i.k} size={26} /> : noPic(icon), here: here?.t === i.t && (here.s ?? "") === (i.s ?? ""), open: () => openItem(at, i), play: () => void play([at]), menu: () => itemMenu(at, i) };
+    return { key: `${i.i}${i.t}`, name: i.t, hint: i.s, pic: i.k ? <Cover k={i.k} size={26} /> : noPic(icon), here: entries(i).some((x) => here?.t === x.t && (here.s ?? "") === (x.s ?? "")), open: () => openItem(at, i), play: () => void play([at]), menu: () => itemMenu(at, i) };
   });
   return { what: l.what, lines };
 }

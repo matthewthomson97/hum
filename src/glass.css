@@ -818,6 +818,12 @@ div.side .queue { flex: 0 1 auto; width: calc(100% + 8px); margin-left: -8px; pa
 .pick { overflow: auto; min-height: 0; }
 .pick .check span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pick .check small { flex: none; }
+.popup.people { width: min(460px, calc(100vw - 32px)); }
+.person { padding: 5px 0; }
+.person > .cover { flex: none; width: 40px; }
+.person > span:not(.cover) { display: flex; flex-direction: column; min-width: 0; }
+.person > span:not(.cover) > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.person small { color: var(--soft); }
 
 .cuts { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(340px, 100%), 1fr)); gap: 2px 14px; margin: 0 -8px; }
 .strip.many { row-gap: 14px; }
