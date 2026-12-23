@@ -272,7 +272,10 @@ option { background: #262a33; color: #fff; }
 .spine.open::after { opacity: 0.35; }
 .spine b { position: absolute; left: 0; width: 68px; top: 16px; bottom: 96px; writing-mode: vertical-rl; font-size: 25px; letter-spacing: -0.02em; line-height: 68px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-shadow: 0 1px 6px rgba(0, 0, 0, 0.45); transition: opacity 0.3s ease 0.1s; }
 .spine.open b { opacity: 0; transition: opacity 0.14s ease; }
-.pulled { display: flex; align-items: center; gap: 8px; padding-right: 24px; animation: ease-up 0.36s var(--ease); }
+.pulled { display: flex; align-items: center; gap: 8px; padding: 0 24px; animation: ease-up 0.36s var(--ease); }
+/* Lines up with the cover, and gives that up before a title gets cut short. */
+.pulled::before { content: ""; flex: 0 100000 calc(var(--at) - 24px); margin-right: -8px; }
+.pulled .btn { flex: none; }
 .pulled > div { min-width: 0; margin-right: 20px; }
 .pulled h2 { font-size: clamp(26px, 3vw, 44px); font-weight: 700; line-height: 1.12; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding-bottom: 3px; }
 .pulled p { font-size: 17px; color: var(--soft); }

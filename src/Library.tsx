@@ -288,7 +288,7 @@ function Shelf({ items, kind }: { items: Item[]; kind: Kind }) {
         </div>
       </div>
       {it && (
-        <div className="pulled" key={it.i} style={{ marginLeft: Math.max(24, Math.min(out * SPINE - x, w - Math.max(640, w * 0.45))) }}>
+        <div className="pulled" key={it.i} style={{ "--at": `${Math.max(24, out * SPINE - x)}px` } as React.CSSProperties}>
           <div><h2>{song(it.t).t}</h2><p>{it.s}</p></div>
           <button className="btn main" onClick={() => play([at(kind, it)])}><Icon name="play" size={18} />Play</button>
           <button className="btn" onClick={() => play([at(kind, it)], "queue")}>Add to queue</button>
