@@ -61,7 +61,20 @@ await shot("drift");
 await js(`dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }))`);
 await check("and back out of it", `!document.querySelector(".drift") && innerWidth * innerHeight === window.before`);
 await js(`document.querySelector('.now [aria-label="Back to the library"]').click()`);
-await js(`[...document.querySelectorAll(".side .navb")].at(-1).click()`);
+// The left menu, and the pages that nothing else here opens.
+const nav = (name) => js(`[...document.querySelectorAll(".side nav button")].find((b) => b.textContent === "${name}").click()`);
+await js(`document.querySelector(".side .chev").click()`);
+await check("the menu unfolds to what was played", `!!document.querySelector(".side .lately img")`);
+await shot("menu");
+await js(`document.querySelector(".side .chev").click()`);
+for (const [name, there] of [["Discover", `document.querySelector("main h1")?.textContent === "Discover"`], ["Stats", `!!document.querySelector(".stats") && document.querySelector("main h1")?.textContent === "Stats"`]]) {
+  await nav(name);
+  await check(name, there);
+  await wait(1200);
+  await shot(name.toLowerCase());
+}
+await check("TIDAL and mood playlists answer", `Promise.all(["tidal", "mood_state"].map((cmd) => window.__TAURI_INTERNALS__.invoke("call", { cmd, args: {} }))).then(([t, m]) => !!t && m.stage === "missing", () => false)`);
+await nav("Settings");
 await check("settings, with updates", `!!document.querySelector(".settabs") && /Check for updates/.test(document.querySelector(".setfoot").textContent) && /hum\\. \\d/.test(document.querySelector(".setfoot").textContent)`);
 await wait(600);
 await shot("settings");

@@ -61,7 +61,7 @@ export function MoodPage() {
     <div className="mood">
       <h1>Mood<Dot /></h1>
       <form className="moodask" onSubmit={(e) => (e.preventDefault(), make(text))}>
-        <Field id="filter" value={text} onChange={type} label="What are you in the mood for?" autoFocus />
+        <Field id="filter" value={text} onChange={type} label="What's the mood?" autoFocus />
         <Segments label="How many songs" value={n} options={LENGTHS.map(([v, t]) => [v, `${t} songs`])} onChange={(v) => save("mood.n", v)} />
         {making ? <button type="button" className="btn" onClick={stop}>Stop</button> : <button className="btn main" disabled={!text.trim() || !mood.enough}>Make a playlist</button>}
       </form>

@@ -55,7 +55,7 @@ export function Page({ route }: { route: Extract<Route, { at: "page" }> }) {
       <div className="hero">
         {(image || songs) && <Cover k={image} size={220} />}
         <div>
-          <h1>{title}{at.h === "browse" && !at.path.length && <Dot />}</h1>
+          <h1>{at.h === "browse" && !at.path.length ? <>Browse<Dot /></> : title}</h1>
           {sub && (at.h === "albums" || numbered ? <button className="link big" onClick={() => openArtist(sub)}>{sub}</button> : <p>{sub}</p>)}
           {(everything || songs) && (
             <p className="acts">

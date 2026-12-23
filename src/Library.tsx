@@ -67,18 +67,20 @@ export function Library({ kind }: { kind: Kind }) {
       <select aria-label="Sort by" title="Sort by" value={by} onChange={(e) => save(`sort.${kind}`, e.target.value)}>
         {SORTS[kind].filter(([v]) => v !== "added" || when).map(([v, t]) => <option key={v} value={v}>{t}</option>)}
       </select>
-      {by === "random" ? (
-        <IconButton icon="dice" label="Shuffle the order again" onClick={() => setRound((seed = Math.floor(Math.random() * 1e9)))} />
-      ) : (
-        <IconButton icon="up" label={back ? "Reversed: click for the usual order" : "Reverse the order"} on={back} className={back ? "down" : ""} onClick={() => save(`back.${kind}`, !back)} />
-      )}
-      {kind === "tracks" && by === "added" && shown.length > 0 && <button className="btn" title={`Plays these from the top${shown.length > 500 ? ", the first 500" : ""}`} onClick={() => play(shown.slice(0, 500).map((i) => at(kind, i)))}><Icon name="play" size={16} />Play in this order</button>}
-      <Segments label="Layout" value={look} onChange={(v) => save(`view.${kind}`, v)} options={[["grid", "Covers", "grid"], ...(kind === "albums" ? [["shelf", "Shelf", "shelf"] as ["shelf", string, "shelf"]] : []), ["list", "List", "list"]]} />
-      <IconButton icon="more" label="More" onClick={(e) => menuAt(e, [
-        ...(kind === "genres" ? [] : [{ label: kind === "albums" ? "Play a random album" : "Play something random", run: () => shown.length && play([at(kind, shown[Math.floor(Math.random() * shown.length)])]) }]),
-        ...(kind === "tracks" ? [{ label: `Play these in this order${shown.length > 500 ? " (first 500)" : ""}`, run: () => play(shown.slice(0, 500).map((i) => at(kind, i))) }] : []),
-        { label: "Look for changes in Roon", run: () => refresh(kind).then(() => say("Up to date")) },
-      ])} />
+      <span className="end">
+        {by === "random" ? (
+          <IconButton icon="dice" label="Shuffle the order again" onClick={() => setRound((seed = Math.floor(Math.random() * 1e9)))} />
+        ) : (
+          <IconButton icon="up" label={back ? "Reversed: click for the usual order" : "Reverse the order"} on={back} className={back ? "down" : ""} onClick={() => save(`back.${kind}`, !back)} />
+        )}
+        {kind === "tracks" && by === "added" && shown.length > 0 && <button className="btn" title={`Plays these from the top${shown.length > 500 ? ", the first 500" : ""}`} onClick={() => play(shown.slice(0, 500).map((i) => at(kind, i)))}><Icon name="play" size={16} />Play in this order</button>}
+        <Segments label="Layout" value={look} onChange={(v) => save(`view.${kind}`, v)} options={[["grid", "Covers", "grid"], ...(kind === "albums" ? [["shelf", "Shelf", "shelf"] as ["shelf", string, "shelf"]] : []), ["list", "List", "list"]]} />
+        <IconButton icon="more" label="More" onClick={(e) => menuAt(e, [
+          ...(kind === "genres" ? [] : [{ label: kind === "albums" ? "Play a random album" : "Play something random", run: () => shown.length && play([at(kind, shown[Math.floor(Math.random() * shown.length)])]) }]),
+          ...(kind === "tracks" ? [{ label: `Play these in this order${shown.length > 500 ? " (first 500)" : ""}`, run: () => play(shown.slice(0, 500).map((i) => at(kind, i))) }] : []),
+          { label: "Look for changes in Roon", run: () => refresh(kind).then(() => say("Up to date")) },
+        ])} />
+      </span>
     </header>
   );
 

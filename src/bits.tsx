@@ -127,7 +127,7 @@ export function Segments<T extends string>({ value, options, label, onChange }: 
     <span className={`segments ${options[0][2] ? "" : "tabs"}`} role="radiogroup" aria-label={label} ref={box}>
       <i className="glide" />
       {options.map(([v, text, icon]) => (
-        <button key={v} role="radio" aria-checked={v === value} aria-label={text} title={text} className={v === value ? "on" : ""} onClick={() => onChange(v)}>
+        <button key={v} type="button" role="radio" aria-checked={v === value} aria-label={text} title={text} className={v === value ? "on" : ""} onClick={() => onChange(v)}>
           {icon ? <Icon name={icon} size={18} /> : text}
         </button>
       ))}
@@ -144,7 +144,7 @@ export function Field(p: { value: string; onChange: (v: string) => void; label: 
           if (e.key === "Enter") p.onEnter?.();
           if (e.key === "Escape") p.value ? (e.stopPropagation(), p.onChange("")) : e.currentTarget.blur();
         }} />
-      {p.value && <button aria-label="Clear" onClick={() => p.onChange("")}><Icon name="close" size={14} /></button>}
+      {p.value && <button type="button" aria-label="Clear" onClick={() => p.onChange("")}><Icon name="close" size={14} /></button>}
     </span>
   );
 }

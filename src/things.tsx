@@ -1,6 +1,6 @@
 // Albums, songs and the rest as they appear in lists, and what a click on them does.
 import { useEffect, useState, type MouseEvent } from "react";
-import { Icon } from "./Icon";
+import { Icon, type IconName } from "./Icon";
 import { Cover, menuAt } from "./bits";
 import { plain, song } from "./logic";
 import { ask, go, openAlbum, openArtist, play, say, setting, use, type MenuItem } from "./store";
@@ -79,6 +79,9 @@ export function Tile({ item, at, w, round }: { item: Item; at: Ref; w: number; r
   );
 }
 
+/** For what isn't a song and has no cover: a genre, or a way further in. */
+const sign = (i: Item, at: Ref): IconName => (/^albums$/i.test(i.t) ? "disc" : /^artists$/i.test(i.t) ? "person" : at.h === "genres" ? "tag" : "folder");
+
 export function Row({ item, at, n, cover, extra, onPlay, meta }: { item: Item; at: Ref; n?: string; cover?: boolean; extra?: MenuItem[]; onPlay?: () => void; meta?: string }) {
   const { t } = song(item.t);
   const now = use((s) => {
@@ -90,7 +93,7 @@ export function Row({ item, at, n, cover, extra, onPlay, meta }: { item: Item; a
   return (
     <div className={`row ${now ? "playing" : ""}`} onContextMenu={menu} onDoubleClick={() => playable(item) && go()}>
       <button className="lead" aria-label={playable(item) ? `Play ${t}` : `Open ${t}`} onClick={go}>
-        {cover ? <Cover k={item.k} size={40} /> : <i>{n}</i>}
+        {cover ? <Cover k={item.k} size={40} /> : <i>{playable(item) ? n : <Icon name={sign(item, at)} size={18} />}</i>}
         {playable(item) && <Icon name="play" size={16} />}
       </button>
       <span className="name" onClick={() => !playable(item) && go()}>
