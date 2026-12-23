@@ -5,7 +5,7 @@ export type Item = { i: number; t: string; s?: string; k?: string; h?: string; p
 export type Page = { ref: Ref; title: string; subtitle?: string; image?: string; total: number; items: Item[] };
 export type Act = "now" | "next" | "queue" | "shuffle" | "radio";
 export type Kind = "albums" | "artists" | "playlists" | "tracks" | "genres" | "composers" | "radio";
-export type Tidal = { on: boolean; waiting: boolean; reading: { kind: string; done: number } | null; error: string | null; albums: number; tracks: number; playlists: number; at: number };
+export type Tidal = { on: boolean; waiting: boolean; reading: { kind: string; done: number } | null; error: string | null; albums: number; tracks: number; playlists: number; at: number; /** Whether its recommendations may be read. */ recommends: boolean };
 export type List = { items: Item[]; seen?: number[]; /** When TIDAL says each was added, once connected to it. */ added?: number[]; at: number; total: number };
 
 export type Volume = { type: string; min?: number; max?: number; value?: number; step?: number; is_muted?: boolean };

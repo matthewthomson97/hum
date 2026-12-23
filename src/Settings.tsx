@@ -16,7 +16,7 @@ import type { Kind } from "./types";
 import { ask, get, pick, refresh, save, say, use, useSetting } from "./store";
 import { checkForUpdates, clearAnswer, installUpdate, useUpdates, type UpdateState } from "./updates";
 
-const visit = (url: string) => (inApp ? openUrl(url).catch((e) => say(String(e), true)) : void window.open(url));
+export const visit = (url: string) => (inApp ? openUrl(url).catch((e) => say(String(e), true)) : void window.open(url));
 
 type Tab = "look" | "play" | "sound" | "pc" | "library" | "windows" | "server" | "keys" | "notes";
 const TABS: [Tab, string, string][] = [
@@ -32,6 +32,8 @@ const TABS: [Tab, string, string][] = [
 ];
 /** The page that was open, for coming back to it. */
 let last: Tab = "look";
+/** Which page Settings opens on. */
+export const showSettings = (t: Tab) => void (last = t);
 
 export function Settings() {
   const [tab, setTab] = useState(last);

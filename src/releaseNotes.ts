@@ -33,7 +33,8 @@ export const RELEASES: Release[] = [
           "More like this follows what's playing. Deep cuts, Unfinished, Forgotten and Right now follow what you've played, and fill up as you listen",
           "Also from your library: recently added, not played yet, one-album artists, artists who share an album, genres you hardly play, and leaving it to chance",
           "From outside it: new releases and artists picked by what you play or by playlists you choose, and going outward from one artist",
-          "Only artist names are looked up online for that, and it can be turned off",
+          "The mixes TIDAL makes for you, once it's connected in Settings",
+          "Only artist names are looked up online for new releases and artists, and it can be turned off",
         ],
       },
       {
