@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { ago, backdrop, count, filter, giant, heard, isPlayAll, pickZone, song, sort, sourceText, time, words } from "./logic";
+import { ago, backdrop, count, filter, giant, heard, isPlayAll, pickZone, song, sort, sourceText, startOf, stepText, waitOn, time, words } from "./logic";
 import type { Item, Zone } from "./types";
 
 const items: Item[] = [
@@ -51,8 +51,6 @@ test("small ones", () => {
   expect(isPlayAll({ i: 0, t: "Play Album", h: "list" })).toBe(false);
   expect(isPlayAll({ i: 0, t: "Play Dead", h: "action_list" })).toBe(false);
   expect(words("SampleRateConversion")).toBe("Sample rate conversion");
-  expect(giant("Hi", 1300, 430)).toBe(234);
-  expect(giant("Incomprehensibilities", 1300, 430)).toBeLessThan(110);
 });
 
 test("the room stays the same through grouping", () => {
@@ -70,10 +68,52 @@ test("quality in words, however the server puts it", () => {
   expect(src({})).toBe("");
 });
 
+test("each step of the path in plain words", () => {
+  const say = (kind: string, details: Record<string, unknown>) => stepText({ kind, details });
+  expect(say("Source", { BitsPerSample: 16, Channels: 2, ContentSource: "TIDAL", Format: "Flac", SampleRate: 44100 })).toEqual({ title: "Source", text: ["FLAC 44.1 kHz 16 bit", "From TIDAL"] });
+  expect(say("Raat", { Device: "KEF LSX II" })).toEqual({ title: "Roon's network streaming", text: ["To KEF LSX II, bit for bit"] });
+  expect(say("DSP", { SubType: "kef_phase_correction" })).toEqual({ title: "KEF phase correction", text: [] });
+  expect(say("WiredTransmission", { BitsPerSample: 24, SampleRate: 96000 })).toEqual({ title: "Wired link", text: ["96 kHz 24 bit"] });
+  expect(say("Amplifier", { Method: "kef", StringValue: "standard" })).toEqual({ title: "KEF amplifier", text: ["Standard"] });
+  expect(say("Output", { OutputType: "Speakers" })).toEqual({ title: "Speakers", text: [] });
+  expect(say("SampleRateConversion", { FromSampleRate: 44100, ToSampleRate: 96000 }).text).toEqual(["44.1 kHz to 96 kHz"]);
+  expect(say("SomethingNew", { OddValue: 3 })).toEqual({ title: "Something new", text: ["Odd value: 3"] });
+});
+
+test("the wait for a room ends when the song moves, not before", () => {
+  const z = (state: Zone["state"], line1: string, seek_position = 0, length = 200) => ({ zone_id: "z", state, outputs: [], now_playing: { seek_position, length, two_line: { line1 } } }) as unknown as Zone;
+  // Another song was playing: its own clock ticking doesn't count.
+  let s = waitOn(startOf(z("playing", "old", 50)), z("playing", "old", 51), true);
+  expect(s).not.toBeNull();
+  s = waitOn(s!, z("loading", "new"));
+  s = waitOn(s!, z("playing", "new"));
+  expect(s).not.toBeNull();
+  expect(waitOn(s!, z("playing", "new", 1), true)).toBeNull();
+  // Stopped while waiting; but still being stopped from before isn't that.
+  s = waitOn(startOf(z("stopped", "old")), z("stopped", "old"));
+  expect(s).not.toBeNull();
+  expect(waitOn(waitOn(s!, z("loading", "new"))!, z("paused", "new"))).toBeNull();
+  // Radio has no clock.
+  expect(waitOn(startOf(z("stopped", "old")), z("playing", "radio", 0, 0))).toBeNull();
+  expect(waitOn(startOf(z("stopped", "old")), undefined)).toBeNull();
+});
+
 test("bright covers are dimmed, colourless ones tinted", () => {
   const px = (...c: number[]) => Array.from({ length: 144 }, () => [...c, 255]).flat();
   expect(backdrop(px(255, 255, 255))).toMatchObject({ dim: 0.25, tint: "rgba(26,46,84,.6)" });
   expect(backdrop(px(0, 0, 0)).dim).toBe(1.15);
   expect(backdrop(px(200, 30, 40)).tint).toBe("transparent");
   expect(backdrop(px(180, 200, 20)).tint).not.toBe("transparent");
+});
+
+test("the giant title takes the lines that let it be biggest", () => {
+  // Four words, each two letters-widths long: one line on a wide window, two on a squarer one.
+  const words = [2, 2, 2, 2];
+  expect(giant(words, 0.25, 2000, 1200)).toBeGreaterThan(giant(words, 0.25, 2000, 400));
+  const px = giant(words, 0.25, 1300, 700);
+  expect((2 + 0.25 + 2) * px).toBeLessThanOrEqual(1300);
+  expect((8 + 0.75) * px).toBeGreaterThan(1300);
+  // Never wider than the window for one long word, nor taller than most of it for a short one.
+  expect(giant([12], 0.25, 1200, 900) * 12).toBeLessThanOrEqual(1200);
+  expect(giant([0.5], 0.25, 3000, 600)).toBeLessThanOrEqual(372);
 });

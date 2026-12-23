@@ -1,0 +1,37 @@
+/** Settings → What's new. Written by hand, newest first; add an entry with each release. */
+export interface Release {
+  version: string;
+  date: string;
+  headline: string;
+  notes: string[];
+}
+
+export const RELEASES: Release[] = [
+  {
+    version: "0.3",
+    date: "23 Dec 2026",
+    headline: "Smoother, and easier on your Roon Server",
+    notes: [
+      "The play button shows a ring while Roon gets a room ready, for speakers that need a moment to wake up",
+      "Covers travel between the library, an album and now playing. Pages, menus and buttons ease in and out",
+      "Movement can be turned off in Settings, and stays off if Windows' own animation effects are off",
+      "Settings has pages of its own, with your version and Check for updates at the bottom of every one",
+      "The giant title fills along its own words, line by line, and is full exactly when the song ends",
+      "On a very wide window the giant title uses the space: bigger words, a large cover and the next songs",
+      "Stream quality reads in plain words, and says what the verdict means",
+      "The stream quality connection is lighter: it answers Roon faster, is swapped for a fresh one before it gets old, and waits longer between tries when Roon says no",
+      "New settings: what clicking a song does, the room and page to open with, a plain background, how far to skip, reading the library again, clearing the history, and whether to look for updates by itself",
+    ],
+  },
+  {
+    version: "0.2",
+    date: "23 Dec 2026",
+    headline: "The first release",
+    notes: [
+      "Your Roon library as covers, a shelf or a list, with filters, sorting and search inside playlists",
+      "Now playing as a record, a giant title or the cover",
+      "Rooms, groups, the queue, a sleep timer, a mini player and media keys",
+      "Stream quality, from the file to the speaker",
+    ],
+  },
+];

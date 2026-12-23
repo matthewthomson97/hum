@@ -2,8 +2,9 @@
 // it is in here too.
 import { useSyncExternalStore } from "react";
 import { call, on } from "./api";
-import { pickZone, same } from "./logic";
-import type { Act, Kind, List, Page, Play, QueueItem, Ref, Route, SignalPath, Status, Zone } from "./types";
+import { pickZone, same, startOf, waitOn } from "./logic";
+import { turn } from "./motion";
+import type { Act, Kind, List, Page, Play, QueueItem, Ref, Route, SignalPath, Start, Status, Zone } from "./types";
 
 export type Popup = "rooms" | "quality" | "sleep" | null;
 export type MenuItem = { label: string; run: () => void } | null;
@@ -24,6 +25,8 @@ type State = {
   toast: { text: string; bad: boolean; n: number } | null;
   routes: Route[];
   forward: Route[];
+  /** Play was pressed and nothing is heard yet: speakers can take a while to wake up. */
+  starting: Start | null;
   /** Full-screen now playing. */
   now: boolean;
   queueOpen: boolean;
@@ -33,7 +36,7 @@ type State = {
 
 let state: State = {
   ready: false, status: { status: "searching" }, zones: [], queue: [], quality: { paths: {} }, settings: {}, lists: {}, indexing: {}, listError: {},
-  history: [], job: null, sleep: null, toast: null, routes: [{ at: "list", kind: "albums" }], forward: [], now: false, queueOpen: false, popup: null, menu: null,
+  history: [], job: null, sleep: null, toast: null, routes: [{ at: "list", kind: "albums" }], forward: [], starting: null, now: false, queueOpen: false, popup: null, menu: null,
 };
 const listeners = new Set<() => void>();
 export const get = () => state;
@@ -76,8 +79,27 @@ export async function ask<T>(cmd: string, args: object = {}): Promise<T | undefi
 export const transport = (method: string, body: object) => ask("transport", { method, body });
 export function control(what: "playpause" | "next" | "previous" | "stop") {
   const z = state.zone;
-  if (z) transport("control", { zone_or_output_id: z.zone_id, control: what });
+  if (!z) return;
+  // While it's starting, pressing again means never mind, whatever the room says it's doing.
+  const never = what === "playpause" && state.starting?.zone === z.zone_id;
+  if (never) set({ starting: null });
+  else if (what === "playpause" && z.state !== "playing" && z.state !== "loading") begin(z);
+  transport("control", { zone_or_output_id: z.zone_id, control: never ? "pause" : what }).then((r) => r === undefined && set({ starting: null }));
 }
+/** Plays the queue from one of its songs. */
+export function playFrom(queue_item_id: number) {
+  const z = state.zone;
+  if (!z) return;
+  begin(z);
+  transport("play_from_here", { zone_or_output_id: z.zone_id, queue_item_id }).then((r) => r === undefined && set({ starting: null }));
+}
+/** Shows the play button as busy until the room is heard, or for 45 seconds at most. */
+function begin(z: Zone) {
+  const starting = startOf(z);
+  set({ starting });
+  setTimeout(() => state.starting?.zone === starting.zone && state.starting.at === starting.at && set({ starting: null }), 45000);
+}
+export const useStarting = () => use((s) => s.zone?.state === "loading" || (!!s.starting && s.starting.zone === s.zone?.zone_id));
 export function seek(seconds: number, how: "absolute" | "relative" = "absolute") {
   const z = state.zone;
   if (z?.now_playing?.length) transport("seek", { zone_or_output_id: z.zone_id, how, seconds: Math.round(seconds) });
@@ -93,7 +115,9 @@ export async function play(refs: Ref[], act: Act = "now") {
   const z = state.zone;
   if (!z) return say("Pick a room to play in first.", true);
   if (!refs.length) return;
+  if (act !== "next" && act !== "queue") begin(z);
   const r = await ask<{ missed?: number; stopped?: boolean }>("play", { refs, act, zone: z.zone_id });
+  if (!r) set({ starting: null });
   if (!r || r.stopped) return;
   if (r.missed) say(`${r.missed} couldn't be added.`, true);
   else if (DONE[act]) say(DONE[act]);
@@ -110,19 +134,24 @@ export function pick(z: Zone) {
 export const useRoute = () => use((s) => s.routes[s.routes.length - 1]);
 export function go(to: Route) {
   const here = state.routes[state.routes.length - 1];
-  if (!same(here, to)) set({ routes: [...state.routes.slice(-60), to], forward: [] });
-  set({ now: false, menu: null, popup: null });
+  const rest = { now: false, menu: null, popup: null };
+  if (same(here, to) && !state.now) return set(rest);
+  turn(to.at === "page" || to.at === "search" ? "on" : "to", () => set(same(here, to) ? rest : { ...rest, routes: [...state.routes.slice(-60), to], forward: [] }));
+}
+/** Opens or closes the full-screen now playing. */
+export function showNow(now: boolean) {
+  if (now !== state.now) turn("to", () => set({ now }));
 }
 /** Swaps what's on screen without adding a step to go back to: typing in the search box. */
 export function swap(to: Route) {
   set({ routes: [...state.routes.slice(0, -1), to], now: false });
 }
 export function back() {
-  if (state.now) return set({ now: false });
-  if (state.routes.length > 1) set({ routes: state.routes.slice(0, -1), forward: [state.routes[state.routes.length - 1], ...state.forward] });
+  if (state.now) return showNow(false);
+  if (state.routes.length > 1) turn("back", () => set({ routes: state.routes.slice(0, -1), forward: [state.routes[state.routes.length - 1], ...state.forward] }));
 }
 export function ahead() {
-  if (state.forward.length) set({ routes: [...state.routes, state.forward[0]], forward: state.forward.slice(1), now: false });
+  if (state.forward.length) turn("on", () => set({ routes: [...state.routes, state.forward[0]], forward: state.forward.slice(1), now: false }));
 }
 
 /** Opens someone by name, from the line under a song. */
@@ -165,7 +194,8 @@ export const refresh = (kind: Kind) => ask("refresh", { kind });
 function zones(list: Zone[]) {
   const zone = pickZone(list, state.settings.output ?? state.zone?.outputs[0]?.output_id);
   const moved = zone?.zone_id !== state.zone?.zone_id;
-  set({ zones: list, zone });
+  const starting = state.starting && waitOn(state.starting, list.find((z) => z.zone_id === state.starting!.zone));
+  set({ zones: list, zone, starting });
   if (moved) call("follow", { zone: zone?.zone_id ?? null }).catch(() => {});
 }
 
@@ -180,7 +210,10 @@ export async function start() {
       const s = seeks.find((x) => x.zone_id === z.zone_id);
       return s && z.now_playing ? { ...z, now_playing: { ...z.now_playing, seek_position: s.seek_position } } : z;
     });
-    set({ zones: list, zone: list.find((z) => z.zone_id === state.zone?.zone_id) });
+    let { starting } = state;
+    const s = starting && seeks.find((x) => x.zone_id === starting!.zone), was = state.zones.find((z) => z.zone_id === s?.zone_id);
+    if (starting && s) starting = waitOn(starting, list.find((z) => z.zone_id === s.zone_id), s.seek_position > (was?.now_playing?.seek_position ?? 0));
+    set({ zones: list, zone: list.find((z) => z.zone_id === state.zone?.zone_id), starting });
   });
   on<{ zone: string | null; items: QueueItem[] }>("queue", (q) => (q.zone === null || q.zone === state.zone?.zone_id) && set({ queue: q.items }));
   on<State["quality"]>("quality", (quality) => set({ quality }));
@@ -195,6 +228,11 @@ export async function start() {
   const s = await ask<{ status: Status; sleep: State["sleep"]; settings: State["settings"]; zones: Zone[]; queue: { items: QueueItem[] }; quality: State["quality"] }>("state");
   if (!s) return;
   set({ status: s.status, sleep: s.sleep, settings: s.settings, queue: s.queue.items, quality: s.quality });
+  // Settings can name a room and a page to open with; otherwise it's the room used last, and albums.
+  const room = setting("room.first", "");
+  if (s.zones.some((z) => z.outputs.some((o) => o.output_id === room))) set({ settings: { ...s.settings, output: room } });
+  const page = setting<Kind | "history">("page.first", "albums");
+  set({ routes: [page === "history" ? { at: "history" } : { at: "list", kind: page }] });
   zones(s.zones);
   // Follow the room even if it's the one followed already: another window may have been in charge.
   if (state.zone) call("follow", { zone: state.zone.zone_id }).catch(() => {});

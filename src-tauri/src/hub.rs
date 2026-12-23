@@ -532,6 +532,9 @@ impl Hub {
     // ---- Stream quality ----
 
     async fn quality_loop(self: Arc<Self>) {
+        const FIRST_WAIT: Duration = Duration::from_secs(5);
+        const LAST_WAIT: Duration = Duration::from_secs(10 * 60);
+        let mut wait = FIRST_WAIT;
         loop {
             let ready = {
                 let st = self.state.lock().unwrap();
@@ -543,15 +546,6 @@ impl Hub {
                 continue;
             };
             let port = std::env::var("HUM_QUALITY_PORT").ok().and_then(|p| p.parse().ok()).unwrap_or(quality::PORT);
-            let me = self.clone();
-            let listen = quality::listen(&host, port, core["id"].as_str().unwrap_or(""), move |v| {
-                {
-                    let mut st = me.state.lock().unwrap();
-                    st.quality = v.clone();
-                    st.quality_note = None;
-                }
-                me.tell("quality", json!({ "paths": v, "note": null }));
-            });
             // Roon Labs ask that these connections don't linger: it closes when switched off, and
             // two minutes after the music stops.
             let me = self.clone();
@@ -578,7 +572,21 @@ impl Hub {
                     }
                 }
             };
-            let r = tokio::select! { r = listen => r, _ = idle => Ok(()) };
+            let me = self.clone();
+            let tell = move |v: Value| {
+                {
+                    let mut st = me.state.lock().unwrap();
+                    st.quality = v.clone();
+                    st.quality_note = None;
+                }
+                me.tell("quality", json!({ "paths": v, "note": null }));
+            };
+            let r = quality::listen(&host, port, core["id"].as_str().unwrap_or(""), tell, idle).await;
+            // While the connection is swapped for a fresh one, what's on screen still holds.
+            if r == Ok(quality::End::Renew) {
+                continue;
+            }
+            let worked = self.state.lock().unwrap().quality != json!({});
             let note = r.err();
             {
                 let mut st = self.state.lock().unwrap();
@@ -586,8 +594,19 @@ impl Hub {
                 st.quality_note = note.clone();
             }
             self.tell("quality", json!({ "paths": {}, "note": note }));
-            if note.is_some() {
-                tokio::time::sleep(Duration::from_secs(30)).await;
+            if note.is_none() {
+                wait = FIRST_WAIT;
+                continue;
+            }
+            // Ever longer between tries, so a server that says no isn't pestered. Switching it off
+            // and on again tries at once.
+            if worked {
+                wait = FIRST_WAIT;
+            }
+            let until = tokio::time::Instant::now() + wait;
+            wait = (wait * 2).min(LAST_WAIT);
+            while tokio::time::Instant::now() < until && self.setting("quality") == true {
+                tokio::time::sleep(Duration::from_secs(1)).await;
             }
         }
     }

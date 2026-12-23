@@ -163,13 +163,20 @@ function changed(z, queue) {
   if (queue) for (const s of queueSubs) if (findZone(s.zone) === z) s.send("Changed", { changes: [{ operation: "remove", index: 0, count: 100000 }, { operation: "insert", index: 0, items: z.queue.map(qItem) }] });
   paths();
 }
+// Speakers that take a while to wake up: FAKE_WAKE milliseconds.
+const WAKE = Number(process.env.FAKE_WAKE ?? 0);
+function begin(z) {
+  if (!WAKE || z.state === "playing") return void (z.state = "playing");
+  z.state = "loading";
+  setTimeout(() => z.state === "loading" && ((z.state = "playing"), changed(z)), WAKE);
+}
 function act(z, what, tracks) {
   const add = tracks.map((t) => ({ ...t, id: qid++ }));
   if (what === "Shuffle") add.sort(() => Math.random() - 0.5);
   if (what === "Queue") z.queue.push(...add);
   else if (what === "Add Next") z.queue.splice(1, 0, ...add);
   else [z.queue, z.pos] = [add, 0];
-  if (z.state !== "playing" && what !== "Queue" && what !== "Add Next") z.state = "playing";
+  if (z.state !== "playing" && what !== "Queue" && what !== "Add Next") begin(z);
   changed(z, true);
 }
 setInterval(() => {
@@ -195,7 +202,8 @@ const transport = {
     if (control === "next") { z.queue.shift(); z.pos = 0; if (!z.queue.length) z.state = "stopped"; }
     else if (control === "previous") z.pos = 0;
     else if (control === "stop") z.state = "stopped";
-    else if (z.queue.length) z.state = control === "pause" || (control === "playpause" && z.state === "playing") ? "paused" : "playing";
+    else if (control === "pause" || (control === "playpause" && z.state === "playing")) z.state = "paused";
+    else if (z.queue.length) begin(z);
     changed(z, control === "next");
   },
   seek({ zone_or_output_id, how, seconds }) { const z = findZone(zone_or_output_id); z.pos = Math.max(0, how === "relative" ? z.pos + seconds : seconds); changed(z); },

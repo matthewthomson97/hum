@@ -1,5 +1,5 @@
 // The sums and sorting behind the screens, kept apart from them so they can be tested.
-import type { Item, Kind, Play, QueueItem, Route, SignalPath, Zone } from "./types";
+import type { Item, Kind, PathStep, Play, QueueItem, Route, SignalPath, Start, Zone } from "./types";
 
 export function time(s: number | undefined | null) {
   if (s == null || !isFinite(s) || s < 0) return "";
@@ -128,6 +128,17 @@ export function volumeText(v?: { type: string; value?: number }) {
 const NAMES: Record<string, string> = { unknown: "Unknown quality", lossless: "Lossless", enhanced: "Enhanced", high: "High quality", lossy: "Compressed", low: "Low quality" };
 export const qualityName = (q: unknown) => (typeof q === "string" ? (NAMES[q] ?? q[0].toUpperCase() + q.slice(1)) : "");
 
+const CODEC = /\b(FLAC|ALAC|MP3|AAC|MQA|DSD\d*|WAV|AIFF|OGG|Vorbis|Opus|PCM)\b/i;
+const codecName = (s: string) => (/^(vorbis|opus)$/i.test(s) ? s[0].toUpperCase() + s.slice(1).toLowerCase() : s.toUpperCase());
+
+/** What the verdict means, in a sentence. */
+export const MEANS: Record<string, string> = {
+  lossless: "Nothing is lost between the file and the speaker.",
+  enhanced: "The sound is changed on purpose along the way. The blue steps show where.",
+  high: "Slightly reduced along the way.",
+  low: "Compressed, so some of the original is missing.",
+};
+
 /** "FLAC 96 kHz 24 bit", put together from whatever the server sent about the source. */
 export function sourceText(p: SignalPath): string {
   const src = p.steps.find((s) => /source/i.test(s.kind)) ?? p.steps[0];
@@ -138,11 +149,11 @@ export function sourceText(p: SignalPath): string {
   };
   walk(src.details);
   const known = flat.find(([, v]) => typeof v === "string" && /k?hz/i.test(v) && /\d/.test(v));
-  if (known) return nice(String(known[1]));
+  if (known) return nice(String(known[1]).replace(CODEC, codecName));
   const num = (re: RegExp) => flat.map(([k, v]) => (re.test(k) ? Number(v) : NaN)).find((n) => n > 0);
-  const codec = flat.map(([, v]) => (typeof v === "string" ? /\b(FLAC|ALAC|MP3|AAC|MQA|DSD\d*|WAV|AIFF|OGG|Vorbis|Opus|PCM)\b/i.exec(v)?.[1] : null)).find(Boolean);
+  const codec = flat.map(([, v]) => (typeof v === "string" ? CODEC.exec(v)?.[0] : null)).find(Boolean);
   const rate = num(/sample_?rate/i), bits = num(/bits|bitdepth/i);
-  return [codec, rate && `${rate / 1000} kHz`, bits && bits <= 64 && `${bits} bit`].filter(Boolean).join(" ");
+  return [codec && codecName(codec), rate && `${rate / 1000} kHz`, bits && bits <= 64 && `${bits} bit`].filter(Boolean).join(" ");
 }
 const nice = (s: string) => s.replace(/(\d)\s*k?hz/gi, (m, d) => `${d} ${/k/i.test(m) ? "kHz" : "Hz"}`).replace(/(\d+)\s*-?\s*bits?\b/gi, "$1 bit").replace(/\s*\b2\s*ch\b/i, "").replace(/\s+/g, " ").trim();
 
@@ -150,6 +161,73 @@ const nice = (s: string) => s.replace(/(\d)\s*k?hz/gi, (m, d) => `${d} ${/k/i.te
 export function words(s: string) {
   const w = s.replace(/SignalPathElement$/, "").replace(/([a-z\d])([A-Z])/g, "$1 $2").replace(/_/g, " ").trim();
   return w ? w[0].toUpperCase() + w.slice(1).toLowerCase() : "Other";
+}
+
+const SHORT = /\b(kef|mqa|dsp|eq|dsd|pcm|raat|usb|asio|wasapi|alsa|hdmi|src|dac)\b/gi;
+/** "kef_phase_correction" → "KEF phase correction". */
+export const plainly = (s: string) => words(s).replace(SHORT, (x) => x.toUpperCase());
+
+/** Roon's own code words are put plainly; names people gave are left alone. */
+const value = (v: unknown) => (/^[a-z\d]+(_[a-z\d]+)*$/.test(String(v)) ? plainly(String(v)) : String(v));
+
+const NAMED: Record<string, string> = {
+  Raat: "Roon's network streaming", WiredTransmission: "Wired link", WirelessTransmission: "Wireless link", SampleRateConversion: "Sample rate changed", DsdSampleRateConversion: "Sample rate changed",
+  UpgradeBitDepth: "Bit depth raised", Truncate: "Bit depth lowered", PcmToDsd: "Turned into DSD", DsdToPcm: "Turned into PCM", DigitalVolume: "Volume, in software", AnalogVolume: "Volume, in the amplifier",
+  VolumeNormalization: "Volume levelling", HeadroomGain: "Headroom", CrossFade: "Crossfade", ParametricEQ: "Parametric EQ", MultiBandEQ: "Equaliser", ProceduralEQ: "Equaliser", MonoToStereo: "Mono to stereo", DownmixToMono: "Mixed to mono", DevialetAir: "Devialet AIR",
+};
+/** One step of the way from file to speaker, as a heading and what there is to say about it. */
+export function stepText(s: PathStep): { title: string; text: string[] } {
+  const d = { ...s.details };
+  const take = (k: string) => { const v = d[k]; delete d[k]; return v == null || v === "" ? undefined : v; };
+  const said = (k: string) => { const v = take(k); return v === undefined ? undefined : value(v); };
+  const hz = (v: unknown) => (typeof v === "number" ? `${v / 1000} kHz` : v && String(v));
+  let title = NAMED[s.kind] ?? plainly(s.kind);
+  const text: unknown[] = [];
+  if (s.kind === "Source") {
+    text.push(sourceText({ steps: [s] }));
+    ["Format", "SampleRate", "BitsPerSample"].forEach(take);
+    const ch = take("Channels"), from = take("ContentSource");
+    if (ch && ch !== 2) text.push(ch === 1 ? "Mono" : `${ch} channels`);
+    if (from) text.push(from === "Library" ? "From your library" : `From ${from}`);
+  } else if (/^dsp$/i.test(s.kind)) {
+    title = said("SubType") ?? "Sound processing";
+  } else if (s.kind === "Amplifier") {
+    const m = said("Method");
+    title = m ? `${m} amplifier` : title;
+    text.push(said("StringValue"));
+  } else if (s.kind === "Output") {
+    title = String(take("OutputType") ?? "Output");
+  } else if (s.kind === "Raat") {
+    const to = take("Device") ?? take("RaatServerDevice");
+    text.push(to && `To ${to}, bit for bit`);
+    delete d.RaatServerDevice;
+  }
+  const [a, b] = [hz(take("FromSampleRate") ?? take("From")), hz(take("ToSampleRate") ?? take("To"))];
+  if (a && b) text.push(`${a} to ${b}`);
+  const [c, e] = [take("FromBitsPerSample"), take("ToBitsPerSample")];
+  if (c && e) text.push(`${c} to ${e} bit`);
+  const rate = hz(take("SampleRate")), bits = take("BitsPerSample");
+  if (rate || bits) text.push([rate, bits && `${bits} bit`].filter(Boolean).join(" "));
+  const db = take("GainDb") ?? take("Gain");
+  if (typeof db === "number") text.push(`${Math.round(db * 10) / 10} dB`);
+  for (const [k, v] of Object.entries(d)) if (v != null && v !== "" && typeof v !== "object" && v !== false) text.push(`${plainly(k)}: ${v === true ? "yes" : value(v)}`);
+  return { title, text: text.filter((t): t is string => !!t) };
+}
+
+// ---- Waiting for a room to start ----
+
+export const startOf = (z: Zone): Start => ({ zone: z.zone_id, title: z.now_playing?.two_line.line1, at: z.now_playing?.seek_position ?? 0, moved: z.state !== "playing", live: false });
+
+/** What's left to wait for now that `z` looks like this. Null once the music is running, or has
+ *  been stopped again. `ticked` says the song's clock has just moved on. */
+export function waitOn(s: Start, z: Zone | undefined, ticked = false): Start | null {
+  if (!z) return null;
+  const n = z.now_playing;
+  // Until something changes, it's still the song from before that's playing.
+  const moved = s.moved || z.state !== "playing" || n?.two_line.line1 !== s.title || (n?.seek_position ?? 0) < s.at;
+  if (z.state === "playing" && moved && (ticked || !n?.length)) return null;
+  if (s.live && (z.state === "paused" || z.state === "stopped")) return null;
+  return { ...s, moved, live: s.live || (moved && (z.state === "playing" || z.state === "loading")) };
 }
 
 // ---- The glass behind everything ----
@@ -192,10 +270,23 @@ function lift([r, g, b]: number[]) {
   return `rgb(${[r, g, b].map((c) => Math.round(c + (255 - c) * t)).join(" ")})`;
 }
 
-/** The giant title's size in pixels: as big as fits `w` by `h` without splitting a word. */
-export function giant(title: string, w: number, h: number) {
-  const longest = Math.max(1, ...title.split(/\s+/).map((x) => x.length));
-  return Math.floor(Math.min(234, w / (0.6 * longest), Math.sqrt((w * h) / (0.62 * Math.max(3, title.length)))));
+/** The giant title's size in pixels: the biggest at which its words, broken into however many
+ *  lines, fit in `w` by `h`. `words` are their widths, and `space` the gap's, for each pixel of size. */
+export function giant(words: number[], space: number, w: number, h: number) {
+  const fits = (px: number) => {
+    let lines = 1, at = 0;
+    for (const x of words) {
+      if (x * px > w) return false;
+      if (at && (at + space + x) * px > w) (lines++, (at = 0));
+      at += (at ? space : 0) + x;
+    }
+    // Room for the tails of the last line too.
+    return (lines * 0.98 + 0.16) * px <= h;
+  };
+  // One short word would fill the window; that's a wall, not a title.
+  let size = Math.floor(Math.max(28, Math.min(520, h * 0.62)));
+  while (size > 28 && !fits(size)) size -= 2;
+  return size;
 }
 
 // ---- Getting around ----

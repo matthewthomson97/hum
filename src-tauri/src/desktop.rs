@@ -101,7 +101,7 @@ pub async fn mini(app: AppHandle, on: bool) -> Result<(), String> {
             .min_inner_size(320.0, 132.0)
             .max_inner_size(700.0, 132.0)
             .decorations(false)
-            .always_on_top(true)
+            .always_on_top(app.state::<Arc<Hub>>().setting("mini.top") != false)
             .maximizable(false)
             .background_color(tauri::window::Color(21, 23, 28, 255))
             .build()

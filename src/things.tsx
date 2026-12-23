@@ -3,7 +3,7 @@ import type { MouseEvent } from "react";
 import { Icon } from "./Icon";
 import { Cover, menuAt } from "./bits";
 import { song } from "./logic";
-import { go, openAlbum, openArtist, play, use, type MenuItem } from "./store";
+import { go, openAlbum, openArtist, play, setting, use, type MenuItem } from "./store";
 import type { Act, Item, Ref } from "./types";
 
 export const step = (i: Item) => ({ i: i.i, t: i.t, s: i.s });
@@ -11,7 +11,8 @@ export const under = (r: Ref, i: Item): Ref => ({ ...r, path: [...r.path, step(i
 export const playable = (i: Item) => i.h === "action_list" || i.h === "action";
 
 export function openItem(ref: Ref, i: Item) {
-  if (playable(i)) play([ref]);
+  // A radio station can only be played. For songs, Settings says what a click does.
+  if (playable(i)) play([ref], i.h === "action" ? "now" : setting<Act>("tap", "now"));
   else go({ at: "page", ref, title: i.t, sub: i.s, image: i.k });
 }
 

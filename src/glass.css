@@ -43,6 +43,37 @@ time, .count, .level { font-variant-numeric: tabular-nums; }
 .glass .nothing { inset: 0; background: linear-gradient(140deg, #24344f, #191c26 55%, #2a2538); }
 @keyframes arrive { from { opacity: 0; } }
 
+/* ---- Movement, after Kal ---- */
+:root { --ease: cubic-bezier(0.2, 0.7, 0.2, 1); }
+button, .btn, select, .field, .row, .tile, .quick, .ib, .link, .toggle input, .lead > .icon, .lead > i, .lead .cover img, .slider::-webkit-slider-thumb {
+  transition: background-color 0.18s ease-out, color 0.18s ease-out, opacity 0.18s ease-out, box-shadow 0.18s ease-out, filter 0.18s ease-out, transform 0.18s var(--ease);
+}
+.btn:active:not(:disabled), .ib:active:not(:disabled), .quick button:active { transform: scale(0.94); }
+.play:active:not(:disabled) { transform: scale(0.92); }
+.tile .cover { transition: transform 0.28s var(--ease), box-shadow 0.28s ease-out; }
+.tile:hover .cover { transform: translateY(-2px); box-shadow: 0 8px 22px rgba(0, 0, 0, 0.32); }
+.quick { transform: translateY(4px); }
+.tile:hover .quick, .quick:focus-within { transform: none; }
+.slider:hover::-webkit-slider-thumb { transform: scale(1.15); }
+.brand i { transition: background-color 0.9s ease; }
+.play .icon, .ib .icon { transition: transform 0.24s var(--ease); }
+.play .icon { animation: swap 0.2s var(--ease); }
+@keyframes swap { from { opacity: 0; transform: scale(0.7); } }
+@keyframes pop { from { opacity: 0; transform: translateY(6px) scale(0.98); } }
+@keyframes ease-up { from { opacity: 0; transform: translateY(5px); } }
+@keyframes aside { from { opacity: 0; transform: translateX(24px); } }
+.popup, .menu { animation: pop 0.22s var(--ease); }
+.popup { transform-origin: bottom right; }
+.notices p { animation: pop 0.26s var(--ease); }
+.queuebox { animation: aside 0.3s var(--ease); }
+.playingnow > div, .now h1 { animation: ease-up 0.3s var(--ease); }
+.leaving { display: contents; }
+/* The mark behind what's chosen, which slides to the next one. */
+.glide { position: absolute; left: 0; top: 0; width: 0; height: 0; pointer-events: none; border-radius: 5px; background: rgba(255, 255, 255, 0.18); transition: transform 0.34s var(--ease), width 0.34s var(--ease), height 0.34s var(--ease), opacity 0.18s; }
+:has(> .glide) { position: relative; }
+:has(> .glide) > button { position: relative; }
+.flying { position: fixed; z-index: 5; object-fit: cover; transform-origin: 0 0; pointer-events: none; box-shadow: 0 12px 40px rgba(0, 0, 0, 0.35); }
+
 .panel { background: var(--pane); border: 1px solid var(--edge); border-radius: 8px; min-width: 0; min-height: 0; }
 /* Menus and popups cover text, so they can't be see-through. */
 .solid { background: #262a33; border: 1px solid rgba(255, 255, 255, 0.16); border-radius: 8px; box-shadow: 0 12px 40px rgba(0, 0, 0, 0.45); }
@@ -96,12 +127,13 @@ option { background: #262a33; color: #fff; }
 .segments button { min-width: 36px; height: 34px; padding: 0 11px; border-radius: 4px; display: grid; place-items: center; white-space: nowrap; }
 .segments button:has(.icon) { padding: 0; }
 .segments button:hover { background: rgba(255, 255, 255, 0.1); }
-.segments .on { background: rgba(255, 255, 255, 0.24) !important; }
+.segments .on { background: none !important; }
+.segments > .glide { border-radius: 4px; background: rgba(255, 255, 255, 0.24); }
 /* Kal's tabs: bold words, the current one underlined. */
 .segments.tabs { background: none; gap: 18px; padding: 0 4px; }
 .segments.tabs button { position: relative; min-width: 0; padding: 0; font-weight: 600; color: var(--soft); }
 .segments.tabs button:hover, .segments.tabs .on { background: none !important; color: #fff; }
-.segments.tabs .on::after { content: ""; position: absolute; left: 0; right: 0; bottom: 2px; height: 2px; background: #fff; }
+.segments.tabs > .glide { border-radius: 0; background: linear-gradient(#fff, #fff) 0 calc(100% - 2px) / 100% 2px no-repeat; }
 
 .slider { appearance: none; width: 100%; min-width: 0; height: 20px; background: none; }
 .slider::-webkit-slider-runnable-track { height: 4px; border-radius: 2px; background: linear-gradient(90deg, #fff var(--at), rgba(255, 255, 255, 0.3) var(--at)); }
@@ -129,7 +161,7 @@ option { background: #262a33; color: #fff; }
 .side nav { display: flex; flex-direction: column; gap: 2px; }
 .navb { display: flex; align-items: center; gap: 12px; height: 38px; padding: 0 12px; border-radius: 5px; }
 .navb:hover { background: rgba(255, 255, 255, 0.1); }
-.navb.on { background: rgba(255, 255, 255, 0.18); font-weight: 600; }
+.navb.on { background: none; font-weight: 600; }
 .playingnow { margin-top: auto; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 /* As big as fits under the buttons. */
 .playingnow .big { width: 100%; max-width: calc(100vh - 680px); }
@@ -229,7 +261,12 @@ option { background: #262a33; color: #fff; }
 .player { grid-area: foot; display: flex; align-items: center; gap: 14px; padding: 10px 14px; }
 .buttons { display: flex; align-items: center; gap: 6px; }
 .play { width: 48px; height: 48px; border-radius: 50%; background: #fff; color: #15171c; display: grid; place-items: center; }
+.play { position: relative; }
 .play:hover:not(:disabled) { background: #dfe3ea; }
+/* Waiting for the speakers. */
+.ring { position: absolute; inset: -6px; fill: none; stroke: var(--glow); stroke-width: 3; stroke-linecap: round; animation: spin 1.1s linear infinite, arrive 0.25s; }
+.ring circle { stroke-dasharray: 28 72; }
+.mini .ring { inset: -5px; }
 .seek { flex: 1; min-width: 120px; display: flex; align-items: center; gap: 10px; }
 .seek time { min-width: 34px; }
 .seek time:first-child { text-align: right; }
@@ -317,18 +354,32 @@ option { background: #262a33; color: #fff; }
 .nextup b { font-size: 17px; }
 
 .giant { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 8px 44px 36px; gap: 24px; }
-.titlebox { flex: 1; min-height: 0; display: flex; align-items: center; }
-.giant h1 { font-weight: 800; line-height: 0.98; letter-spacing: -0.045em; padding-bottom: 0.14em; color: transparent; background: linear-gradient(90deg, #fff var(--at), rgba(255, 255, 255, 0.44) var(--at)); background-clip: text; }
+.giantbox { flex: 1; min-height: 0; display: flex; container: giant / size; }
+.giant > .beside { display: none; }
+/* On a very wide window the cover and what's next move up beside the title. */
+@container giant (min-width: 1500px) and (min-aspect-ratio: 19 / 10) {
+  .giant { display: grid; grid-template: minmax(0, 1fr) auto / minmax(0, 1fr) min(27cqw, 58cqh); column-gap: 72px; padding-right: 56px; }
+  .giant > .beside { grid-area: 1 / 2 / 3 / 3; display: flex; flex-direction: column; gap: 24px; min-height: 0; }
+  .beside > .cover { width: 100%; box-shadow: 0 20px 60px rgba(0, 0, 0, 0.35); }
+  .giant .line > .cover, .giant .line > .nextup { display: none; }
+  .soon { min-height: 0; overflow: hidden; }
+}
+.soon h3 { padding-bottom: 6px; }
+.soon .queue { padding: 0; margin: 0 -8px; }
+.titlebox { flex: 1; min-width: 0; min-height: 0; display: flex; align-items: center; }
+.giant h1 { text-wrap: balance; font-weight: 800; line-height: 0.98; letter-spacing: -0.045em; padding-bottom: 0.14em; }
+/* Inline, so the fill follows the words from line to line and ends with the last letter. */
+.giant h1 span { color: transparent; background: linear-gradient(90deg, #fff var(--at), rgba(255, 255, 255, 0.44) var(--at)); background-clip: text; box-decoration-break: slice; }
 .giant .line { display: flex; align-items: flex-end; gap: 24px; }
-.giant .cover { width: clamp(110px, 21vh, 190px); }
+.giant .line > .cover { width: clamp(110px, 21vh, 190px); }
 .giant .line > div { min-width: 0; flex: 1; }
 .giant .artist { font-size: clamp(24px, 2.7vw, 38px); font-weight: 600; line-height: 1.2; }
 .giant .nextup { text-align: right; max-width: 34%; flex: none; }
 
 .bigcover { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; gap: 56px; padding: 0 48px 40px; }
-.bigcover > .cover { height: 100%; max-width: 52%; max-height: 720px; box-shadow: 0 20px 60px rgba(0, 0, 0, 0.35); }
-.bigcover > div { min-width: 0; flex: 0 1 460px; }
-.bigcover h1 { font-size: clamp(34px, 4vw, 60px); font-weight: 700; margin-bottom: 10px; }
+.bigcover > .cover { height: 100%; max-width: 52%; max-height: 1100px; box-shadow: 0 20px 60px rgba(0, 0, 0, 0.35); }
+.bigcover > div { min-width: 0; flex: 0 1 clamp(460px, 30vw, 900px); }
+.bigcover h1 { font-size: clamp(34px, 4vw, 96px); font-weight: 700; margin-bottom: 10px; }
 .bigcover .nextup { margin-top: 32px; }
 
 .recordbox { flex: 1; min-height: 0; display: flex; gap: 48px; padding: 0 40px 36px; container-type: size; }
@@ -352,14 +403,42 @@ option { background: #262a33; color: #fff; }
 .side:not(.panel) .queue { flex: 0 1 auto; width: calc(100% + 8px); margin-left: -8px; padding: 0; }
 
 /* ---- Settings, and the first start ---- */
-.settings { padding-bottom: 32px; }
-.part { padding: 14px 20px 16px; max-width: 900px; display: grid; grid-template-columns: 170px 1fr; gap: 20px; }
+.settings { flex: 1; min-height: 0; display: flex; }
+.setside { flex: 0 0 212px; display: flex; flex-direction: column; gap: 12px; padding: 14px 12px; border-right: 1px solid var(--edge); overflow: hidden auto; }
+.setside h1 { font-size: 34px; padding: 0 8px 6px; }
+.settabs { flex: 1; display: flex; flex-direction: column; gap: 2px; }
+.fresh, .dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--glow); }
+.fresh { margin-left: auto; }
+.setfoot { display: flex; flex-direction: column; gap: 8px; }
+.setfoot p, .setfoot .link { margin: 0 8px; font-size: 13px; color: var(--soft); overflow-wrap: anywhere; }
+.setfoot p:empty { display: none; }
+.setbody { flex: 1; min-width: 0; overflow: hidden auto; padding: 18px 28px 40px; animation: ease-up 0.24s var(--ease); }
+.setbody > h2 { font-size: 30px; line-height: 1.05; letter-spacing: -0.03em; }
+.setbody .dot { width: 0.19em; height: 0.19em; margin-left: 0.06em; }
+.lead-in { color: var(--soft); padding: 4px 0 6px; }
+.part { padding: 18px 0; max-width: 780px; display: flex; flex-direction: column; gap: 14px; }
 .part + .part { border-top: 1px solid var(--edge); }
-.part > div { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.part h3 { font-size: 17px; }
+.part h3 + .note { margin-top: -10px; }
 .line { display: flex; align-items: center; gap: 12px; }
-.settings .line > span:first-child { flex: 1; }
+.settings .line { flex-wrap: wrap; min-height: 40px; }
+.settings .line > span:first-child { flex: 1 1 220px; }
 .settings .line .slider { width: 220px; }
 .settings p { max-width: 660px; }
+.settings select { max-width: 240px; }
+.pictured { display: flex; flex-wrap: wrap; gap: 10px; }
+.pictured button { width: 148px; padding: 8px 8px 7px; border-radius: 8px; background: rgba(0, 0, 0, 0.2); box-shadow: 0 0 0 1px var(--edge); text-align: center; }
+.pictured button:hover { background: rgba(255, 255, 255, 0.1); }
+.pictured .on { background: rgba(255, 255, 255, 0.16); box-shadow: 0 0 0 2px #fff; font-weight: 600; }
+.pictured svg { display: block; width: 100%; margin-bottom: 4px; }
+.colours { display: grid; gap: 10px; }
+.colours div { display: grid; grid-template-columns: 9px 110px 1fr; align-items: center; gap: 12px; }
+.colours dt { font-weight: 600; }
+.colours dd { color: var(--soft); }
+.release { flex-direction: row; gap: 24px; }
+.release > h3 { flex: 0 0 48px; font-size: 24px; line-height: 1.1; }
+.release b, .release small { display: block; }
+.release ul { padding: 8px 0 0 18px; display: grid; gap: 6px; color: var(--soft); }
 .guide { padding-left: 20px; display: flex; flex-direction: column; gap: 12px; }
 .guide p { margin-top: 4px; color: var(--soft); }
 .guide .btn.main { margin-right: 8px; }
@@ -385,4 +464,10 @@ option { background: #262a33; color: #fff; }
 @media (prefers-reduced-motion: reduce) {
   *, *::after { transition-duration: 0.01s !important; animation-duration: 0.01s !important; }
   .spin { animation: none; }
+  /* Still says it's busy, without going round quickly. */
+  .ring { animation: spin 3s steps(8) infinite !important; }
 }
+/* The same, from Movement in Settings. */
+[data-still="yes"] *, [data-still="yes"] *::after { transition-duration: 0.01s !important; animation-duration: 0.01s !important; }
+[data-still="yes"] .spin { animation: none; }
+[data-still="yes"] .ring { animation: spin 3s steps(8) infinite !important; }

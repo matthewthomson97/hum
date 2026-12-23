@@ -2,8 +2,8 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { Cover, IconButton, Popup, Slider } from "./bits";
 import { Icon } from "./Icon";
-import { qualityName, queueLength, roughly, sourceText, time, volumeText, words } from "./logic";
-import { ask, control, pick, save, say, seek, set, setting, transport, use, useSetting } from "./store";
+import { MEANS, qualityName, queueLength, roughly, sourceText, stepText, time, volumeText } from "./logic";
+import { ask, control, pick, playFrom, save, say, seek, set, setting, transport, use, useSetting, useStarting } from "./store";
 import type { Output, SignalPath, Zone } from "./types";
 
 const LOOPS = { disabled: "loop", loop: "loop_one", loop_one: "disabled" } as const;
@@ -11,11 +11,14 @@ const change = (z: Zone, s: object) => transport("change_settings", { zone_or_ou
 
 export function Buttons({ big }: { big?: boolean }) {
   const z = use((s) => s.zone);
-  const on = z?.state === "playing" || z?.state === "loading";
+  const starting = useStarting(), on = z?.state === "playing" || starting;
   return (
     <span className={`buttons ${big ? "big" : ""}`}>
       <IconButton icon="prev" label="Previous" disabled={!z?.is_previous_allowed} onClick={() => control("previous")} />
-      <button className="play" aria-label={on ? "Pause" : "Play"} title={on ? "Pause" : "Play"} disabled={!z?.now_playing} onClick={() => control("playpause")}><Icon name={on ? "pause" : "play"} size={22} /></button>
+      <button className={`play ${starting ? "starting" : ""}`} aria-label={on ? "Pause" : "Play"} aria-busy={starting} title={starting ? `Waiting for ${z?.display_name}. Press to stop` : on ? "Pause" : "Play"} disabled={!z?.now_playing && !starting} onClick={() => control("playpause")}>
+        <Icon key={String(on)} name={on ? "pause" : "play"} size={22} />
+        {starting && <svg className="ring" viewBox="0 0 60 60" aria-hidden="true"><circle cx="30" cy="30" r="27.5" pathLength="100" /></svg>}
+      </button>
       <IconButton icon="next" label="Next" disabled={!z?.is_next_allowed} onClick={() => control("next")} />
     </span>
   );
@@ -144,25 +147,22 @@ export function Badge() {
   );
 }
 
-const RISK = "Roon has no official way to share this, so Hum listens in on the connection Roon's own apps use. It only reads. A Roon update can break it, and Roon Labs warn that a badly behaved listener could slow their server down, so it's off until you turn it on, and it disconnects two minutes after the music stops.";
+export const ABOUT_QUALITY = "Format, sample rate and every step on the way to the speaker. Roon has no official way to share this, so Hum reads it from the connection Roon's own apps use. It only reads, it hangs up two minutes after the music stops, and it swaps the connection for a fresh one now and then so nothing builds up on your server. A Roon update can still break it.";
 export function Quality() {
   const on = useSetting("quality", false), path = usePath(), note = use((s) => s.quality.note), z = use((s) => s.zone);
-  const line = (d: Record<string, unknown>): [string, string][] =>
-    Object.entries(d).flatMap(([k, v]) => (v && typeof v === "object" ? line(v as Record<string, unknown>) : v == null || v === "" ? [] : [[words(k), k === "SampleRate" && typeof v === "number" ? `${v / 1000} kHz` : String(v)]]));
   return (
     <Popup title="Stream quality" className="quality" onClose={() => set({ popup: null })}>
       {!on ? (
-        <><p className="note">{RISK}</p><button className="btn main" onClick={() => save("quality", true)}>Show stream quality</button></>
+        <><p className="note">{ABOUT_QUALITY}</p><button className="btn main" onClick={() => save("quality", true)}>Show stream quality</button></>
       ) : path ? (
         <>
           <p className={`verdict q-${path.quality}`}><i /><b>{qualityName(path.quality)}</b> to {z?.display_name}</p>
+          {MEANS[String(path.quality)] && <p className="note">{MEANS[String(path.quality)]}</p>}
           <ol className="path">
-            {path.steps.map((s, n) => (
-              <li key={n} className={`q-${s.quality}`}>
-                <i /><b>{words(s.kind)}</b>
-                {line(s.details).map(([k, v]) => <small key={k}>{k}: <span>{v}</span></small>)}
-              </li>
-            ))}
+            {path.steps.map((s, n) => {
+              const { title, text } = stepText(s);
+              return <li key={n} className={`q-${s.quality}`}><i /><b>{title}</b>{text.map((t) => <small key={t}>{t}</small>)}</li>;
+            })}
           </ol>
           <div className="acts">
             <button className="btn small" onClick={() => navigator.clipboard.writeText(JSON.stringify(path, null, 2)).then(() => say("Copied"), () => say("Couldn't copy that.", true))}>Copy details</button>
@@ -207,13 +207,12 @@ export function Sleep() {
 
 export function QueueList({ limit }: { limit?: number }) {
   const q = use((s) => s.queue), z = use((s) => s.zone);
-  const here = (id: number) => z && transport("play_from_here", { zone_or_output_id: z.zone_id, queue_item_id: id });
-  // What's playing is the first in the queue.
+    // What's playing is the first in the queue.
   return (
     <ol className="queue">
       {q.slice(0, limit ?? 500).map((i, n) => (
         <li key={i.queue_item_id} className={n === 0 && z?.now_playing ? "playing" : ""}>
-          <button onClick={() => here(i.queue_item_id)} title={`Play from ${i.two_line.line1}`}>
+          <button onClick={() => playFrom(i.queue_item_id)} title={`Play from ${i.two_line.line1}`}>
             <Cover k={i.image_key} size={36} />
             <span><b>{i.two_line.line1}</b><small>{i.two_line.line2}</small></span>
             <time>{time(i.length || undefined)}</time>

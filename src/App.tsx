@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { art, inApp } from "./api";
-import { Cover, Field, Menu } from "./bits";
+import { Cover, Field, Leaving, Menu, useGlide } from "./bits";
 import { Icon, type IconName } from "./Icon";
 import { Library, TITLES } from "./Library";
 import { backdrop, PLAIN, type Backdrop } from "./logic";
@@ -9,7 +9,7 @@ import { Now } from "./Now";
 import { History, Page, Search } from "./Pages";
 import { Footer, Quality, Queue, Rooms, Sleep } from "./Player";
 import { Settings } from "./Settings";
-import { ahead, ask, back, control, get, go, nudge, save, seek, set, use, useRoute } from "./store";
+import { ahead, ask, back, control, get, go, nudge, save, seek, set, setting, showNow, use, useRoute, useSetting } from "./store";
 import { Credits } from "./things";
 import type { Kind } from "./types";
 import { checkIfDue, installUpdate, useUpdates } from "./updates";
@@ -17,13 +17,17 @@ import { checkIfDue, installUpdate, useUpdates } from "./updates";
 export function App() {
   const route = useRoute();
   const popup = use((s) => s.popup), now = use((s) => s.now), queueOpen = use((s) => s.queueOpen), status = use((s) => s.status.status), some = use((s) => !!s.lists.albums?.items.length);
+  const moves = useSetting("moves", true), looks = useSetting("updates", true), ready = use((s) => s.ready);
   useKeys();
+  useEffect(() => void (document.documentElement.dataset.still = moves ? "" : "yes"), [moves]);
   useEffect(() => {
+    // Not before the settings are in, or it would look even when it's been told not to.
+    if (!ready || !looks) return;
     checkIfDue();
     addEventListener("focus", checkIfDue);
     const t = setInterval(checkIfDue, 60 * 60 * 1000);
     return () => (removeEventListener("focus", checkIfDue), clearInterval(t));
-  }, []);
+  }, [ready, looks]);
   // With a library already read once, a lost connection doesn't take it off the screen.
   const waiting = status === "approve" || (status !== "connected" && !some);
   return (
@@ -37,10 +41,10 @@ export function App() {
             {route.at === "list" ? <Library key={route.kind} kind={route.kind} /> : route.at === "page" ? <Page key={JSON.stringify(route.ref)} route={route} /> : route.at === "search" ? <Search q={route.q} /> : route.at === "history" ? <History /> : <Settings />}
           </main>
         )}
-        {queueOpen && <Queue />}
+        <Leaving>{queueOpen && <Queue />}</Leaving>
         <Footer />
       </div>
-      {popup === "rooms" ? <Rooms /> : popup === "quality" ? <Quality /> : popup === "sleep" ? <Sleep /> : null}
+      <Leaving>{popup === "rooms" ? <Rooms /> : popup === "quality" ? <Quality /> : popup === "sleep" ? <Sleep /> : null}</Leaving>
       <Menu />
       <Notices />
     </>
@@ -49,7 +53,7 @@ export function App() {
 
 /** The cover of what's playing, blurred across the whole window. */
 export function Glass() {
-  const key = use((s) => s.zone?.now_playing?.image_key);
+  const plain = useSetting<string>("glass", "cover") === "plain", key = use((s) => (plain ? undefined : s.zone?.now_playing?.image_key));
   const [layers, setLayers] = useState<{ key: string; url: string; b: Backdrop }[]>([]);
   useEffect(() => {
     if (!key) return setLayers([]);
@@ -112,15 +116,19 @@ export function TitleBar() {
 }
 
 const NAV: [Kind, IconName][] = [["albums", "disc"], ["artists", "person"], ["playlists", "list"], ["tracks", "note"], ["genres", "tag"], ["radio", "radio"]];
+function Nav({ on, icon, children, to }: { on: boolean; icon: IconName; children: ReactNode; to: () => void }) {
+  return <button className={`navb ${on ? "on" : ""}`} aria-current={on ? "page" : undefined} onClick={to}><Icon name={icon} size={18} />{children}</button>;
+}
 function Side() {
   const route = useRoute(), n = use((s) => s.zone?.now_playing);
   const [q, setQ] = useState("");
   const inPage = route.at === "page" ? route.ref.h : "";
-  const Nav = ({ on, icon, children, to }: { on: boolean; icon: IconName; children: ReactNode; to: () => void }) => <button className={`navb ${on ? "on" : ""}`} aria-current={on ? "page" : undefined} onClick={to}><Icon name={icon} size={18} />{children}</button>;
+  const nav = useGlide<HTMLElement>(`${route.at} ${route.at === "list" ? route.kind : inPage}`);
   return (
     <aside className="panel side">
       <Field value={route.at === "search" ? "" : q} onChange={setQ} label="Search Roon" onEnter={() => q.trim() && (go({ at: "search", q: q.trim() }), setQ(""))} id="find" />
-      <nav aria-label="Library">
+      <nav aria-label="Library" ref={nav}>
+        <i className="glide" />
         {NAV.map(([k, icon]) => <Nav key={k} icon={icon} on={(route.at === "list" && route.kind === k) || inPage === (k === "radio" ? "internet_radio" : k)} to={() => go({ at: "list", kind: k })}>{TITLES[k]}</Nav>)}
         <Nav icon="folder" on={inPage === "browse"} to={() => go({ at: "page", ref: { h: "browse", path: [] }, title: "Everything in Roon" })}>Browse</Nav>
         <Nav icon="clock" on={route.at === "history"} to={() => go({ at: "history" })}>History</Nav>
@@ -128,8 +136,8 @@ function Side() {
       </nav>
       {n && (
         <div className="playingnow">
-          <button className="big" aria-label="Open now playing" title="Open now playing" onClick={() => set({ now: true })}><Cover k={n.image_key} size={300} /></button>
-          <div>
+          <button className="big" aria-label="Open now playing" title="Open now playing" onClick={() => showNow(true)}><Cover k={n.image_key} size={300} /></button>
+          <div key={n.three_line.line1}>
             <h2 title={n.three_line.line1}>{n.three_line.line1}</h2>
             <Credits artist={n.three_line.line2} album={n.three_line.line3} />
           </div>
@@ -187,7 +195,7 @@ function useKeys() {
       if (e.key === "Escape") {
         if (s.menu) set({ menu: null });
         else if (s.popup) set({ popup: null });
-        else if (s.now) set({ now: false });
+        else if (s.now) showNow(false);
         return;
       }
       if (e.key === "F11") return e.preventDefault(), void (inApp && win().then(async (w) => w.setFullscreen(!(await w.isFullscreen()))));
@@ -203,11 +211,11 @@ function useKeys() {
         return;
       }
       if (e.altKey || e.metaKey || s.menu || s.popup) return;
-      if (e.shiftKey && (e.key === "ArrowLeft" || e.key === "ArrowRight")) return e.preventDefault(), void seek(e.key === "ArrowLeft" ? -10 : 10, "relative");
+      if (e.shiftKey && (e.key === "ArrowLeft" || e.key === "ArrowRight")) return e.preventDefault(), void seek(Number(setting("skip", "10")) * (e.key === "ArrowLeft" ? -1 : 1), "relative");
       // A button that has the focus keeps its own use of the space bar only when reached by Tab.
       if (e.key === " " && !el.matches?.(":focus-visible:is(button,input)")) return e.preventDefault(), control("playpause");
       if (e.key === "/") return focus("filter");
-      if (e.key === "n") return set({ now: !s.now });
+      if (e.key === "n") return showNow(!s.now);
       if (e.key === "q") return set({ queueOpen: !s.queueOpen });
       const k = NAV[Number(e.key) - 1]?.[0];
       if (k) go({ at: "list", kind: k });

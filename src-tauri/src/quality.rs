@@ -5,6 +5,11 @@
 //! its keep-alives, and never changes anything. It's off unless switched on in Settings, because
 //! Roon can change this protocol with any update, and Roon Labs warn that it isn't made for others.
 //!
+//! The server keeps every object it has sent until the connection closes, so what matters most for
+//! its health is that this one never lives long: it's closed when nothing plays, and opened afresh
+//! once it's old or the server has sent a lot over it. Everything is read and answered straight
+//! away, so nothing piles up on the server's side either.
+//!
 //! The wire format follows Arthur Soares' roon-api-reverse-engineering (MIT, see THIRD_PARTY.md),
 //! with the fixes from deep-roon-mcp.
 
@@ -17,6 +22,10 @@ use tokio::net::TcpStream;
 
 pub const PORT: u16 = 9332;
 const MAX_FRAME: usize = 64 * 1024 * 1024;
+/// When to swap the connection for a fresh one, so the server can let go of what it sent.
+const OLD: Duration = Duration::from_secs(2 * 60 * 60);
+const MANY: u32 = 10_000;
+const SETTLED: Duration = Duration::from_secs(10 * 60);
 const ROOT_SERVICE: [u8; 16] = [0xbc, 0xd3, 0x6e, 0x84, 0x78, 0xa3, 0xe1, 0x11, 0xb2, 0x72, 0x5b, 0x4a, 0x61, 0x88, 0x70, 0x9b];
 
 /// A malformed message. The connection is dropped and opened again later.
@@ -402,9 +411,17 @@ fn connect_request(me: &[u8; 16]) -> Vec<u8> {
     [hex(HEAD), me.to_vec(), hex(TAIL)].concat()
 }
 
-/// Stays connected, calling `tell` whenever what's playing where has changed. Returns when the
-/// connection ends.
-pub async fn listen(host: &str, port: u16, core_id: &str, mut tell: impl FnMut(Value)) -> Result<(), String> {
+/// Why a connection was closed from this side.
+#[derive(Debug, PartialEq)]
+pub enum End {
+    /// `stop` said so.
+    Stopped,
+    /// It had served long enough; open another.
+    Renew,
+}
+
+/// Stays connected until `stop` is done, calling `tell` whenever what's playing where has changed.
+pub async fn listen(host: &str, port: u16, core_id: &str, mut tell: impl FnMut(Value), stop: impl Future<Output = ()>) -> Result<End, String> {
     let lost = |_| "Roon's quality connection closed.".to_string();
     const SLOW: &str = "Roon's quality connection timed out.";
     let slow = |_| SLOW.to_string();
@@ -412,6 +429,8 @@ pub async fn listen(host: &str, port: u16, core_id: &str, mut tell: impl FnMut(V
     let me = *uuid::Uuid::new_v4().as_bytes();
     let wait = Duration::from_secs(10);
     let mut s = tokio::time::timeout(wait, TcpStream::connect((host, port))).await.map_err(slow)?.map_err(|e| e.to_string())?;
+    // Answers go out at once instead of waiting to be bundled.
+    let _ = s.set_nodelay(true);
 
     s.write_all(&[b"ROON\x01\x04", &id[..], &me[..]].concat()).await.map_err(lost)?;
     let mut ack = [0u8; 6];
@@ -431,15 +450,21 @@ pub async fn listen(host: &str, port: u16, core_id: &str, mut tell: impl FnMut(V
     let mut asked = false;
     let mut graph = Graph::default();
     let mut buf: Vec<u8> = Vec::new();
-    let mut last = Value::Null;
+    let mut out: Vec<u8> = Vec::new();
+    let mut last = json!({});
     let mut dirty = false;
+    // How much the server has sent since the first rush, when it describes everything it has.
+    let mut sent = 0u32;
+    let since = tokio::time::Instant::now();
     let mut ping = tokio::time::interval(Duration::from_secs(10));
     let mut look = tokio::time::interval(Duration::from_millis(400));
     let mut heard = tokio::time::Instant::now();
     let mut beats = 0u32;
     let (mut rd, mut wr) = s.split();
-    loop {
+    tokio::pin!(stop);
+    let end = loop {
         tokio::select! {
+            _ = &mut stop => break End::Stopped,
             n = rd.read_buf(&mut buf) => {
                 if n.map_err(lost)? == 0 {
                     return Err(lost(std::io::ErrorKind::UnexpectedEof.into()));
@@ -454,13 +479,18 @@ pub async fn listen(host: &str, port: u16, core_id: &str, mut tell: impl FnMut(V
                     let body = &buf[at + f.body.start..at + f.body.end];
                     if !f.answer {
                         dirty |= graph.take(f.cmd, body).unwrap_or(false);
+                        sent += (f.cmd == 3) as u32;
                         if let Some(r) = f.rid {
-                            wr.write_all(&answer(r)).await.map_err(lost)?;
+                            out.extend(answer(r));
                         }
                     }
                     at += f.body.end;
                 }
                 buf.drain(..at);
+                if !out.is_empty() {
+                    wr.write_all(&out).await.map_err(lost)?;
+                    out.clear();
+                }
             }
             _ = ping.tick() => {
                 if heard.elapsed() > Duration::from_secs(40) {
@@ -469,6 +499,13 @@ pub async fn listen(host: &str, port: u16, core_id: &str, mut tell: impl FnMut(V
                 if asked {
                     rid += 1;
                     wr.write_all(&request(1, rid, &[])).await.map_err(lost)?;
+                }
+                let age = since.elapsed();
+                if age < Duration::from_secs(60) {
+                    sent = 0;
+                }
+                if age > OLD || (sent > MANY && age > SETTLED) {
+                    break End::Renew;
                 }
                 beats += 1;
                 if beats.is_multiple_of(30) { graph.tidy(); }
@@ -482,7 +519,10 @@ pub async fn listen(host: &str, port: u16, core_id: &str, mut tell: impl FnMut(V
                 }
             }
         }
-    }
+    };
+    // A proper goodbye, so the server lets go straight away.
+    let _ = wr.shutdown().await;
+    Ok(end)
 }
 
 #[cfg(test)]

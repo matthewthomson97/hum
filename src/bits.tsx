@@ -3,6 +3,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode, type RefObject } from "react";
 import { art } from "./api";
 import { Icon, type IconName } from "./Icon";
+import { EASE, still } from "./motion";
 import { set, use, type MenuItem } from "./store";
 
 const bad = new Set<string>();
@@ -12,10 +13,59 @@ export function Cover({ k, size, className = "" }: { k?: string; size: number; c
   const src = k && art(k, want);
   const [, redraw] = useState(0);
   return (
-    <span className={`cover ${className}`}>
-      {src && !bad.has(src) ? <img key={src} src={src} alt="" draggable={false} loading="lazy" onError={() => (bad.add(src), setTimeout(() => bad.delete(src), 60000), redraw((n) => n + 1))} /> : <i className="nocover" />}
+    <span className={`cover ${className}`} data-k={k}>
+      {src && !bad.has(src) ? <img key={src} ref={arrive} src={src} alt="" draggable={false} loading="lazy" onError={() => (bad.add(src), setTimeout(() => bad.delete(src), 60000), redraw((n) => n + 1))} /> : <i className="nocover" />}
     </span>
   );
+}
+
+/** Fades a cover in when it has to be waited for; one that's already here is just there. */
+function arrive(img: HTMLImageElement | null) {
+  if (!img || img.complete) return;
+  img.style.opacity = "0";
+  img.onload = () => {
+    img.style.opacity = "";
+    if (!still()) img.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 220, easing: "ease-out" });
+  };
+}
+
+/** Keeps the mark behind the chosen one of a set (`.glide`) sliding to wherever `.on` is. */
+export function useGlide<T extends HTMLElement = HTMLDivElement>(chosen: unknown) {
+  const ref = useRef<T>(null), placed = useRef(false);
+  useLayoutEffect(() => {
+    const box = ref.current, bar = box?.querySelector<HTMLElement>(":scope > .glide");
+    if (!box || !bar) return;
+    const place = (move: boolean) => {
+      const on = box.querySelector<HTMLElement>(":scope > .on");
+      if (!move) bar.style.transition = "none";
+      bar.style.opacity = on ? "1" : "0";
+      if (on) Object.assign(bar.style, { transform: `translate(${on.offsetLeft}px, ${on.offsetTop}px)`, width: `${on.offsetWidth}px`, height: `${on.offsetHeight}px` });
+      if (!move) void bar.offsetWidth, (bar.style.transition = "");
+    };
+    place(placed.current);
+    placed.current = true;
+    let first = true;
+    const o = new ResizeObserver(() => (first ? (first = false) : place(false)));
+    o.observe(box);
+    return () => o.disconnect();
+  }, [chosen]);
+  return ref;
+}
+
+/** Lets what it holds fade out before it goes. */
+export function Leaving({ children }: { children: ReactNode }) {
+  const [kept, keep] = useState<ReactNode>(null);
+  const box = useRef<HTMLDivElement>(null);
+  const here = !!children;
+  useLayoutEffect(() => {
+    if (here) return keep(children);
+    const el = box.current?.firstElementChild;
+    if (!el || still()) return keep(null);
+    const a = el.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 140, easing: EASE, fill: "forwards" });
+    a.onfinish = () => keep(null);
+    return () => a.cancel();
+  }, [here, children]);
+  return <div className="leaving" ref={box} inert={!here}>{here ? children : kept}</div>;
 }
 
 export function IconButton(p: { icon: IconName; label: string; onClick: (e: MouseEvent) => void; on?: boolean; size?: number; disabled?: boolean; className?: string }) {
@@ -64,8 +114,10 @@ export function Toggle({ on, label, note, onChange }: { on: boolean; label: stri
 }
 
 export function Segments<T extends string>({ value, options, label, onChange }: { value: T; options: [T, string, IconName?][]; label: string; onChange: (v: T) => void }) {
+  const box = useGlide<HTMLSpanElement>(value);
   return (
-    <span className={`segments ${options[0][2] ? "" : "tabs"}`} role="radiogroup" aria-label={label}>
+    <span className={`segments ${options[0][2] ? "" : "tabs"}`} role="radiogroup" aria-label={label} ref={box}>
+      <i className="glide" />
       {options.map(([v, text, icon]) => (
         <button key={v} role="radio" aria-checked={v === value} aria-label={text} title={text} className={v === value ? "on" : ""} onClick={() => onChange(v)}>
           {icon ? <Icon name={icon} size={18} /> : text}
@@ -101,15 +153,17 @@ export function menuAt(e: MouseEvent, items: MenuItem[]) {
 
 export function Menu() {
   const m = use((s) => s.menu);
+  return <Leaving>{m && <OpenMenu m={m} />}</Leaving>;
+}
+function OpenMenu({ m }: { m: { x: number; y: number; items: MenuItem[] } }) {
   const ref = useRef<HTMLDivElement>(null);
   const [at, setAt] = useState({ left: 0, top: 0 });
   useLayoutEffect(() => {
-    if (!m || !ref.current) return;
+    if (!ref.current) return;
     const r = ref.current.getBoundingClientRect();
     setAt({ left: Math.max(8, Math.min(m.x, innerWidth - r.width - 8)), top: Math.max(8, Math.min(m.y, innerHeight - r.height - 8)) });
     ref.current.querySelector("button")?.focus();
   }, [m]);
-  if (!m) return null;
   const close = () => set({ menu: null });
   return (
     <div className="scrim" onPointerDown={close} onContextMenu={close}>

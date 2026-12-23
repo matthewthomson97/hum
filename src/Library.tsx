@@ -1,8 +1,9 @@
 // The library: covers, a shelf of spines or a plain list, filtered and sorted any way you like.
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { call } from "./api";
 import { Cover, Field, IconButton, Rows, Segments, menuAt, useSize } from "./bits";
 import { Icon } from "./Icon";
+import { settle } from "./motion";
 import { ago, filter, heard, heardKey, plain, sort, song, SORTS, type Sort } from "./logic";
 import { cached, go, loadList, open, play, refresh, save, say, use, useSetting } from "./store";
 import { itemMenu, openItem, playable, Row, step, Tile } from "./things";
@@ -41,6 +42,12 @@ export function Library({ kind }: { kind: Kind }) {
     if (genre?.keep) l = l.filter((i) => genre.keep!.has(`${i.t}\u0001${i.s ?? ""}`));
     return sort(filter(l, q), by, back, { kind, seen: list?.seen, heard: plays, seed: round });
   }, [list, q, by, back, plays, round, genre, kind]);
+
+  const once = useRef(false);
+  useLayoutEffect(() => {
+    if (once.current) settle(document.querySelector(".lib .run, .shelfbox"));
+    once.current = true;
+  }, [look, by, back, round, genre?.keep]);
 
   const songs = usePlaylistSongs(kind === "playlists" && inside, q);
   const found = songs && q.trim() ? songs.hits : [];

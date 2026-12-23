@@ -34,6 +34,8 @@ export type Play = { t: string; a: string; al: string; k?: string; z: string; at
 
 export type PathStep = { kind: string; quality?: unknown; details: Record<string, unknown> };
 export type SignalPath = { quality?: unknown; steps: PathStep[] };
+/** Waiting for a room to start: which, what it had on, and whether Roon has begun on it. */
+export type Start = { zone: string; title?: string; at: number; moved: boolean; live: boolean };
 export type Status = { status: "searching" | "connecting" | "approve" | "connected"; note?: string; core?: { name: string; version: string }; host?: string };
 
 export type Route =

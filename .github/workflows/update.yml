@@ -1,0 +1,28 @@
+name: Try the in-app update
+
+# Installs an older release, presses its own Update button, and checks the newest one is running
+# afterwards. Run it by hand after a release.
+on:
+  workflow_dispatch:
+    inputs:
+      from:
+        description: The older version to start from, for example 0.2.3
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  update:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+      - run: npm ci --ignore-scripts
+      - shell: pwsh
+        timeout-minutes: 8
+        env:
+          FROM: ${{ inputs.from }}
+        run: ./tools/test-update.ps1 -From $env:FROM
