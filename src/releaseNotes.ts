@@ -36,7 +36,7 @@ export const RELEASES: Release[] = [
       "Sorting albums by when you added them now also works for albums you only saved songs from on TIDAL: they go by the newest of those songs. Those albums show their best quality too",
       "An album with only some of its songs in your library has a button to its full version",
       "The wave bends much less under the mouse, and not at all when the mouse only passes by. It can be turned off in Settings, under Look",
-      "Going to another song is one smooth movement in every view: the pictures, the record and the colours change together, the queue glides up, and skipping quickly goes straight to the last one",
+      "Going to another song is one smooth movement in every view: the record and the colours change together, the queue glides up, and skipping quickly goes straight to the last one. For another album, one sleeve slides away and the next slides in, with its record",
       "The background is smooth, without the steps and stripes dark covers used to give it. So are the colours in Drift",
       "Drift's buttons work with the mouse again: clicks went through to the player underneath. It also closes sooner",
       "With burn-in protection off for a monitor, the cover and title stay in the middle in Drift. Only the colours behind them move",
