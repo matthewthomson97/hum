@@ -55,7 +55,7 @@ export const RELEASES: Release[] = [
       },
       {
         title: "Around the app",
-        gist: "Volume, stream quality, and a deeper beige",
+        gist: "Volume, stream quality, and white instead of beige",
         notes: [
           "Arrows beside the volume change it by 1, and the scroll wheel over it by 5. In decibels that's 1 and 2, and the wheel stops at Roon's comfort limit",
           "Stream quality has a wave with its own shape for each level, and a picture for every step on the way to the speakers",
@@ -66,7 +66,7 @@ export const RELEASES: Release[] = [
           "Burn-in protection can be turned on or off for each monitor, in Settings or with the small screen at the top of now playing",
           "The Mood page shows how far its download is",
           "The cover no longer blinks the first time you open the full view",
-          "The beige is deeper, and sentences just say hum",
+          "Buttons, sliders and whatever is chosen are white instead of beige, so the colour comes from your covers. Sentences just say hum",
         ],
       },
     ],

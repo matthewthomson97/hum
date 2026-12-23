@@ -3,10 +3,12 @@
   --pane: rgba(255, 255, 255, 0.09);
   --edge: rgba(255, 255, 255, 0.12);
   --soft: #e4e6ea;
-  /* The icon's beige: whatever is on, chosen or to be pressed. --glow is the cover's own colour. */
-  --accent: #f2c48d;
-  /* The same, deeper: see-through over a blue cover, the accent itself turns grey. */
-  --tan: #dc9a55;
+  /* Whatever is on, chosen or to be pressed is white, with --ink on it. The only colours are the
+     covers', and what tells the qualities of a stream apart. --glow is the cover's own. */
+  --accent: #fff;
+  --ink: #15171c;
+  /* Behind what's chosen where solid white would be too much, such as a whole row. */
+  --chosen: rgba(255, 255, 255, 0.2);
   --glow: #dfe6f2;
   color-scheme: dark;
   --display: "DM Sans", "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
@@ -74,14 +76,14 @@ button, .btn, select, .field, .row, .tile, .quick, .ib, .link, .toggle input, .l
 .player .words, .now h1 { animation: ease-up 0.3s var(--ease); }
 .leaving { display: contents; }
 /* The mark behind what's chosen, which slides to the next one. */
-.glide { position: absolute; left: 0; top: 0; width: 0; height: 0; pointer-events: none; border-radius: 5px; background: color-mix(in srgb, var(--tan) 36%, transparent); transition: transform 0.34s var(--ease), width 0.34s var(--ease), height 0.34s var(--ease), opacity 0.18s; }
+.glide { position: absolute; left: 0; top: 0; width: 0; height: 0; pointer-events: none; border-radius: 5px; background: var(--accent); transition: transform 0.34s var(--ease), width 0.34s var(--ease), height 0.34s var(--ease), opacity 0.18s; }
 :has(> .glide) { position: relative; }
 :has(> .glide) > :is(button, .navb) { position: relative; }
 .flying { position: fixed; z-index: 5; object-fit: cover; transform-origin: 0 0; pointer-events: none; box-shadow: 0 12px 40px rgba(0, 0, 0, 0.35); }
 
 .panel { background: var(--pane); border: 1px solid var(--edge); border-radius: 8px; min-width: 0; min-height: 0; }
 /* Menus and popups cover text, so they can't be see-through. */
-.solid { background: #262a33; border: 1px solid rgba(255, 255, 255, 0.16); border-radius: 8px; box-shadow: 0 12px 40px rgba(0, 0, 0, 0.45); }
+.solid { background: #272727; border: 1px solid rgba(255, 255, 255, 0.16); border-radius: 8px; box-shadow: 0 12px 40px rgba(0, 0, 0, 0.45); }
 
 /* ---- The window ---- */
 .titlebar { height: 44px; flex: none; display: flex; align-items: center; }
@@ -126,18 +128,21 @@ main { grid-area: main; }
 
 .btn, select { height: 40px; padding: 0 14px; border-radius: 8px; background: rgba(255, 255, 255, 0.14); display: inline-flex; align-items: center; justify-content: center; gap: 7px; white-space: nowrap; }
 .btn:hover:not(:disabled), select:hover { background: rgba(255, 255, 255, 0.22); }
-.btn.main { background: var(--accent); color: #15171c; font-weight: 600; }
+.btn.main { background: var(--accent); color: var(--ink); font-weight: 600; }
 .btn.main:hover:not(:disabled) { background: #e3e6ec; }
-.btn.on { background: color-mix(in srgb, var(--tan) 52%, transparent); }
+.btn.on, .btn.on:hover:not(:disabled) { background: var(--accent); color: var(--ink); }
+.btn.on:hover:not(:disabled) { background: #dfe3ea; }
+.btn.on small { color: inherit; }
 .btn.small { height: 30px; padding: 0 11px; font-size: 13px; }
 select { appearance: none; max-width: 170px; text-overflow: ellipsis; padding-right: 30px; background: rgba(255, 255, 255, 0.14) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M1 .7l4 4 4-4' fill='none' stroke='white' stroke-width='1.5'/%3E%3C/svg%3E") no-repeat right 11px center; }
-option { background: #262a33; color: #fff; }
+option { background: #272727; color: #fff; }
 
 .ib { position: relative; width: 36px; height: 36px; flex: none; display: grid; place-items: center; border-radius: 5px; }
 .ib:hover:not(:disabled) { background: rgba(255, 255, 255, 0.16); }
 /* On is a little wave under the icon as well as brighter, so it doesn't rest on colour alone. */
+.ib[aria-pressed="false"]:not(:hover, .guard) { color: rgba(255, 255, 255, 0.68); }
 .ib.on { color: var(--accent); }
-.ib.on::after { content: ""; position: absolute; bottom: 1px; width: 18px; height: 6px; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='18' height='6'%3E%3Cpath d='M1 3q2-3.4 4 0t4 0 4 0 4 0' fill='none' stroke='%23f2c48d' stroke-width='1.7' stroke-linecap='round'/%3E%3C/svg%3E") no-repeat; }
+.ib.on::after { content: ""; position: absolute; bottom: 1px; width: 18px; height: 6px; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='18' height='6'%3E%3Cpath d='M1 3q2-3.4 4 0t4 0 4 0 4 0' fill='none' stroke='%23fff' stroke-width='1.7' stroke-linecap='round'/%3E%3C/svg%3E") no-repeat; }
 .ib.down .icon { transform: rotate(180deg); }
 .one .ib::before { content: "1"; position: absolute; right: 4px; top: 1px; font-size: 11px; font-weight: 700; }
 .link { max-width: 100%; flex: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--soft); border-radius: 3px; }
@@ -147,8 +152,8 @@ option { background: #262a33; color: #fff; }
 .segments button { min-width: 36px; height: 34px; padding: 0 11px; border-radius: 4px; display: grid; place-items: center; white-space: nowrap; }
 .segments button:has(.icon) { padding: 0; }
 .segments button:hover { background: rgba(255, 255, 255, 0.1); }
-.segments .on { background: none !important; }
-.segments > .glide { border-radius: 4px; background: color-mix(in srgb, var(--tan) 42%, transparent); }
+.segments .on { background: none !important; color: var(--ink); }
+.segments > .glide { border-radius: 4px; }
 /* Kal's tabs: bold words, the current one underlined. */
 .segments.tabs { background: none; gap: 18px; padding: 0 4px; }
 .segments.tabs button { position: relative; min-width: 0; padding: 0; font-weight: 600; color: var(--soft); }
@@ -226,7 +231,7 @@ option { background: #262a33; color: #fff; }
 .nopic { display: grid; place-items: center; background: rgba(0, 0, 0, 0.22); color: var(--soft); }
 .lately .it > span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lately .it[aria-current] { font-weight: 600; color: var(--accent); }
-.lately .go { flex: none; width: 0; height: 26px; border-radius: 50%; display: grid; place-items: center; background: var(--accent); color: #15171c; opacity: 0; overflow: hidden; }
+.lately .go { flex: none; width: 0; height: 26px; border-radius: 50%; display: grid; place-items: center; background: var(--accent); color: var(--ink); opacity: 0; overflow: hidden; }
 .lately li:hover .go, .lately .go:focus-visible { width: 26px; margin-right: 6px; opacity: 1; }
 
 /* ---- Lists ---- */
@@ -256,7 +261,7 @@ option { background: #262a33; color: #fff; }
 
 .tile { position: relative; height: 100%; border-radius: 8px; }
 .tile:hover, .tile:focus-within { background: rgba(255, 255, 255, 0.1); }
-.tile.playing { background: color-mix(in srgb, var(--tan) 36%, transparent); }
+.tile.playing { background: var(--chosen); }
 .tile .open { display: block; width: 100%; height: 100%; padding: 10px; border-radius: 8px; }
 .tile b, .tile small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tile b { margin-top: 7px; line-height: 19px; }
@@ -266,12 +271,12 @@ option { background: #262a33; color: #fff; }
 .tile:hover .quick, .quick:focus-within { opacity: 1; }
 .quick button { width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; background: rgba(21, 23, 28, 0.86); }
 .quick button:hover { background: #15171c; }
-.quick .go { background: var(--accent); color: #15171c; }
+.quick .go { background: var(--accent); color: var(--ink); box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.3), 0 2px 12px rgba(0, 0, 0, 0.45); }
 .quick .go:hover { background: #dfe3ea; }
 
 .row { display: flex; align-items: center; gap: 12px; height: 100%; min-height: 48px; padding: 0 8px; border-radius: 6px; }
 .row:hover { background: rgba(255, 255, 255, 0.1); }
-.row.playing { background: color-mix(in srgb, var(--tan) 36%, transparent); }
+.row.playing { background: var(--chosen); }
 .lead { position: relative; width: 40px; height: 40px; flex: none; display: grid; place-items: center; border-radius: 5px; }
 .lead i { font-style: normal; color: var(--soft); font-variant-numeric: tabular-nums; }
 .lead .cover { width: 40px; }
@@ -300,9 +305,9 @@ option { background: #262a33; color: #fff; }
 .acts { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .hero .acts { margin-top: 10px; }
 .tag { display: inline-flex; align-items: center; gap: 6px; flex: none; padding: 2px 7px; border-radius: 6px; background: rgba(255, 255, 255, 0.12); color: var(--soft); font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.dup { padding: 3px 9px; background: color-mix(in srgb, var(--tan) 36%, transparent); color: #fff; font-size: 12.5px; }
+.dup { padding: 3px 9px; background: var(--chosen); color: #fff; font-size: 12.5px; }
 button.dup { margin-top: 10px; }
-button.dup:hover { background: color-mix(in srgb, var(--tan) 52%, transparent); }
+button.dup:hover { background: rgba(255, 255, 255, 0.3); }
 .best { display: flex; gap: 5px; flex: none; }
 .divider { padding: 16px 8px 0; }
 .group { padding: 4px 12px 14px; }
@@ -369,9 +374,9 @@ button.dup:hover { background: color-mix(in srgb, var(--tan) 52%, transparent); 
 .middle .buttons { gap: 10px; margin: 0 4px; }
 .where { display: flex; align-items: center; justify-content: flex-end; gap: 8px; min-width: 0; }
 .buttons { display: flex; align-items: center; gap: 6px; }
-.play { width: 48px; height: 48px; border-radius: 50%; background: var(--accent); color: #15171c; display: grid; place-items: center; }
+.play { width: 48px; height: 48px; border-radius: 50%; background: var(--accent); color: var(--ink); display: grid; place-items: center; }
 .play { position: relative; }
-.play:hover:not(:disabled) { background: color-mix(in srgb, var(--accent) 60%, #fff); }
+.play:hover:not(:disabled) { background: #dfe3ea; }
 /* Waiting for the speakers. */
 .ring { position: absolute; inset: -12.5%; width: 125%; height: 125%; overflow: visible; pointer-events: none; fill: none; stroke: var(--accent); stroke-width: 2.4; stroke-linejoin: round; opacity: 0; }
 .ring path + path { stroke-width: 1.4; opacity: 0.45; }
@@ -430,7 +435,7 @@ button.dup:hover { background: color-mix(in srgb, var(--tan) 52%, transparent); 
 .queue { list-style: none; padding: 0 8px 8px; overflow: hidden auto; flex: 1; min-height: 0; }
 .queue button { width: 100%; display: flex; align-items: center; gap: 10px; padding: 6px 8px; border-radius: 5px; }
 .queue button:hover { background: rgba(255, 255, 255, 0.12); }
-.queue .playing button { background: color-mix(in srgb, var(--tan) 36%, transparent); }
+.queue .playing button { background: var(--chosen); }
 .queue .cover { width: 36px; border-radius: 3px; }
 .queue span:not(.cover) { flex: 1; min-width: 0; }
 .queue b, .queue small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -449,7 +454,7 @@ button.dup:hover { background: color-mix(in srgb, var(--tan) 52%, transparent); 
 .popup.quality { left: 18px; right: auto; transform-origin: bottom left; }
 .zone { padding: 8px; border-radius: 6px; background: rgba(255, 255, 255, 0.05); display: flex; flex-direction: column; gap: 6px; }
 .zone .out, .level { min-width: 0; }
-.zone.here { background: color-mix(in srgb, var(--tan) 32%, transparent); }
+.zone.here { background: var(--chosen); }
 .who { display: flex; align-items: center; gap: 12px; }
 .who .cover { width: 44px; }
 .who span:not(.cover) { flex: 1; min-width: 0; }
@@ -557,14 +562,14 @@ button.dup:hover { background: color-mix(in srgb, var(--tan) 52%, transparent); 
 .presses { display: grid; grid-template-columns: repeat(auto-fill, minmax(88px, 1fr)); gap: 4px; }
 .presses button { display: grid; justify-items: center; gap: 6px; padding: 8px 4px; border-radius: 8px; text-align: center; font-size: 12.5px; line-height: 1.25; }
 .presses button:hover { background: rgba(255, 255, 255, 0.1); }
-.presses .on { background: color-mix(in srgb, var(--tan) 36%, transparent); }
+.presses .on { background: var(--chosen); }
 .presses span { position: relative; width: 64px; height: 64px; border-radius: 50%; overflow: hidden; }
 .presses canvas, .presses .cover { position: absolute; inset: 0; width: 100%; height: 100%; border-radius: 50%; }
 /* A single: smaller, with most of it label. */
 .disc { transform-origin: 100% 50%; }
 .disc.seven { transform: translateX(-34%) scale(0.8); }
 .disc.seven.out { transform: scale(0.8); }
-.vinyl > .said { inset: 0 auto auto 0; z-index: 3; width: max-content; height: auto; max-width: 300px; padding: 7px 11px; border-radius: 6px; background: #252932; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45); pointer-events: none; opacity: 0; transition: opacity 0.14s ease-out; }
+.vinyl > .said { inset: 0 auto auto 0; z-index: 3; width: max-content; height: auto; max-width: 300px; padding: 7px 11px; border-radius: 6px; background: #272727; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45); pointer-events: none; opacity: 0; transition: opacity 0.14s ease-out; }
 .vinyl > .said.seen { opacity: 1; }
 .said b, .said small { display: block; }
 .said i { font-style: normal; color: var(--soft); margin-right: 8px; }
@@ -604,6 +609,7 @@ div.side .queue { flex: 0 1 auto; width: calc(100% + 8px); margin-left: -8px; pa
 .setside { flex: 0 0 212px; display: flex; flex-direction: column; gap: 12px; padding: 14px 12px; border-right: 1px solid var(--edge); overflow: hidden auto; }
 .setside h1 { font-size: 40px; padding: 0 8px 6px; }
 .settabs { flex: 1; display: flex; flex-direction: column; gap: 2px; }
+.settabs .on { color: var(--ink); }
 .fresh, .dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--glow); }
 .fresh { margin-left: auto; }
 .setfoot { display: flex; flex-direction: column; gap: 8px; }
@@ -626,7 +632,7 @@ div.side .queue { flex: 0 1 auto; width: calc(100% + 8px); margin-left: -8px; pa
 .pictured { display: flex; flex-wrap: wrap; gap: 10px; }
 .pictured button { width: 148px; padding: 8px 8px 7px; border-radius: 8px; background: rgba(0, 0, 0, 0.2); box-shadow: 0 0 0 1px var(--edge); text-align: center; }
 .pictured button:hover { background: rgba(255, 255, 255, 0.1); }
-.pictured .on { background: color-mix(in srgb, var(--tan) 30%, transparent); box-shadow: 0 0 0 2px var(--accent); font-weight: 600; }
+.pictured .on { background: var(--chosen); box-shadow: 0 0 0 2px var(--accent); font-weight: 600; }
 .pictured svg { display: block; width: 100%; margin-bottom: 4px; }
 .colours { display: grid; gap: 10px; }
 .colours div { display: grid; grid-template-columns: 24px 110px 1fr; align-items: center; gap: 12px; }
@@ -795,7 +801,7 @@ div.side .queue { flex: 0 1 auto; width: calc(100% + 8px); margin-left: -8px; pa
 .at.round .cover { border-radius: 50%; }
 .at.ringed .cover::after { box-shadow: inset 0 0 0 3px var(--accent); }
 /* Before there are covers for it, the picture is made of plain shapes. */
-.at .cover:has(.nocover) { background: color-mix(in srgb, var(--accent) 26%, #24262c); }
+.at .cover:has(.nocover) { background: color-mix(in srgb, var(--accent) 14%, #24262c); }
 .at .nocover { background: none; }
 .p-tidal .at:nth-child(3n + 2) .nocover { background: rgba(255, 255, 255, 0.12); }
 .p-tidal .at:nth-child(4n + 1) .nocover { background: rgba(0, 0, 0, 0.28); }
@@ -952,7 +958,7 @@ progress::-webkit-progress-value { background: var(--accent); border-radius: 3px
 .choose button { width: 100%; display: flex; align-items: center; gap: 10px; padding: 9px 12px; border-radius: 6px; text-align: left; }
 .choose button > span { flex: 1; min-width: 0; }
 .choose button:hover { background: rgba(255, 255, 255, 0.08); }
-.choose [aria-pressed="true"] { background: color-mix(in srgb, var(--tan) 32%, transparent); }
+.choose [aria-pressed="true"] { background: var(--chosen); }
 .choose svg { color: var(--accent); }
 .popout .vol .slider { flex: 1; width: auto; min-width: 0; }
 .popout .vol .level { flex: none; width: auto; min-width: 28px; text-align: right; }
@@ -967,4 +973,4 @@ progress::-webkit-progress-value { background: var(--accent); border-radius: 3px
 .looks { display: grid; grid-template-columns: repeat(auto-fill, minmax(54px, 1fr)); gap: 4px; }
 .looks button { display: grid; place-items: center; height: 50px; border-radius: 7px; }
 .looks button:hover { background: rgba(255, 255, 255, 0.12); }
-.looks .on { background: color-mix(in srgb, var(--tan) 40%, transparent); }
+.looks .on { background: var(--chosen); }
