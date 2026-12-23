@@ -78,6 +78,10 @@ if (process.env.FAKE_TWICE) {
   whole.tracks = [whole.tracks[2], whole.tracks[6]].map((t) => ({ ...t }));
   const single = (title, artist, key) => albums.push({ ...of, title, artist, key, tracks: [{ ...of.tracks[0], title, artist, album: title, key }] });
   single(of.tracks[3].title, of.artist, "c95001"), single("Nowhere Else", artists[3], "c95002");
+  // One song of an album, where search has a page with both versions of it: Roon with "Chapter II".
+  const b = albums.find((a, i) => i > 80 && a !== whole && a !== of && a.tracks.length > 10);
+  b.whole = { ...b, key: "c95003" }, b.tracks = [{ ...b.tracks[1], n: 2 }];
+  console.log("one song of:", b.title);
   console.log("partly here:", whole.title, "| single:", of.tracks[3].title, "from", of.title);
 }
 // Roon sorts by title, ignoring case.
@@ -98,8 +102,8 @@ const actions = (tracks, extra = []) => ({
   items: () => ["Play Now", ...extra, "Add Next", "Queue", "Start Radio"].map((t) => ({ title: t, hint: "action", run: (zone) => act(zone, t, tracks) })),
 });
 const trackItem = (t, n) => ({ title: n ? `${n}. ${t.title}` : t.title, subtitle: `[[1|${t.artist}]]`, image_key: t.key, hint: "action_list", open: () => ({ ...actions([t]), title: t.title }) });
-const albumPage = (a) => ({ title: a.title, subtitle: a.artist, image_key: a.key, items: () => [{ title: "Play Album", hint: "action_list", open: () => actions(a.tracks, ["Shuffle"]) }, ...a.tracks.map((t, i) => trackItem(t, i + 1))] });
-const albumItem = (a, nested) => ({ title: a.title, subtitle: a.artist, image_key: a.key, hint: "list", open: () => (nested ? { title: a.title, items: () => [albumItem(a)] } : albumPage(a)) });
+const albumPage = (a) => ({ title: a.title, subtitle: a.artist, image_key: a.key, items: () => [{ title: "Play Album", hint: "action_list", open: () => actions(a.tracks, ["Shuffle"]) }, ...a.tracks.map((t, i) => trackItem(t, t.n ?? i + 1))] });
+const albumItem = (a, nested) => ({ title: a.title, subtitle: a.artist, image_key: a.key, hint: "list", open: () => (nested ? { title: a.title, items: () => [albumItem(a), ...(a.whole ? [albumItem(a.whole)] : [])] } : albumPage(a)) });
 const artistItem = (name) => {
   const mine = () => albums.filter((a) => a.artist === name);
   return { title: name, subtitle: `${mine().length} Albums`, image_key: mine()[0]?.key, hint: "list", open: () => ({ title: name, items: () => [{ title: "Play Artist", hint: "action_list", open: () => actions(mine().flatMap((a) => a.tracks), ["Shuffle"]) }, ...mine().map((a) => albumItem(a))] }) };

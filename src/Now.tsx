@@ -8,7 +8,7 @@ import { Icon } from "./Icon";
 import { giant, song, time, untilNext } from "./logic";
 import { QueueList } from "./Player";
 import { usePlayhead } from "./usePlayhead";
-import { placeOf, playKeeping, SINGLE, useNext, useRecord, type Rec } from "./record";
+import { placeOf, playKeeping, useNext, useRecord, type Rec } from "./record";
 import { useGuard } from "./screens";
 import { useRooms } from "./Speaker";
 import { play, playFrom, save, say, showNow, use, useSetting } from "./store";
@@ -164,8 +164,8 @@ function Record() {
   const z = use((s) => s.zone)!, n = z.now_playing!, next = useNext(), line = lineOf(n);
   const rec = useRecord(line, next && lineOf(next)), [few, setFew] = useState(false);
   useEffect(() => setFew(false), [rec]);
-  const spinning = z.state === "playing", less = few ? rec?.less : undefined, shown = less ?? rec, single = !!shown && shown.tracks.length <= SINGLE && less?.of !== "mine";
-  const what = less?.of === "mine" ? "these" : single ? "single" : "album";
+  const spinning = z.state === "playing", less = few ? rec?.less : undefined, shown = less ?? rec, single = shown?.kind === "single";
+  const what = less?.of === "mine" ? "these" : shown?.kind === "songs" ? (shown.tracks.length > 1 ? "songs" : "song") : single ? "single" : "album";
   return (
     <div className="recordbox">
       <div className="deck">
