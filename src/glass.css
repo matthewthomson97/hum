@@ -474,7 +474,7 @@ option { background: #262a33; color: #fff; }
 .setfoot p:empty { display: none; }
 .setbody { flex: 1; min-width: 0; overflow: hidden auto; padding: 18px 28px 40px; animation: ease-up 0.24s var(--ease); }
 .setbody > h2 { font-size: 30px; line-height: 1.05; letter-spacing: -0.03em; }
-.setbody .dot { width: 0.19em; height: 0.19em; margin-left: 0.06em; }
+:is(h1, h2) .dot { width: 0.19em; height: 0.19em; margin-left: 0.06em; }
 .lead-in { color: var(--soft); padding: 4px 0 6px; }
 .part { padding: 18px 0; max-width: 780px; display: flex; flex-direction: column; gap: 14px; }
 .part + .part { border-top: 1px solid var(--edge); }
@@ -495,10 +495,30 @@ option { background: #262a33; color: #fff; }
 .colours div { display: grid; grid-template-columns: 9px 110px 1fr; align-items: center; gap: 12px; }
 .colours dt { font-weight: 600; }
 .colours dd { color: var(--soft); }
-.release { flex-direction: row; gap: 24px; }
-.release > h3 { flex: 0 0 48px; font-size: 24px; line-height: 1.1; }
-.release b, .release small { display: block; }
-.release ul { padding: 8px 0 0 18px; display: grid; gap: 6px; color: var(--soft); }
+/* Headings and versions that fold, the way Kal's do. */
+.fold { display: grid; grid-template-rows: 0fr; visibility: hidden; transition: grid-template-rows 0.28s var(--ease), visibility 0.28s; }
+.fold.open { grid-template-rows: 1fr; visibility: visible; }
+.fold > div { min-height: 0; min-width: 0; overflow: hidden; }
+[aria-expanded] > .icon:last-child { color: var(--soft); transition: transform 0.24s var(--ease); }
+[aria-expanded="true"] > .icon:last-child { transform: rotate(180deg); }
+.folds { gap: 0; padding: 12px 0; }
+.folds h3 button { width: calc(100% + 16px); margin: 0 -8px; padding: 6px 8px; border-radius: 6px; display: flex; align-items: center; justify-content: space-between; }
+.folds h3 button:hover, button.opens:hover { background: rgba(255, 255, 255, 0.1); }
+/* Room for outlines and shadows, which folding would otherwise cut off. */
+.folds > .fold > div { margin: 0 -4px; padding: 0 4px; }
+.inpart { display: flex; flex-direction: column; gap: 14px; padding: 8px 0 8px; }
+.release { max-width: 780px; padding: 6px 0; }
+.opens { width: 100%; display: flex; align-items: center; gap: 14px; padding: 10px 12px; border-radius: 8px; text-align: left; }
+.opens > span { flex: 1; min-width: 0; }
+.opens b, .opens small { display: block; }
+.opens .v { flex: none; min-width: 48px; font: 700 20px / 1 var(--display); letter-spacing: -0.03em; }
+.latest > .opens { padding: 8px 0 12px; }
+.latest > .opens .v { font-size: 34px; min-width: 60px; color: var(--accent); }
+.subjects { list-style: none; padding: 0; display: grid; gap: 6px; }
+.subjects > li { border-radius: 8px; background: rgba(255, 255, 255, 0.07); }
+.notes { list-style: none; padding: 4px 16px 14px 28px; display: grid; gap: 7px; color: var(--soft); }
+.notes li { position: relative; }
+.notes li::before { content: ""; position: absolute; left: -14px; top: 0.55em; width: 5px; height: 5px; border-radius: 50%; background: var(--accent); }
 .guide { padding-left: 20px; display: flex; flex-direction: column; gap: 12px; }
 .guide p { margin-top: 4px; color: var(--soft); }
 .guide .btn.main { margin-right: 8px; }

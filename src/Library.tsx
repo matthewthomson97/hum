@@ -1,7 +1,7 @@
 // The library: covers, a shelf of spines or a plain list, filtered and sorted any way you like.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { art, call } from "./api";
-import { Cover, Field, IconButton, Leaving, Rows, Segments, menuAt, useSize } from "./bits";
+import { Cover, Dot, Field, IconButton, Leaving, Rows, Segments, menuAt, useSize } from "./bits";
 import { Icon } from "./Icon";
 import { settle, still } from "./motion";
 import { ago, filter, heard, heardKey, plain, sort, song, SORTS, type Sort } from "./logic";
@@ -56,7 +56,7 @@ export function Library({ kind }: { kind: Kind }) {
 
   const tools = (
     <header className="tools">
-      <h1>{TITLES[kind]}</h1>
+      <h1>{TITLES[kind]}<Dot /></h1>
       <small className="count">{busy ? `Reading ${busy.done.toLocaleString()} of ${busy.total.toLocaleString()}` : shown.length === total ? total.toLocaleString() : `${shown.length.toLocaleString()} of ${total.toLocaleString()}`}</small>
       <span className="grow" />
       <Field id="filter" value={q} onChange={setQ} label={kind === "playlists" && inside ? "Filter playlists and songs" : `Filter ${TITLES[kind].toLowerCase()}`} />

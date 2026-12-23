@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { inApp } from "./api";
-import { Cover, Field, Leaving, Menu, useGlide } from "./bits";
+import { Cover, Dot, Field, Leaving, Menu, useGlide } from "./bits";
 import { closeDrift, Drift, openDrift } from "./Drift";
 import { Icon, type IconName } from "./Icon";
 import { Library, TITLES } from "./Library";
@@ -150,14 +150,14 @@ function Welcome() {
     <main className="panel welcome">
       {s.status === "approve" ? (
         <>
-          <h1>Let Hum in</h1>
+          <h1>Let hum. in<Dot /></h1>
           <p>Found <b>{s.core?.name}</b>. Roon asks you to approve each new player once:</p>
           <ol className="guide"><li>Open Roon's own app, on this PC, a phone or a tablet.</li><li>Go to <b>Settings</b>, then <b>Extensions</b>.</li><li>Press <b>Enable</b> next to <b>Hum</b>.</li></ol>
           <p>This screen moves on by itself.</p>
         </>
       ) : (
         <>
-          <h1>Looking for Roon</h1>
+          <h1>Looking for Roon<Dot /></h1>
           <p>{s.note ?? "Searching your network for a Roon Server…"}</p>
           {s.note && (
             <>

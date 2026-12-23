@@ -271,7 +271,7 @@ impl Hub {
             }
         };
         if r.name != "Registered" {
-            return Err(format!("Roon didn't accept Hum ({}).", r.name));
+            return Err(format!("Roon didn't accept hum. ({}).", r.name));
         }
         {
             let mut s = self.saved.lock().unwrap();
@@ -564,7 +564,7 @@ impl Hub {
                     let empty = me.state.lock().unwrap().quality == json!({});
                     blank = if playing && empty { blank + 2 } else { 0 };
                     if blank == 16 {
-                        let note = "Roon answered, but Hum can't read what it sends. It may be a newer version than Hum knows.";
+                        let note = "Roon answered, but hum. can't read what it sends. It may be a newer version than hum. knows.";
                         me.state.lock().unwrap().quality_note = Some(note.into());
                         me.tell("quality", json!({ "paths": {}, "note": note }));
                     }
