@@ -199,7 +199,11 @@ async fn genres_time_heard_and_new_music() {
     assert_eq!(near[0]["score"], 1.0);
     assert_eq!(hub.call("near", json!({ "artist": "Nobody At All" })).await.unwrap(), json!([]));
     let fresh = hub.call("fresh", json!({})).await.unwrap();
-    assert!(!fresh.as_array().unwrap().is_empty());
+    let n = fresh.as_array().unwrap().len();
+    assert!(n > 0);
+    // Names from outside the library can be asked for as well.
+    let more = hub.call("fresh", json!({ "names": ["Paper Lions"] })).await.unwrap();
+    assert!(more.as_array().unwrap().iter().any(|r| r["a"] == "Paper Lions") && more.as_array().unwrap().len() > n);
     hub.call("set", json!({ "key": "newmusic", "value": false })).await.unwrap();
     assert!(hub.call("fresh", json!({})).await.unwrap_err().contains("switched off"));
     let _ = std::fs::remove_dir_all(dir);

@@ -5,12 +5,13 @@ import { invoke } from "@tauri-apps/api/core";
 import { disable, enable, isEnabled } from "@tauri-apps/plugin-autostart";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { inApp } from "./api";
-import { Segments, Slider, Toggle, useGlide } from "./bits";
+import { Icon } from "./Icon";
+import { Dot, Fold, Segments, Slider, Toggle, useGlide } from "./bits";
 import { TITLES } from "./Library";
 import { MEANS, qualityName } from "./logic";
 import { LOOKS, type Look } from "./Now";
 import { ABOUT_QUALITY } from "./Player";
-import { RELEASES } from "./releaseNotes";
+import { RELEASES, type Release } from "./releaseNotes";
 import type { Kind } from "./types";
 import { ask, get, pick, refresh, save, say, use, useSetting } from "./store";
 import { checkForUpdates, clearAnswer, installUpdate, useUpdates, type UpdateState } from "./updates";
@@ -19,13 +20,13 @@ const visit = (url: string) => (inApp ? openUrl(url).catch((e) => say(String(e),
 
 type Tab = "look" | "play" | "sound" | "pc" | "library" | "windows" | "server" | "keys" | "notes";
 const TABS: [Tab, string, string][] = [
-  ["look", "Look", "How Hum looks and moves."],
+  ["look", "Look", "How hum. looks and moves."],
   ["play", "Playing", "What happens when you press things."],
   ["sound", "Stream quality", "What Roon sends, from the file to the speaker."],
   ["pc", "This PC", "Hear Roon through this PC, at full quality."],
-  ["library", "Library", "What Hum knows about your music."],
-  ["windows", "Windows", "How Hum behaves on this PC."],
-  ["server", "Roon Server", "The server Hum talks to."],
+  ["library", "Library", "What hum. knows about your music."],
+  ["windows", "Windows", "How hum. behaves on this PC."],
+  ["server", "Roon Server", "The server hum. talks to."],
   ["keys", "Shortcuts", "Quicker ways to get around."],
   ["notes", "What's new", "What each version brought."],
 ];
@@ -48,7 +49,7 @@ export function Settings() {
   return (
     <div className="settings">
       <div className="setside">
-        <h1>Settings</h1>
+        <h1>Settings<Dot /></h1>
         <div role="tablist" aria-label="Settings" aria-orientation="vertical" ref={list} className="settabs"
           onKeyDown={(e) => {
             const by = e.key === "ArrowDown" ? 1 : e.key === "ArrowUp" ? -1 : 0;
@@ -68,7 +69,7 @@ export function Settings() {
         <Updates version={version} />
       </div>
       <div className="setbody" role="tabpanel" aria-label={name} key={tab}>
-        <h2>{name}<i className="dot" /></h2>
+        <h2>{name}<Dot /></h2>
         <p className="lead-in">{lead}</p>
         <Page />
       </div>
@@ -78,8 +79,16 @@ export function Settings() {
 
 const PAGES: Record<Tab, () => ReactNode> = { look: LookPage, play: Playing, sound: Sound, pc: ThisPc, library: LibraryPage, windows: Windows, server: Server, keys: Keys, notes: Notes };
 
+const NONE: string[] = [];
 function Part({ title, note, children }: { title: string; note?: ReactNode; children?: ReactNode }) {
-  return <section className="part"><h3>{title}</h3>{note && <p className="note">{note}</p>}{children}</section>;
+  // Folded headings stay folded, here and the next time.
+  const folded = useSetting<string[]>("folded", NONE), open = !folded.includes(title);
+  return (
+    <section className={`part folds ${open ? "" : "shut"}`}>
+      <h3><button aria-expanded={open} onClick={() => save("folded", open ? [...folded, title] : folded.filter((t) => t !== title))}>{title}<Icon name="collapse" size={14} /></button></h3>
+      <Fold open={open}><div className="inpart">{note && <p className="note">{note}</p>}{children}</div></Fold>
+    </section>
+  );
 }
 function Line({ title, note, children }: { title: string; note?: ReactNode; children: ReactNode }) {
   return <div className="line"><span><b>{title}</b>{note && <small>{note}</small>}</span>{children}</div>;
@@ -130,7 +139,7 @@ function Resting() {
   const guard = useSetting("guard", true), after = useSetting("drift.after", "0"), awake = useSetting("drift.awake", true);
   return (
     <Part title="Drift, and looking after the screen" note="Drift is a dark, full screen view to leave running, with the cover and title always on the move. Pick it in now playing, or press D. Esc leaves it.">
-      <Line title="Open Drift by itself" note="When music plays, Hum is in front and nobody has touched the PC for a while. Moving the mouse brings Hum back">
+      <Line title="Open Drift by itself" note="When music plays, hum. is in front and nobody has touched the PC for a while. Moving the mouse brings hum. back">
         <select aria-label="Open Drift by itself" value={after} onChange={(e) => save("drift.after", e.target.value)}>
           {[["0", "Never"], ["2", "After 2 minutes"], ["5", "After 5 minutes"], ["10", "After 10 minutes"], ["20", "After 20 minutes"]].map(([v, t]) => <option key={v} value={v}>{t}</option>)}
         </select>
@@ -152,7 +161,7 @@ function Playing() {
         <Line title="Clicking a song" note="The rest is always in its menu, under the three dots"><Segments label="Clicking a song" value={tap} options={[["now", "Plays it"], ["next", "Plays it next"], ["queue", "Adds it to the queue"]]} onChange={(v) => save("tap", v)} /></Line>
         <Line title="Shift and the arrows" note="How far they skip in a song"><Segments label="How far to skip" value={skip} options={[["5", "5 s"], ["10", "10 s"], ["30", "30 s"]]} onChange={(v) => save("skip", v)} /></Line>
       </Part>
-      <Part title="When Hum opens">
+      <Part title="When hum. opens">
         <Line title="Room">
           <select aria-label="Room to open with" value={first} onChange={(e) => save("room.first", e.target.value)}>
             <option value="">The one used last</option>
@@ -229,15 +238,15 @@ function LibraryPage() {
   return (
     <>
       <Part title="Your music">
-        <Line title={said || "Nothing read yet"} note="Hum reads your library again each time it connects. Do it now if something new is missing">
+        <Line title={said || "Nothing read yet"} note="hum. reads your library again each time it connects. Do it now if something new is missing">
           <button className="btn" disabled={reading || !on} onClick={() => Promise.all(KINDS.map(refresh)).then(() => say("Read again"))}>{reading ? "Reading…" : "Read again"}</button>
         </Line>
       </Part>
       <Part title="New music">
-        <Toggle on={outside} label="Look for artists you don't have" note="Sends the names of some of your artists to MusicBrainz and ListenBrainz, two open music databases. What you play isn't sent" onChange={(v) => save("newmusic", v)} />
+        <Toggle on={outside} label="Look for artists you don't have" note="Sends the names of some of your artists to MusicBrainz and ListenBrainz, two open music databases. When and how often you play them isn't sent" onChange={(v) => save("newmusic", v)} />
         {hidden.length > 0 && <Line title={`${hidden.length} artist${hidden.length === 1 ? "" : "s"} marked not for me`}><button className="btn" onClick={() => save("notforme", [])}>Suggest them again</button></Line>}
       </Part>
-      <Part title="History" note="Roon doesn't share what was played before, so Hum keeps its own record on this PC. Stats, Discover and sorting by plays use it.">
+      <Part title="History" note="Roon doesn't share what was played before, so hum. keeps its own record on this PC. Stats, Discover and sorting by plays use it.">
         <Line title={`${n.toLocaleString()} play${n === 1 ? "" : "s"} remembered`} note={sure ? "This can't be undone." : undefined}>
           {sure ? <><button className="btn" onClick={() => setSure(false)}>Keep it</button><button className="btn main" onClick={() => ask("clear_history").then(() => setSure(false))}>Clear it</button></> : <button className="btn" disabled={!n} onClick={() => setSure(true)}>Clear history</button>}
         </Line>
@@ -258,7 +267,7 @@ function Windows() {
     <>
       <Part title="Starting and closing">
         {auto !== undefined && <Toggle on={auto} label="Start with Windows" note="Waits by the clock until you open it" onChange={(v) => (v ? enable() : disable()).then(() => setAuto(v), (e) => say(String(e), true))} />}
-        <Toggle on={tray} label="Keep running when closed" note="Hum stays by the clock, so history and the sleep timer carry on" onChange={(v) => save("tray", v)} />
+        <Toggle on={tray} label="Keep running when closed" note="hum. stays by the clock, so history and the sleep timer carry on" onChange={(v) => save("tray", v)} />
         <Toggle on={top} label="Mini player stays on top" note="Above other windows, from the next time it opens" onChange={(v) => save("mini.top", v)} />
       </Part>
       <Part title="Updates">
@@ -276,7 +285,7 @@ function Server() {
     <Part title="Connection">
       <Line title={on ? (status.core?.name ?? "Connected") : "Not connected"} note={on ? `Connected at ${status.host}, version ${status.core?.version}` : status.note}><button className="btn" onClick={() => ask("reconnect")}>Reconnect</button></Line>
       <form className="line" onSubmit={(e) => (e.preventDefault(), save("host", address.trim())?.then(() => say("Saved")))}>
-        <span><b>Address</b><small>Only needed if Hum can't find the server by itself, for example 192.168.1.20</small></span>
+        <span><b>Address</b><small>Only needed if hum. can't find the server by itself, for example 192.168.1.20</small></span>
         <span className="field"><input aria-label="Server address" value={address} placeholder="Found automatically" spellCheck={false} onChange={(e) => setAddress(e.target.value)} /></span>
         <button className="btn" disabled={address.trim() === host}>Save</button>
       </form>
@@ -290,13 +299,35 @@ function Keys() {
   return <section className="part"><dl className="keys">{KEYS.map(([k, t]) => <div key={k}><dt>{k}</dt><dd>{t}</dd></div>)}</dl></section>;
 }
 
+/** The newest version is open at its subjects, and older ones are a line each. Opening a subject
+ *  shows its details. */
 function Notes() {
-  return RELEASES.map((r) => (
-    <section key={r.version} className="part release">
-      <h3>{r.version}</h3>
-      <div><b>{r.headline}</b><small>{r.date}</small><ul>{r.notes.map((n) => <li key={n}>{n}</li>)}</ul></div>
+  const [version, setVersion] = useState("");
+  useEffect(() => {
+    if (inApp) getVersion().then(setVersion);
+  }, []);
+  return RELEASES.map((r, i) => <ReleaseNotes key={r.version} r={r} latest={!i} mine={version.startsWith(`${r.version}.`)} />);
+}
+function ReleaseNotes({ r, latest, mine }: { r: Release; latest: boolean; mine: boolean }) {
+  const [open, setOpen] = useState(latest), [shown, setShown] = useState("");
+  const list = (notes: string[]) => <ul className="notes">{notes.map((n) => <li key={n}>{n}</li>)}</ul>;
+  const head = <><b className="v">{r.version}</b><span><b>{r.headline}</b><small>{r.date}{mine && ", this version"}</small></span></>;
+  const body = r.groups ? (
+    <ul className="subjects">
+      {r.groups.map((g) => (
+        <li key={g.title}>
+          <button className="opens" aria-expanded={shown === g.title} onClick={() => setShown(shown === g.title ? "" : g.title)}><span><b>{g.title}</b><small>{g.gist}</small></span><Icon name="collapse" size={14} /></button>
+          <Fold open={shown === g.title}>{list(g.notes)}</Fold>
+        </li>
+      ))}
+    </ul>
+  ) : list(r.notes ?? []);
+  return (
+    <section className={`release ${latest ? "latest" : ""}`}>
+      {latest ? <div className="opens">{head}</div> : <button className="opens" aria-expanded={open} onClick={() => setOpen(!open)}>{head}<Icon name="collapse" size={14} /></button>}
+      {latest ? body : <Fold open={open}>{body}</Fold>}
     </section>
-  ));
+  );
 }
 
 // ---- Updates, at the foot of every page ----
@@ -329,7 +360,7 @@ function Updates({ version }: { version: string }) {
       ) : (
         <button className="btn" disabled={u.kind === "checking" || u.kind === "downloading" || !inApp} onClick={() => checkForUpdates(true)}>Check for updates</button>
       )}
-      {version && <button className="link" title="Copies your versions and what is playing, to go with a question or a problem" onClick={() => copyDetails(version)}>Hum {version} · Copy details</button>}
+      {version && <button className="link" title="Copies your versions and what is playing, to go with a question or a problem" onClick={() => copyDetails(version)}>hum. {version} · Copy details</button>}
     </div>
   );
 }

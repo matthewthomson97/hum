@@ -2,7 +2,7 @@
 // Also Roon's own search, and what was played before.
 import { useEffect, useMemo, useState } from "react";
 import { call } from "./api";
-import { Cover, Field, IconButton, menuAt, Rows, Segments } from "./bits";
+import { Cover, Dot, Field, IconButton, menuAt, Rows, Segments } from "./bits";
 import { Icon } from "./Icon";
 import { ago, filter, heard, heardKey, isPlayAll, plain, song, sort, SORTS, type Sort } from "./logic";
 import { ask, cached, open, openAlbum, openArtist, play, say, swap, use, useSetting } from "./store";
@@ -46,7 +46,7 @@ export function Page({ route }: { route: Extract<Route, { at: "page" }> }) {
       <div className="hero">
         {(image || songs) && <Cover k={image} size={220} />}
         <div>
-          <h1>{title}</h1>
+          <h1>{title}{at.h === "browse" && !at.path.length && <Dot />}</h1>
           {sub && (at.h === "albums" || numbered ? <button className="link big" onClick={() => openArtist(sub)}>{sub}</button> : <p>{sub}</p>)}
           {(everything || songs) && (
             <p className="acts">
@@ -124,7 +124,7 @@ export function Search({ q }: { q: string }) {
   return (
     <div className="rows">
       <header className="tools">
-        <h1>Search</h1>
+        <h1>Search<Dot /></h1>
         <Field id="search" value={text} onChange={setText} label="Albums, artists, tracks, anything in Roon" autoFocus />
         <span className="grow" />
         {groups.length > 1 && <Segments label="Show" value={some.length === 1 ? only : "all"} onChange={setOnly} options={[["all", "All"], ...groups.map((g) => [g.title, g.title] as [string, string])]} />}
@@ -178,14 +178,14 @@ export function History() {
     <Rows id={`history|${look}|${q}`} key={look} n={rows.length} height={() => 56}
       top={
         <header className="tools">
-          <h1>History</h1>
+          <h1>History<Dot /></h1>
           <Segments label="Show" value={look} onChange={setLook} options={[["recent", "Recent"], ["songs", "Top songs"], ["albums", "Top albums"], ["artists", "Top artists"]]} />
           <span className="grow" />
           <Field id="filter" value={q} onChange={setQ} label="Filter history" />
           <IconButton icon="more" label="More" onClick={(e) => menuAt(e, [{ label: "Clear history on this PC", run: () => ask("clear_history").then(() => say("History cleared")) }])} />
         </header>
       }
-      empty={<div className="empty"><p>{history.length ? "Nothing matches." : "What you play from now on shows up here, in every room, while Hum is running."}</p></div>}>
+      empty={<div className="empty"><p>{history.length ? "Nothing matches." : "What you play from now on shows up here, in every room, while hum. is running."}</p></div>}>
       {(n) => {
         const p = rows[n], goto = () => (look === "artists" ? openArtist(p.a) : look === "albums" ? openAlbum(p.al, p.a) : again(p));
         return (

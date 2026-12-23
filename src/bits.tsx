@@ -68,6 +68,14 @@ export function Leaving({ children }: { children: ReactNode }) {
   return <div className="leaving" ref={box} inert={!here}>{here ? children : kept}</div>;
 }
 
+/** The full stop from the name, after hum.'s own headings, in the colour of the cover. */
+export const Dot = () => <i className="dot" aria-hidden="true" />;
+
+/** Opens and closes smoothly, whatever is in it. */
+export function Fold({ open, children }: { open: boolean; children: ReactNode }) {
+  return <div className={`fold ${open ? "open" : ""}`} inert={!open}><div>{children}</div></div>;
+}
+
 export function IconButton(p: { icon: IconName; label: string; onClick: (e: MouseEvent) => void; on?: boolean; size?: number; disabled?: boolean; className?: string }) {
   return (
     <button className={`ib ${p.on ? "on" : ""} ${p.className ?? ""}`} aria-label={p.label} title={p.label} aria-pressed={p.on} disabled={p.disabled} onClick={p.onClick}>

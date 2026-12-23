@@ -59,7 +59,7 @@ await js(`dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }))`);
 await check("and back out of it", `!document.querySelector(".drift") && innerWidth * innerHeight === window.before`);
 await js(`document.querySelector('.now [aria-label="Back to the library"]').click()`);
 await js(`[...document.querySelectorAll(".side .navb")].at(-1).click()`);
-await check("settings, with updates", `!!document.querySelector(".settabs") && /Check for updates/.test(document.querySelector(".setfoot").textContent) && /Hum \\d/.test(document.querySelector(".setfoot").textContent)`);
+await check("settings, with updates", `!!document.querySelector(".settabs") && /Check for updates/.test(document.querySelector(".setfoot").textContent) && /hum\\. \\d/.test(document.querySelector(".setfoot").textContent)`);
 await wait(600);
 await shot("settings");
 if (bad) console.log((await js("document.body.innerText"))?.slice(0, 1500));

@@ -309,7 +309,7 @@ impl Hub {
             }
         };
         if r.name != "Registered" {
-            return Err(format!("Roon didn't accept Hum ({}).", r.name));
+            return Err(format!("Roon didn't accept hum. ({}).", r.name));
         }
         {
             let mut s = self.saved.lock().unwrap();
@@ -671,7 +671,7 @@ impl Hub {
                     let empty = me.state.lock().unwrap().quality == json!({});
                     blank = if playing && empty { blank + 2 } else { 0 };
                     if blank == 16 {
-                        let note = "Roon answered, but Hum can't read what it sends. It may be a newer version than Hum knows.";
+                        let note = "Roon answered, but hum. can't read what it sends. It may be a newer version than hum. knows.";
                         me.state.lock().unwrap().quality_note = Some(note.into());
                         me.tell("quality", json!({ "paths": {}, "note": note }));
                     }
@@ -913,7 +913,9 @@ impl Hub {
             "near" | "fresh" if self.setting("newmusic") == false => Err("Looking for new music is switched off in Settings.".into()),
             "near" => Ok(json!(self.outside.near(&arg::<String>(&a, "artist")?, now()).await?)),
             "fresh" => {
-                let mine: Vec<String> = self.index.lock().unwrap().get("artists").map(|l| l.items.iter().map(|i| i.t.clone()).collect()).unwrap_or_default();
+                // The names only pick from what was fetched for everybody; they aren't sent.
+                let mut mine: Vec<String> = arg(&a, "names").unwrap_or_default();
+                mine.extend(self.index.lock().unwrap().get("artists").iter().flat_map(|l| l.items.iter().map(|i| i.t.clone())));
                 Ok(json!(self.outside.fresh(&mine, now()).await?))
             }
             "clear_history" => {

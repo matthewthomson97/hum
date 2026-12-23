@@ -78,21 +78,37 @@ impl Outside {
         }
     }
 
+    /// They turn questions away for a moment when they're busy, so it asks again before giving up.
     async fn get(&self, url: &str, query: &[(&str, &str)]) -> Result<Value, String> {
+        for wait in [2, 5] {
+            match self.get_once(url, query).await {
+                Err((true, _)) => tokio::time::sleep(Duration::from_secs(wait)).await,
+                r => return r.map_err(|e| e.1),
+            }
+        }
+        self.get_once(url, query).await.map_err(|e| e.1)
+    }
+
+    /// What went wrong comes with whether it's worth asking again.
+    async fn get_once(&self, url: &str, query: &[(&str, &str)]) -> Result<Value, (bool, String)> {
         let mut last = self.last.lock().await;
         if let Some(t) = *last {
             tokio::time::sleep_until(t + APART).await;
         }
-        let mut u = reqwest::Url::parse(url).map_err(|e| e.to_string())?;
+        let mut u = reqwest::Url::parse(url).map_err(|e| (false, e.to_string()))?;
         u.query_pairs_mut().extend_pairs(query);
         let r = self.http.get(u).send().await;
         *last = Some(Instant::now());
-        let r = r.map_err(|_| "Couldn't reach the music databases. Check the internet connection.".to_string())?;
+        let r = r.map_err(|_| (false, "Couldn't reach the music databases. Check the internet connection.".to_string()))?;
         if !r.status().is_success() {
-            return Err(format!("The music database said no ({}). Try again later.", r.status().as_u16()));
+            let code = r.status().as_u16();
+            return Err(match code {
+                429 | 503 => (true, "The music databases are busy. Try again later.".into()),
+                _ => (false, format!("The music database said no ({code}). Try again later.")),
+            });
         }
-        let b = r.bytes().await.map_err(|_| "The music database's answer broke off.".to_string())?;
-        serde_json::from_slice(&b).map_err(|_| "The music database gave an answer Hum can't read.".into())
+        let b = r.bytes().await.map_err(|_| (true, "The music database's answer broke off.".to_string()))?;
+        serde_json::from_slice(&b).map_err(|_| (false, "The music database gave an answer hum. can't read.".into()))
     }
 
     /// Who is played by the same people as `name`, closest first. Empty when nobody knows them.
@@ -201,5 +217,22 @@ mod tests {
         let x = |t: &str, on: &str, kind: &str| json!({ "release_name": t, "artist_credit_name": "Low", "release_date": on, "release_group_primary_type": kind });
         let l = releases(&json!({ "payload": { "releases": [x("One", "2026-12-01", "Album"), x("Song", "2026-12-02", "Single"), x("Two", "2026-12-09", "EP"), x("one", "2026-12-03", "Album")] } }));
         assert_eq!(l.iter().map(|r| r.t.as_str()).collect::<Vec<_>>(), ["Two", "One"]);
+    }
+
+    /// Asks the real databases: `cargo test --lib real_databases -- --ignored --nocapture`.
+    #[tokio::test]
+    #[ignore = "needs the internet"]
+    async fn the_real_databases() {
+        let dir = std::env::temp_dir().join(format!("hum-outside-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let o = Outside::new(&dir);
+        let near = o.near("Radiohead", 1).await.unwrap();
+        println!("{:?}", &near[..5.min(near.len())]);
+        assert!(near.len() > 10 && near[0].score == 1.0);
+        o.fresh(&[], 100 * DAY).await.unwrap();
+        let all = o.kept.lock().unwrap().fresh.1.clone();
+        println!("{} new, {:?}", all.len(), all.first());
+        assert!(all.len() > 100);
+        let _ = std::fs::remove_dir_all(dir);
     }
 }

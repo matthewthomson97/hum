@@ -1,9 +1,9 @@
 // The library: covers, a shelf of spines or a plain list, filtered and sorted any way you like.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { call } from "./api";
-import { Cover, Field, IconButton, Rows, Segments, menuAt, useSize } from "./bits";
+import { art, call } from "./api";
+import { Cover, Dot, Field, IconButton, Leaving, Rows, Segments, menuAt, useSize } from "./bits";
 import { Icon } from "./Icon";
-import { settle } from "./motion";
+import { settle, still } from "./motion";
 import { ago, filter, heard, heardKey, plain, sort, song, SORTS, type Sort } from "./logic";
 import { cached, go, loadList, open, play, refresh, save, say, use, useSetting } from "./store";
 import { itemMenu, openItem, playable, Row, step, Tile } from "./things";
@@ -56,7 +56,7 @@ export function Library({ kind }: { kind: Kind }) {
 
   const tools = (
     <header className="tools">
-      <h1>{TITLES[kind]}</h1>
+      <h1>{TITLES[kind]}<Dot /></h1>
       <small className="count">{busy ? `Reading ${busy.done.toLocaleString()} of ${busy.total.toLocaleString()}` : shown.length === total ? total.toLocaleString() : `${shown.length.toLocaleString()} of ${total.toLocaleString()}`}</small>
       <span className="grow" />
       <Field id="filter" value={q} onChange={setQ} label={kind === "playlists" && inside ? "Filter playlists and songs" : `Filter ${TITLES[kind].toLowerCase()}`} />
@@ -191,6 +191,45 @@ function usePlaylistSongs(on: boolean, q: string) {
 // ---- The shelf ----
 
 const SPINE = 68;
+/** The side of an album: its cover blurred and darkened, over a soft reflection of the little
+ *  cover at the foot. Drawn once, so that a shelf full of them scrolls easily. */
+function Spine({ k, tall }: { k?: string; tall: number }) {
+  const ref = useRef<HTMLCanvasElement>(null);
+  useEffect(() => {
+    if (!k) return;
+    const img = new Image();
+    img.onload = () => {
+      const c = ref.current, x = c?.getContext("2d");
+      if (!c || !x) return;
+      const S = SPINE, side = tall * 1.8;
+      [c.width, c.height] = [S, tall];
+      x.filter = "blur(16px) brightness(.52) saturate(1.25)";
+      x.drawImage(img, (S - side) / 2, (tall - side) / 2, side, side);
+      const soft = document.createElement("canvas"), y = soft.getContext("2d")!;
+      [soft.width, soft.height] = [S, 2 * S];
+      y.filter = "blur(5px) brightness(.85)";
+      // Wider than the spine, so the blur has something to take from past the edges.
+      const big = S * 1.3, off = (S - big) / 2;
+      y.drawImage(img, off, S, big, big);
+      y.scale(1, -1);
+      y.drawImage(img, off, -S, big, big);
+      y.setTransform(1, 0, 0, 1, 0, 0);
+      y.filter = "none";
+      y.globalCompositeOperation = "destination-in";
+      const fade = y.createLinearGradient(0, 0, 0, 2 * S);
+      fade.addColorStop(0, "transparent");
+      fade.addColorStop(0.66, "#000");
+      y.fillStyle = fade;
+      y.fillRect(0, 0, S, 2 * S);
+      x.filter = "none";
+      x.drawImage(soft, 0, tall - 2 * S);
+    };
+    img.src = art(k, 120);
+    return () => void (img.onload = null);
+  }, [k, tall]);
+  return <canvas ref={ref} width={1} height={1} />;
+}
+
 function Shelf({ items, kind }: { items: Item[]; kind: Kind }) {
   const box = useRef<HTMLDivElement>(null);
   const { w, h } = useSize(box);
@@ -211,6 +250,12 @@ function Shelf({ items, kind }: { items: Item[]; kind: Kind }) {
     setOut(n);
     box.current?.firstElementChild?.scrollTo({ left: n * SPINE - (w - tall) / 2, behavior: "smooth" });
   };
+  /** Takes one out, and moves the shelf along if it wouldn't all be in sight. */
+  const pull = (n: number) => {
+    setOut(n);
+    const seen = n * SPINE - x, off = seen < 24 ? seen - 24 : Math.max(0, seen + tall + 24 - w);
+    if (off) box.current?.firstElementChild?.scrollTo({ left: x + off, behavior: still() ? "auto" : "smooth" });
+  };
   return (
     <div className="shelfbox" ref={box}>
       <div className="shelf" tabIndex={0} role="listbox" aria-label="Album shelf" style={{ height: tall + 34 }} onScroll={(e) => setX(e.currentTarget.scrollLeft)}
@@ -229,15 +274,21 @@ function Shelf({ items, kind }: { items: Item[]; kind: Kind }) {
             return (
               <button key={i.i} role="option" aria-selected={open} aria-label={`${i.t}, ${i.s ?? ""}`} className={`spine ${open ? "open" : ""}`} tabIndex={-1}
                 style={{ transform: `translateX(${left(me)}px)`, width: open ? tall : SPINE, height: tall }}
-                onClick={() => (open ? openItem(at(kind, i), i) : setOut(me))} onDoubleClick={() => play([at(kind, i)])} onContextMenu={(e) => menuAt(e, itemMenu(at(kind, i), i))}>
-                {open ? <Cover k={i.k} size={tall} /> : <><Cover k={i.k} size={60} className="wash" /><b>{i.t}</b><Cover k={i.k} size={60} className="foot" /></>}
+                onClick={() => (open ? openItem(at(kind, i), i) : pull(me))} onDoubleClick={() => play([at(kind, i)])} onContextMenu={(e) => menuAt(e, itemMenu(at(kind, i), i))}>
+                {/* The little cover at the foot is as wide as the spine, so when that widens it grows into
+                    the whole cover, and a sharper picture of the same lands on top. */}
+                <Spine k={i.k} tall={tall} />
+                <Cover k={i.k} size={60} className="foot" />
+                <Leaving>{open && <Cover k={i.k} size={tall} className="front" />}</Leaving>
+                <b>{i.t}</b>
               </button>
             );
           })}
+          <i className="board" />
         </div>
       </div>
       {it && (
-        <div className="pulled">
+        <div className="pulled" key={it.i} style={{ marginLeft: Math.max(24, Math.min(out * SPINE - x, w - Math.max(640, w * 0.45))) }}>
           <div><h2>{song(it.t).t}</h2><p>{it.s}</p></div>
           <button className="btn main" onClick={() => play([at(kind, it)])}><Icon name="play" size={18} />Play</button>
           <button className="btn" onClick={() => play([at(kind, it)], "queue")}>Add to queue</button>

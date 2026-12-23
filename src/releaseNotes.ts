@@ -3,36 +3,98 @@ export interface Release {
   version: string;
   date: string;
   headline: string;
-  notes: string[];
+  /** A big release, by subject: its gists show, and the notes of each once it's opened. */
+  groups?: { title: string; gist: string; notes: string[] }[];
+  /** A small one, simply as a list. */
+  notes?: string[];
 }
 
 export const RELEASES: Release[] = [
   {
     version: "0.3",
     date: "23 Dec 2026",
-    headline: "Smoother, and easier on your Roon Server",
-    notes: [
-      "The play button shows a ring while Roon gets a room ready, for speakers that need a moment to wake up",
-      "Discover: albums you haven't played, artists you have one album of, a random album or album after album. Dig goes through your library one sleeve at a time",
-      "New to you: artists you don't have, found through the ones you do, and new albums from your artists. Only artist names are looked up online",
-      "Stats: how much you listened, to what, when and where. The history keeps about 100,000 songs instead of 5,000",
-      "Covers travel between the library, an album and now playing. Pages, menus and buttons ease in and out",
-      "Now playing rises over the library and sinks away again",
-      "Drift: a dark, full screen view to leave running on an OLED screen, with everything always on the move. It can open by itself, too",
-      "Left alone, the controls in now playing fade and everything moves over a little, to look after the screen",
-      "The record looks like real vinyl, and what has been played catches the light. Its bands still take you to a song",
-      "A new icon: h. on beige",
-      "The giant title flows between its small and wide layouts as you resize, and long titles fit any window",
-      "The queue slides in and out without a flash, and takes over from the list under the cover",
-      "The sleep timer can stop exactly when the song ends, and Cover always shows the whole cover",
-      "Movement can be turned off in Settings, and stays off if Windows' own animation effects are off",
-      "Settings has pages of its own, with your version and Check for updates at the bottom of every one",
-      "The progress bar, the giant title and the record move evenly instead of once a second",
-      "The giant title fills along its own words, line by line, and is full exactly when the song ends",
-      "On a very wide window the giant title uses the space: bigger words, a large cover and as many of the next songs as fit",
-      "Stream quality reads in plain words, and says what the verdict means",
-      "The stream quality connection is lighter: it answers Roon faster, is swapped for a fresh one before it gets old, and waits longer between tries when Roon says no",
-      "New settings: what clicking a song does, the room and page to open with, a plain background, how far to skip, reading the library again, clearing the history, and whether to look for updates by itself",
+    headline: "Smoother all round, and a view to leave running",
+    groups: [
+      {
+        title: "Discover",
+        gist: "Ways to dig through your library, and artists you don't have yet",
+        notes: [
+          "Dig goes through your albums one sleeve at a time, starting with the ones you haven't played",
+          "Albums not played yet, artists you have one album of, a random album, or album after album",
+          "New to you suggests artists and new releases by what you listen to most, or from playlists you choose",
+          "Only artist names are looked up online for that, and it can be turned off",
+        ],
+      },
+      {
+        title: "Stats",
+        gist: "How much you listened, to what, when and where",
+        notes: [
+          "By week, month, year or all time, with your most played artists, albums and songs",
+          "The history keeps up to 100,000 songs instead of 5,000, with how long you listened",
+        ],
+      },
+      {
+        title: "Drift",
+        gist: "A dark, full screen view to leave running, kind to OLED screens",
+        notes: [
+          "The cover and title are always on the move over slow sweeps of the cover's colours. Press D, or pick it in now playing",
+          "It can open by itself while music plays and nobody is at the PC",
+          "In the other views the controls fade when left alone, and everything moves over by a few pixels now and then",
+        ],
+      },
+      {
+        title: "Now playing",
+        gist: "A record that looks like vinyl, and titles that always fit",
+        notes: [
+          "What has been played catches the light on the record, and its bands still take you to a song",
+          "The giant title fills along its own words, is full exactly when the song ends, and flows between its small and wide layouts as you resize",
+          "On a very wide window the giant title makes room for a large cover and as many of the next songs as fit",
+          "Long titles fit any window, and Cover always shows the whole cover",
+        ],
+      },
+      {
+        title: "Movement",
+        gist: "Covers travel, pages ease in and out, and nothing jumps",
+        notes: [
+          "Covers travel between the library, an album and now playing, which rises over the library and sinks away again",
+          "The progress bar, the giant title and the record move evenly instead of once a second",
+          "The queue slides in and out without a flash, and takes over from the list under the cover",
+          "Movement can be turned off in Settings, and stays off if Windows' own animation effects are off",
+        ],
+      },
+      {
+        title: "Look",
+        gist: "The icon's beige is the colour of whatever is on, and the shelf is softer",
+        notes: [
+          "A new icon: h. on beige. The same beige is on the sliders, the play button and whatever is chosen",
+          "On the shelf, covers melt into their spines and unfold in one movement when you pull one out",
+        ],
+      },
+      {
+        title: "Playing",
+        gist: "A ring while speakers wake up, and sleep at the end of the song",
+        notes: [
+          "The play button shows a ring while Roon gets a room ready",
+          "The sleep timer can stop exactly when the song ends",
+          "Choose what clicking a song does, how far to skip, and the room and page to open with",
+        ],
+      },
+      {
+        title: "Stream quality",
+        gist: "In plain words, and lighter on your Roon Server",
+        notes: [
+          "It says what the verdict means, not only what it is",
+          "It answers Roon faster, starts a fresh connection before the old one gets heavy, and waits longer between tries when Roon says no",
+        ],
+      },
+      {
+        title: "Settings",
+        gist: "Pages of their own, with headings that fold",
+        notes: [
+          "Your version and Check for updates are at the bottom of every page",
+          "Read your library again, clear the history, and choose whether to look for updates by itself",
+        ],
+      },
     ],
   },
   {

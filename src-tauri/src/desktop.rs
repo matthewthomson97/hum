@@ -33,11 +33,11 @@ pub fn setup(app: &App) -> tauri::Result<()> {
             &item("next", "Next")?,
             &item("previous", "Previous")?,
             &PredefinedMenuItem::separator(app)?,
-            &item("show", "Open Hum")?,
+            &item("show", "Open hum.")?,
             &item("quit", "Quit")?,
         ],
     )?;
-    let mut tray = TrayIconBuilder::with_id("tray").tooltip("Hum").menu(&menu).show_menu_on_left_click(false);
+    let mut tray = TrayIconBuilder::with_id("tray").tooltip("hum.").menu(&menu).show_menu_on_left_click(false);
     if let Some(i) = app.default_window_icon() {
         tray = tray.icon(i.clone());
     }
@@ -96,7 +96,7 @@ pub async fn mini(app: AppHandle, on: bool) -> Result<(), String> {
     }
     if app.get_webview_window("mini").is_none() {
         WebviewWindowBuilder::new(&app, "mini", WebviewUrl::App("index.html?mini".into()))
-            .title("Hum mini player")
+            .title("hum. mini player")
             .inner_size(400.0, 132.0)
             .min_inner_size(320.0, 132.0)
             .max_inner_size(700.0, 132.0)
@@ -138,7 +138,7 @@ pub fn heard(app: &AppHandle, name: &str, v: &Value) {
             })
         });
         if let Some(t) = app.tray_by_id("tray") {
-            let _ = t.set_tooltip(Some(tip.unwrap_or("Hum".into())));
+            let _ = t.set_tooltip(Some(tip.unwrap_or("hum.".into())));
         }
     }
     #[cfg(windows)]
