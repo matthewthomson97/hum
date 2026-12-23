@@ -28,6 +28,6 @@ Without a Roon Server, or on Linux: `npm run fake-core`, then in `src-tauri`
 
 ## Releases
 
-Every push to `main` builds, signs and publishes an installer, and installed copies offer to update themselves.
+Pushing builds nothing. To make a release, run "Build Windows installer" by hand on `main` (Actions, then Run workflow). It builds, tests, signs and publishes an installer, and installed copies offer to update themselves.
 This needs one repository secret, `TAURI_SIGNING_PRIVATE_KEY`. If that key is lost, installed copies can't update any more
 and have to be installed again by hand.

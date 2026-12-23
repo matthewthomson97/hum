@@ -5,11 +5,11 @@ name: Build Windows installer
 # - npm packages install without running their install scripts.
 # - The build job has no secrets. Only the small publish job, which runs no project
 #   code or npm packages besides the pinned Tauri CLI, sees the signing key and may write
-#   releases, and only for pushes to main. Pull requests never see them.
+#   releases, and only for runs started by hand on main. Pull requests never see them.
 
 on:
-  push:
-    branches: [main]
+  # Releases are made by hand, once there's a collection of changes worth one: Actions, Build
+  # Windows installer, Run workflow. A push builds nothing.
   # Drafts aren't built. Marking one ready for review builds it.
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
@@ -98,7 +98,7 @@ jobs:
 
   publish:
     needs: build
-    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     permissions:
       contents: write
