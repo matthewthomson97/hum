@@ -7,11 +7,18 @@ import { EASE, still } from "./motion";
 import { set, use, type MenuItem } from "./store";
 
 const bad = new Set<string>();
-export function Cover({ k, size, className = "" }: { k?: string; size: number; className?: string }) {
+export function Cover({ k, size, className = "", now }: { k?: string; size: number; className?: string; /** It shows what's playing, and melts into the next one. */ now?: boolean }) {
   const src = k && sized(k, size);
   const [, redraw] = useState(0);
+  useEffect(() => {
+    if (!now) return;
+    sizes.push(size);
+    return () => void sizes.splice(sizes.indexOf(size), 1);
+  }, [now, size]);
+  // Playlists without a cover have four from inside: "one+two+three+four".
+  if (k?.includes("+")) return <span className={`cover collage ${className}`} data-k={k}>{k.split("+").map((x) => <Cover key={x} k={x} size={size / 2} />)}</span>;
   return (
-    <span className={`cover ${className}`} data-k={k}>
+    <span className={`cover ${className}`} data-k={k} data-melt={now ? `cover ${k}` : undefined}>
       {src && !bad.has(src) ? <img key={src} ref={arrive} data-of={k} src={src} alt="" draggable={false} loading="lazy" onError={() => (bad.add(src), setTimeout(() => bad.delete(src), 60000), redraw((n) => n + 1))} /> : <i className="nocover" />}
     </span>
   );
@@ -19,6 +26,15 @@ export function Cover({ k, size, className = "" }: { k?: string; size: number; c
 
 /** Asked for in a few fixed sizes, so resizing the window doesn't fetch everything again. */
 const sized = (k: string, size: number) => art(k, [120, 300, 600, 1200].find((s) => s >= size * Math.min(2, devicePixelRatio) * 0.8) ?? 1200);
+
+/** The sizes the playing cover is shown in right now. */
+const sizes: number[] = [];
+let held: HTMLImageElement[] = [];
+/** Has the pictures of a cover ready for every place that shows what's playing. */
+export function coversOf(k: string) {
+  held = [...new Set(sizes.map((s) => sized(k, s)))].map((src) => Object.assign(new Image(), { src }));
+  return Promise.all(held.map((i) => i.decode().catch(() => {})));
+}
 
 /** The last covers that came in, to stand in while the same one is fetched in another size. */
 const here = new Map<string, string>();
@@ -29,11 +45,15 @@ function came(img: HTMLImageElement) {
   if (here.size > 300) here.delete(here.keys().next().value!);
 }
 
+const lasts = new WeakMap<Element, string>();
 /** Fades a cover in when it has to be waited for; one that's already here is just there. */
 function arrive(img: HTMLImageElement | null) {
   if (!img) return;
+  const box = img.parentElement!, last = lasts.get(box);
+  lasts.set(box, img.src);
   if (img.complete && img.naturalWidth) return came(img);
-  const box = img.parentElement!, small = here.get(img.dataset.of!);
+  // Until it's there: itself in another size, or else the one before.
+  const small = here.get(img.dataset.of!) ?? (box.dataset.melt ? last : undefined);
   if (small) box.style.background = `url("${small}") center / ${getComputedStyle(img).objectFit} no-repeat`;
   img.style.opacity = "0";
   img.onload = () => {

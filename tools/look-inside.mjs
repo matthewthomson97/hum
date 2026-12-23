@@ -45,7 +45,7 @@ await check("covers", `[...document.querySelectorAll(".tile img")].some((i) => i
 await check("Kal's typeface", `document.fonts.check("700 20px 'DM Sans'")`);
 await js(`document.querySelector(".tile .go").click()`);
 await check("playing", `!!document.querySelector(".tile.playing") && !!document.querySelector('.player [aria-label="Pause"]')`);
-await check("glass behind it", `[...document.querySelectorAll(".glass i")].some((i) => /url\\(/.test(i.style.backgroundImage))`);
+await check("glass behind it", `[...document.querySelectorAll(".glass canvas")].some((c) => { const x = new OffscreenCanvas(8, 8).getContext("2d"); return c.width > 300 && (x.drawImage(c, 0, 0, 8, 8), x.getImageData(4, 4, 1, 1).data[3] === 255); })`);
 await check("stream quality", `/kHz/.test(document.querySelector(".player .badge").textContent)`);
 await shot("library");
 // In a low window the cover is in the bar, and opens the full view from there.
@@ -59,8 +59,17 @@ await check("Windows says how long nobody was here", `window.__TAURI_INTERNALS__
 await check("the screen can be kept on", `navigator.wakeLock.request("screen").then((l) => l.release().then(() => true), () => false)`);
 await wait(2000);
 await shot("drift");
-await js(`dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }))`);
-await check("and back out of it", `!document.querySelector(".drift") && innerWidth * innerHeight === window.before`);
+// With a real click: whatever lies over the button would get it instead.
+const mouse = (type, x, y, more = {}) => send("Input.dispatchMouseEvent", { type, x, y, ...more });
+await mouse("mouseMoved", 300, 300);
+await mouse("mouseMoved", 340, 330);
+await wait(700);
+const at = await js(`(() => { const r = [...document.querySelectorAll(".drift button")].find((b) => b.textContent === "Leave Drift").getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`);
+await mouse("mouseMoved", ...at);
+for (const type of ["mousePressed", "mouseReleased"]) await mouse(type, ...at, { button: "left", clickCount: 1 });
+await check("and back out of it with a click", `!document.querySelector(".drift") && innerWidth * innerHeight === window.before`);
+// It keeps clicks off the page for a moment after it closes.
+await wait(1000);
 await js(`document.querySelector('.now [aria-label="Back to the library"]').click()`);
 // The left menu, and the pages that nothing else here opens.
 const nav = (name) => js(`[...document.querySelectorAll(".side nav button")].find((b) => b.textContent === "${name}").click()`);

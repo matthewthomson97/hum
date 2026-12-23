@@ -239,8 +239,8 @@ impl Browser {
         l.lock_owned().await
     }
 
-    /// Everything in the list at `at`, up to `cap` items. `step` hears about each page.
-    pub async fn open(&self, conn: &Conn, session: &str, mut at: Ref, cap: u64, step: impl Fn(u64, u64)) -> Result<Page, String> {
+    /// Everything in the list at `at`, from the item `from` and up to the item `cap`. `step` hears about each page.
+    pub async fn open(&self, conn: &Conn, session: &str, mut at: Ref, (from_item, cap): (u64, u64), step: impl Fn(u64, u64)) -> Result<Page, String> {
         let _one = self.lock(session).await;
         let s = Session { conn, key: session, hierarchy: at.h.clone() };
         let (mut list, mut from) = s.walk(&at, &at.path).await?;
@@ -265,14 +265,14 @@ impl Browser {
         }
         let total = list["count"].as_u64().unwrap_or(0);
         let mut items = Vec::new();
-        while (items.len() as u64) < total.min(cap) {
-            let base = items.len() as u64;
+        while from_item + (items.len() as u64) < total.min(cap) {
+            let base = from_item + items.len() as u64;
             let page = s.load(base, PAGE).await?;
             if page.is_empty() {
                 break;
             }
             items.extend(page.iter().enumerate().map(|(n, v)| item(v, base + n as u64)));
-            step(items.len() as u64, total);
+            step(base + page.len() as u64, total);
         }
         let image = |v: &Value| v["image_key"].as_str().map(str::to_string);
         Ok(Page {

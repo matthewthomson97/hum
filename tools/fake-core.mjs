@@ -80,6 +80,10 @@ if (process.env.FAKE_TWICE) {
   whole.tracks = [whole.tracks[2], whole.tracks[6]].map((t) => ({ ...t }));
   const single = (title, artist, key) => albums.push({ ...of, title, artist, key, tracks: [{ ...of.tracks[0], title, artist, album: title, key }] });
   single(of.tracks[3].title, of.artist, "c95001"), single("Nowhere Else", artists[3], "c95002");
+  // One song of an album, where search has a page with both versions of it: Roon with "Chapter II".
+  const b = albums.find((a, i) => i > 80 && a !== whole && a !== of && a.tracks.length > 10);
+  b.whole = { ...b, key: "c95003" }, b.tracks = [{ ...b.tracks[1], n: 2 }];
+  console.log("one song of:", b.title);
   console.log("partly here:", whole.title, "| single:", of.tracks[3].title, "from", of.title);
 }
 // Roon sorts by title, ignoring case.
@@ -89,12 +93,17 @@ const playlists = ["Sunday, slowly", "Loud ones", "Driving after dark", "Dinner"
   return { title, tracks };
 });
 // Named after a time, and brought into TIDAL together except for the newest.
-// FAKE_LONG=1 is an account that goes back years: playlists for every half year since 2018, those
+// FAKE_YEARS=1 is an account that goes back years: playlists for every half year since 2018, those
 // up to the middle of 2022 brought in on one day, few saved albums, a saved song of nearly every one, and ten mixes.
-const LONG = !!process.env.FAKE_LONG, halves = Array.from({ length: 18 }, (_, i) => ({ y: 2026 - (i >> 1), h: 1 - (i % 2) }));
-const times = (LONG ? halves.map(({ y, h }) => `${h ? "Jul-Dec" : "Jan-Jun"} ${y % 100}`) : ["JUL-DEC 2026", "JAN-JUN 2026", "JUL-DEC 2025", "JAN-JUN 2025", "Jul - Dec 2023", "JAN-JUN 2021"]).map((title, i) => ({ title, tracks: Array.from({ length: LONG ? 90 : 24 + i * 6 }, (_, n) => { const a = albums[(i * 397 + n * 53) % albums.length]; return a.tracks[n % a.tracks.length]; }) }));
+const YEARS = !!process.env.FAKE_YEARS, halves = Array.from({ length: 18 }, (_, i) => ({ y: 2026 - (i >> 1), h: 1 - (i % 2) }));
+const times = (YEARS ? halves.map(({ y, h }) => `${h ? "Jul-Dec" : "Jan-Jun"} ${y % 100}`) : ["JUL-DEC 2026", "JAN-JUN 2026", "JUL-DEC 2025", "JAN-JUN 2025", "Jul - Dec 2023", "JAN-JUN 2021"]).map((title, i) => ({ title, tracks: Array.from({ length: YEARS ? 90 : 24 + i * 6 }, (_, n) => { const a = albums[(i * 397 + n * 53) % albums.length]; return a.tracks[n % a.tracks.length]; }) }));
 const BROUGHT = Date.UTC(2022, 8, 14, 5), added = (i, n) => { const { y, h } = halves[i % 18]; return new Date(y < 2022 || (y === 2022 && !h) ? BROUGHT + n * 1000 : Date.UTC(y, h * 6 + (n % 6), 1 + (n % 27))).toISOString(); };
 playlists.push(...times);
+// A very long one, with a cover on TIDAL only: FAKE_LONG=6475.
+const LONG = Number(process.env.FAKE_LONG ?? 0);
+if (LONG) playlists.push({ title: "Holy Moly", tracks: Array.from({ length: LONG }, (_, n) => { const a = albums[(n * 7) % albums.length]; return { ...a.tracks[n % a.tracks.length], title: `${a.tracks[n % a.tracks.length].title} ${n}` }; }) });
+// Roon has no picture for these.
+const BARE = ["Dinner", "Late", "Holy Moly"];
 const stations = ["Radio Paradise", "FIP", "KEXP", "Double J", "BBC Radio 6 Music"];
 
 // ---- Browsing ----
@@ -104,13 +113,13 @@ const actions = (tracks, extra = []) => ({
   items: () => ["Play Now", ...extra, "Add Next", "Queue", "Start Radio"].map((t) => ({ title: t, hint: "action", run: (zone) => act(zone, t, tracks) })),
 });
 const trackItem = (t, n) => ({ title: n ? `${n}. ${t.title}` : t.title, subtitle: `[[1|${t.artist}]]`, image_key: t.key, hint: "action_list", open: () => ({ ...actions([t]), title: t.title }) });
-const albumPage = (a) => ({ title: a.title, subtitle: a.artist, image_key: a.key, items: () => [{ title: "Play Album", hint: "action_list", open: () => actions(a.tracks, ["Shuffle"]) }, ...a.tracks.map((t, i) => trackItem(t, i + 1))] });
-const albumItem = (a, nested) => ({ title: a.title, subtitle: a.artist, image_key: a.key, hint: "list", open: () => (nested ? { title: a.title, items: () => [albumItem(a)] } : albumPage(a)) });
+const albumPage = (a) => ({ title: a.title, subtitle: a.artist, image_key: a.key, items: () => [{ title: "Play Album", hint: "action_list", open: () => actions(a.tracks, ["Shuffle"]) }, ...a.tracks.map((t, i) => trackItem(t, t.n ?? i + 1))] });
+const albumItem = (a, nested) => ({ title: a.title, subtitle: a.artist, image_key: a.key, hint: "list", open: () => (nested ? { title: a.title, items: () => [albumItem(a), ...(a.whole ? [albumItem(a.whole)] : [])] } : albumPage(a)) });
 const artistItem = (name) => {
   const mine = () => albums.filter((a) => a.artist === name);
   return { title: name, subtitle: `${mine().length} Albums`, image_key: mine()[0]?.key, hint: "list", open: () => ({ title: name, items: () => [{ title: "Play Artist", hint: "action_list", open: () => actions(mine().flatMap((a) => a.tracks), ["Shuffle"]) }, ...mine().map((a) => albumItem(a))] }) };
 };
-const playlistItem = (p) => ({ title: p.title, subtitle: `${p.tracks.length} Tracks`, image_key: p.tracks[0].key, hint: "list", open: () => ({ title: p.title, subtitle: `${p.tracks.length} Tracks`, items: () => [{ title: "Play Playlist", hint: "action_list", open: () => actions(p.tracks, ["Shuffle"]) }, ...p.tracks.map((t) => trackItem(t))] }) });
+const playlistItem = (p) => ({ title: p.title, subtitle: `${p.tracks.length} Tracks`, image_key: BARE.includes(p.title) ? null : p.tracks[0].key, hint: "list", open: () => ({ title: p.title, subtitle: `${p.tracks.length} Tracks`, items: () => [{ title: "Play Playlist", hint: "action_list", open: () => actions(p.tracks, ["Shuffle"]) }, ...p.tracks.map((t) => trackItem(t))] }) });
 const list = (title, items) => ({ title, items });
 const listItem = (title, items, subtitle) => ({ title, subtitle, hint: "list", open: () => list(title, items) });
 const allArtists = () => [...new Set(albums.flatMap((a) => a.artist.split(", ")))].sort().map(artistItem);
@@ -252,12 +261,12 @@ const transport = {
   control({ zone_or_output_id, control }) {
     const z = findZone(zone_or_output_id);
     if (!z) return "ZoneNotFound";
-    if (control === "next") { z.queue.shift(); z.pos = 0; if (!z.queue.length) z.state = "stopped"; }
-    else if (control === "previous") { if (!STUBBORN || z.state === "playing") z.pos = 0; }
+    if (control === "next") { (z.past ??= []).push(z.queue.shift()); z.pos = 0; if (!z.queue.length) z.state = "stopped"; }
+    else if (control === "previous") { if (z.state === "playing" && z.pos < 3 && z.past?.length) z.queue.unshift(z.past.pop()); if (!STUBBORN || z.state === "playing") z.pos = 0; }
     else if (control === "stop") z.state = "stopped";
     else if (control === "pause" || (control === "playpause" && z.state === "playing")) z.state = "paused";
     else if (z.queue.length) begin(z);
-    changed(z, control === "next");
+    changed(z, control === "next" || control === "previous");
   },
   seek({ zone_or_output_id, how, seconds }) { const z = findZone(zone_or_output_id); if (STUBBORN && z.state !== "playing") return changed(z); z.pos = Math.max(0, how === "relative" ? z.pos + seconds : seconds); changed(z); },
   change_volume({ output_id, how, value }) {
@@ -322,11 +331,11 @@ let scope = "collection.read playlists.read recommendations.read";
 const codes = new Map(), tokens = new Map();
 let busyOnce = true, signedIn = process.env.FAKE_TIDAL_REVOKED ? null : "refresh-1";
 const day = (n) => new Date(Date.UTC(2026, 11, 20) - n * 864e5).toISOString();
-const tAlbums = albums.map((a, i) => ({ a, i })).filter(({ i }) => (LONG ? i % 52 === 1 : i % 3)).reverse().map(({ a, i }, n) => ({ type: "albums", id: `al${i}`, title: a.title.replace(" (Remastered)", ""), artist: a.artist, at: LONG ? added((n * 7) % 18, n) : day(n) }));
-const tTracks = albums.slice(0, LONG ? 3600 : 30).map((a, i) => ({ type: "tracks", id: `tr${i}`, title: a.tracks[0].title, artist: a.artist, at: LONG ? added((i * 5) % 18, i) : day(i * 2), album: { id: `al${i}`, title: a.title, artist: a.artist } }));
-const tLists = [...playlists.slice(0, 10), ...times].map((p, i) => ({ type: "playlists", id: `pl${i}`, p, at: day(i * 9), edited: LONG && i > 9 ? added(i - 10, 5) : day(i === 10 ? 2 : i > 10 ? 400 : i * 9), items: p.tracks.map((t, n) => ({ type: "tracks", id: `t${i}-${n}`, title: t.title, artist: t.artist, at: LONG && i > 9 ? added(i - 10, n) : day((n * 7) % p.tracks.length) })) }));
-const tMixes = [...Array.from({ length: LONG ? 8 : 3 }, (_, i) => ["Daily", `My Mix ${i + 1}`]), ["Discovery", "My Daily Discovery"], ["NewRelease", "My New Arrivals"]].map(([of, name], i) => {
-  const from = albums.filter((a) => a.tracks[1]).slice(i * 30 + (LONG ? 700 : 0), i * 30 + (LONG ? 740 : 24)), items = from.map((a, n) => ({ type: "tracks", id: `m${i}-${n}`, title: n === 2 ? `${a.tracks[1].title} (2011 Remaster)` : a.tracks[1].title, artist: a.artist }));
+const tAlbums = albums.map((a, i) => ({ a, i })).filter(({ i }) => (YEARS ? i % 52 === 1 : i % 3)).reverse().map(({ a, i }, n) => ({ type: "albums", id: `al${i}`, title: a.title.replace(" (Remastered)", ""), artist: a.artist, at: YEARS ? added((n * 7) % 18, n) : day(n) }));
+const tTracks = albums.slice(0, YEARS ? 3600 : 30).map((a, i) => ({ type: "tracks", id: `tr${i}`, title: a.tracks[0].title, artist: a.artist, at: YEARS ? added((i * 5) % 18, i) : day(i * 2), album: { id: `al${i}`, title: a.title, artist: a.artist } }));
+const tLists = [...playlists.slice(0, 10), ...times, ...playlists.filter((p) => p.title === "Holy Moly")].map((p, i) => ({ type: "playlists", id: `pl${i}`, p, at: day(i * 9), edited: YEARS && i > 9 && i < 28 ? added(i - 10, 5) : day(i === 10 ? 2 : i > 10 ? 400 : i * 9), items: p.tracks.map((t, n) => ({ type: "tracks", id: `t${i}-${n}`, title: t.title, artist: t.artist, at: YEARS && i > 9 && i < 28 ? added(i - 10, n) : day(p.tracks.length > 5000 ? (p.tracks.length - n) / 10 : (n * 7) % p.tracks.length) })) }));
+const tMixes = [...Array.from({ length: YEARS ? 8 : 3 }, (_, i) => ["Daily", `My Mix ${i + 1}`]), ["Discovery", "My Daily Discovery"], ["NewRelease", "My New Arrivals"]].map(([of, name], i) => {
+  const from = albums.filter((a) => a.tracks[1]).slice(i * 30 + (YEARS ? 700 : 0), i * 30 + (YEARS ? 740 : 24)), items = from.map((a, n) => ({ type: "tracks", id: `m${i}-${n}`, title: n === 2 ? `${a.tracks[1].title} (2011 Remaster)` : a.tracks[1].title, artist: a.artist }));
   items[1] = { type: "tracks", id: `m${i}-x`, title: "Not In Roon", artist: "Nobody At All" };
   return { type: "playlists", id: `mix${i}`, of, name, sub: [...new Set(from.slice(0, 3).map((a) => a.artist))].join(", ") + " and more", items };
 });
@@ -348,8 +357,19 @@ const named = (some) => ({
   data: some.map((x) => ({ type: x.type, id: x.id, meta: { addedAt: x.at } })),
   included: [...some.map((x) => ({ type: x.type, id: x.id, attributes: { title: x.title, mediaTags: tagsOf(x) }, relationships: byArtist(x) })), ...[...new Set(some.map((x) => x.artist))].map((a) => ({ type: "artists", id: `ar-${a}`, attributes: { name: a } }))],
 });
-const listed = (l) => ({ type: "playlists", id: l.id, attributes: { name: l.p.title, numberOfItems: l.items.length, createdAt: l.at, lastModifiedAt: l.edited } });
+const listed = (l) => ({ type: "playlists", id: l.id, relationships: { coverArt: { data: [{ type: "artworks", id: `art-${l.id}` }] } }, attributes: { name: l.p.title, numberOfItems: l.items.length, createdAt: l.at, lastModifiedAt: l.edited } });
+const artOf = (l) => ({ type: "artworks", id: `art-${l.id}`, attributes: { mediaType: "IMAGE", files: [160, 640, 1080].map((w) => ({ href: `http://${HERE}/tidal-cover/${l.id}/${w}.svg`, meta: { width: w, height: w } })) } });
+let HERE = "";
 function tidal(req, u, body) {
+  HERE = req.headers.host;
+  const pic = /^\/tidal-cover\/(\w+)\/(\d+)/.exec(u.pathname);
+  if (pic) return [200, `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><rect width="100" height="100" fill="hsl(${pic[1].length * 57} 60% 45%)"/><circle cx="50" cy="50" r="30" fill="#fff8"/><text x="50" y="54" font-size="10" text-anchor="middle">TIDAL ${pic[2]}</text></svg>`, { "Content-Type": "image/svg+xml" }];
+  // Someone adds a song to the last playlist.
+  if (u.pathname === "/fake/add") {
+    const l = tLists.at(-1), now = new Date(Date.UTC(2026, 11, 22)).toISOString();
+    l.items.push({ type: "tracks", id: "added", title: "Brand New", artist: artists[0], at: now });
+    return (l.edited = now), [200, {}];
+  }
   const q = u.searchParams;
   if (u.pathname === "/authorize") {
     const code = crypto.randomUUID();
@@ -376,8 +396,8 @@ function tidal(req, u, body) {
     const more = q.get("include").split(",").includes("items.albums.artists");
     return more && process.env.FAKE_TIDAL_LITTLE ? [400, { errors: [{ status: "400" }] }] : page(tTracks, more ? withAlbums : named);
   }
-  if (path === "/userCollectionPlaylists/me/relationships/items") return page(tLists.slice(0, 8), (l) => ({ data: l.map((x) => ({ type: "playlists", id: x.id, meta: { addedAt: x.at } })), included: l.map(listed) }));
-  if (path === "/playlists") return page(tLists.slice(6), (l) => ({ data: l.map(listed) }));
+  if (path === "/userCollectionPlaylists/me/relationships/items") return page(tLists.slice(0, 8), (l) => ({ data: l.map((x) => ({ type: "playlists", id: x.id, meta: { addedAt: x.at } })), included: [...l.map(listed), ...l.map(artOf)] }));
+  if (path === "/playlists") return page(tLists.slice(6), (l) => ({ data: l.map(listed), included: q.get("include") === "coverArt" ? l.map(artOf) : [] }));
   // Mixes: mostly songs from the library, one Roon can't find, and one with another pressing named.
   if (/^\/user(Daily|Discovery|NewRelease)Mixes\/me\/relationships\/items$/.test(path)) {
     if (!scope.includes("recommendations.read")) return [403, { errors: [{ status: "403" }] }];
@@ -386,7 +406,7 @@ function tidal(req, u, body) {
   const of = [...tAlbums, ...tTracks.map((x) => x.album)].find((x) => path === `/albums/${x.id}/relationships/items`), songsOf = of && albums.find((a) => a.title === of.title && a.artist === of.artist);
   if (songsOf) return page(songsOf.tracks.map((t, n) => ({ type: "tracks", id: `${of.id}-${n}`, title: t.title, artist: songsOf.artist })), named);
   const l = [...tMixes, ...tLists].find((x) => path === `/playlists/${x.id}/relationships/items`);
-  return l ? page(l.items, named) : [404, { errors: [{ status: "404" }] }];
+  return l ? page(q.get("sort") === "-addedAt" ? [...l.items].sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0)) : l.items, named) : [404, { errors: [{ status: "404" }] }];
 }
 const server = http.createServer(async (req, res) => {
   let body = "";
@@ -394,7 +414,7 @@ const server = http.createServer(async (req, res) => {
   const t = tidal(req, new URL(req.url, "http://x"), body);
   if (t) {
     if (process.env.FAKE_LOG) console.log(req.method, req.url, t[0]);
-    return res.writeHead(t[0], { "Content-Type": "application/vnd.api+json", ...t[2] }).end(JSON.stringify(t[1]));
+    return res.writeHead(t[0], { "Content-Type": "application/vnd.api+json", ...t[2] }).end(typeof t[1] === "string" ? t[1] : JSON.stringify(t[1]));
   }
   const said = databases(new URL(req.url, "http://x"));
   if (said) {

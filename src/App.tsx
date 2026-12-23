@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { inApp } from "./api";
 import { Dot, fetchAhead, Leaving, Menu } from "./bits";
@@ -15,10 +15,12 @@ import { Duplicates } from "./Copies";
 import { Records } from "./Records";
 import { Icon } from "./Icon";
 import { Library } from "./Library";
-import { backdrop, PLAIN, type Backdrop } from "./logic";
+import { backdrop, PLAIN } from "./logic";
 import { asleep } from "./awake";
-import { alone, idle, pixels, washed, win } from "./look";
+import { alone, eachDot, idle, paint, pixels, wash, win } from "./look";
+import { nothing, type Grid } from "./wash";
 import { across } from "./motion";
+import { useScene } from "./scene";
 import { MoodPage } from "./Mood";
 import { Now } from "./Now";
 import { History, Page, Search } from "./Pages";
@@ -88,28 +90,53 @@ export function App() {
 
 /** The cover of what's playing, blurred across the whole window. */
 export function Glass() {
-  const plain = useSetting<string>("glass", "cover") === "plain", key = use((s) => (plain ? undefined : s.zone?.now_playing?.image_key));
-  const [layers, setLayers] = useState<{ key: string; url: string; b: Backdrop }[]>([]);
-  useEffect(() => {
-    if (!key) return setLayers([]);
-    let stop = false;
-    pixels(key).then(({ img, px }) => {
-      const b = px ? backdrop(px) : PLAIN, url = washed(img, b);
-      if (!stop) setLayers((l) => [...l.filter((y) => y.key !== key).slice(-1), { key, url, b }]);
-    }, () => !stop && setLayers([]));
-    return () => void (stop = true);
-  }, [key]);
-  const top = layers[layers.length - 1]?.b ?? PLAIN;
-  useEffect(() => {
-    document.documentElement.style.setProperty("--glow", top.glow);
-    set({ glow: top.glow });
-  }, [top.glow]);
+  const plain = useSetting<string>("glass", "cover") === "plain";
+  const box = useRef<HTMLDivElement>(null), size = useRef({ w: 0, h: 0 });
+  const [layers, setLayers] = useState<{ key: string; grid: Grid; picture: ImageBitmap }[]>([]);
+  const last = useRef(layers);
+  last.current = layers;
+  useLayoutEffect(() => {
+    let later = 0;
+    const stop = eachDot(box.current!, (w, h) => {
+      const was = size.current;
+      size.current = { w, h };
+      clearTimeout(later);
+      // While the window is being pulled, the picture stretches along.
+      if (was.w && w && h) later = window.setTimeout(() => {
+        const top = last.current[last.current.length - 1];
+        if (top) paint(top.grid, w, h).then((picture) => setLayers((l) => l.map((y) => (y.grid === top.grid ? { ...y, picture } : y))), () => {});
+      }, 180);
+    });
+    return () => (clearTimeout(later), stop());
+  }, []);
+  useScene(async (key) => {
+    const got = key && !plain ? await pixels(key).catch(() => undefined) : undefined, b = got?.px ? backdrop(got.px) : PLAIN, on = got ? key! : "", top = last.current[last.current.length - 1];
+    const grid = top?.key === on ? undefined : got ? wash(got.img, b) : nothing(), { w, h } = size.current;
+    const picture = grid && (await paint(grid, w || Math.round(innerWidth * devicePixelRatio) || 1, h || Math.round(innerHeight * devicePixelRatio) || 1).catch(() => undefined));
+    return () => {
+      if (grid && picture) setLayers((l) => [...l.filter((y) => y.key !== on).slice(-1), { key: on, grid, picture }]);
+      else if (top?.key !== on) setLayers([]);
+      set({ glow: b.glow });
+    };
+  }, plain);
+  // Along with the rest of the page, so that the old song's pictures keep their colour.
+  const glow = use((x) => x.glow);
+  useLayoutEffect(() => document.documentElement.style.setProperty("--glow", glow), [glow]);
   return (
-    <div className="glass" aria-hidden="true">
-      {layers.map((l) => <div key={l.key} className="wash"><i style={{ backgroundImage: `url("${l.url}")` }} /></div>)}
-      {!layers.length && <div className="wash"><i className="nothing" /></div>}
+    <div className="glass" aria-hidden="true" ref={box}>
+      {layers.map((l) => <Wash key={l.key} picture={l.picture} />)}
     </div>
   );
+}
+function Wash({ picture }: { picture: ImageBitmap }) {
+  const ref = useRef<HTMLCanvasElement>(null);
+  useLayoutEffect(() => {
+    const c = ref.current!;
+    if (!picture.width) return;
+    [c.width, c.height] = [picture.width, picture.height];
+    c.getContext("bitmaprenderer", { alpha: false })!.transferFromImageBitmap(picture);
+  }, [picture]);
+  return <canvas ref={ref} className="wash" />;
 }
 
 type Win = Awaited<ReturnType<typeof win>>;

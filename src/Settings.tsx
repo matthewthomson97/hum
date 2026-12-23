@@ -127,7 +127,7 @@ function Pictured<T extends string>({ label, value, options, onChange }: { label
 
 function LookPage() {
   const look = useSetting<Look>("look", "record"), albums = useSetting("view.albums", "grid"), tiles = useTiles();
-  const records = useSetting("records", "mixed"), glass = useSetting("glass", "cover"), moves = useSetting("moves", true), discover = useSetting<Layout>("discover", "wall");
+  const records = useSetting("records", "mixed"), glass = useSetting("glass", "cover"), moves = useSetting("moves", true), pull = useSetting("pull", true), discover = useSetting<Layout>("discover", "wall");
   return (
     <>
       <Part title="Albums"><Pictured label="Albums" value={albums} options={[["grid", "Covers"], ["shelf", "Shelf"], ["list", "List"]]} onChange={(v) => save("view.albums", v)} /></Part>
@@ -138,18 +138,19 @@ function LookPage() {
         <Line title="Records" note="Coloured, marbled and see-through vinyl in the colours of the cover, always the same for an album. Click the label of a record to pick another"><Segments label="Records" value={records} options={[["mixed", "All kinds"], ["black", "Always black"]]} onChange={(v) => save("records", v)} /></Line>
         <Line title="Background" note="The cover that's playing, blurred, or the same dark blue all the time"><Segments label="Background" value={glass} options={[["cover", "From the cover"], ["plain", "Plain"]]} onChange={(v) => save("glass", v)} /></Line>
         <Toggle on={moves} label="Movement" note="Pages, covers and buttons ease from one place to the next. Always off when Windows' animation effects are off" onChange={(v) => save("moves", v)} />
+        <Toggle on={pull} label="The wave follows the mouse" note="It bends a little where the mouse rests on it. Clicking and dragging to move through the song work either way" onChange={(v) => save("pull", v)} />
       </Part>
       <Resting />
     </>
   );
 }
 
-const PROTECTS = "For OLED screens. After a minute alone in now playing, the controls fade and the rest moves over by a pixel now and then. The other pages stay still. The small screen at the top of now playing turns it on and off too";
+const PROTECTS = "For OLED screens. After a minute alone in now playing, the controls fade and the rest moves over by a pixel now and then. The other pages stay still. In Drift the cover and title wander; with this off they stay in the middle. The small screen at the top of now playing turns it on and off too";
 /** For screens that remember what stood still on them. */
 function Resting() {
   const guard = useGuard(), after = useSetting("drift.after", "0"), awake = useSetting("drift.awake", true);
   return (
-    <Part title="Drift, and looking after the screen" note="Drift is a dark, full screen view to leave running, with the cover and title always on the move. Pick it in now playing, or press D. Esc leaves it.">
+    <Part title="Drift, and looking after the screen" note="Drift is a dark, full screen view to leave running, with the cover and title on the move as long as burn-in protection is on. Pick it in now playing, or press D. Esc leaves it.">
       <Line title="Open Drift by itself" note="When music plays, hum is in front and nobody has touched the PC for a while. Moving the mouse brings hum back">
         <select aria-label="Open Drift by itself" value={after} onChange={(e) => save("drift.after", e.target.value)}>
           {[["0", "Never"], ["2", "After 2 minutes"], ["5", "After 5 minutes"], ["10", "After 10 minutes"], ["20", "After 20 minutes"]].map(([v, t]) => <option key={v} value={v}>{t}</option>)}

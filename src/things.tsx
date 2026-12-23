@@ -187,11 +187,11 @@ export function Row({ item, at, n, cover, extra, onPlay, meta, best, by, al, hom
 }
 
 /** The song playing: its artist and album open their pages. */
-export function Credits({ artist, album }: { artist?: string; album?: string }) {
+export function Credits({ artist, album, melts }: { artist?: string; album?: string; melts?: boolean }) {
   return (
     <>
-      {artist && <button className="link artist" title={artist} onClick={() => openArtist(artist)}>{artist}</button>}
-      {album && <button className="link album" title={album} onClick={() => void openAlbum({ t: "", a: artist ?? "", al: album })}>{album}</button>}
+      {artist && <button className="link artist" data-melt={melts ? `artist ${artist}` : undefined} title={artist} onClick={() => openArtist(artist)}>{artist}</button>}
+      {album && <button className="link album" data-melt={melts ? `album ${album}` : undefined} title={album} onClick={() => void openAlbum({ t: "", a: artist ?? "", al: album })}>{album}</button>}
     </>
   );
 }

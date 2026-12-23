@@ -36,7 +36,7 @@ export function height(w: Wave, x: number): number {
       y += off * 20 * (1 - Math.exp(-age * 7)) * Math.exp(-age * 1.2) * Math.exp(-((front / 90) ** 2)) * Math.sin(front * 0.075);
     }
   }
-  if (w.pull.y) y += w.pull.y * Math.exp(-(((x - w.pull.x) / 85) ** 2));
+  if (w.pull.y) y += w.pull.y * Math.exp(-(((x - w.pull.x) / 110) ** 2));
   return y;
 }
 
