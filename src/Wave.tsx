@@ -7,7 +7,7 @@ import { time } from "./logic";
 import { still } from "./motion";
 import { playhead } from "./playhead";
 import { fresh, seedFor, turning, type Shape } from "./shape";
-import { seek, use, useStarting } from "./store";
+import { seek, use, useSetting, useStarting } from "./store";
 import { between, height, line, near, type Wave } from "./string";
 import type { Zone } from "./types";
 import { usePlayhead } from "./usePlayhead";
@@ -18,7 +18,8 @@ const MID = 46;
 const TALL = 2.5, GROWS = 500;
 /** How long one song's wave takes to become the next one's. */
 const TURNS = 1100;
-const PULL = 20;
+/** How far the mouse pulls it at most, and how long it has to stay: one passing by leaves it alone. */
+const PULL = 7, STAYS = 200;
 
 /** The volume from 0 to 1, and halfway for a room that doesn't say. */
 export function loudness(z?: Zone) {
@@ -47,6 +48,7 @@ export function SongString({ tall }: { tall: boolean }) {
   const song = n ? [n.three_line.line1, n.three_line.line2, n.three_line.line3].join("\u0001") : "";
   const room = z?.zone_id ?? "", levels = use((s) => s.waves[s.zone?.outputs[0]?.display_name ?? ""]);
   const loud = loudness(z), lively = z?.state === "playing" || starting;
+  const follows = useSetting("pull", true);
   const box = useRef<HTMLDivElement>(null), svg = useRef<SVGSVGElement>(null), input = useRef<HTMLInputElement>(null);
   const goal = useRef({ len, starting, loud, lively, tall });
   goal.current = { len, starting, loud, lively, tall };
@@ -83,7 +85,7 @@ export function SongString({ tall }: { tall: boolean }) {
           hold(Number(e.currentTarget.value));
           e.currentTarget.setAttribute("aria-valuetext", time(wave.held!));
         }}
-        onPointerMove={(e) => wave.pull(e.nativeEvent.offsetX, e.nativeEvent.offsetY - e.currentTarget.clientHeight / 2)} onPointerLeave={() => wave.pull()}
+        onPointerMove={(e) => follows && wave.pull(e.nativeEvent.offsetX, e.nativeEvent.offsetY - e.currentTarget.clientHeight / 2)} onPointerLeave={() => wave.pull()}
         onPointerUp={done} onKeyUp={done} onBlur={done} />
     </div>
   );
@@ -110,7 +112,8 @@ class Moving {
   private level = 0;
   private loud = 0.5;
   private born: number[] = [];
-  private mouse = { x: 0, y: 0, v: 0, to: 0, on: false };
+  private mouse = { x: 0, y: 0, v: 0, to: 0, at: 0, on: false };
+  private staying = 0;
   private size = { from: 1, to: 1, since: -1e9 };
   /** What the long ends were drawn for. */
   private drawn = "";
@@ -140,12 +143,28 @@ class Moving {
     this.wake();
   }
   pull(x = 0, y = 0) {
-    const m = this.mouse;
-    m.on = arguments.length > 0 && !still();
-    if (m.on) [m.x, m.to] = [x, Math.max(-PULL, Math.min(PULL, y))];
+    const m = this.mouse, here = arguments.length > 0 && !still();
+    if (here) [m.at, m.to] = [x, Math.max(-PULL, Math.min(PULL, y * 0.25))];
+    if (here && !m.on) {
+      this.staying ||= window.setTimeout(() => {
+        this.staying = 0;
+        m.on = true;
+        if (Math.abs(m.y) < 0.5) m.x = m.at;
+        this.wake();
+      }, STAYS);
+      return;
+    }
+    if (!here) {
+      clearTimeout(this.staying);
+      this.staying = 0;
+      if (!m.on) return;
+      m.on = false;
+    }
     this.wake();
   }
   stop() {
+    clearTimeout(this.staying);
+    this.staying = 0;
     cancelAnimationFrame(this.id);
     this.id = 0;
   }
@@ -197,10 +216,12 @@ class Moving {
     // In small steps, so that a slow frame doesn't throw the spring off.
     for (let k = 0; k < 4; k++) {
       const d = by / 4000;
-      m.v += ((m.on ? m.to : 0) - m.y) * (m.on ? 500 : 620) * d - m.v * (m.on ? 26 : 5.5) * d;
+      m.v += ((m.on ? m.to : 0) - m.y) * (m.on ? 110 : 150) * d - m.v * (m.on ? 21 : 12) * d;
       m.y += m.v * d;
     }
-    const pulled = Math.abs(m.v) > 1 || Math.abs(m.y - (m.on ? m.to : 0)) > 0.15;
+    // It trails behind a quick mouse.
+    if (m.on) m.x = Math.abs(m.at - m.x) < 0.5 ? m.at : m.x + (m.at - m.x) * (1 - Math.exp(-by / 130));
+    const pulled = (m.on && m.x !== m.at) || Math.abs(m.v) > 1 || Math.abs(m.y - (m.on ? m.to : 0)) > 0.15;
     if (!pulled) [m.v, m.y] = [0, m.on ? m.to : 0];
     if (this.was && (calm || this.turned >= 1)) this.was = null;
     const gone = this.trip ? (performance.now() - this.trip.since) / TURNS : 1;

@@ -127,7 +127,7 @@ function Pictured<T extends string>({ label, value, options, onChange }: { label
 
 function LookPage() {
   const look = useSetting<Look>("look", "record"), albums = useSetting("view.albums", "grid"), tiles = useTiles();
-  const records = useSetting("records", "mixed"), glass = useSetting("glass", "cover"), moves = useSetting("moves", true), discover = useSetting<Layout>("discover", "wall");
+  const records = useSetting("records", "mixed"), glass = useSetting("glass", "cover"), moves = useSetting("moves", true), pull = useSetting("pull", true), discover = useSetting<Layout>("discover", "wall");
   return (
     <>
       <Part title="Albums"><Pictured label="Albums" value={albums} options={[["grid", "Covers"], ["shelf", "Shelf"], ["list", "List"]]} onChange={(v) => save("view.albums", v)} /></Part>
@@ -138,6 +138,7 @@ function LookPage() {
         <Line title="Records" note="Coloured, marbled and see-through vinyl in the colours of the cover, always the same for an album. Click the label of a record to pick another"><Segments label="Records" value={records} options={[["mixed", "All kinds"], ["black", "Always black"]]} onChange={(v) => save("records", v)} /></Line>
         <Line title="Background" note="The cover that's playing, blurred, or the same dark blue all the time"><Segments label="Background" value={glass} options={[["cover", "From the cover"], ["plain", "Plain"]]} onChange={(v) => save("glass", v)} /></Line>
         <Toggle on={moves} label="Movement" note="Pages, covers and buttons ease from one place to the next. Always off when Windows' animation effects are off" onChange={(v) => save("moves", v)} />
+        <Toggle on={pull} label="The wave follows the mouse" note="It bends a little where the mouse rests on it. Clicking and dragging to move through the song work either way" onChange={(v) => save("pull", v)} />
       </Part>
       <Resting />
     </>
