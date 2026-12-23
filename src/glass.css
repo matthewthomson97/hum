@@ -200,7 +200,7 @@ option { background: #272727; color: #fff; }
 .navb.on .under svg { stroke-dashoffset: 0; opacity: 1; }
 .playingnow { display: block; position: relative; }
 /* As wide as the menu, until that leaves the menu too little of the window's height. */
-.side > .playingnow { margin: auto auto 0; width: min(100%, 27vh); }
+.side > .playingnow { margin: auto auto 0; width: min(100%, 27vh, 100vh - 496px - var(--foot)); }
 .side .big { display: block; width: 100%; }
 .side .big .cover, .player .playingnow .cover { border-radius: 8px; box-shadow: 0 10px 34px rgba(0, 0, 0, 0.34); }
 .sizes { position: absolute; right: 8px; top: 8px; display: flex; gap: 6px; opacity: 0; transition: opacity 0.18s ease-out; }
