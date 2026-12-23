@@ -23,6 +23,7 @@ import { alone, eachDot, idle, paint, pixels, wash, win } from "./look";
 import { nothing, type Grid } from "./wash";
 import { across } from "./motion";
 import { useScene } from "./scene";
+import { Working, WorkingPanel } from "./Working";
 import { MoodPage } from "./Mood";
 import { Now } from "./Now";
 import { History, Page, Search } from "./Pages";
@@ -93,7 +94,7 @@ export function App() {
         <Leaving>{queueOpen && <Queue />}</Leaving>
         <Footer />
       </div>
-      <Leaving>{popup === "rooms" ? <Rooms /> : popup === "quality" ? <Quality /> : popup === "sleep" ? <Sleep /> : popup === "sources" ? <PlaylistPicker /> : popup === "eras" ? <EraPicker /> : popup === "records" ? <Records /> : popup === "people" ? <SamePeople /> : null}</Leaving>
+      <Leaving>{popup === "rooms" ? <Rooms /> : popup === "quality" ? <Quality /> : popup === "sleep" ? <Sleep /> : popup === "sources" ? <PlaylistPicker /> : popup === "eras" ? <EraPicker /> : popup === "records" ? <Records /> : popup === "people" ? <SamePeople /> : popup === "working" ? <WorkingPanel /> : null}</Leaving>
       <Menu />
       <Notices />
       {drift && <Drift />}
@@ -186,6 +187,7 @@ export function TitleBar() {
       <button className="tb nav" aria-label="Forward" title="Forward" disabled={!canGo} onClick={ahead}><Icon name="ahead" size={16} /></button>
       <span className="grow" data-tauri-drag-region />
       {(u.kind === "ready" || u.kind === "downloading") && <button className="btn small update" onClick={() => u.kind === "ready" && installUpdate(u.update)}>{u.kind === "ready" ? `Update to ${u.update.version}` : `Updating ${u.pct ?? 0}%`}</button>}
+      <Working />
       <button className="tb" aria-label="Mini player" title="Mini player" onClick={() => inApp && invoke("mini", { on: true })}><Icon name="mini" size={16} /></button>
       <button className="tb" aria-label="Minimise" title="Minimise" onClick={() => w?.minimize()}><svg width="10" height="10"><path d="M0 5.5h10" /></svg></button>
       <button className="tb" aria-label={max ? "Restore" : "Maximise"} title={max ? "Restore" : "Maximise"} onClick={() => w?.toggleMaximize()}><svg width="10" height="10"><path d={max ? "M2.5 2.5V.5h7v7h-2M.5 2.5h7v7h-7z" : "M.5.5h9v9h-9z"} /></svg></button>

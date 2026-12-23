@@ -20,8 +20,8 @@ const A_FEW: usize = 8;
 const FITS: u8 = 6;
 /// How many songs are judged in one question.
 const JUDGED: usize = 30;
-/// After a game: a look at the desktop in between doesn't load the model again.
-const GAME: Duration = Duration::from_secs(120);
+/// After something that filled the screen but isn't surely a game, like a film. A game counts until it's closed.
+const FULL: Duration = Duration::from_secs(120);
 /// Fewer than this and the picks would be the same few albums.
 const ENOUGH: usize = 40;
 
@@ -32,8 +32,13 @@ pub struct Moods {
     kept: Vec<Value>,
     pub(super) rating: bool,
     error: Option<String>,
-    /// When a full-screen program was last seen.
-    game: Option<std::time::Instant>,
+    /// The game that's being played, and when anything else last filled the screen.
+    game: Option<crate::usage::Game>,
+    full: Option<std::time::Instant>,
+    /// Told to carry on in spite of it, until it's closed.
+    anyway: bool,
+    /// Goes up to call off the requests under way.
+    stops: u64,
 }
 impl Moods {
     pub fn read(dir: &std::path::Path) -> Moods {
@@ -43,11 +48,16 @@ impl Moods {
 
 /// Requests under way: rating waits for them.
 static ASKING: AtomicUsize = AtomicUsize::new(0);
-struct Asking;
+struct Asking {
+    /// What `stops` was when it began.
+    stops: u64,
+    /// For the graphs in Usage, except while it waits for a game to end.
+    doing: std::sync::Mutex<Option<crate::past::During>>,
+}
 impl Asking {
-    fn new() -> Asking {
+    fn new(stops: u64) -> Asking {
         ASKING.fetch_add(1, Ordering::SeqCst);
-        Asking
+        Asking { stops, doing: Default::default() }
     }
 }
 impl Drop for Asking {
@@ -228,27 +238,73 @@ impl Hub {
             Stage::Checking => ("checking", 0),
             Stage::Ready => ("ready", 0),
         };
-        let (paused, on) = (self.held(), self.setting("mood") == true);
+        let (paused, on, game) = (self.held(), self.setting("mood") == true, self.game());
         let ix = self.index.lock().unwrap();
         let m = self.moods.lock().unwrap();
         let items = ix.get("albums").map(|l| l.items.as_slice()).unwrap_or_default();
         let rated = items.iter().filter(|i| m.feels.contains_key(&album_key(&i.t, i.s.as_deref()))).count();
-        json!({ "on": on, "paused": paused, "loaded": self.mood.pid().is_some(), "making": ASKING.load(Ordering::SeqCst) > 0, "stage": stage, "done": done, "size": Mood::size(), "old": self.mood.old(), "rated": rated, "albums": items.len(), "rating": m.rating, "enough": rated >= ENOUGH.min(items.len()) && rated > 0, "error": m.error })
+        json!({ "on": on, "paused": paused, "game": game, "anyway": m.anyway, "loaded": self.mood.pid().is_some(), "making": ASKING.load(Ordering::SeqCst) > 0, "stage": stage, "done": done, "size": Mood::size(), "old": self.mood.old(), "rated": rated, "albums": items.len(), "rating": m.rating, "enough": rated >= ENOUGH.min(items.len()) && rated > 0, "error": m.error })
     }
     /// Why it isn't rating albums, if something keeps it from that.
     pub(super) fn held(&self) -> Option<&'static str> {
         if self.setting("mood.pause") == true {
             return Some("you");
         }
-        if self.setting("mood.games") == false {
-            return None;
-        }
-        let game = crate::usage::full_screen();
+        self.gaming().then_some("game")
+    }
+    /// The game that's open, or nothing in its name when something else fills the screen.
+    fn game(&self) -> Option<String> {
+        let off = self.setting("mood.games") == false;
+        let (now, full) = if off { (None, false) } else { (crate::usage::game(), crate::usage::full_screen()) };
         let mut m = self.moods.lock().unwrap();
-        if game {
-            m.game = Some(std::time::Instant::now());
+        if now.is_some() && now.as_ref().map(|g| g.pid) != m.game.as_ref().map(|g| g.pid) {
+            // What was said about the one before doesn't go for this one.
+            m.anyway &= m.game.is_none() && m.full.is_some();
+            m.game = now;
+        } else if off || m.game.as_ref().is_some_and(|g| !g.runs()) {
+            m.game = None;
         }
-        m.game.is_some_and(|t| t.elapsed() < GAME).then_some("game")
+        if m.game.is_some() || off {
+            m.full = None;
+        } else if full {
+            m.full = Some(std::time::Instant::now());
+        }
+        m.full = m.full.filter(|t| t.elapsed() < FULL);
+        let name = m.game.as_ref().map(|g| g.name.clone()).or(m.full.map(|_| String::new()));
+        m.anyway &= name.is_some();
+        name
+    }
+    /// Whether the graphics card is left to a game.
+    fn gaming(&self) -> bool {
+        self.game().is_some() && !self.moods.lock().unwrap().anyway
+    }
+    /// Comes back once `f` says so.
+    async fn once(&self, f: impl Fn() -> bool) {
+        while !f() {
+            tokio::time::sleep(Duration::from_secs(1)).await;
+        }
+    }
+    /// Asks the model for somebody's request. While a game is on it waits, with the model closed,
+    /// and a question it was in the middle of is asked again after.
+    async fn asked(&self, request: &Asking, text: &str, grammar: &str, most: u32) -> Result<String, String> {
+        let stopped = || self.moods.lock().unwrap().stops != request.stops;
+        loop {
+            if self.gaming() {
+                *request.doing.lock().unwrap() = None;
+                self.mood.quit().await;
+                self.tell_mood();
+                self.once(|| stopped() || !self.gaming()).await;
+                self.tell_mood();
+            }
+            if stopped() {
+                return Err("Called off.".into());
+            }
+            request.doing.lock().unwrap().get_or_insert_with(|| self.past.during("making"));
+            tokio::select! {
+                r = self.mood.ask(text, grammar, most) => return r,
+                _ = self.once(|| stopped() || self.gaming()) => {}
+            }
+        }
     }
     /// Closes the model, unless somebody is waiting for a playlist.
     async fn mood_free(&self) {
@@ -329,7 +385,10 @@ impl Hub {
             self.moods.lock().unwrap().rating = true;
             self.tell_mood();
             let (text, grammar) = mood::feel_question(&l.iter().map(|a| a.line()).collect::<Vec<_>>());
-            let answer = self.mood.ask(&text, &grammar, 16 * AT_ONCE as u32).await;
+            let answer = tokio::select! {
+                r = self.mood.ask(&text, &grammar, 16 * AT_ONCE as u32) => r,
+                _ = self.once(|| !go()) => return Ok(()),
+            };
             if !go() {
                 return Ok(());
             }
@@ -345,8 +404,7 @@ impl Hub {
     /// these go behind; otherwise they only come again when there's nothing else.
     /// Up to `fresh` of them come from outside the library.
     async fn mood_make(&self, q: &str, n: usize, not: Vec<String>, had: Vec<Vec<String>>, add: bool, fresh: usize) -> Result<Value, String> {
-        let _first = Asking::new();
-        let _doing = self.past.during("making");
+        let request = Asking::new(self.moods.lock().unwrap().stops);
         self.tell_mood();
         let step = |s: &str| self.tell("moodstep", json!(s));
         let conn = self.conn()?;
@@ -368,9 +426,9 @@ impl Hub {
         };
         // First in words: asked for numbers right away, it takes a party for a quiet evening.
         let (text, grammar) = mood::need_question(q);
-        let need = self.mood.ask(&text, &grammar, 150).await?;
+        let need = self.asked(&request, &text, &grammar, 150).await?;
         let (text, grammar) = mood::want_question(q, &need, &genres);
-        let mut want = mood::want(&self.mood.ask(&text, &grammar, 60).await?).ok_or("The model gave an answer hum can't read. Try again.")?;
+        let mut want = mood::want(&self.asked(&request, &text, &grammar, 60).await?).ok_or("The model gave an answer hum can't read. Try again.")?;
         let wanted: HashSet<&str> = want.genres.iter().filter_map(|i| genres.get(*i)).map(String::as_str).collect();
 
         let said = words(q);
@@ -423,7 +481,7 @@ impl Hub {
         // The order of the list shouldn't sway it.
         let near: Vec<Album> = shuffle(near.into_iter().map(|x| x.1).collect());
         let (text, grammar) = mood::pick_question(q, &near.iter().map(Album::line).collect::<Vec<_>>(), some);
-        let mut picked = mood::places(&self.mood.ask(&text, &grammar, 5 * some as u32 + 10).await?);
+        let mut picked = mood::places(&self.asked(&request, &text, &grammar, 5 * some as u32 + 10).await?);
         picked.retain(|i| *i < near.len());
 
         step("Reading their songs");
@@ -459,7 +517,7 @@ impl Hub {
         if fresh > 0 {
             step("Looking for songs you don't have");
             let like: Vec<String> = near.iter().filter(|a| a.genres.is_empty() || a.genres.iter().any(|g| wanted.contains(g.as_str()))).filter_map(|a| a.item.s.clone()).collect();
-            songs.extend(self.mood_new(&conn, q, &need, want.feel[0], fresh, like, &not).await);
+            songs.extend(self.mood_new(&conn, q, &need, want.feel[0], fresh, &request, like, &not).await);
         }
 
         // Songs of one album beside each other would get the same number.
@@ -467,7 +525,7 @@ impl Hub {
         for (i, part) in order.chunks(JUDGED).enumerate() {
             step(&format!("Judging songs, {} of {}", i * JUDGED, songs.len()));
             let (text, grammar) = mood::fit_question(q, &need, &part.iter().map(|i| songs[*i].name.clone()).collect::<Vec<_>>());
-            let l = mood::fits(&self.mood.ask(&text, &grammar, 14 * part.len() as u32).await?);
+            let l = mood::fits(&self.asked(&request, &text, &grammar, 14 * part.len() as u32).await?);
             for (i, f) in part.iter().zip(l) {
                 songs[*i].fits = if want.quiet && f.voice { f.fit.min(FITS - 1) } else { f.fit };
                 songs[*i].v["e"] = json!(f.energy);
@@ -493,7 +551,7 @@ impl Hub {
 
     /// Songs by artists who aren't in the library and weren't played in hum: some by artists that
     /// people who like `like` listen to, some the model thinks of. Only what Roon finds counts.
-    async fn mood_new(&self, conn: &Conn, q: &str, need: &str, energy: u8, n: usize, like: Vec<String>, not: &[String]) -> Vec<Song> {
+    async fn mood_new(&self, conn: &Conn, q: &str, need: &str, energy: u8, n: usize, request: &Asking, like: Vec<String>, not: &[String]) -> Vec<Song> {
         let plain = |s: &str| words(s).trim().to_string();
         let mine: HashSet<String> = {
             let ix = self.index.lock().unwrap();
@@ -518,15 +576,15 @@ impl Hub {
         if self.setting("newmusic") != false {
             // Only the name of an artist goes out, as on the Discover page.
             // Somebody is waiting: slow servers get this long, and then it's up to the model.
-            let by = tokio::time::Instant::now() + std::time::Duration::from_secs(20);
+            let until = tokio::time::Instant::now() + std::time::Duration::from_secs(20);
             'seeds: for seed in like.into_iter().collect::<HashSet<_>>().into_iter().take(4) {
-                let Ok(near) = tokio::time::timeout_at(by, self.outside.near(&seed, &self.titles_by(&seed), now())).await else { break };
+                let Ok(near) = tokio::time::timeout_at(until, self.outside.near(&seed, &self.titles_by(&seed), now())).await else { break };
                 for x in near.unwrap_or_default().into_iter().filter(|x| is_new(&x.name)).take(n.div_ceil(3) + 1) {
                     if !had.insert(plain(&x.name)) {
                         continue;
                     }
                     // Others may have the same name, so only songs from an album that's surely theirs.
-                    let Ok(album) = tokio::time::timeout_at(by, self.album_by(&x.name, &x.id)).await else { break 'seeds };
+                    let Ok(album) = tokio::time::timeout_at(until, self.album_by(&x.name, &x.id)).await else { break 'seeds };
                     let Some(at) = album.ok().flatten().and_then(|v| Ref::deserialize(&v["at"]).ok()) else { continue };
                     let Ok(page) = self.browser.open(conn, "hum-mood", at, (0, 60), |_, _| {}).await else { continue };
                     let l: Vec<Item> = page.items.into_iter().filter(|s| s.h.as_deref() == Some("action_list") && !s.t.to_lowercase().starts_with("play ")).take(OF_ALBUM).collect();
@@ -538,7 +596,7 @@ impl Hub {
             }
         }
         let (text, grammar) = mood::new_question(q, need, (n * 2 + 4).min(24));
-        let Ok(answer) = self.mood.ask(&text, &grammar, 40 * (n as u32 * 2 + 4).min(24)).await else { return out };
+        let Ok(answer) = self.asked(request, &text, &grammar, 40 * (n as u32 * 2 + 4).min(24)).await else { return out };
         for (t, a) in mood::new_songs(&answer) {
             if !is_new(&a) || !had.insert(plain(&a)) {
                 continue;
@@ -578,6 +636,20 @@ impl Hub {
                 self.moods.lock().unwrap().error = None;
                 self.tell_mood();
                 r.map(|_| Value::Null)
+            }
+            // Somebody doesn't want what's being made any more.
+            "mood_call_off" => {
+                self.moods.lock().unwrap().stops += 1;
+                Ok(Value::Null)
+            }
+            // Carries on although a game is open, until it's closed.
+            "mood_anyway" => {
+                // For the one that's open now.
+                let open = self.game().is_some();
+                self.moods.lock().unwrap().anyway = open && a["on"] == true;
+                self.wants_mood.notify_one();
+                self.tell_mood();
+                Ok(Value::Null)
             }
             "mood_free" => {
                 self.mood_free().await;

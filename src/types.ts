@@ -89,7 +89,7 @@ export type MoodList = {
   before?: MoodSong[][];
 };
 /** How the model behind mood playlists is doing. */
-export type MoodState = { stage: "missing" | "getting" | "checking" | "ready"; done: number; size: number; /** It still works with the model from before, and a better one can be had. */ old: boolean; rated: number; albums: number; rating: boolean; on: boolean; /** Why it isn't rating: paused by hand, or for a full-screen game. */ paused: "you" | "game" | null; /** The model is in memory. */ loaded: boolean; making: boolean; /** Knows enough albums to start. */ enough: boolean; error?: string | null };
+export type MoodState = { stage: "missing" | "getting" | "checking" | "ready"; done: number; size: number; /** It still works with the model from before, and a better one can be had. */ old: boolean; rated: number; albums: number; rating: boolean; on: boolean; /** Why it isn't rating: paused by hand, or for a full-screen game. */ paused: "you" | "game" | null; /** The game that's open. Empty when something else fills the screen. */ game: string | null; /** Told to carry on in spite of it. */ anyway: boolean; /** The model is in memory. */ loaded: boolean; making: boolean; /** Knows enough albums to start. */ enough: boolean; error?: string | null };
 /** What a part of hum takes: bytes, and percent of the whole. Whatever Windows doesn't say is left out. */
 type Takes = { memory?: number | null; cpu?: number | null; card?: number | null; load?: number | null };
 export type Usage = { app: Takes; model: Takes | null; disk: { covers: number; model: number; window: number; rest: number } | null };

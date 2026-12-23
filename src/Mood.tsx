@@ -1,12 +1,13 @@
 // Mood playlists: say what you're in the mood for, and a language model on this PC picks songs
 // from the library. The model and its settings are in Settings, Mood playlists.
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { call } from "./api";
 import { Cover, Dot, Field, Rows, Segments, SONGS, Toggle } from "./bits";
 import { Wave } from "./Mark";
 import { Icon } from "./Icon";
 import { ago } from "./logic";
-import { keep, known, previous, refreshed, shown, swapped, who } from "./moods";
+import { Anyway } from "./Working";
+import { keep, known, leftToGame, onMood, previous, refreshed, shown, swapped, who } from "./moods";
 import { ask, get, go, openSettings, play, save, say, set, setting, use, useSetting } from "./store";
 import { Row } from "./things";
 import { usePicks } from "./select";
@@ -18,7 +19,7 @@ export const gb = (n: number) => `${(n / 1e9).toFixed(1)} GB`;
 
 const coming = (m: MoodState) => (m.stage === "checking" ? "Checking the download…" : `Downloading, ${Math.floor((m.done / m.size) * 100)}%`);
 
-export const ratingText = (m: MoodState) => `${m.paused ? (m.paused === "game" ? "Waiting while something is full-screen" : "Paused") : m.rating ? "Rating your albums" : "Waiting to rate your albums"}, ${m.rated.toLocaleString()} of ${m.albums.toLocaleString()}`;
+export const ratingText = (m: MoodState) => `${m.paused ? (m.paused === "game" ? `Waiting for ${m.game || "what fills the screen"}` : "Paused") : m.rating ? "Rating your albums" : "Waiting to rate your albums"}, ${m.rated.toLocaleString()} of ${m.albums.toLocaleString()}`;
 /** Stops the ratings and frees the memory, until it's pressed again. */
 export function Pause() {
   const mood = use((s) => s.mood), pause = useSetting("mood.pause", false);
@@ -49,7 +50,9 @@ async function pick(args: { q: string; n: number; fresh: number; not?: string[];
   try {
     const a = await call<Answer>("mood_make", args);
     if (me === turn) {
+      const away = !onMood(get());
       done(a);
+      if (away) set({ moodReady: get().moodOpen });
       if (args.fresh && !a.songs.some((s) => s.new !== undefined)) say("Found no new artists that fit, so these are all from your library");
     }
   } catch (e) {
@@ -57,7 +60,8 @@ async function pick(args: { q: string; n: number; fresh: number; not?: string[];
   }
   if (me === turn) set({ moodStep: "" });
 }
-const stop = () => (turn++, set({ moodStep: "" }));
+/** Nobody wants the answer any more, so the model stops too. */
+export const stop = () => (turn++, set({ moodStep: "" }), void ask("mood_call_off"));
 const now = (id: string) => get().moods.find((l) => l.id === id);
 
 /** A longer list keeps its songs and gets more; a shorter one hides the last ones. */
@@ -81,6 +85,7 @@ export function MoodPage() {
   const mood = use((s) => s.mood), making = use((s) => s.moodStep), size = useSetting("mood.n", "24"), on = useSetting("mood", false), news = useSetting("mood.new", "0");
   const lists = use((s) => s.moods), open = use((s) => s.moodOpen), list = lists.find((l) => l.id === open);
   const [text, setText] = useState(typed);
+  useEffect(() => set({ moodReady: "" }), []);
   const type = (t: string) => setText((typed = t));
   const songs = useMemo(() => (list ? shown(list) : []), [list]);
   const refs = useMemo(() => songs.map((s) => s.ref), [songs]);
@@ -147,10 +152,10 @@ export function MoodPage() {
         {making ? <button type="button" className="btn" onClick={stop}>Stop</button> : <button className="btn main" disabled={!text.trim() || !mood.enough}>Make a playlist</button>}
       </form>
       <div className="line"><span className="keep">Songs you don't have</span><Segments label="Songs you don't have" value={news} options={FRESH} onChange={(v) => save("mood.new", v)} />{news !== "0" && <small>By artists who aren't in your library or your history here. {list ? "Counts from the next Refresh" : ""}</small>}</div>
-      <Wave on={!!making} />
-      {making && <p className="note" role="status">{making}…</p>}
+      <Wave on={!!making && !leftToGame(mood)} />
+      {making && (leftToGame(mood) ? <div className="acts wrap"><p className="note" role="status">Waiting for {mood.game || "what fills the screen"} to close, so it has the graphics card to itself.</p><Anyway /></div> : <p className="note" role="status">{making}…</p>)}
       {!making && mood.rated < mood.albums && (
-        <div className="acts wrap"><p className="note">{mood.enough ? "You can already make playlists, from the albums rated so far." : "hum is getting to know your albums. You can start in a few minutes."} {ratingText(mood)}.</p><Pause /></div>
+        <div className="acts wrap"><p className="note">{mood.enough ? "You can already make playlists, from the albums rated so far." : "hum is getting to know your albums. You can start in a few minutes."} {ratingText(mood)}.</p><Pause />{mood.paused === "game" && <Anyway />}</div>
       )}
       {!list && (
         <>
@@ -223,9 +228,10 @@ export function MoodSettings() {
               <small>{left ? "The model rates how each album sounds, once. Pausing frees its memory, and it carries on where it was" : "New ones are rated when they come in"}</small>
             </span>
             <Pause />
+            {mood.paused === "game" && <Anyway />}
           </div>
           {left > 0 && <progress aria-label="Albums rated" value={rated} max={albums} />}
-          <Toggle on={games} label="Pause for full-screen games" note="Also for a film or anything else that fills the screen. It carries on two minutes after" onChange={(v) => save("mood.games", v)} />
+          <Toggle on={games} label="Pause while a game is open" note="Leaves the graphics card to the game until you close it, also for a playlist that's being made. For a film or anything else that fills the screen, until two minutes after" onChange={(v) => save("mood.games", v)} />
           {left > 0 && !rating && !mood.paused && !error && <p className="note">Waiting to start. hum reads your genres from Roon first.</p>}
         </section>
       )}
