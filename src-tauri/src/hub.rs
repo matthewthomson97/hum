@@ -859,11 +859,11 @@ impl Hub {
     }
 
     /// Says which page to open, and waits for the answer behind the scenes.
-    async fn tidal_connect(self: &Arc<Self>, id: String) -> Result<Value, String> {
+    async fn tidal_connect(self: &Arc<Self>, id: String, mixes: bool) -> Result<Value, String> {
         self.tidal_stop_waiting();
         // The port of a sign-in just called off takes a moment to come free.
         tokio::time::sleep(Duration::from_millis(50)).await;
-        let w = self.tidal.begin(&id).await?;
+        let w = self.tidal.begin(&id, mixes).await?;
         let url = w.url.clone();
         self.saved.lock().unwrap().settings.insert("tidal.id".into(), json!(id.trim()));
         self.save();
@@ -1157,7 +1157,7 @@ impl Hub {
                 self.refresh(&arg::<String>(&a, "kind")?).await.map(|_| Value::Null)
             }
             "tidal" => Ok(self.tidal_value()),
-            "tidal_connect" => self.tidal_connect(arg(&a, "id")?).await,
+            "tidal_connect" => self.tidal_connect(arg(&a, "id")?, a["mixes"] != false).await,
             "tidal_cancel" => {
                 self.tidal_stop_waiting();
                 self.tidal_is(|n| n.waiting = false);
@@ -1172,6 +1172,18 @@ impl Hub {
             }
             // Whether TIDAL has this playlist; and when each of its songs was added to it.
             "tidal_has" => Ok(json!(self.tidal.on() && self.tidal.has_playlist(&arg::<String>(&a, "t")?, a["s"].as_str()))),
+            // TIDAL's own mixes, then the names of the songs in one. Each is then found in Roon by "find_song".
+            "tidal_mixes" => Ok(json!(self.tidal.mixes(&self.tidal_id()).await?)),
+            "tidal_mix" => Ok(json!(self.tidal.mix(&self.tidal_id(), &arg::<String>(&a, "id")?).await?)),
+            "find_song" => {
+                let (t, s): (String, String) = (arg(&a, "t")?, arg(&a, "s")?);
+                let conn = self.conn()?;
+                let Some((mut at, l)) = self.browser.songs(&conn, &crate::tidal::words(&t, &s), 50).await? else { return Ok(Value::Null) };
+                let names: Vec<_> = l.iter().map(|x| (x.t.as_str(), x.s.as_deref())).collect();
+                let Some(i) = crate::tidal::same(&t, &s, &names) else { return Ok(Value::Null) };
+                at.path.push(Step { i: Some(l[i].i), t: l[i].t.clone(), s: l[i].s.clone() });
+                Ok(json!({ "item": l[i], "at": at }))
+            }
             "tidal_inside" => {
                 let items: Vec<Item> = arg(&a, "items")?;
                 let names: Vec<_> = items.iter().map(|x| (x.t.as_str(), x.s.as_deref())).collect();

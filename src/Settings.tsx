@@ -261,13 +261,13 @@ const BACK = "http://127.0.0.1:47863/tidal";
 /** Roon knows when things were added but doesn't tell. TIDAL does, to an app of one's own. */
 function TidalDates() {
   const t = use((s) => s.tidal), saved = useSetting("tidal.id", "");
-  const [id, setId] = useState(saved);
-  const connect = () => call<string>("tidal_connect", { id }).then(visit, (e) => say(String(e), true));
+  const [id, setId] = useState(saved), [mixes, setMixes] = useState(true);
+  const connect = () => call<string>("tidal_connect", { id, mixes }).then(visit, (e) => say(String(e), true));
   const read = t && (t.reading ? `Reading ${t.reading.kind}${t.reading.done ? `, ${t.reading.done.toLocaleString()} so far` : ""}…` : `Has dates for ${t.albums.toLocaleString()} albums, ${t.tracks.toLocaleString()} songs and ${t.playlists.toLocaleString()} playlists`);
   return (
-    <Part title="Dates from TIDAL" note={<>Lets you sort albums, songs, playlists and what's in them by when you added them on <button className="link" onClick={() => visit("https://tidal.com")}>TIDAL</button>. hum. can only look, not change anything, and keeps the dates on this PC until you disconnect.</>}>
+    <Part title="TIDAL" note={<>Lets you sort albums, songs, playlists and what's in them by when you added them on <button className="link" onClick={() => visit("https://tidal.com")}>TIDAL</button>, and brings TIDAL's own mixes into Discover. hum. can only look, not change anything, and keeps the dates on this PC until you disconnect.</>}>
       {t?.on ? (
-        <Line title="Connected to TIDAL" note={t.error ?? read}>
+        <Line title="Connected to TIDAL" note={<>{t.error ?? read}{!t.recommends && !t.reading && !t.error && ". TIDAL's mixes aren't included. For those, disconnect and connect again with recommendations.read switched on in your app"}</>}>
           <button className="btn" disabled={!!t.reading} onClick={() => ask("refresh", { kind: "albums" })}>Check now</button>
           <button className="btn" onClick={() => ask("tidal_disconnect")}>Disconnect</button>
         </Line>
@@ -275,9 +275,10 @@ function TidalDates() {
         <>
           <ol className="guide">
             <li><b>Make an app on TIDAL</b><p><button className="btn" onClick={() => visit("https://developer.tidal.com/dashboard")}>Open TIDAL's developer dashboard</button> Sign in with your usual account and create an app. It's free.</p></li>
-            <li><b>Set it up</b><p>In the app's settings, add the redirect URI <code>{BACK}</code> <button className="link" onClick={() => navigator.clipboard.writeText(BACK).then(() => say("Copied"), () => say("Couldn't copy that.", true))}>Copy</button> and switch on the scopes <code>collection.read</code> and <code>playlists.read</code>. Save.</p></li>
+            <li><b>Set it up</b><p>In the app's settings, add the redirect URI <code>{BACK}</code> <button className="link" onClick={() => navigator.clipboard.writeText(BACK).then(() => say("Copied"), () => say("Couldn't copy that.", true))}>Copy</button> and switch on the scopes <code>collection.read</code>, <code>playlists.read</code> and, for the mixes, <code>recommendations.read</code>. Save.</p></li>
             <li><b>Paste its Client ID here</b><p>Not the Client Secret, which hum. doesn't need.</p></li>
           </ol>
+          <Toggle on={mixes} label="Include TIDAL's mixes" note="Turn this off if you left out recommendations.read" onChange={setMixes} />
           <form className="line" onSubmit={(e) => (e.preventDefault(), connect())}>
             <span><b>Client ID</b><small role="status">{t?.waiting ? "Waiting for you to sign in, in your browser" : (t?.error ?? "Your browser opens, for you to sign in to TIDAL there")}</small></span>
             <span className="field"><input aria-label="TIDAL Client ID" value={id} spellCheck={false} autoComplete="off" onChange={(e) => setId(e.target.value)} /></span>

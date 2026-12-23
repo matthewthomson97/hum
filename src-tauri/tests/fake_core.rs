@@ -232,7 +232,7 @@ async fn dates_from_tidal() {
     hub.call("tidal_cancel", json!({})).await.unwrap();
     let url = hub.call("tidal_connect", json!({ "id": " abc123 " })).await.unwrap();
     let url = url.as_str().unwrap();
-    assert!(url.contains("scope=collection.read%20playlists.read") && url.contains("client_id=abc123&"));
+    assert!(url.contains("scope=collection.read%20playlists.read%20recommendations.read&") && url.contains("client_id=abc123&"));
     let web = reqwest::Client::new();
     let wrong = web.get("http://127.0.0.1:47863/tidal?code=x&state=y").send().await.unwrap();
     assert_eq!(wrong.status(), 404);
@@ -262,9 +262,52 @@ async fn dates_from_tidal() {
     assert!(items.len() > 20 && when.iter().all(|d| d.is_u64()));
     assert_eq!(when[0].as_u64().unwrap() - when[1].as_u64().unwrap(), 7 * 86400);
 
+    // TIDAL's mixes: their names, then their songs, then where those are in Roon.
+    assert_eq!(done["recommends"], true);
+    let mixes = hub.call("tidal_mixes", json!({})).await.unwrap();
+    let kinds: Vec<&str> = mixes.as_array().unwrap().iter().map(|m| m["kind"].as_str().unwrap()).collect();
+    assert_eq!(kinds, ["mix", "mix", "mix", "discovery", "new"]);
+    let songs = hub.call("tidal_mix", json!({ "id": mixes[0]["id"] })).await.unwrap();
+    let songs = songs.as_array().unwrap();
+    assert_eq!(songs.len() as u64, mixes[0]["songs"].as_u64().unwrap());
+    assert!(hub.call("find_song", songs[1].clone()).await.unwrap().is_null());
+    // The third is named after another pressing, and found all the same.
+    let mut refs = vec![];
+    for n in [0, 2] {
+        let f = hub.call("find_song", songs[n].clone()).await.unwrap();
+        assert_eq!(f["item"]["s"], songs[n]["s"]);
+        assert!(songs[n]["t"].as_str().unwrap().starts_with(f["item"]["t"].as_str().unwrap()));
+        refs.push(f["at"].clone());
+    }
+    assert_eq!(hub.call("play", json!({ "zone": "z1", "act": "now", "refs": refs })).await.unwrap(), json!({ "played": 2, "missed": 0 }));
+    assert!(hub.call("tidal_mix", json!({ "id": "nope" })).await.is_err());
+
     // Signing out takes everything with it.
     hub.call("tidal_disconnect", json!({})).await.unwrap();
     assert!(hub.call("list", json!({ "kind": "albums" })).await.unwrap()["added"].is_null());
     assert!(!dir.join("tidal.json").exists() && !dir.join("tidal.key").exists());
+
+    // An app without the permission for mixes still gets the dates: the browser is sent round once more.
+    let _plain = Command::new("node")
+        .arg(concat!(env!("CARGO_MANIFEST_DIR"), "/../tools/fake-core.mjs"))
+        .envs([("FAKE_PORT", "19364"), ("FAKE_ALBUMS", "5"), ("FAKE_TIDAL_NO_MIXES", "1")])
+        .stdout(Stdio::null())
+        .spawn()
+        .map(Core)
+        .unwrap();
+    for k in ["HUM_TIDAL_LOGIN", "HUM_TIDAL_AUTH", "HUM_TIDAL_API"] {
+        unsafe { std::env::set_var(k, "http://127.0.0.1:19364") };
+    }
+    tokio::time::sleep(Duration::from_millis(800)).await;
+    let t = hum_lib::tidal::Tidal::new(&dir);
+    let w = t.begin("abc123", true).await.unwrap();
+    let url = w.url.clone();
+    let page = tokio::spawn(async move { web.get(url).send().await.unwrap().text().await.unwrap() });
+    t.finish(w).await.unwrap();
+    assert!(page.await.unwrap().contains("TIDAL is connected"));
+    assert_eq!(t.summary()["recommends"], false);
+    t.sync("abc123", 1_800_000_000, |_, _| {}).await.unwrap();
+    assert!(t.summary()["albums"].as_u64().unwrap() > 0);
+    assert!(t.mixes("abc123").await.is_err());
     let _ = std::fs::remove_dir_all(dir);
 }

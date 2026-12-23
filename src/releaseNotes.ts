@@ -21,6 +21,7 @@ export const RELEASES: Release[] = [
         notes: [
           "Sort albums, tracks, playlists and the songs in a playlist by Recently added, and play them in that order",
           "Connect it once in Settings, Library, with a free app you make on TIDAL's developer site",
+          "TIDAL's own mixes, daily, discovery and new releases, are in Discover",
         ],
       },
       {
