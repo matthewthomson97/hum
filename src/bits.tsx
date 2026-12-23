@@ -218,7 +218,7 @@ export function Popup({ title, children, className = "", onClose }: { title: str
     <div className="scrim" onPointerDown={onClose}>
       <section className={`popup solid ${className}`} role="dialog" aria-label={title} onPointerDown={(e) => e.stopPropagation()}>
         <header><h2>{title}</h2><IconButton icon="close" label="Close" size={16} onClick={onClose} /></header>
-        {children}
+        <div className="within">{children}</div>
       </section>
     </div>
   );

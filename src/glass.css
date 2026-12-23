@@ -44,6 +44,22 @@ time, .count, .level { font-variant-numeric: tabular-nums; }
 ::-webkit-scrollbar-thumb:hover { background-color: rgba(255, 255, 255, 0.5); }
 ::-webkit-scrollbar-corner { background: none; }
 
+/* What scrolls fades out at an edge with more beyond it, by as much as there is, up to --fade. Both
+   ends are clear once you're there. Being see-through, it works over any background, and it's only
+   worked out while something scrolls. The bar itself doesn't fade. */
+@property --over { syntax: "<length>"; inherits: false; initial-value: 0px; }
+@property --under { syntax: "<length>"; inherits: false; initial-value: 0px; }
+@keyframes over { from { --over: 0px; } to { --over: var(--fade); } }
+@keyframes under { from { --under: var(--fade); } to { --under: 0px; } }
+.side nav, div.side, .rows, .dig, .found, .queue, .songs, .setside, .setbody, .within, .pick, .choose, .shelf, .aside div {
+  --fade: 40px; --bar: 12px; --way: to bottom; --barred: 100% 0 / var(--bar) 100%;
+  mask: linear-gradient(#000 0 0) var(--barred) no-repeat, linear-gradient(var(--way), transparent, #000 var(--over), #000 calc(100% - var(--under)), transparent);
+  animation: over linear both, under linear both; animation-timeline: scroll(self); animation-range: 0px var(--fade), calc(100% - var(--fade)) 100%; scroll-padding: var(--fade) 0;
+}
+.side nav, .songs { --bar: 0px; }
+.found, .within, .pick, .choose { --fade: 26px; }
+.shelf, .aside div { --way: to right; --barred: 0 100% / 100% var(--bar); animation-timeline: scroll(self inline); scroll-padding: 0 var(--fade); }
+
 /* ---- Behind everything ---- */
 .glass { position: fixed; inset: 0; z-index: -1; overflow: hidden; background: #151516; }
 .glass .wash { position: absolute; inset: 0; animation: arrive 0.9s ease both; background: #151516; }
@@ -207,10 +223,7 @@ option { background: #272727; color: #fff; }
 @media (max-height: 640px) { .side nav .navb { height: 27px; } }
 
 /* With lists unfolded the menu can outgrow its place. It then scrolls, and fades where there's more. */
-@property --over { syntax: "<length>"; inherits: false; initial-value: 0px; }
-@property --under { syntax: "<length>"; inherits: false; initial-value: 0px; }
-.side nav { flex: 0 1 auto; min-height: 0; overflow: hidden auto; scrollbar-width: none; scroll-padding: 32px 0; mask-image: linear-gradient(transparent, #000 var(--over), #000 calc(100% - var(--under)), transparent); animation: edges linear; animation-timeline: scroll(self); }
-@keyframes edges { from { --over: 0px; --under: 36px; } 12%, 88% { --over: 36px; --under: 36px; } to { --over: 36px; --under: 0px; } }
+.side nav { flex: 0 1 auto; min-height: 0; overflow: hidden auto; scrollbar-width: none; }
 .side nav > * { flex: none; }
 .lately { margin-top: -2px; }
 @media (max-height: 1060px) { .lately { margin-top: 0; } }
@@ -448,9 +461,10 @@ button.dup:hover { background: rgba(255, 255, 255, 0.3); }
 .menu { position: fixed; min-width: 190px; max-width: 320px; padding: 5px; }
 .menu button { display: block; width: 100%; padding: 8px 12px; border-radius: 5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .menu button:hover, .menu button:focus { background: rgba(255, 255, 255, 0.13); outline: none; }
-.popup { position: absolute; right: 24px; bottom: calc(var(--foot) - 8px); width: 400px; max-width: calc(100vw - 48px); max-height: calc(100vh - var(--foot) - 48px); overflow: auto; padding: 14px 16px 16px; display: flex; flex-direction: column; gap: 12px; }
-.popup > header { display: flex; justify-content: space-between; align-items: center; }
-.popup > .btn { align-self: flex-start; }
+.popup { position: absolute; right: 24px; bottom: calc(var(--foot) - 8px); width: 400px; max-width: calc(100vw - 48px); max-height: calc(100vh - var(--foot) - 48px); overflow: hidden; padding-top: 14px; display: flex; flex-direction: column; gap: 9px; }
+.within { min-height: 0; overflow: auto; padding: 3px 16px 16px; display: flex; flex-direction: column; gap: 12px; }
+.popup > header { flex: none; padding: 0 16px; display: flex; justify-content: space-between; align-items: center; }
+.within > .btn { align-self: flex-start; }
 /* Over what opens it. */
 .popup.quality { left: 18px; right: auto; transform-origin: bottom left; }
 .zone { padding: 8px; border-radius: 6px; background: rgba(255, 255, 255, 0.05); display: flex; flex-direction: column; gap: 6px; }
@@ -507,7 +521,7 @@ button.dup:hover { background: rgba(255, 255, 255, 0.3); }
 .giant.wide > .credit { grid-area: 3 / 1; }
 /* As many as fit, right to the foot of the panel, the last ones fading away. It scrolls for the rest. */
 .soon { grid-area: 2 / 2 / 4 / 3; align-self: stretch; margin-bottom: -36px; min-height: 0; display: flex; flex-direction: column; }
-.soon .queue { --fade: min(220px, 55%); flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: none; padding-bottom: 120px; mask-image: linear-gradient(#000 calc(100% - var(--fade)), transparent calc(100% - 8px)); }
+.soon .queue { --long: min(220px, 55%); flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: none; padding-bottom: 120px; mask: linear-gradient(transparent, #000 var(--over), #000 calc(100% - var(--long)), transparent calc(100% - 8px)); }
 .soon h3 { padding-bottom: 6px; }
 .soon .queue { padding-top: 0; padding-inline: 0; margin: 0 -8px; }
 .titlebox { flex: 1; min-width: 0; min-height: 0; display: flex; align-items: center; }
@@ -528,7 +542,7 @@ button.dup:hover { background: rgba(255, 255, 255, 0.3); }
 .bigcover .artist { font-size: clamp(20px, 3cqh, 32px); }
 .bigcover .album { font-size: clamp(16px, 2.2cqh, 24px); }
 /* The album, with the song that's on marked. */
-.bigcover .songs { flex: 0 1 auto; align-self: stretch; width: 100%; max-width: 640px; min-height: 0; margin: min(28px, 4cqh) 0 0 -10px; padding: 0; list-style: none; overflow: hidden auto; scrollbar-width: none; font-size: clamp(14px, 2cqh, 18px); mask-image: linear-gradient(transparent, #000 var(--over), #000 calc(100% - var(--under)), transparent); animation: edges linear; animation-timeline: scroll(self); }
+.bigcover .songs { flex: 0 1 auto; align-self: stretch; width: 100%; max-width: 640px; min-height: 0; margin: min(28px, 4cqh) 0 0 -10px; padding: 0; list-style: none; overflow: hidden auto; scrollbar-width: none; font-size: clamp(14px, 2cqh, 18px); }
 .songs button { width: 100%; display: flex; align-items: center; gap: 14px; padding: 0.42em 10px; border-radius: 6px; color: var(--soft); }
 .songs button:hover { background: rgba(255, 255, 255, 0.1); color: #fff; }
 .songs i { flex: none; width: 1.6em; font-style: normal; text-align: right; font-variant-numeric: tabular-nums; opacity: 0.7; }
@@ -607,7 +621,7 @@ div.side .queue { flex: 0 1 auto; width: calc(100% + 8px); margin-left: -8px; pa
 
 /* ---- Settings, and the first start ---- */
 .settings { flex: 1; min-height: 0; display: flex; }
-.setside { flex: 0 0 212px; display: flex; flex-direction: column; gap: 12px; padding: 14px 12px; border-right: 1px solid var(--edge); overflow: hidden auto; }
+.setside { flex: 0 0 212px; display: flex; flex-direction: column; gap: 12px; padding: 14px 12px; border-right: 1px solid; border-image: linear-gradient(var(--edge) calc(100% - 60px), transparent) 1; overflow: hidden auto; }
 .setside h1 { font-size: 40px; padding: 0 8px 6px; }
 .settabs { flex: 1; display: flex; flex-direction: column; gap: 2px; }
 .settabs .on { color: var(--ink); }
@@ -616,7 +630,7 @@ div.side .queue { flex: 0 1 auto; width: calc(100% + 8px); margin-left: -8px; pa
 .setfoot { display: flex; flex-direction: column; gap: 8px; }
 .setfoot p, .setfoot .link { margin: 0 8px; font-size: 13px; color: var(--soft); overflow-wrap: anywhere; }
 .setfoot p:empty { display: none; }
-.setbody { flex: 1; min-width: 0; overflow: hidden auto; padding: 18px 28px 40px; animation: ease-up 0.24s var(--ease); }
+.setbody { flex: 1; min-width: 0; overflow: hidden auto; padding: 18px 28px 40px; animation: ease-up 0.24s var(--ease), over linear both, under linear both; animation-timeline: auto, scroll(self), scroll(self); animation-range: normal, 0px var(--fade), calc(100% - var(--fade)) 100%; }
 .setbody > h2 { font-size: 30px; line-height: 1.05; letter-spacing: -0.03em; }
 :is(h1, h2) .dot { width: 0.19em; height: 0.19em; margin-left: 0.06em; }
 .lead-in { color: var(--soft); padding: 4px 0 6px; }
