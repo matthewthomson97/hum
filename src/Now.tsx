@@ -1,18 +1,18 @@
 // Now playing, full screen: as a record, as a giant title that fills up, or simply the cover.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { Cover, IconButton, Segments } from "./bits";
+import { Cover, IconButton, menuAt, Segments } from "./bits";
 import { Disc } from "./Disc";
 import { openDrift } from "./Drift";
 import { Flow, isWide } from "./flow";
 import { Icon } from "./Icon";
-import { giant, time, untilNext } from "./logic";
-import { Badge, QueueList } from "./Player";
+import { giant, song, time, untilNext } from "./logic";
+import { QueueList } from "./Player";
 import { usePlayhead } from "./usePlayhead";
-import { placeOf, SINGLE, useNext, useRecord } from "./record";
+import { placeOf, playKeeping, SINGLE, useNext, useRecord, type Rec } from "./record";
 import { useGuard } from "./screens";
 import { useRooms } from "./Speaker";
 import { play, playFrom, save, say, showNow, use, useSetting } from "./store";
-import { Credits, lineMenu, Row } from "./things";
+import { Credits, itemMenu, lineMenu, Row } from "./things";
 import type { Item } from "./types";
 
 export type Look = "record" | "title" | "cover";
@@ -22,9 +22,9 @@ export function Now() {
   const z = use((s) => s.zone), n = z?.now_playing;
   const look = useSetting<Look>("look", "record"), rooms = useRooms();
   if (!n)
-    return <main className="panel now"><Bar look={look} /><div className="empty"><p>Nothing is playing in {rooms.room(z) ?? "any room"}.</p><button className="btn" onClick={() => showNow(false)}>Pick something</button></div></main>;
+    return <main className="now"><Bar look={look} /><div className="empty"><p>Nothing is playing in {rooms.room(z) ?? "any room"}.</p><button className="btn" onClick={() => showNow(false)}>Pick something</button></div></main>;
   return (
-    <main className={`panel now look-${look}`} aria-label="Now playing" onContextMenu={(e) => lineMenu(e, n.three_line)}>
+    <main className={`now look-${look}`} aria-label="Now playing" onContextMenu={(e) => lineMenu(e, n.three_line)}>
       <Bar look={look} />
       {look === "record" ? <Record /> : look === "title" ? <Giant /> : <Big />}
     </main>
@@ -110,7 +110,7 @@ function Giant() {
         <h1 key={title} style={{ fontSize: giant(words, space, w, h) }}><span ref={fill}>{title}</span></h1>
       </div>
       <Cover k={n.image_key} size={700} />
-      <div className="credit"><Credits artist={n.three_line.line2} album={n.three_line.line3} /><Badge /></div>
+      <div className="credit"><Credits artist={n.three_line.line2} album={n.three_line.line3} /></div>
       {alone ? null : wide ? <Soon /> : <Next />}
     </div></div>
   );
@@ -122,7 +122,7 @@ function Fitted({ title, most, share = 1 }: { title: string; most: number; share
   useLayoutEffect(() => {
     const h1 = ref.current!, col = h1.parentElement!;
     const fit = () => {
-      const rest = [...col.children].reduce((n, el) => (el === h1 || el.matches(".queue") ? n : n + (el as HTMLElement).offsetHeight + parseFloat(getComputedStyle(el).marginTop)), 0);
+      const rest = [...col.children].reduce((n, el) => (el === h1 || el.matches(".queue, .songs") ? n : n + (el as HTMLElement).offsetHeight + parseFloat(getComputedStyle(el).marginTop)), 0);
       setSize(giant(words, space, col.clientWidth - parseFloat(getComputedStyle(col).paddingLeft), Math.min((col.clientHeight - rest - 14) * share, most * 6), most));
     };
     fit();
@@ -134,12 +134,27 @@ function Fitted({ title, most, share = 1 }: { title: string; most: number; share
 }
 
 function Big() {
-  const n = use((s) => s.zone?.now_playing)!;
+  const n = use((s) => s.zone?.now_playing)!, next = useNext(), rec = useRecord(lineOf(n), next && lineOf(next));
+  const album = !!rec && rec.tracks.length > 1;
   return (
     <div className="bigbox"><div className="bigcover">
-      <Cover k={n.image_key} size={700} />
-      <div><Fitted title={n.three_line.line1} most={Math.max(34, Math.min(96, innerWidth * 0.04))} /><Credits artist={n.three_line.line2} album={n.three_line.line3} /><Badge /><Next /></div>
+      <Cover k={n.image_key} size={1100} />
+      <div><Fitted title={n.three_line.line1} most={Math.max(38, Math.min(130, innerWidth * 0.042, innerHeight * 0.1))} share={album ? 0.45 : 1} /><Credits artist={n.three_line.line2} album={n.three_line.line3} />{album ? <Songs rec={rec} t={n.three_line.line1} /> : <Next />}</div>
     </div></div>
+  );
+}
+
+/** The songs of the album that's playing. One that's clicked goes in next and is skipped to, so the queue stays. */
+function Songs({ rec, t }: { rec: Rec; t: string }) {
+  const on = placeOf(rec.tracks, t), ref = useRef<HTMLOListElement>(null);
+  useLayoutEffect(() => {
+    const el = ref.current!, li = el.children[on] as HTMLElement | undefined;
+    if (li) el.scrollTo({ top: li.offsetTop - el.offsetTop - (el.clientHeight - li.offsetHeight) / 2, behavior: "instant" });
+  }, [rec, on]);
+  return (
+    <ol className="songs" ref={ref} aria-label={`Songs of ${rec.title}`}>
+      {rec.tracks.map((i, k) => <li key={k} onContextMenu={(e) => (e.stopPropagation(), menuAt(e, itemMenu(i.at!, i)))}><button aria-current={k === on || undefined} title={k === on ? undefined : `Play ${song(i.t).t}`} onClick={() => k !== on && void playKeeping(i.at!, i.t)}><i>{k + 1}</i><span>{song(i.t).t}</span></button></li>)}
+    </ol>
   );
 }
 
@@ -160,7 +175,6 @@ function Record() {
       <div className="side">
         <Fitted title={n.three_line.line1} most={Math.max(28, Math.min(46, innerWidth * 0.03))} share={0.5} />
         <Credits artist={n.three_line.line2} album={n.three_line.line3} />
-        <Badge />
         {/* Its place is kept, so the queue doesn't move down once the record is known. */}
         <p className={`acts wrap whole ${shown ? "seen" : ""}`}>
           {shown && <>

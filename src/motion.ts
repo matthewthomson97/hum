@@ -7,14 +7,15 @@ export const still = () => document.documentElement.dataset.still === "yes" || m
 
 const BIG = ".hero > .cover, .sleeve, .bigcover > .cover, .giant > .cover";
 const SMALL = ".tile .cover, .spine.open > .cover, .row .cover, .playingnow .cover";
+const PLAYING = ".playingnow .cover";
 type Spot = { el: HTMLElement; r: DOMRect; src: string; k: string; round: string };
 
 function spots(where: string): Spot[] {
   const box = document.querySelector("main")?.getBoundingClientRect();
   return [...document.querySelectorAll<HTMLElement>(where)].flatMap((el) => {
     const r = el.getBoundingClientRect(), img = el.querySelector("img"), k = el.dataset.k;
-    // Only what can be seen: long lists keep a few rows drawn above and below.
-    const seen = r.width > 0 && r.bottom > (box?.top ?? 0) && r.top < (box?.bottom ?? innerHeight);
+    // Only what can be seen: long lists keep a few rows drawn above and below. What's playing always is.
+    const seen = r.width > 0 && (!!el.closest(".playingnow") || (r.bottom > (box?.top ?? 0) && r.top < (box?.bottom ?? innerHeight)));
     if (!seen || !k) return [];
     // Sizes differ by a scale, so round corners are told in parts of the width.
     const round = getComputedStyle(el).borderRadius;
@@ -32,7 +33,7 @@ export function turn(how: "on" | "back" | "to" | "open" | "close", change: () =>
   const now = spots(BIG);
   // Into a page the small cover grows; out of one the big cover goes back where it came from.
   const pair = (from: Spot[], to: Spot[]) => to.flatMap((t) => from.filter((f) => f.k === t.k && f.src).map((f) => [f, t] as const))[0];
-  const flight = now.length ? pair([...big, ...small], now) : pair(big, spots(SMALL));
+  const flight = now.length ? pair([...big, ...small], now) : pair(big, [...(full ? spots(PLAYING) : []), ...spots(SMALL)]);
   if (flight) fly(...flight);
   // The cover flies across on its own, so the old picture leaves a gap for it.
   if (flight) for (const { copy } of old) for (const c of copy.querySelectorAll<HTMLElement>("[data-k]")) if (c.dataset.k === flight[0].k) c.style.visibility = "hidden";
@@ -80,6 +81,23 @@ function swap(open: boolean, old: ReturnType<typeof keep>) {
     for (const [i, y, x] of scrolled) all[i].scrollTo(x, y);
     copy.animate([{ opacity: 1, transform: "none" }, { opacity: 0, transform: open ? far : low }], { ...time, duration: 200, fill: "forwards" }).onfinish = () => copy.remove();
   }
+}
+
+/** The cover of what's playing goes to another place in the frame, growing or shrinking on the way. */
+export function regrow(change: () => void) {
+  if (still()) return change();
+  const [from] = spots(PLAYING);
+  flushSync(change);
+  const [to] = spots(PLAYING);
+  if (from && to) fly(from, to);
+}
+
+let pen: CanvasRenderingContext2D | null;
+/** How wide a title is at each pixel of size, set the way titles are. */
+export function titleWidth(s: string) {
+  pen ??= document.createElement("canvas").getContext("2d")!;
+  pen.font = `800 100px "DM Sans", "Segoe UI", sans-serif`;
+  return pen.measureText(s).width / 100 - 0.035 * s.length;
 }
 
 function fly(from: Spot, to: Spot) {

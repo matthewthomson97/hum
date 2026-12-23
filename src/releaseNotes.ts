@@ -13,8 +13,18 @@ export const RELEASES: Release[] = [
   {
     version: "0.5",
     date: "Dec 2026",
-    headline: "A record that knows its album, and each album once",
+    headline: "The song as a wave, and a record that knows its album",
     groups: [
+      {
+        title: "The string",
+        gist: "The song is one long wave across the window, and there are no boxes around things",
+        notes: [
+          "The part that has played is lively and what's to come is gentle, with the dot from hum's name gliding along it. Louder music makes taller waves, and a ripple runs out when a song starts. Click or drag anywhere on it to move through the song",
+          "What's playing is much larger. Its cover sits above the bar in the side menu, or small in the bar: point at it for buttons that change its size",
+          "In the full view the wave grows, and Cover shows the album's songs too. Click one to play it and keep your queue. Record, Giant title and Drift are still there",
+          "The page you're on has a wave under its name in the menu, and covers get larger in a larger window until you set their size",
+        ],
+      },
       {
         title: "The record",
         gist: "It carries the songs of the album you're hearing, and all of it turns",

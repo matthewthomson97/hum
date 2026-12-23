@@ -1,12 +1,14 @@
 // The bar along the bottom, and the panels that open from it.
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Cover, IconButton, Popup, Slider } from "./bits";
 import { Icon } from "./Icon";
-import { MEANS, notches, qualityName, queueLength, roughly, sourceText, stepText, time, volumeAfter, volumeText } from "./logic";
+import { barTitle, MEANS, notches, qualityName, queueLength, roughly, sourceText, stepText, time, volumeAfter, volumeText } from "./logic";
 import { QualityMark, stepIcon } from "./Mark";
 import { RoomLook, Speaker, useRooms } from "./Speaker";
 import { usePlayhead } from "./usePlayhead";
-import { lineMenu } from "./things";
+import { EASE, regrow, still, titleWidth } from "./motion";
+import { Clock, SongString } from "./String";
+import { Credits, lineMenu } from "./things";
 import { Ring } from "./Ring";
 import { ask, control, pick, playFrom, save, say, seek, set, setting, transport, use, useSetting, useStarting } from "./store";
 import type { Output, SignalPath, Zone } from "./types";
@@ -72,27 +74,67 @@ export function Seek() {
   );
 }
 
+/** Where the cover of what's playing is, short of the full view: in the bar, or down the side. */
+export type CoverAt = "side" | "bar";
+export const useCoverAt = () => useSetting<CoverAt>("cover", "side");
+export const putCover = (at: CoverAt) => regrow(() => void save("cover", at));
+
 export function Footer() {
+  const ref = useRef<HTMLElement>(null), top = useRef(0);
   const rooms = useRooms();
-  const z = use((s) => s.zone), popup = use((s) => s.popup), queueOpen = use((s) => s.queueOpen), sleep = use((s) => s.sleep);
-  const s = z?.settings, one = z?.outputs[0];
+  const z = use((s) => s.zone), popup = use((s) => s.popup), queueOpen = use((s) => s.queueOpen), sleep = use((s) => s.sleep), now = use((s) => s.now);
+  const s = z?.settings, one = z?.outputs[0], n = z?.now_playing, at = useCoverAt();
+  // Another height moves its upper edge, so it slides there from where it was. That starts once the
+  // cover's flight has been measured, which needs the place it ends up in.
+  useLayoutEffect(() => {
+    const was = top.current, is = (top.current = ref.current!.offsetTop);
+    if (was && was !== is && !still()) queueMicrotask(() => ref.current?.animate([{ transform: `translateY(${was - is}px)` }, { transform: "none" }], { duration: 380, easing: EASE }));
+  }, [now, at, !n]);
   const toggle = (p: typeof popup) => set({ popup: popup === p ? null : p });
   return (
-    <footer className="panel player">
-      <Buttons />
-      <Seek />
-      <span className="modes">
+    <footer ref={ref} className={`player ${now ? "tall" : at === "bar" ? "covered" : ""}`}>
+      <SongString tall={now} />
+      <div className="nowon" onContextMenu={(e) => n && lineMenu(e, n.three_line)}>
+        {!now && n && at === "bar" && <button className="playingnow" aria-label="Move the cover to the side" title="Bigger cover" onClick={() => putCover("side")}><Cover k={n.image_key} size={200} /></button>}
+        {!now && n && <div className="words" key={n.three_line.line1}><SongTitle title={n.three_line.line1} /><p className="byline"><Credits artist={n.three_line.line2} album={n.three_line.line3} /></p><Badge /></div>}
+        {(now || !n) && <Badge />}
+      </div>
+      <div className="middle">
+        <Clock />
         <IconButton icon="shuffle" label={`Shuffle: ${s?.shuffle ? "on" : "off"}`} on={s?.shuffle} disabled={!z} onClick={() => change(z!, { shuffle: !s!.shuffle })} />
+        <Buttons />
         <span className={s?.loop === "loop_one" ? "one" : ""}><IconButton icon="loop" label={`Repeat: ${s?.loop === "loop_one" ? "this song" : s?.loop === "loop" ? "on" : "off"}`} on={!!s && s.loop !== "disabled"} disabled={!z} onClick={() => change(z!, { loop: LOOPS[s!.loop] })} /></span>
+        <time>{n && !n.length ? "Live" : time(n?.length)}</time>
+      </div>
+      <div className="where">
         <IconButton icon="radio" label={`Keep playing similar music when the queue ends (Roon Radio): ${s?.auto_radio ? "on" : "off"}`} on={s?.auto_radio} disabled={!z} onClick={() => change(z!, { auto_radio: !s!.auto_radio })} />
-      </span>
-      <Badge />
-      <button className={`btn room ${popup === "rooms" ? "on" : ""}`} aria-expanded={popup === "rooms"} title="Rooms" onClick={() => toggle("rooms")}><Speaker look={rooms.look(z?.outputs[0])} size={26} /><span>{rooms.room(z) ?? "No room"}</span></button>
-      {one?.volume && <span className="vol"><Volume o={one} z={z!} /></span>}
-      <IconButton icon="moon" label={sleep ? "Sleep timer is on" : "Sleep timer"} on={!!sleep} onClick={() => toggle("sleep")} />
-      <IconButton icon="queue" label="Queue" on={queueOpen} onClick={() => set({ queueOpen: !queueOpen })} />
+        <button className={`btn room ${popup === "rooms" ? "on" : ""}`} aria-expanded={popup === "rooms"} title="Rooms" onClick={() => toggle("rooms")}><Speaker look={rooms.look(z?.outputs[0])} size={26} /><span>{rooms.room(z) ?? "No room"}</span></button>
+        {one?.volume && <span className="vol"><Volume o={one} z={z!} /></span>}
+        <IconButton icon="moon" label={sleep ? "Sleep timer is on" : "Sleep timer"} on={!!sleep} onClick={() => toggle("sleep")} />
+        <IconButton icon="queue" label="Queue" on={queueOpen} onClick={() => set({ queueOpen: !queueOpen })} />
+      </div>
     </footer>
   );
+}
+
+/** The song's name as large as the bar has room for: smaller before it's cut, and on two lines before it's small. */
+function SongTitle({ title }: { title: string }) {
+  const ref = useRef<HTMLHeadingElement>(null);
+  useLayoutEffect(() => {
+    const h2 = ref.current!, box = h2.closest<HTMLElement>(".nowon")!;
+    const fit = () => {
+      h2.style.fontSize = "";
+      const most = parseFloat(getComputedStyle(h2).fontSize), wide = titleWidth(title), { lines, size } = barTitle(wide, h2.parentElement!.clientWidth, most);
+      h2.style.fontSize = `${size}px`;
+      h2.classList.toggle("two", lines === 2);
+    };
+    fit();
+    const o = new ResizeObserver(fit);
+    o.observe(box);
+    void document.fonts?.ready.then(fit);
+    return () => o.disconnect();
+  }, [title]);
+  return <h2 ref={ref} title={title}>{title}</h2>;
 }
 
 /** Where each output was last sent, because Roon answers a moment later than the next click comes. */

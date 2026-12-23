@@ -4,7 +4,7 @@ import { call } from "./api";
 import { Dot, Field, Segments, useSize } from "./bits";
 import { breakable, counts, fits, mixing, mixName, pack, PLAIN, rare, today, turn, type Mix, type Up } from "./finding";
 import { plain } from "./logic";
-import { go, save, use, useSetting } from "./store";
+import { go, save, use, useSetting, useTiles } from "./store";
 import { Tile } from "./things";
 import type { Item } from "./types";
 import { albumRef, radio, Strip, ToDiscover, useSorted } from "./ways";
@@ -56,7 +56,7 @@ function Bubbles({ genres, albums, mix, h, onTurn }: { genres: ReturnType<typeof
 }
 
 export function Mixer() {
-  const { albums, played, unplayed, rest } = useSorted(), genres = useGenres(albums), tiles = useSetting("tiles", 170), saved = useSetting<Mix[]>("mixes", []);
+  const { albums, played, unplayed, rest } = useSorted(), genres = useGenres(albums), tiles = useTiles(), saved = useSetting<Mix[]>("mixes", []);
   const [mix, setMix] = useState(digging.mix), [q, setQ] = useState(""), page = useRef<HTMLDivElement>(null), { h } = useSize(page);
   const change = (m: Mix) => (dig(m), setMix(m));
   const found = useMemo(() => {

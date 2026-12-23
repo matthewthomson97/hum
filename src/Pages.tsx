@@ -6,7 +6,7 @@ import { Cover, Dot, Field, IconButton, menuAt, Rows, Segments } from "./bits";
 import { Copies } from "./Copies";
 import { Icon } from "./Icon";
 import { ago, filter, heard, heardKey, isPlayAll, plain, song, sort, SORTS, type Sort } from "./logic";
-import { clearHistory, cached, cachedAlbum, open, openAlbum, openAlbumPage, openArtist, play, severalOf, save, say, swap, use, useSetting } from "./store";
+import { clearHistory, cached, cachedAlbum, open, openAlbum, openAlbumPage, openArtist, play, severalOf, save, say, swap, use, useSetting, useTiles } from "./store";
 import { Append, openItem, playable, playSong, Row, songMenu, Tile, under } from "./things";
 import type { Found, Item, Page as PageT, Ref, Route } from "./types";
 import { once } from "./versions";
@@ -20,7 +20,7 @@ export function Page({ route }: { route: Extract<Route, { at: "page" }> }) {
   const [error, setError] = useState("");
   const history = use((s) => s.history);
   const connected = use((s) => s.status.status === "connected");
-  const tiles = useSetting("tiles", 170);
+  const tiles = useTiles();
   const [q, setQ] = useState("");
   const [picked, setBy] = useState<Sort>();
   const [back, setBack] = useState(false);

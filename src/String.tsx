@@ -1,0 +1,204 @@
+// The song as one sound wave across the window, with the dot from hum's name riding on it. While a
+// song just plays, only the short piece around the dot is drawn again, once for each bit it moves.
+// Everything else moves for a moment and then lies still.
+import { useEffect, useLayoutEffect, useRef } from "react";
+import { asleep } from "./awake";
+import { time } from "./logic";
+import { still } from "./motion";
+import { playhead } from "./playhead";
+import { seek, use, useStarting } from "./store";
+import { between, height, line, madeUp, near, type Wave } from "./string";
+import type { Zone } from "./types";
+import { usePlayhead } from "./usePlayhead";
+
+/** The middle of the line, from the top of the bar along the bottom. */
+const MID = 46;
+/** How much taller it is in the full view, and how long it takes to get there. */
+const TALL = 2.5, GROWS = 500;
+const PULL = 20;
+
+/** The volume from 0 to 1, and halfway for a room that doesn't say. */
+export function loudness(z?: Zone) {
+  const v = z?.outputs[0]?.volume;
+  if (v?.value == null || v.min == null || v.max == null || v.max <= v.min) return 0.5;
+  return Math.max(0, Math.min(1, (v.value - v.min) / (v.max - v.min)));
+}
+
+/** The place the dot is being dragged to, which the clock shows too. */
+let dragged: number | null = null, clock = (_: number) => {};
+
+/** How far into the song it is. */
+export function Clock() {
+  const n = use((s) => s.zone?.now_playing), ref = useRef<HTMLTimeElement>(null);
+  const show = (at: number) => {
+    const said = n ? time(dragged ?? at) : "";
+    if (ref.current && ref.current.textContent !== said) ref.current.textContent = said;
+  };
+  clock = show;
+  usePlayhead(show);
+  return <time className="gone-by" ref={ref} />;
+}
+
+export function SongString({ tall }: { tall: boolean }) {
+  const z = use((s) => s.zone), n = z?.now_playing, len = n?.length ?? 0, starting = useStarting();
+  const song = n ? [n.three_line.line1, n.three_line.line2, n.three_line.line3].join("\u0001") : "";
+  const loud = loudness(z), lively = z?.state === "playing" || starting;
+  const box = useRef<HTMLDivElement>(null), svg = useRef<SVGSVGElement>(null), input = useRef<HTMLInputElement>(null);
+  const goal = useRef({ len, starting, loud, lively, tall });
+  goal.current = { len, starting, loud, lively, tall };
+  const m = useRef<Moving>(null);
+  m.current ??= new Moving(goal, svg, input);
+  const wave = m.current;
+
+  useLayoutEffect(() => {
+    const o = new ResizeObserver(([e]) => wave.resize(e.contentRect.width));
+    o.observe(box.current!);
+    return () => (o.disconnect(), wave.stop());
+  }, []);
+  wave.live = !!n && !len;
+  useLayoutEffect(() => wave.song(song), [song]);
+  useEffect(() => wave.wake(), [starting, loud, lively, tall, len]);
+  useEffect(() => void (starting && wave.ripple()), [starting]);
+  usePlayhead((at) => wave.play(at), () => (len ? (wave.width * devicePixelRatio) / len : 0));
+
+  const hold = (at: number | null) => {
+    wave.held = dragged = at;
+    clock(playhead.at(performance.now()));
+    wave.wake();
+  };
+  const done = () => {
+    if (wave.held == null) return;
+    if (len) seek(wave.held), wave.ripple();
+    hold(null);
+  };
+  return (
+    <div className={`string ${len ? "" : "off"}`} ref={box}>
+      <svg ref={svg} aria-hidden="true"><path className="ahead" /><path className="ahead" /><path /><path /><circle r="8" /></svg>
+      <input ref={input} type="range" aria-label="Position" min={0} max={len || 1} step="any" defaultValue={0} disabled={!len}
+        onInput={(e) => {
+          hold(Number(e.currentTarget.value));
+          e.currentTarget.setAttribute("aria-valuetext", time(wave.held!));
+        }}
+        onPointerMove={(e) => wave.pull(e.nativeEvent.offsetX, e.nativeEvent.offsetY - e.currentTarget.clientHeight / 2)} onPointerLeave={() => wave.pull()}
+        onPointerUp={done} onKeyUp={done} onBlur={done} />
+    </div>
+  );
+}
+
+type Goal = { len: number; starting: boolean; loud: number; lively: boolean; tall: boolean };
+class Moving {
+  width = 0;
+  /** Where the dot is being dragged to, in seconds. */
+  held: number | null = null;
+  private id = 0;
+  private last = 0;
+  private t = 0;
+  private shape = madeUp("");
+  /** Seconds into the song, as shown: it glides to a new place. */
+  private at = 0;
+  private stir = 0;
+  private level = 0;
+  private loud = 0.5;
+  private born: number[] = [];
+  private mouse = { x: 0, y: 0, v: 0, to: 0, on: false };
+  private size = { from: 1, to: 1, since: -1e9 };
+  /** What the long ends were drawn for. */
+  private drawn = "";
+  private first = true;
+  constructor(private goal: { current: Goal }, private svg: { current: SVGSVGElement | null }, private input: { current: HTMLInputElement | null }) {}
+
+  resize(width: number) {
+    this.width = width;
+    this.draw();
+  }
+  song(name: string) {
+    this.shape = madeUp(name);
+    this.drawn = "";
+    this.wake();
+  }
+  ripple() {
+    if (still()) return;
+    this.born.push(this.t);
+    this.wake();
+  }
+  pull(x = 0, y = 0) {
+    const m = this.mouse;
+    m.on = arguments.length > 0 && !still();
+    if (m.on) [m.x, m.to] = [x, Math.max(-PULL, Math.min(PULL, y))];
+    this.wake();
+  }
+  stop() {
+    cancelAnimationFrame(this.id);
+    this.id = 0;
+  }
+  /** Something has changed: move until all of it is where it should be. */
+  wake() {
+    if (this.id || asleep()) return;
+    this.last = performance.now();
+    this.id = requestAnimationFrame(this.frame);
+  }
+  /** Called each time the song has moved on far enough to see it. */
+  play(at: number) {
+    if (this.input.current && this.held == null && Math.abs(Number(this.input.current.value) - at) >= 0.95) this.input.current.value = String(at);
+    if (this.id) return;
+    if (this.far(at)) return this.wake();
+    this.at = at;
+    this.draw();
+  }
+  /** Too far to be there at once. */
+  private far(at: number) {
+    const { len } = this.goal.current;
+    return !still() && !asleep() && !!len && (Math.abs(at - this.at) / len) * this.width > 6;
+  }
+  live = false;
+  private get grown() {
+    return between(this.size.from, this.size.to, (performance.now() - this.size.since) / GROWS);
+  }
+
+  private frame = (now: number) => {
+    this.id = 0;
+    const g = this.goal.current, by = Math.max(0, Math.min(50, now - this.last)), calm = still() || this.first;
+    this.last = now;
+    this.t += by / 1000;
+    const to = (v: number, goal: number, ms: number) => (calm || Math.abs(goal - v) < 0.003 ? goal : v + (goal - v) * (1 - Math.exp(-by / ms)));
+    this.stir = to(this.stir, g.starting && !calm ? 1 : 0, g.starting ? 200 : 900);
+    this.level = to(this.level, g.lively ? 1 : 0, 260);
+    this.loud = to(this.loud, g.loud, 160);
+    const tall = g.tall ? TALL : 1;
+    if (tall !== this.size.to) this.size = { from: calm ? tall : this.grown, to: tall, since: performance.now() };
+    this.born = this.born.filter((b) => this.t - b < 3.2);
+    const m = this.mouse;
+    // In small steps, so that a slow frame doesn't throw the spring off.
+    for (let k = 0; k < 4; k++) {
+      const d = by / 4000;
+      m.v += ((m.on ? m.to : 0) - m.y) * (m.on ? 500 : 620) * d - m.v * (m.on ? 26 : 5.5) * d;
+      m.y += m.v * d;
+    }
+    const pulled = Math.abs(m.v) > 1 || Math.abs(m.y - (m.on ? m.to : 0)) > 0.15;
+    if (!pulled) [m.v, m.y] = [0, m.on ? m.to : 0];
+    const at = this.held ?? playhead.at(performance.now()), far = this.far(at);
+    this.at = calm || !far || this.held != null ? at : this.at + (at - this.at) * (1 - Math.exp(-by / 90));
+    this.first = false;
+    const moving = far || pulled || this.stir > 0 || this.level !== (g.lively ? 1 : 0) || this.loud !== g.loud || this.born.length > 0 || performance.now() - this.size.since < GROWS;
+    this.draw(moving);
+    if (moving && !asleep()) this.id = requestAnimationFrame(this.frame);
+  };
+
+  private draw(moving = false) {
+    const el = this.svg.current, { width } = this, { len } = this.goal.current;
+    if (!el || !width) return;
+    // Live radio has no end, so all of it counts as played.
+    const at = len ? Math.max(0, Math.min(1, this.at / len)) * width : this.live ? width : 0;
+    const w: Wave = { width, at, high: this.level * (4 + this.loud * 15) * this.grown, shape: this.shape, stir: this.stir, t: this.t, ripples: this.born.map((b) => this.t - b), pull: this.mouse };
+    const [from, to] = near(at, width), [rest, ahead, done, close, dot] = el.children;
+    const is = `${from} ${to} ${width} ${w.high} ${this.mouse.y} ${this.mouse.x}`;
+    if (moving || is !== this.drawn) {
+      done.setAttribute("d", from > 0 ? line(w, 0, from, MID) : "");
+      rest.setAttribute("d", to < width ? line(w, to, width, MID) : "");
+      this.drawn = moving ? "" : is;
+    }
+    close.setAttribute("d", at > from ? line(w, from, at, MID) : "");
+    ahead.setAttribute("d", to > at ? line(w, at, to, MID) : "");
+    dot.setAttribute("transform", `translate(${at.toFixed(2)} ${(MID + height(w, at)).toFixed(2)})`);
+  }
+}
