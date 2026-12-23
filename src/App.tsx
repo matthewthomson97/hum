@@ -14,7 +14,7 @@ import { Icon } from "./Icon";
 import { Library } from "./Library";
 import { backdrop, PLAIN, type Backdrop } from "./logic";
 import { asleep } from "./awake";
-import { alone, idle, paint, pixels, wash, win } from "./look";
+import { alone, eachDot, idle, paint, pixels, wash, win } from "./look";
 import { nothing, type Grid } from "./wash";
 import { across } from "./motion";
 import { MoodPage } from "./Mood";
@@ -83,28 +83,25 @@ export function Glass() {
   const [layers, setLayers] = useState<{ key: string; grid: Grid; picture: ImageBitmap; b: Backdrop }[]>([]);
   const last = useRef(layers);
   last.current = layers;
-  // As many dots as the screen has there: one more or less, and the fine pattern would smear.
   useLayoutEffect(() => {
     let later = 0;
-    const o = new ResizeObserver(([e]) => {
-      const d = e.devicePixelContentBoxSize?.[0], was = size.current;
-      size.current = { w: d?.inlineSize ?? Math.round(innerWidth * devicePixelRatio), h: d?.blockSize ?? Math.round(innerHeight * devicePixelRatio) };
-      const { w, h } = size.current;
+    const stop = eachDot(box.current!, (w, h) => {
+      const was = size.current;
+      size.current = { w, h };
       clearTimeout(later);
       // While the window is being pulled, the picture stretches along.
       if (was.w && w && h) later = window.setTimeout(() => {
         const top = last.current[last.current.length - 1];
-        if (top) paint(top.grid, w, h, devicePixelRatio).then((picture) => setLayers((l) => l.map((y) => (y.grid === top.grid ? { ...y, picture } : y))), () => {});
+        if (top) paint(top.grid, w, h).then((picture) => setLayers((l) => l.map((y) => (y.grid === top.grid ? { ...y, picture } : y))), () => {});
       }, 180);
     });
-    try { o.observe(box.current!, { box: "device-pixel-content-box" }); } catch { o.observe(box.current!); }
-    return () => (clearTimeout(later), o.disconnect());
+    return () => (clearTimeout(later), stop());
   }, []);
   useEffect(() => {
     let stop = false;
     const show = async (key: string, grid: Grid | undefined, b: Backdrop) => {
       const { w, h } = size.current;
-      const picture = grid && (await paint(grid, w || Math.round(innerWidth * devicePixelRatio) || 1, h || Math.round(innerHeight * devicePixelRatio) || 1, devicePixelRatio));
+      const picture = grid && (await paint(grid, w || Math.round(innerWidth * devicePixelRatio) || 1, h || Math.round(innerHeight * devicePixelRatio) || 1));
       if (!stop) setLayers((l) => (grid && picture ? [...l.filter((y) => y.key !== key).slice(-1), { key, grid, picture, b }] : []));
     };
     const none = () => show("", nothing(), PLAIN);
