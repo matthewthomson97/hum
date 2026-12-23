@@ -1,3 +1,5 @@
+import type { Cut, What } from "./tally";
+
 export type Step = { i?: number; t: string; s?: string };
 /** The way to something in Roon's lists: which list, and what to open at each level. */
 export type Ref = { h: string; input?: string; path: Step[] };
@@ -10,7 +12,7 @@ export type Kind = "albums" | "artists" | "playlists" | "tracks" | "genres" | "c
 export type Tidal = { on: boolean; waiting: boolean; reading: { kind: string; done: number } | null; error: string | null; /** With a date: those saved as an album, and those with a saved song. */ albums: number; saved: number; tracks: number; playlists: number; at: number; /** Whether the sign-in covers TIDAL's own mixes. */ recommends: boolean };
 /** How much of a playlist's songs has been read from TIDAL. */
 export type Far = { done: number; total: number; whole: boolean };
-export type List = { items: Item[]; seen?: number[]; /** When TIDAL says each was added, once connected to it. */ added?: number[]; /** When each playlist was last edited, also from TIDAL. */ edited?: number[]; /** What each comes in on TIDAL, such as "HIRES_LOSSLESS DOLBY_ATMOS". */ best?: (string | null)[]; at: number; total: number };
+export type List = { items: Item[]; seen?: number[]; /** When TIDAL says each was added, once connected to it. */ added?: number[]; /** When each playlist was last edited, also from TIDAL. */ edited?: number[]; /** What each comes in on TIDAL, such as "HIRES_LOSSLESS DOLBY_ATMOS". */ best?: (string | null)[]; /** Of the artists, the `i` of those with an album cover in place of a picture. */ lent?: number[]; at: number; total: number };
 
 export type Volume = { type: string; min?: number; max?: number; value?: number; step?: number; is_muted?: boolean; /** The comfortable limit set in Roon. */ soft_limit?: number };
 export type Output = {
@@ -35,7 +37,7 @@ export type Zone = {
   now_playing?: { seek_position?: number; length?: number; image_key?: string; two_line: Lines; three_line: Lines };
 };
 export type QueueItem = { queue_item_id: number; length: number; image_key?: string; two_line: Lines; three_line: Lines };
-export type Play = { t: string; a: string; al: string; k?: string; z: string; at: number; /** Seconds of it heard. */ s?: number; /** What Roon played it from, such as "FLAC 96kHz 24bit 2ch". */ q?: string };
+export type Play = { t: string; a: string; al: string; k?: string; z: string; at: number; /** Seconds of it heard. */ s?: number; /** What Roon played it from, such as "FLAC 96kHz 24bit 2ch". */ q?: string; /** How long the song is, once hum has seen how it ended. */ d?: number };
 /** `id` tells artists with the same name apart. */
 export type Near = { id: string; name: string; score: number };
 export type Release = { t: string; a: string; on: string; /** Who made it, by the same ids. */ by: string[] };
@@ -57,7 +59,7 @@ export type Route =
   | { at: "mix" }
   | { at: "mood" }
   | { at: "copies" }
-  | { at: "stats" }
+  | { at: "stats"; /** Narrowed down to these. */ cuts?: Cut[]; /** The list behind a number. */ list?: What }
   | { at: "history" }
   | { at: "settings" };
 /** What Roon's search found, by group. */

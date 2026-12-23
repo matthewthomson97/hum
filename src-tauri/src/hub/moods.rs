@@ -30,7 +30,7 @@ pub struct Moods {
     feels: HashMap<String, Feel>,
     /// Playlists that were kept, newest first.
     kept: Vec<Value>,
-    rating: bool,
+    pub(super) rating: bool,
     error: Option<String>,
     /// When a full-screen program was last seen.
     game: Option<std::time::Instant>,
@@ -338,6 +338,7 @@ impl Hub {
     /// Up to `fresh` of them come from outside the library.
     async fn mood_make(&self, q: &str, n: usize, not: Vec<String>, had: Vec<Vec<String>>, add: bool, fresh: usize) -> Result<Value, String> {
         let _first = Asking::new();
+        let _doing = self.past.during("making");
         self.tell_mood();
         let step = |s: &str| self.tell("moodstep", json!(s));
         let conn = self.conn()?;

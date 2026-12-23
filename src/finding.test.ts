@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { alike, begun, counts, dealer, fits, fitting, forgotten, hoursText, ideas, lastOn, latest, mixName, offers, onlyOnes, pack, PLAIN, playedAlbums, rare, rightNow, seeds, since, stats, suited, taste, today, together, turn } from "./finding";
+import { alike, begun, counts, dealer, fits, fitting, forgotten, ideas, lastOn, latest, mixName, offers, onlyOnes, pack, PLAIN, playedAlbums, rare, rightNow, seeds, since, suited, taste, today, together, turn } from "./finding";
 import type { Item, Play } from "./types";
 
 const albums: Item[] = [["Greatest Hits", "Queen"], ["Greatest Hits", "ABBA"], ["Low", "Bowie"], ["Heroes", "Bowie"]].map(([t, s], i) => ({ i, t, s }));
@@ -82,24 +82,6 @@ test("dates in words", () => {
   expect(["2026-12-23", "2026-12-22", "2026-12-19", "2026-12-02"].map((d) => since(d, now))).toEqual(["Out today", "Out yesterday", "Out 4 days ago", "Out 3 weeks ago"]);
   expect(today(new Date(2026, 0, 1, 23))).toBe(today(new Date(2026, 0, 1, 1)));
   expect(today(new Date(2026, 0, 2))).not.toBe(today(new Date(2026, 0, 1)));
-});
-
-test("stats", () => {
-  const h = [p("old", "Bowie", "Low", 200, 100), p("a", "Bowie", "Low", 8, 200), p("b", "Bowie", "Heroes", 2, 300), p("b", "Bowie", "Heroes", 0, 60, 14), p("c", "Queen", "Greatest Hits", 0)];
-  const s = stats(h, albums, "month", now);
-  expect([s.songs, s.seconds, s.untimed, s.albums, s.first]).toEqual([4, 560, 1, 3, 2]);
-  expect(s.artists.map((a) => [a.t, a.n])).toEqual([["Bowie", 3], ["Queen", 1]]);
-  expect(s.tunes[0]).toMatchObject({ t: "b", n: 2 });
-  expect(s.hours[9].v).toBe(3);
-  expect(s.over.bars.length).toBe(30);
-  expect(s.over.bars.reduce((a, b) => a + b.v, 0)).toBe(4);
-  const w = stats(h, albums, "week", now);
-  expect([w.songs, w.over.bars.at(-1)!.v]).toEqual([3, 2]);
-  const y = stats(h, albums, "year", now);
-  expect([y.over.bars.length, y.over.bars.reduce((a, b) => a + b.v, 0)]).toEqual([12, 5]);
-  expect(stats(h, albums, "all", now).songs).toBe(5);
-  expect(stats([], albums, "all", now).songs).toBe(0);
-  expect([hoursText(1500), hoursText(5400), hoursText(40000)]).toEqual(["25 min", "1 hr 30 min", "11 hr"]);
 });
 
 const up = new Map([["Fusion", "Jazz"], ["Hard Bop", "Jazz"], ["House", "Electronic"]]);

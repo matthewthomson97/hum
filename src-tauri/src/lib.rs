@@ -5,6 +5,7 @@ pub mod hub;
 pub mod moo;
 mod mood;
 pub mod outside;
+mod past;
 pub mod quality;
 mod screens;
 pub mod sood;
@@ -88,6 +89,11 @@ pub fn run() {
             desktop::window_event(w, e);
             screens::window_event(w, e);
         })
-        .run(tauri::generate_context!())
-        .expect("Hum couldn't start");
+        .build(tauri::generate_context!())
+        .expect("Hum couldn't start")
+        .run(|app, e| {
+            if let (tauri::RunEvent::Exit, Some(hub)) = (e, app.try_state::<Arc<Hub>>()) {
+                hub.past.save();
+            }
+        });
 }

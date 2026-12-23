@@ -8,6 +8,7 @@ import { Mixer } from "./Genres";
 import { readDiary, useNotDated } from "./diary";
 import { watch } from "./background";
 import { dealCuts } from "./cuts";
+import { doing } from "./doing";
 import { readMixes } from "./FromTidal";
 import { lookAhead, PlaylistPicker } from "./Outside";
 import { EraPicker } from "./Rediscover";
@@ -28,15 +29,20 @@ import { Footer, Quality, Queue, Rooms, Sleep } from "./Player";
 import { Settings } from "./Settings";
 import { NAV, Side } from "./Side";
 import { Stats } from "./Stats";
+import { clearPicked, pickAll, PickBar, picking } from "./select";
 import { useGuard } from "./screens";
-import { ahead, ask, back, control, get, go, nudge, save, seek, set, setting, showNow, use, useRoute, useSetting } from "./store";
+import { ahead, back, control, get, go, nudge, save, seek, set, setting, showNow, stopJob, use, useRoute, useSetting } from "./store";
 import { checkIfDue, installUpdate, useUpdates } from "./updates";
 
 export function App() {
   const route = useRoute();
   const popup = use((s) => s.popup), now = use((s) => s.now), queueOpen = use((s) => s.queueOpen), status = use((s) => s.status.status), some = use((s) => !!s.lists.albums?.items.length);
   const moves = useSetting("moves", true), looks = useSetting("updates", true), ready = use((s) => s.ready);
-  const drift = use((s) => !!s.drift);
+  const drift = use((s) => !!s.drift), big = use((s) => s.now || !!s.drift);
+  // For the graphs in Settings, Usage.
+  useEffect(() => (big ? doing("full") : undefined), [big]);
+  // What's selected is for as long as the page is open.
+  useEffect(clearPicked, [route]);
   useKeys();
   useAlone();
   // The song playing, and the two after it.
@@ -74,7 +80,8 @@ export function App() {
         {!now && <Side />}
         {waiting && !(route.at === "settings") ? <Welcome /> : now ? <Now /> : (
           <main className="lib">
-            {route.at === "list" ? <Library key={route.kind} kind={route.kind} /> : route.at === "page" ? <Page key={JSON.stringify(route.ref)} route={route} /> : route.at === "search" ? <Search q={route.q} /> : route.at === "discover" ? <Discover way={route.way} /> : route.at === "dig" ? <Dig /> : route.at === "mix" ? <Mixer /> : route.at === "mood" ? <MoodPage /> : route.at === "copies" ? <Duplicates /> : route.at === "stats" ? <Stats /> : route.at === "history" ? <History /> : <Settings />}
+            {route.at === "list" ? <Library key={route.kind} kind={route.kind} /> : route.at === "page" ? <Page key={JSON.stringify(route.ref)} route={route} /> : route.at === "search" ? <Search q={route.q} /> : route.at === "discover" ? <Discover way={route.way} /> : route.at === "dig" ? <Dig /> : route.at === "mix" ? <Mixer /> : route.at === "mood" ? <MoodPage /> : route.at === "copies" ? <Duplicates /> : route.at === "stats" ? <Stats key={JSON.stringify(route)} cuts={route.cuts} list={route.list} /> : route.at === "history" ? <History /> : <Settings />}
+            <PickBar />
           </main>
         )}
         <Leaving>{queueOpen && <Queue />}</Leaving>
@@ -119,6 +126,12 @@ export function Glass() {
       set({ glow: b.glow });
     };
   }, plain);
+  // Once the new picture covers the old one, that's let go: at the size of the screen it takes a lot of memory.
+  useEffect(() => {
+    if (layers.length < 2) return;
+    const t = setTimeout(() => setLayers((l) => l.slice(-1)), 1200);
+    return () => clearTimeout(t);
+  }, [layers]);
   // Along with the rest of the page, so that the old song's pictures keep their colour.
   const glow = use((x) => x.glow);
   useLayoutEffect(() => document.documentElement.style.setProperty("--glow", glow), [glow]);
@@ -136,6 +149,11 @@ function Wash({ picture }: { picture: ImageBitmap }) {
     [c.width, c.height] = [picture.width, picture.height];
     c.getContext("bitmaprenderer", { alpha: false })!.transferFromImageBitmap(picture);
   }, [picture]);
+  // Its memory is given back at once, and not whenever the browser gets round to it.
+  useEffect(() => {
+    const c = ref.current!;
+    return () => void setTimeout(() => c.isConnected || (c.width = c.height = 1));
+  }, []);
   return <canvas ref={ref} className="wash" />;
 }
 
@@ -204,7 +222,7 @@ function Notices() {
   return (
     <div className="notices" role="status">
       {lost && <p className="solid">Not connected to Roon. Trying again…</p>}
-      {job && <p className="solid">Adding {job.done} of {job.total} <button className="link" onClick={() => ask("stop_job")}>Stop</button></p>}
+      {job && <p className="solid">Adding {job.done} of {job.total} <button className="link" onClick={stopJob}>Stop</button></p>}
       {toast && <p key={toast.n} className={`solid ${toast.bad ? "bad" : ""}`}>{toast.text}</p>}
     </div>
   );
@@ -263,6 +281,7 @@ function useKeys() {
         if (s.menu) set({ menu: null });
         else if (s.popup) set({ popup: null });
         else if (s.now) showNow(false);
+        else if (picking()) clearPicked();
         return;
       }
       if (e.key === "F11") return e.preventDefault(), void (inApp && win().then((w) => across(async () => w.setFullscreen(!(await w.isFullscreen())))));
@@ -274,6 +293,7 @@ function useKeys() {
       if (e.altKey && e.key === "ArrowRight") return e.preventDefault(), ahead();
       const typing = el.matches?.("input:not([type=range]):not([type=checkbox]),select,textarea");
       if (typing) return;
+      if (e.ctrlKey && !e.altKey && e.key.toLowerCase() === "a") return void (!s.menu && !s.popup && !s.now && pickAll() && e.preventDefault());
       if (e.ctrlKey) {
         const f = { ArrowRight: () => control("next"), ArrowLeft: () => control("previous"), ArrowUp: () => nudge(1), ArrowDown: () => nudge(-1) }[e.key];
         if (f) e.preventDefault(), f();

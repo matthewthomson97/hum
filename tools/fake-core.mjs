@@ -106,6 +106,12 @@ if (LONG) playlists.push({ title: "Holy Moly", tracks: Array.from({ length: LONG
 const BARE = ["Dinner", "Late", "Holy Moly"];
 const stations = ["Radio Paradise", "FIP", "KEXP", "Double J", "BBC Radio 6 Music"];
 
+// Every fifth album and every third artist without a picture in Roon: FAKE_BARE=1. TIDAL has the
+// albums', and those of half the artists.
+const noArt = new Set(process.env.FAKE_BARE ? albums.filter((_, i) => i % 5 === 1) : []), noFace = new Set(process.env.FAKE_BARE ? artists.filter((_, i) => i % 3 === 0) : []);
+const noKeys = new Set([...noArt].map((a) => a.key)), shownKey = (t) => (noKeys.has(t.key) ? null : t.key);
+const faced = (a) => artists.indexOf(a) % 2 === 0;
+
 // ---- Browsing ----
 const actions = (tracks, extra = []) => ({
   hint: "action_list",
@@ -113,11 +119,11 @@ const actions = (tracks, extra = []) => ({
   items: () => ["Play Now", ...extra, "Add Next", "Queue", "Start Radio"].map((t) => ({ title: t, hint: "action", run: (zone) => act(zone, t, tracks) })),
 });
 const trackItem = (t, n) => ({ title: n ? `${n}. ${t.title}` : t.title, subtitle: `[[1|${t.artist}]]`, image_key: t.key, hint: "action_list", open: () => ({ ...actions([t]), title: t.title }) });
-const albumPage = (a) => ({ title: a.title, subtitle: a.artist, image_key: a.key, items: () => [{ title: "Play Album", hint: "action_list", open: () => actions(a.tracks, ["Shuffle"]) }, ...a.tracks.map((t, i) => trackItem(t, t.n ?? i + 1))] });
-const albumItem = (a, nested) => ({ title: a.title, subtitle: a.artist, image_key: a.key, hint: "list", open: () => (nested ? { title: a.title, items: () => [albumItem(a), ...(a.whole ? [albumItem(a.whole)] : [])] } : albumPage(a)) });
+const albumPage = (a) => ({ title: a.title, subtitle: a.artist, image_key: noArt.has(a) ? null : a.key, items: () => [{ title: "Play Album", hint: "action_list", open: () => actions(a.tracks, ["Shuffle"]) }, ...a.tracks.map((t, i) => trackItem(t, t.n ?? i + 1))] });
+const albumItem = (a, nested) => ({ title: a.title, subtitle: a.artist, image_key: noArt.has(a) ? null : a.key, hint: "list", open: () => (nested ? { title: a.title, items: () => [albumItem(a), ...(a.whole ? [albumItem(a.whole)] : [])] } : albumPage(a)) });
 const artistItem = (name) => {
   const mine = () => albums.filter((a) => a.artist === name);
-  return { title: name, subtitle: `${mine().length} Albums`, image_key: mine()[0]?.key, hint: "list", open: () => ({ title: name, items: () => [{ title: "Play Artist", hint: "action_list", open: () => actions(mine().flatMap((a) => a.tracks), ["Shuffle"]) }, ...mine().map((a) => albumItem(a))] }) };
+  return { title: name, subtitle: `${mine().length} Albums`, image_key: noFace.has(name) ? null : mine()[0]?.key, hint: "list", open: () => ({ title: name, items: () => [{ title: "Play Artist", hint: "action_list", open: () => actions(mine().flatMap((a) => a.tracks), ["Shuffle"]) }, ...mine().map((a) => albumItem(a))] }) };
 };
 const playlistItem = (p) => ({ title: p.title, subtitle: `${p.tracks.length} Tracks`, image_key: BARE.includes(p.title) ? null : p.tracks[0].key, hint: "list", open: () => ({ title: p.title, subtitle: `${p.tracks.length} Tracks`, items: () => [{ title: "Play Playlist", hint: "action_list", open: () => actions(p.tracks, ["Shuffle"]) }, ...p.tracks.map((t) => trackItem(t))] }) });
 const list = (title, items) => ({ title, items });
@@ -215,10 +221,11 @@ const view = (z) => {
     zone_id: z.id, display_name: name(z), state: z.state, settings: z.settings, outputs: z.outs.map((o) => ({ ...o, zone_id: z.id })),
     is_previous_allowed: !!t, is_next_allowed: z.queue.length > 1, is_pause_allowed: z.state === "playing", is_play_allowed: !!t && z.state !== "playing", is_seek_allowed: !!t?.len,
     queue_items_remaining: z.queue.length, queue_time_remaining: z.queue.reduce((a, t) => a + t.len, 0) - z.pos,
-    ...(t ? { now_playing: { seek_position: z.pos, length: t.len || null, image_key: t.key, one_line: { line1: `${t.title} - ${t.artist}` }, two_line: { line1: t.title, line2: t.artist }, three_line: { line1: t.title, line2: t.artist, line3: t.album } } } : {}),
+    ...(t ? { now_playing: { seek_position: z.pos, length: t.len || null, image_key: shownKey(t), one_line: { line1: `${t.title} - ${t.artist}` }, two_line: { line1: t.title, line2: t.artist }, three_line: { line1: t.title, line2: t.artist, line3: t.album } } } : {}),
   };
 };
-const qItem = (t) => ({ queue_item_id: t.id, length: t.len, image_key: t.key, one_line: { line1: t.title }, two_line: { line1: t.title, line2: t.artist }, three_line: { line1: t.title, line2: t.artist, line3: t.album } });
+const qItem = (t) => ({ queue_item_id: t.id, length: t.len, image_key: shownKey(t), one_line: { line1: t.title }, two_line: { line1: t.title, line2: t.artist }, three_line: { line1: t.title, line2: t.artist, line3: t.album } });
+const PHOTOS = process.env.FAKE_COVERS ? fs.readdirSync(process.env.FAKE_COVERS).sort().map((f) => fs.readFileSync(`${process.env.FAKE_COVERS}/${f}`)) : [];
 const zoneSubs = new Set(), queueSubs = new Set();
 function changed(z, queue) {
   for (const s of zoneSubs) s("Changed", { zones_changed: [view(z)] });
@@ -283,7 +290,7 @@ const transport = {
     if (s.loop === "next") s.loop = { disabled: "loop", loop: "loop_one", loop_one: "disabled" }[z.settings.loop];
     Object.assign(z.settings, s); changed(z);
   },
-  play_from_here({ zone_or_output_id, queue_item_id }) { const z = findZone(zone_or_output_id); const i = z.queue.findIndex((t) => t.id === queue_item_id); if (i < 0) return "ItemNotFound"; z.queue.splice(0, i); z.pos = 0; z.state = "playing"; changed(z, true); },
+  play_from_here({ zone_or_output_id, queue_item_id }) { const z = findZone(zone_or_output_id); const i = z.queue.findIndex((t) => t.id === queue_item_id); if (i < 0) return "ItemNotFound"; (z.past ??= []).push(...z.queue.splice(0, i)); z.pos = 0; z.state = "playing"; changed(z, true); },
   transfer_zone(b) { const f = findZone(b.from_zone_or_output_id), t = findZone(b.to_zone_or_output_id); [t.queue, t.pos, t.state] = [f.queue, f.pos, f.state]; [f.queue, f.pos, f.state] = [[], 0, "stopped"]; changed(f, true); changed(t, true); },
   group_outputs({ output_ids }) {
     const first = findZone(output_ids[0]);
@@ -353,6 +360,20 @@ const withAlbums = (some) => {
   p.included.push(...some.map(({ album: a }) => ({ type: "albums", id: a.id, attributes: { title: a.title, mediaTags: tagsOf(a) }, relationships: byArtist(a) })));
   return p;
 };
+const picture = (id) => ({ type: "artworks", id, attributes: { mediaType: "IMAGE", files: [160, 320, 640, 1080].map((w) => ({ href: `http://${HERE}/tidal-cover/${id}/${w}.svg`, meta: { width: w, height: w } })) } });
+/** Adds the pictures of the albums and artists on a page. */
+const illustrated = (p) => {
+  const pics = [];
+  for (const x of p.included) {
+    const rel = x.type === "artists" ? faced(x.attributes.name) && "profileArt" : x.type === "albums" && "coverArt";
+    if (!rel) continue;
+    const id = `pic${x.type}${[...x.id].map((c) => c.charCodeAt(0)).join("")}`;
+    (x.relationships ??= {})[rel] = { data: [{ type: "artworks", id }] };
+    pics.push(picture(id));
+  }
+  p.included.push(...pics);
+  return p;
+};
 const named = (some) => ({
   data: some.map((x) => ({ type: x.type, id: x.id, meta: { addedAt: x.at } })),
   included: [...some.map((x) => ({ type: x.type, id: x.id, attributes: { title: x.title, mediaTags: tagsOf(x) }, relationships: byArtist(x) })), ...[...new Set(some.map((x) => x.artist))].map((a) => ({ type: "artists", id: `ar-${a}`, attributes: { name: a } }))],
@@ -391,10 +412,10 @@ function tidal(req, u, body) {
   if ((tokens.get(req.headers.authorization?.slice(7)) ?? 0) < Date.now()) return [401, { errors: [{ status: "401" }] }];
   if (busyOnce) return (busyOnce = false), [429, { errors: [{ status: "429" }] }, { "Retry-After": "1" }];
   const path = u.pathname.slice(3), page = (all, doc) => [200, tidalPage(u, all, path, doc)];
-  if (path === "/userCollectionAlbums/me/relationships/items") return page(tAlbums, named);
+  if (path === "/userCollectionAlbums/me/relationships/items") return page(tAlbums, q.get("include").includes("coverArt") ? (l) => illustrated(named(l)) : named);
   if (path === "/userCollectionTracks/me/relationships/items") {
     const more = q.get("include").split(",").includes("items.albums.artists");
-    return more && process.env.FAKE_TIDAL_LITTLE ? [400, { errors: [{ status: "400" }] }] : page(tTracks, more ? withAlbums : named);
+    return more && process.env.FAKE_TIDAL_LITTLE ? [400, { errors: [{ status: "400" }] }] : page(tTracks, more ? (l) => (q.get("include").includes("coverArt") ? illustrated(withAlbums(l)) : withAlbums(l)) : named);
   }
   if (path === "/userCollectionPlaylists/me/relationships/items") return page(tLists.slice(0, 8), (l) => ({ data: l.map((x) => ({ type: "playlists", id: x.id, meta: { addedAt: x.at } })), included: [...l.map(listed), ...l.map(artOf)] }));
   if (path === "/playlists") return page(tLists.slice(6), (l) => ({ data: l.map(listed), included: q.get("include") === "coverArt" ? l.map(artOf) : [] }));
@@ -423,6 +444,8 @@ const server = http.createServer(async (req, res) => {
   }
   const m = /^\/api\/image\/c(\d+)\?.*width=(\d+)/.exec(req.url);
   if (!m) return res.writeHead(404).end();
+  // FAKE_COVERS=folder has photos for covers: 0.jpg, 1.jpg and so on.
+  if (PHOTOS.length) return res.writeHead(200, { "Content-Type": "image/jpeg" }).end(PHOTOS[Number(m[1]) % PHOTOS.length]);
   res.writeHead(200, { "Content-Type": "image/svg+xml" }).end(cover(Number(m[1]), Number(m[2])));
 });
 new WebSocketServer({ server, path: "/api" }).on("connection", (ws) => {

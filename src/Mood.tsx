@@ -9,6 +9,7 @@ import { ago } from "./logic";
 import { keep, known, previous, refreshed, shown, swapped, who } from "./moods";
 import { ask, get, go, openSettings, play, save, say, set, setting, use, useSetting } from "./store";
 import { Row } from "./things";
+import { usePicks } from "./select";
 import type { MoodList, MoodSong, MoodState } from "./types";
 
 const IDEAS = ["Rainy Sunday, slow and warm", "Cooking with friends", "Late night, headphones on", "Wake me up gently", "Loud and angry", "Background for deep work", "Sunny drive, windows down"];
@@ -83,6 +84,8 @@ export function MoodPage() {
   const type = (t: string) => setText((typed = t));
   const songs = useMemo(() => (list ? shown(list) : []), [list]);
   const refs = useMemo(() => songs.map((s) => s.ref), [songs]);
+  const keyOf = (s: MoodSong) => `${s.t}\u0001${s.of}`;
+  const tick = usePicks(`mood|${open}`, useMemo(() => songs.map((s) => ({ k: keyOf(s), at: s.ref })), [songs]));
   const n = list ? String(list.n) : size;
   const show = (l?: MoodList) => (type(l?.q ?? ""), set({ moodOpen: l?.id ?? "" }));
 
@@ -177,7 +180,7 @@ export function MoodPage() {
     <Rows id="mood" n={songs.length} height={() => 56} top={top}>
       {(i) => {
         const s = songs[i];
-        return <Row item={{ i, t: s.t, s: s.s, k: s.k, h: "action_list" }} at={s.ref} al={s.al || undefined} by={s.of.split("\u0001")[1]} cover fresh={s.new === undefined ? undefined : s.new ? `New to you, like ${s.new}` : "New to you, something different"} extra={[...(s.new !== undefined && list!.spare?.length ? [{ label: "Swap for another new one", run: () => put(swapped(list!, s)) }] : []), { label: "Play from here", run: () => play(refs.slice(i)) }, { label: "Take it out", run: () => drop(s) }]} />;
+        return tick(keyOf(s), <Row item={{ i, t: s.t, s: s.s, k: s.k, h: "action_list" }} at={s.ref} al={s.al || undefined} by={s.of.split("\u0001")[1]} cover fresh={s.new === undefined ? undefined : s.new ? `New to you, like ${s.new}` : "New to you, something different"} extra={[...(s.new !== undefined && list!.spare?.length ? [{ label: "Swap for another new one", run: () => put(swapped(list!, s)) }] : []), { label: "Play from here", run: () => play(refs.slice(i)) }, { label: "Take it out", run: () => drop(s) }]} />);
       }}
     </Rows>
   );

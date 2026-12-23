@@ -84,12 +84,12 @@ function curve(dots: number, from: number, by: number, n: number) {
   return { at, part };
 }
 
-/** The picture itself, a dot for each of the screen's. `scale` is how many of those go in a pixel. */
-export function painted({ n, v }: Grid, w: number, h: number, scale: number, fine: Float32Array): Uint8ClampedArray<ArrayBuffer> {
-  const out = new Uint8ClampedArray(w * h * 4), side = Math.max(w, h) + 2 * PAST * scale, by = COVER / side, edge = (n - COVER) / 2 - 0.5;
+/** The picture itself, a dot for each of the screen's, or some of its rows. `scale` is how many dots go in a pixel. */
+export function painted({ n, v }: Grid, w: number, h: number, scale: number, fine: Float32Array, first = 0, rows = h): Uint8ClampedArray<ArrayBuffer> {
+  const out = new Uint8ClampedArray(w * rows * 4), side = Math.max(w, h) + 2 * PAST * scale, by = COVER / side, edge = (n - COVER) / 2 - 0.5;
   const across = curve(w, edge + ((side - w) / 2 + 0.5) * by, by, n), down = curve(h, edge + ((side - h) / 2 + 0.5) * by, by, n);
   const row = new Float32Array(n * 3), { at, part } = across;
-  for (let y = 0, o = 0; y < h; y++) {
+  for (let y = first, o = 0; y < first + rows; y++) {
     row.fill(0);
     for (let k = 0; k < 4; k++) {
       const from = down.at[y * 4 + k] * n * 3, much = down.part[y * 4 + k];
