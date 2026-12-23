@@ -283,7 +283,7 @@ option { background: #262a33; color: #fff; }
 .buttons { display: flex; align-items: center; gap: 6px; }
 .play { width: 48px; height: 48px; border-radius: 50%; background: var(--accent); color: #15171c; display: grid; place-items: center; }
 .play { position: relative; }
-.play:hover:not(:disabled) { background: #dfe3ea; }
+.play:hover:not(:disabled) { background: color-mix(in srgb, var(--accent) 60%, #fff); }
 /* Waiting for the speakers. */
 .ring { position: absolute; inset: -6px; fill: none; stroke: var(--accent); stroke-width: 3; stroke-linecap: round; animation: spin 1.1s linear infinite, arrive 0.25s; }
 .ring circle { stroke-dasharray: 28 72; }
@@ -683,3 +683,24 @@ option { background: #262a33; color: #fff; }
 .bars small { position: absolute; top: 100%; padding-top: 4px; font-size: 12px; white-space: nowrap; }
 .bars .at i { opacity: 1; }
 .bars:has(.at) span:not(.at) i { opacity: 0.5; }
+
+/* The popout by the clock */
+.popout { height: 100vh; padding: 16px; display: flex; flex-direction: column; gap: 12px; }
+.popout .what { display: flex; align-items: center; gap: 14px; min-height: 96px; }
+.popout .what > .cover { width: 96px; flex: none; }
+.popout .what p { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.popout .what b { font: 700 18px/1.2 "DM Sans", sans-serif; letter-spacing: -0.02em; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.popout .what :is(span, small), .choose :is(b, small) { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.popout .buttons { justify-content: center; }
+.popout .vol { width: 100%; justify-content: center; }
+.popout .foot { margin-top: auto; display: flex; justify-content: space-between; gap: 8px; }
+.popout .foot .btn { flex: none; }
+.popout .foot .room { flex: 0 1 auto; min-width: 0; max-width: none; }
+.choose { flex: 1; min-height: 0; margin: -6px; padding: 0; overflow: auto; list-style: none; }
+.choose button { width: 100%; display: flex; align-items: center; gap: 10px; padding: 9px 12px; border-radius: 6px; text-align: left; }
+.choose button > span { flex: 1; min-width: 0; }
+.choose button:hover { background: rgba(255, 255, 255, 0.08); }
+.choose [aria-pressed="true"] { background: color-mix(in srgb, var(--accent) 20%, transparent); }
+.choose svg { color: var(--accent); }
+.popout .vol .slider { flex: 1; width: auto; min-width: 0; }
+.popout .vol .level { flex: none; width: auto; min-width: 28px; text-align: right; }

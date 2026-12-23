@@ -822,6 +822,7 @@ impl Hub {
                 let k: String = arg(&a, "key")?;
                 self.saved.lock().unwrap().settings.insert(k.clone(), a["value"].clone());
                 self.save();
+                self.tell("setting", json!({ "key": k, "value": a["value"] }));
                 if k == "host" {
                     self.again.notify_one();
                 }
