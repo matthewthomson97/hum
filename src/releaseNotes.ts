@@ -35,6 +35,7 @@ export const RELEASES: Release[] = [
       "Playlists show their cover from Roon or TIDAL, or four covers from inside when they have none",
       "Playlists of more than 5,000 songs are read in full, where hum used to stop at 5,000",
       "Sorting a playlist by when songs were added puts the newest on top within seconds, and shows how far it is with the rest. A stopped reading goes on where it was, and after the first time only new songs are read",
+      "Artists and albums Roon has no picture for get TIDAL's, once it's connected. An artist TIDAL has none of either shows one of their album covers",
     ],
   },
   {

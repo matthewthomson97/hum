@@ -13,7 +13,7 @@ use serde_json::{Map, Value, json};
 use tokio::sync::Notify;
 
 use crate::art::Art;
-use crate::browse::{Act, Browser, Item, Ref, Step};
+use crate::browse::{Act, Browser, Item, Page, Ref, Step};
 use crate::moo::{Conn, OFFLINE};
 use crate::mood::Mood;
 use crate::usage::{self, Meter};
@@ -267,6 +267,11 @@ fn four(items: &[Item]) -> String {
         }
     }
     if out.len() == 4 { out.join("+") } else { out.first().copied().unwrap_or("").into() }
+}
+
+/// Whether the line under something says how many albums: then it's an artist.
+fn counted(i: &Item) -> bool {
+    i.s.as_deref().and_then(|s| s.split_once(' ')).is_some_and(|(n, w)| n.bytes().all(|b| b.is_ascii_digit() || b == b',') && matches!(w, "Album" | "Albums"))
 }
 
 impl Hub {
@@ -535,8 +540,9 @@ impl Hub {
                 let mut guard = self.state.lock().unwrap();
                 let st = &mut *guard;
                 let new = st.waves.plays(&st.zones, std::time::Instant::now());
-                (json!(st.zones), new.then(|| st.waves.value()))
+                (st.zones.clone(), new.then(|| st.waves.value()))
             };
+            let zones = json!(self.dressed(zones));
             // Before the song, so that it doesn't start out with the last one's wave.
             if let Some(waves) = waves {
                 self.tell("waves", waves);
@@ -642,9 +648,9 @@ impl Hub {
                             } else {
                                 apply_queue(&mut st.queue, &m.body);
                             }
-                            json!(st.queue)
+                            st.queue.clone()
                         };
-                        self.tell("queue", json!({ "zone": zone, "items": items }));
+                        self.tell("queue", json!({ "zone": zone, "items": self.dressed(items) }));
                         if m.verb == "COMPLETE" {
                             self.follow.notified().await;
                             break;
@@ -712,7 +718,98 @@ impl Hub {
         }
     }
 
+    // ---- Pictures Roon hasn't got ----
+
+    /// Rooms, or songs in the queue, with TIDAL's cover of the album where Roon has none.
+    fn dressed(&self, mut l: Vec<Value>) -> Vec<Value> {
+        let line = |v: &Value, k: &str| crate::browse::clean(v["three_line"][k].as_str().unwrap_or(""));
+        let bare = |v: &Value| v["image_key"].is_null() && !line(v, "line3").is_empty();
+        let mut l2: Vec<&mut Value> = l.iter_mut().filter_map(|v| if v.get("zone_id").is_some() { v.get_mut("now_playing") } else { Some(v) }).filter(|v| bare(v)).collect();
+        if !l2.is_empty() && self.tidal.on() {
+            let about: Vec<_> = l2.iter().map(|v| (line(v, "line3"), line(v, "line2"))).collect();
+            let ask: Vec<_> = about.iter().map(|(t, s)| (t.as_str(), Some(s.as_str()))).collect();
+            for (v, k) in l2.iter_mut().zip(self.tidal.album_covers(&ask)) {
+                v["image_key"] = json!(k);
+            }
+        }
+        l
+    }
+
+    /// Gives albums and artists without a picture one: TIDAL's, or for an artist else the cover of
+    /// one of their albums. Returns which ones only have such a cover.
+    fn picture(&self, items: &mut [Item], artists: impl Fn(&Item) -> bool) -> Vec<u64> {
+        let on = self.tidal.on();
+        let (who, what): (Vec<&mut Item>, Vec<&mut Item>) = items.iter_mut().filter(|i| i.k.is_none() && i.h.as_deref() == Some("list")).partition(|i| artists(i));
+        let mut what: Vec<_> = what.into_iter().filter(|i| i.s.is_some()).collect();
+        if on && !what.is_empty() {
+            let ask: Vec<_> = what.iter().map(|i| (i.t.clone(), i.s.clone())).collect();
+            let ask: Vec<_> = ask.iter().map(|(t, s)| (t.as_str(), s.as_deref())).collect();
+            what.iter_mut().zip(self.tidal.album_covers(&ask)).for_each(|(i, k)| i.k = k);
+        }
+        let mut who = who;
+        if on && !who.is_empty() {
+            let ask: Vec<_> = who.iter().map(|i| i.t.clone()).collect();
+            let faces = self.tidal.faces(&ask.iter().map(String::as_str).collect::<Vec<_>>());
+            who.iter_mut().zip(faces).for_each(|(i, k)| i.k = k);
+        }
+        who.retain(|i| i.k.is_none());
+        if who.is_empty() {
+            return vec![];
+        }
+        let mut albums = self.index.lock().unwrap().get("albums").map(|l| l.items.clone()).unwrap_or_default();
+        if on {
+            let bare: Vec<usize> = (0..albums.len()).filter(|n| albums[*n].k.is_none()).collect();
+            let covers = self.tidal.album_covers(&bare.iter().map(|n| (albums[*n].t.as_str(), albums[*n].s.as_deref())).collect::<Vec<_>>());
+            bare.into_iter().zip(covers).for_each(|(n, k)| albums[n].k = k);
+        }
+        // An album of their own before one they share.
+        let (mut own, mut shared) = (HashMap::new(), HashMap::new());
+        for (s, k) in albums.iter().filter_map(|a| Some((a.s.as_deref()?, a.k.as_ref()?))) {
+            let mut n = crate::tidal::names(s).into_iter();
+            own.entry(n.next().unwrap_or_default()).or_insert(k);
+            for n in n {
+                shared.entry(n).or_insert(k);
+            }
+        }
+        let mut lent = vec![];
+        for i in who {
+            let n = crate::tidal::plain(&i.t);
+            i.k = own.get(&n).or(shared.get(&n)).map(|k| k.to_string());
+            if i.k.is_some() {
+                lent.push(i.i);
+            }
+        }
+        lent
+    }
+
+    /// The same for a page of Roon's. An artist's line there says how many albums they have.
+    fn pictured(&self, mut p: Page) -> Page {
+        let kind = |h: &str| p.at.h == h && p.at.path.len() == 1;
+        if p.image.is_none() && (kind("albums") || kind("artists")) {
+            let mut one = [Item { i: 0, t: p.title.clone(), s: p.subtitle.clone(), k: None, h: Some("list".into()), prompt: None }];
+            let artist = kind("artists");
+            self.picture(&mut one, |_| artist);
+            p.image = one[0].k.take();
+        }
+        self.picture(&mut p.items, counted);
+        p
+    }
+
     fn list(&self, kind: &str) -> Value {
+        let mut out = self.bare_list(kind);
+        if matches!(kind, "albums" | "artists") {
+            let mut items = self.index.lock().unwrap().get(kind).map(|i| i.items.clone()).unwrap_or_default();
+            let lent = self.picture(&mut items, |_| kind == "artists");
+            // The list may have been read again in between.
+            if out["items"].as_array().is_some_and(|l| l.len() == items.len()) {
+                out["items"] = json!(items);
+                out["lent"] = json!(lent);
+            }
+        }
+        out
+    }
+
+    fn bare_list(&self, kind: &str) -> Value {
         let ix = self.index.lock().unwrap();
         let Some(i) = ix.get(kind) else { return json!({ "items": [], "at": 0, "total": 0 }) };
         let mut out = json!({ "items": i.items, "at": i.at, "total": i.total });
@@ -900,7 +997,7 @@ impl Hub {
 
     /// The lists on screen have other dates now.
     fn redate(&self) {
-        for k in ["albums", "tracks", "playlists"] {
+        for k in ["albums", "artists", "tracks", "playlists"] {
             if self.index.lock().unwrap().contains_key(k) {
                 self.tell("library", json!({ "kind": k, "error": null }));
             }
@@ -1210,10 +1307,10 @@ impl Hub {
                 let song = song_of(z);
                 st.placed.insert(id.clone(), Placed { song, was, to, asked: None });
             }
-            paused.then(|| json!(st.zones))
+            paused.then(|| st.zones.clone())
         };
         if let Some(zones) = shown {
-            self.tell("zones", zones);
+            self.tell("zones", json!(self.dressed(zones)));
         }
         conn.call(&format!("{TRANSPORT}/seek"), seek_body(&id, to)).await.map(|_| ())
     }
@@ -1231,10 +1328,15 @@ impl Hub {
                 let status = self.status_value();
                 let sleep = self.sleep_value();
                 let settings = self.saved.lock().unwrap().settings.clone();
+                let (zones, queue) = {
+                    let st = self.state.lock().unwrap();
+                    (st.zones.clone(), st.queue.clone())
+                };
+                let (zones, queue) = (self.dressed(zones), self.dressed(queue));
                 let st = self.state.lock().unwrap();
                 Ok(json!({
-                    "status": status, "sleep": sleep, "settings": settings, "zones": st.zones,
-                    "queue": { "zone": st.queue_zone, "items": st.queue },
+                    "status": status, "sleep": sleep, "settings": settings, "zones": zones,
+                    "queue": { "zone": st.queue_zone, "items": queue },
                     "quality": { "paths": st.quality, "note": st.quality_note },
                     "waves": st.waves.value(),
                 }))
@@ -1362,23 +1464,31 @@ impl Hub {
             "open" => {
                 let conn = self.conn()?;
                 let page = self.browser.open(&conn, "hum-view", arg(&a, "ref")?, (0, FIRST), |_, _| {}).await?;
-                Ok(json!(page))
+                Ok(json!(self.pictured(page)))
             }
             // What "open" left out, in a session of its own so that going elsewhere needn't wait for it.
             "rest" => {
                 let conn = self.conn()?;
                 let page = self.browser.open(&conn, "hum-rest", arg(&a, "ref")?, (arg(&a, "from")?, ALL), |_, _| {}).await?;
-                Ok(json!(page))
+                Ok(json!(self.pictured(page)))
             }
             // A second session, for reading playlists in the background while someone browses.
             "peek" => {
                 let conn = self.conn()?;
                 let page = self.browser.open(&conn, "hum-peek", arg(&a, "ref")?, (0, ALL), |_, _| {}).await?;
-                Ok(json!(page))
+                Ok(json!(self.pictured(page)))
             }
             "search" => {
                 let conn = self.conn()?;
-                self.browser.search(&conn, &arg::<String>(&a, "q")?, a["each"].as_u64().unwrap_or(24)).await
+                let mut r = self.browser.search(&conn, &arg::<String>(&a, "q")?, a["each"].as_u64().unwrap_or(24)).await?;
+                for g in r["groups"].as_array_mut().into_iter().flatten().filter(|g| g["title"] == "Artists" || g["title"] == "Albums") {
+                    let artists = g["title"] == "Artists";
+                    if let Ok(mut items) = serde_json::from_value::<Vec<Item>>(g["items"].take()) {
+                        self.picture(&mut items, |_| artists);
+                        g["items"] = json!(items);
+                    }
+                }
+                Ok(r)
             }
             "play" => {
                 let zone: String = arg(&a, "zone")?;
