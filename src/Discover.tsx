@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Cover, Dot } from "./bits";
 import { fits, forgotten, latest, mixed, mixing, mixName, onlyOnes, PLAIN, rare, rightNow, today } from "./discover";
 import { dig, digging, MixTeaser, useGenres } from "./Genres";
+import { FromTidal } from "./FromTidal";
 import { Icon } from "./Icon";
 import { DeepCuts, MoreLikeThis, Together, Unfinished, usePlayed, useShared } from "./Inside";
 import { FromPlaylists, LikelyArtists, NewReleases, Online, StartFrom } from "./Outside";
@@ -51,6 +52,7 @@ export function Discover() {
         <Way id="releases" title="New releases for you" note="From artists you like, and others like them"><Online><NewReleases /></Online></Way>
         <Way id="artists" title="Artists you might like" note="Not in your library, picked by what you play"><Online><LikelyArtists /></Online></Way>
         <Way id="lists" title="From your playlists" note="Choose some, and find artists that go with them"><Online><FromPlaylists /></Online></Way>
+        <Way id="tidal" title="From TIDAL" note="The mixes TIDAL makes for you"><FromTidal /></Way>
         <Way id="start" title="Start from an artist" note="Go outward from one you like, step by step"><Online><StartFrom /></Online></Way>
       </div>
     </div>
