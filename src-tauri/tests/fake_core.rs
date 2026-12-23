@@ -16,12 +16,12 @@ impl Drop for Core {
     }
 }
 
-fn core(port: u16) -> Core {
+fn core(port: u16, speed: &str) -> Core {
     let script = concat!(env!("CARGO_MANIFEST_DIR"), "/../tools/fake-core.mjs");
     Core(
         Command::new("node")
             .arg(script)
-            .envs([("FAKE_PORT", port.to_string()), ("FAKE_ALBUMS", "250".into()), ("FAKE_SPEED", "40".into()), ("FAKE_APPROVE", "50".into()), ("FAKE_LONG", if port == 19360 { "6475" } else { "0" }.into()), ("FAKE_BARE", if port == 19360 { "1" } else { "" }.into())])
+            .envs([("FAKE_PORT", port.to_string()), ("FAKE_ALBUMS", "250".into()), ("FAKE_SPEED", speed.into()), ("FAKE_APPROVE", "50".into()), ("FAKE_LONG", if port == 19360 { "6475" } else { "0" }.into()), ("FAKE_BARE", if port == 19360 { "1" } else { "" }.into())])
             .stdout(Stdio::null())
             .spawn()
             .expect("Node starts"),
@@ -44,7 +44,12 @@ async fn until(rx: &mut Events, what: &str, ok: impl Fn(&str, &Value) -> bool) -
 }
 
 async fn start(port: u16) -> (Core, Arc<Hub>, Events, std::path::PathBuf) {
-    let core = core(port);
+    start_at(port, "40").await
+}
+
+/// With time going by at another speed.
+async fn start_at(port: u16, speed: &str) -> (Core, Arc<Hub>, Events, std::path::PathBuf) {
+    let core = core(port, speed);
     let dir = std::env::temp_dir().join(format!("hum-test-{port}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     let (tx, rx) = mpsc::unbounded_channel();
@@ -139,7 +144,7 @@ async fn library_and_playing() {
     // The server goes away, and comes back.
     drop(core);
     until(&mut rx, "lost", |n, v| n == "status" && v["status"] == "searching").await;
-    let _again = self::core(19330);
+    let _again = self::core(19330, "40");
     until(&mut rx, "back", |n, v| n == "status" && v["status"] == "connected").await;
     let _ = std::fs::remove_dir_all(dir);
 }
@@ -489,5 +494,30 @@ async fn a_playlist_for_a_mood() {
     hub.call("mood_remove", json!({})).await.unwrap();
     assert!(!model.exists());
     assert_eq!(hub.call("mood_kept", json!({})).await.unwrap().as_array().unwrap().len(), 1);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn passed_over_songs() {
+    let (_core, hub, mut rx, dir) = start_at(19390, "1").await;
+    until(&mut rx, "albums", |n, _| n == "genremap").await;
+    let album = hub.call("list", json!({ "kind": "albums" })).await.unwrap()["items"][0].clone();
+    hub.call("follow", json!({ "zone": "z1" })).await.unwrap();
+    hub.call("play", json!({ "zone": "z1", "act": "now", "refs": [{ "h": "albums", "path": [step(&album)] }] })).await.unwrap();
+    let wait = |s| tokio::time::sleep(std::time::Duration::from_secs(s));
+    wait(4).await;
+    // Whatever played before the album may have counted; the album's own first song is what's looked at.
+    hub.control("next").await.unwrap();
+    wait(1).await;
+    let of = |l: Value| l.as_array().unwrap().iter().filter(|p| p["al"] == album["t"]).count();
+    let skips = hub.call("skips", json!({})).await.unwrap();
+    assert_eq!(of(skips.clone()), 1, "{skips}");
+    assert_eq!(of(hub.call("history", json!({})).await.unwrap()), 0);
+    // Clicking on straight away says nothing about the song in between.
+    hub.control("next").await.unwrap();
+    wait(1).await;
+    assert_eq!(of(hub.call("skips", json!({})).await.unwrap()), 1);
+    hub.call("clear_history", json!({})).await.unwrap();
+    assert_eq!(hub.call("skips", json!({})).await.unwrap(), json!([]));
     let _ = std::fs::remove_dir_all(dir);
 }

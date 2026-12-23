@@ -38,6 +38,11 @@ export const RELEASES: Release[] = [
       "Sorting a playlist by when songs were added puts the newest on top within seconds, and shows how far it is with the rest. A stopped reading goes on where it was, and after the first time only new songs are read",
       "Artists and albums Roon has no picture for get TIDAL's, once it's connected. An artist TIDAL has none of either shows one of their album covers",
       "Settings, Usage has graphs of what hum took over the last 10 minutes, hour or day, coloured by what it was doing, with the highest of the day in words",
+      "Stats opens up: click any artist, album, song, genre, room, hour, day or figure for its own page, go on from there, and play what's on it",
+      "Stats shows your genres by colour, bigger lists of your top artists, songs and albums, your best days and latest nights, and which rooms you listen in. A song whose album is in two genres counts half for each",
+      "Play your week, month or year: a full-screen look back on the Stats page, made from your covers",
+      "hum now also remembers which songs you skip and which you hear to the end, from this version on. Like everything in Stats, that stays on this PC",
+      "Everything you point at in Stats fades in and out gently, as in the rest of hum",
     ],
   },
   {

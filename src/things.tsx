@@ -43,16 +43,16 @@ export function itemMenu(ref: Ref, i: Item, extra: MenuItem[] = [], al?: string 
 type Song = { t: string; a: string };
 /** A song that's only known by its name, from the queue or the history. Songs have no address of
  *  their own in Roon, so it's found again by searching. */
-export async function playSong({ t, a }: Song, act: Act = "now"): Promise<boolean> {
+export async function playSong({ t, a }: Song, act: Act = "now", quiet = false): Promise<boolean> {
   let r: Found | undefined;
   // Title and artist together first; some names only turn up by the title alone.
   for (const q of [`${t} ${a}`, t]) {
     r = await ask<Found>("search", { q, each: 20 });
     const g = r?.groups.find((x) => /^tracks$/i.test(x.title)), same = g?.items.filter((x) => plain(song(x.t).t) === plain(song(t).t)) ?? [];
     const i = same.find((x) => plain(x.s ?? "") === plain(a)) ?? same[0];
-    if (g && i) return play([{ h: "search", input: r!.q, path: [g.step, step(i)] }], act);
+    if (g && i) return play([{ h: "search", input: r!.q, path: [g.step, step(i)] }], act, quiet);
   }
-  if (r) say(`Couldn't find “${t}” in Roon.`, true);
+  if (r && !quiet) say(`Couldn't find “${t}” in Roon.`, true);
   return false;
 }
 export const songMenu = (p: Song): MenuItem[] => ACTS.filter(([a]) => a === "now" || a === "next" || a === "queue").map(([a, label]) => ({ label, run: () => void playSong(p, a) }));
