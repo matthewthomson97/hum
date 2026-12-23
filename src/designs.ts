@@ -30,7 +30,7 @@ const LINES = {
 type Rise = (at: number, r: number[]) => number;
 const RISES = {
   rolling: (at, r) => 0.5 + 0.42 * [1, 2, 3].reduce((sum, n) => sum + sin(ROUND * (at * (1 + n * 1.5 + r[n] * 1.5) + r[n - 1])) / n, 0),
-  building: (at, r) => 0.12 + 0.88 * at ** 1.3 * (0.8 + 0.2 * sin(ROUND * (at * (5 + r[0] * 3) + r[1]))),
+  building: (at, r) => 0.12 + 0.88 * Math.max(0, at) ** 1.3 * (0.8 + 0.2 * sin(ROUND * (at * (5 + r[0] * 3) + r[1]))),
   settling: (at, r) => 1 - 0.85 * smooth(0.1 + r[0] * 0.25, 1, at) + 0.12 * sin(ROUND * (at * 6 + r[1])),
   arching: (at, r) => 0.08 + 0.92 * bump(at, 0.38 + r[0] * 0.24, 0.27),
   breathing: (at, r) => 0.5 + 0.5 * sin(ROUND * (at * (4 + Math.floor(r[0] * 4)) + r[1])),
@@ -92,3 +92,33 @@ export const turning = (from: Shape, to: Shape, part: number): Shape => (at, x) 
   const p = smooth(0, 1, part * 1.6 - at * 0.6);
   return p <= 0 ? from(at, x) : p >= 1 ? to(at, x) : from(at, x) * (1 - p) + to(at, x) * p;
 };
+
+/** A wave made from a number, a new one for each number. It's a few plain sine waves of nearly the same
+ *  length, which drift in and out of step as sound does, so it swells and settles with no corners in it. */
+export function fresh(seed: number): Shape {
+  const next = numbers(String(seed)), some = (from: number, to: number) => from + (to - from) * next();
+  // From about 100 to 190 pixels long, and different along the way.
+  const pace = some(0.034, 0.058), bend = some(0.8, 2.2), over = some(0.0022, 0.0042);
+  const mates = [1, some(0.78, 0.9), some(1.1, 1.2)].map((k, n) => ({ k: pace * k, high: [0.7, some(0.14, 0.26), some(0.1, 0.2)][n], turn: next() * ROUND }));
+  const swells = [some(0.0035, 0.006), some(0.0085, 0.013)].map((k) => ({ k, turn: next() * ROUND }));
+  const bent = next() * ROUND;
+  return (_, x) => {
+    const along = bend * sin(x * over + bent);
+    const y = mates.reduce((sum, m) => sum + m.high * sin(x * m.k + m.turn + along), 0);
+    const swell = 0.6 + 0.27 * sin(x * swells[0].k + swells[0].turn) + 0.13 * sin(x * swells[1].k + swells[1].turn);
+    return y * (0.4 + 0.66 * swell);
+  };
+}
+
+/** The number for what a room is playing: a new one with each song, kept until the next, also when hum
+ *  is closed and opened again. */
+export function seedFor(room: string, song: string): number {
+  let kept: Record<string, [string, number]> = {};
+  try {
+    kept = JSON.parse(localStorage.getItem("waves") ?? "{}");
+  } catch {}
+  if (kept[room]?.[0] === song) return kept[room][1];
+  const seed = Math.floor(Math.random() * 2 ** 31);
+  localStorage.setItem("waves", JSON.stringify({ ...kept, [room]: [song, seed] }));
+  return seed;
+}

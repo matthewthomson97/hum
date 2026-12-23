@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { DESIGNS, madeUp, turning } from "./designs";
+import { DESIGNS, fresh, madeUp, turning } from "./designs";
 import { between, height, line, near, type Wave } from "./string";
 
 const calm: Wave = { width: 1400, at: 700, high: 20, shape: madeUp("a song", 0), stir: 0, t: 0, ripples: [], pull: { x: 0, y: 0 } };
@@ -31,6 +31,17 @@ test("songs are spread over all the designs, and two with the same one still dif
   expect(of("Fuse", 0)).not.toBe(of("Last Tram", 0));
 });
 
+test("a wave made from a number is smooth all the way, lively, and differs from the next", () => {
+  for (let n = 0; n < 300; n++) {
+    const s = fresh(n), y = places.map((x) => s(x / 1400, x)), top = Math.max(...y.map(Math.abs));
+    expect(top).toBeGreaterThan(0.5), expect(top).toBeLessThanOrEqual(1.2);
+    // No sharper than a plain sine wave of about 85 pixels.
+    for (let i = 2; i < y.length; i++) expect(Math.abs(y[i] - 2 * y[i - 1] + y[i - 2])).toBeLessThan(0.0055);
+    expect(y).toEqual(places.map((x) => fresh(n)(x / 1400, x)));
+    expect(y).not.toEqual(places.map((x) => fresh(n + 1)(x / 1400, x)));
+  }
+});
+
 test("one wave turns into the next without a jump", () => {
   const a = madeUp("Fuse", 3), b = madeUp("Last Tram", 1);
   for (const x of places.filter((x) => x % 20 === 0)) {
@@ -57,7 +68,7 @@ test("the pieces meet, so the line has no steps in it", () => {
 test("only a short piece is drawn again as the dot moves", () => {
   for (let at = 0; at <= 1400; at += 7) {
     const [from, to] = near(at, 1400);
-    expect(from).toBeLessThanOrEqual(Math.max(0, at - 90)), expect(to).toBeGreaterThanOrEqual(at), expect(to - from).toBeLessThanOrEqual(360);
+    expect(from).toBeLessThanOrEqual(Math.max(0, at - 130)), expect(to).toBeGreaterThanOrEqual(at), expect(to - from).toBeLessThanOrEqual(380);
   }
 });
 

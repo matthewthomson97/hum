@@ -3,11 +3,11 @@
 // Everything else moves for a moment and then lies still.
 import { useEffect, useLayoutEffect, useRef } from "react";
 import { asleep } from "./awake";
-import { madeUp, turning, type Shape } from "./designs";
+import { fresh, madeUp, seedFor, turning, type Shape } from "./designs";
 import { time } from "./logic";
 import { still } from "./motion";
 import { playhead } from "./playhead";
-import { seek, use, useStarting } from "./store";
+import { seek, use, useSetting, useStarting } from "./store";
 import { between, height, line, near, type Wave } from "./string";
 import type { Zone } from "./types";
 import { usePlayhead } from "./usePlayhead";
@@ -45,6 +45,7 @@ export function Clock() {
 export function SongString({ tall }: { tall: boolean }) {
   const z = use((s) => s.zone), n = z?.now_playing, len = n?.length ?? 0, starting = useStarting();
   const song = n ? [n.three_line.line1, n.three_line.line2, n.three_line.line3].join("\u0001") : "";
+  const room = z?.zone_id ?? "", made = useSetting<string>("wave", "designs") === "fresh";
   const loud = loudness(z), lively = z?.state === "playing" || starting;
   const box = useRef<HTMLDivElement>(null), svg = useRef<SVGSVGElement>(null), input = useRef<HTMLInputElement>(null);
   const goal = useRef({ len, starting, loud, lively, tall });
@@ -59,7 +60,7 @@ export function SongString({ tall }: { tall: boolean }) {
     return () => (o.disconnect(), wave.stop());
   }, []);
   wave.live = !!n && !len;
-  useLayoutEffect(() => wave.song(song), [song]);
+  useLayoutEffect(() => wave.song(made && song ? fresh(seedFor(room, song)) : madeUp(song)), [room, song, made]);
   useEffect(() => wave.wake(), [starting, loud, lively, tall, len]);
   useEffect(() => void (starting && wave.ripple()), [starting]);
   usePlayhead((at) => wave.play(at), () => (len ? (wave.width * devicePixelRatio) / len : 0));
@@ -119,10 +120,10 @@ class Moving {
     this.width = width;
     this.draw();
   }
-  song(name: string) {
+  song(shape: Shape) {
     // Skipping again before it's done carries on from the wave as it is now.
     const from = this.now();
-    this.shape = madeUp(name);
+    this.shape = shape;
     const since = performance.now(), calm = still() || asleep() || this.first;
     this.was = calm ? null : { shape: from, since };
     // A dot that's already on its way keeps its pace.

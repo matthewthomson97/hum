@@ -25,8 +25,9 @@ const STEP = 3;
 const CALM = 0.24;
 
 export function height(w: Wave, x: number): number {
-  const played = x < w.at ? clamp(CALM, (w.at - x) / 90, 1) : CALM;
-  let y = w.high * played * clamp(0, Math.min(x, w.width - x) / 50, 1) * w.shape(x / w.width, x);
+  // Eased at both ends, as a straight ramp would leave a corner in the line.
+  const played = between(CALM, 1, (w.at - x) / 130), ends = between(0, 1, Math.min(x, w.width - x) / 110);
+  let y = w.high * played * ends * w.shape(x / w.width, x);
   if (w.stir > 0.004 || w.ripples.length) {
     const d = Math.abs(x - w.at), off = 1 - Math.exp(-((d / 34) ** 2));
     y += off * w.stir * 16 * Math.exp(-d / (w.width * 0.2)) * Math.sin(d * 0.055 - w.t * 14);
@@ -48,7 +49,7 @@ export function line(w: Wave, from: number, to: number, mid: number): string {
 
 const PART = 120;
 /** The short piece around the dot, which is all that changes while a song just plays. */
-export const near = (at: number, width: number): [number, number] => [Math.max(0, Math.floor((at - 96) / PART) * PART), Math.min(width, (Math.floor(at / PART) + 1) * PART)];
+export const near = (at: number, width: number): [number, number] => [Math.max(0, Math.floor((at - 136) / PART) * PART), Math.min(width, (Math.floor(at / PART) + 1) * PART)];
 
 /** From one height to another, slow at both ends. */
 export const between = (from: number, to: number, part: number) => {
