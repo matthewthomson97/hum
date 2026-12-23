@@ -39,6 +39,24 @@ try {
   node tools/look-inside.mjs $Out
   if ($LASTEXITCODE) { throw "The window isn't right" }
   if ($app.HasExited) { throw "Hum stopped by itself" }
+  # Windows only animates minimise, maximise and restore for windows that keep a caption (0xC00000)
+  # and the minimise and maximise boxes (0x30000), even when the app draws its own bar over them.
+  Add-Type -Namespace W -Name U -MemberDefinition @"
+[DllImport("user32.dll")] public static extern int GetWindowLong(IntPtr h, int i);
+[DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int c);
+[DllImport("user32.dll")] public static extern bool IsIconic(IntPtr h);
+[DllImport("user32.dll")] public static extern bool IsZoomed(IntPtr h);
+"@
+  $app.Refresh(); $h = $app.MainWindowHandle
+  if ($h -eq [IntPtr]::Zero) { throw "No window to check" }
+  $style = [W.U]::GetWindowLong($h, -16)
+  if (($style -band 0xC30000) -ne 0xC30000) { throw ("Windows won't animate this window, style {0:x}" -f $style) }
+  [void][W.U]::ShowWindow($h, 6); Start-Sleep 1; if (-not [W.U]::IsIconic($h)) { throw "It didn't minimise" }
+  [void][W.U]::ShowWindow($h, 9); Start-Sleep 1; if ([W.U]::IsIconic($h)) { throw "It didn't come back" }
+  [void][W.U]::ShowWindow($h, 3); Start-Sleep 1; if (-not [W.U]::IsZoomed($h)) { throw "It didn't maximise" }
+  [void][W.U]::ShowWindow($h, 9); Start-Sleep 1; if ([W.U]::IsZoomed($h)) { throw "It didn't restore" }
+  $app.Refresh(); if ($app.HasExited -or -not $app.Responding) { throw "It stopped answering" }
+  Write-Host "ok    minimises, maximises and restores, with Windows' own animation allowed"
 } catch {
   # What it looked like from outside, for whoever has to work out why.
   $app.Refresh()

@@ -14,6 +14,8 @@ export const RELEASES: Release[] = [
     notes: [
       "The play button shows a ring while Roon gets a room ready, for speakers that need a moment to wake up",
       "Covers travel between the library, an album and now playing. Pages, menus and buttons ease in and out",
+      "Now playing rises over the library and sinks away again",
+      "A new icon: h. on beige",
       "Movement can be turned off in Settings, and stays off if Windows' own animation effects are off",
       "Settings has pages of its own, with your version and Check for updates at the bottom of every one",
       "The progress bar, the giant title and the record move evenly instead of once a second",

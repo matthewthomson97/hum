@@ -5,6 +5,7 @@ import { Cover, Field, Leaving, Menu, useGlide } from "./bits";
 import { Icon, type IconName } from "./Icon";
 import { Library, TITLES } from "./Library";
 import { backdrop, PLAIN, type Backdrop } from "./logic";
+import { across } from "./motion";
 import { Now } from "./Now";
 import { History, Page, Search } from "./Pages";
 import { Footer, Quality, Queue, Rooms, Sleep } from "./Player";
@@ -198,7 +199,7 @@ function useKeys() {
         else if (s.now) showNow(false);
         return;
       }
-      if (e.key === "F11") return e.preventDefault(), void (inApp && win().then(async (w) => w.setFullscreen(!(await w.isFullscreen()))));
+      if (e.key === "F11") return e.preventDefault(), void (inApp && win().then((w) => across(async () => w.setFullscreen(!(await w.isFullscreen())))));
       if (e.ctrlKey && e.key.toLowerCase() === "k") return go({ at: "search", q: "" }), focus("search");
       if (e.ctrlKey && e.key.toLowerCase() === "f") return focus("filter");
       if (e.altKey && e.key === "ArrowLeft") return e.preventDefault(), back();

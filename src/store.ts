@@ -147,7 +147,7 @@ export function go(to: Route) {
 }
 /** Opens or closes the full-screen now playing. */
 export function showNow(now: boolean) {
-  if (now !== state.now) turn("to", () => set({ now }));
+  if (now !== state.now) turn(now ? "open" : "close", () => set({ now }));
 }
 /** Swaps what's on screen without adding a step to go back to: typing in the search box. */
 export function swap(to: Route) {

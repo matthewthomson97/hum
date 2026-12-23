@@ -24,8 +24,9 @@ function spots(where: string): Spot[] {
 
 /** Changes the page, moving the new one in: "on" from the right, "back" from the left, "to"
  *  straight ahead. A cover that's on both pages travels from one place to the other. */
-export function turn(how: "on" | "back" | "to", change: () => void) {
+export function turn(how: "on" | "back" | "to" | "open" | "close", change: () => void) {
   if (still()) return change();
+  const full = how === "open" || how === "close", old = full ? keep() : [];
   const big = spots(BIG), small = spots(SMALL);
   flushSync(change);
   const now = spots(BIG);
@@ -33,11 +34,52 @@ export function turn(how: "on" | "back" | "to", change: () => void) {
   const pair = (from: Spot[], to: Spot[]) => to.flatMap((t) => from.filter((f) => f.k === t.k && f.src).map((f) => [f, t] as const))[0];
   const flight = now.length ? pair([...big, ...small], now) : pair(big, spots(SMALL));
   if (flight) fly(...flight);
+  // The cover flies across on its own, so the old picture leaves a gap for it.
+  if (flight) for (const { copy } of old) for (const c of copy.querySelectorAll<HTMLElement>("[data-k]")) if (c.dataset.k === flight[0].k) c.style.visibility = "hidden";
+  if (full) return swap(how === "open", old);
   const x = how === "on" ? 28 : how === "back" ? -28 : 0;
   document.querySelector("main > *:not(.nowbar)")?.parentElement?.animate(
     [{ opacity: 0.2, transform: x ? `translateX(${x}px)` : "scale(.985)" }, { opacity: 1, transform: "none" }],
     { duration: 300, easing: EASE },
   );
+}
+
+/** Windows jumps straight to full screen, so fade across the jump. */
+export async function across(change: () => Promise<unknown>) {
+  const app = document.querySelector(".app");
+  if (still() || !app) return void (await change());
+  const out = app.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 110, easing: "ease-in", fill: "forwards" });
+  try {
+    await out.finished;
+    await change();
+  } finally {
+    app.animate([{ opacity: 0, transform: "scale(.985)" }, { opacity: 1, transform: "none" }], { duration: 320, easing: EASE });
+    out.cancel();
+  }
+}
+
+/** Pictures of the panels about to go, laid exactly where they were. */
+function keep() {
+  return [...document.querySelectorAll<HTMLElement>(".app > main, .app > .side")].map((el) => {
+    const r = el.getBoundingClientRect(), copy = el.cloneNode(true) as HTMLElement;
+    Object.assign(copy.style, { position: "fixed", left: `${r.left}px`, top: `${r.top}px`, width: `${r.width}px`, height: `${r.height}px`, margin: "0", zIndex: "4", pointerEvents: "none" });
+    copy.inert = true;
+    const scrolled = [...el.querySelectorAll("*")].map((e, i) => [i, e.scrollTop, e.scrollLeft]).filter(([, y, x]) => y || x);
+    return { copy, scrolled };
+  });
+}
+
+/** Now playing rises over the library, and sinks away from it again. */
+function swap(open: boolean, old: ReturnType<typeof keep>) {
+  const time = { duration: 400, easing: EASE }, low = "translateY(7%)", far = "scale(.975)";
+  for (const el of document.querySelectorAll(".app > main, .app > .side"))
+    el.animate([{ opacity: 0, transform: open ? low : far }, { opacity: 0, offset: 0.12 }, { opacity: 1, transform: "none" }], time);
+  for (const { copy, scrolled } of old) {
+    document.body.append(copy);
+    const all = copy.querySelectorAll("*");
+    for (const [i, y, x] of scrolled) all[i].scrollTo(x, y);
+    copy.animate([{ opacity: 1, transform: "none" }, { opacity: 0, transform: open ? far : low }], { ...time, duration: 200, fill: "forwards" }).onfinish = () => copy.remove();
+  }
 }
 
 function fly(from: Spot, to: Spot) {
