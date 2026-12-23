@@ -1,4 +1,5 @@
 // The bar along the bottom, and the panels that open from it.
+import { Sounds } from "./Sounds";
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { Cover, IconButton, Popup, Slider } from "./bits";
 import { Icon } from "./Icon";
@@ -355,7 +356,7 @@ export function QueueList({ limit }: { limit?: number }) {
       {some.map((i, n) => (
         <li key={i.queue_item_id} data-id={i.queue_item_id} className={n === 0 && playing ? "playing" : ""}>
           <button onClick={() => playFrom(i.queue_item_id)} title={`Play from ${i.two_line.line1}`} onContextMenu={(e) => lineMenu(e, i.three_line, i.image_key)}>
-            <Cover k={i.image_key} size={36} />
+            <Cover k={i.image_key} size={36}><Sounds on={n === 0 && playing} /></Cover>
             <span><b>{i.two_line.line1}</b><small title={i.two_line.line2}>{whoOf({ t: i.three_line.line1, a: i.three_line.line2 ?? "", al: i.three_line.line3, k: i.image_key })}</small></span>
             <Best t={i.three_line.line1} a={i.three_line.line2} al={i.three_line.line3} />
             <time>{time(i.length || undefined)}</time>

@@ -111,6 +111,12 @@ export function Glass() {
       set({ glow: b.glow });
     };
   }, plain);
+  // Once the new picture covers the old one, that's let go: at the size of the screen it takes a lot of memory.
+  useEffect(() => {
+    if (layers.length < 2) return;
+    const t = setTimeout(() => setLayers((l) => l.slice(-1)), 1200);
+    return () => clearTimeout(t);
+  }, [layers]);
   // Along with the rest of the page, so that the old song's pictures keep their colour.
   const glow = use((x) => x.glow);
   useLayoutEffect(() => document.documentElement.style.setProperty("--glow", glow), [glow]);
@@ -128,6 +134,11 @@ function Wash({ picture }: { picture: ImageBitmap }) {
     [c.width, c.height] = [picture.width, picture.height];
     c.getContext("bitmaprenderer", { alpha: false })!.transferFromImageBitmap(picture);
   }, [picture]);
+  // Its memory is given back at once, and not whenever the browser gets round to it.
+  useEffect(() => {
+    const c = ref.current!;
+    return () => void setTimeout(() => c.isConnected || (c.width = c.height = 1));
+  }, []);
   return <canvas ref={ref} className="wash" />;
 }
 
