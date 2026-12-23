@@ -4,6 +4,7 @@ import { useSyncExternalStore } from "react";
 import { call, on } from "./api";
 import { pickZone, same, startOf, waitOn } from "./logic";
 import { turn } from "./motion";
+import { playhead } from "./playhead";
 import type { Act, Kind, List, Page, Play, QueueItem, Ref, Route, SignalPath, Start, Status, Zone } from "./types";
 
 export type Popup = "rooms" | "quality" | "sleep" | null;
@@ -102,6 +103,11 @@ function begin(z: Zone) {
 export const useStarting = () => use((s) => s.zone?.state === "loading" || (!!s.starting && s.starting.zone === s.zone?.zone_id));
 export function seek(seconds: number, how: "absolute" | "relative" = "absolute") {
   const z = state.zone;
+  const n = z?.now_playing;
+  if (n?.length) {
+    const now = performance.now();
+    playhead.jump(Math.max(0, Math.min(n.length, how === "relative" ? playhead.at(now) + seconds : seconds)), now);
+  }
   if (z?.now_playing?.length) transport("seek", { zone_or_output_id: z.zone_id, how, seconds: Math.round(seconds) });
 }
 /** One step louder or quieter, in every output of the room. */
@@ -125,6 +131,7 @@ export async function play(refs: Ref[], act: Act = "now") {
 
 export function pick(z: Zone) {
   set({ zone: z });
+  heard();
   call("follow", { zone: z.zone_id }).catch(() => {});
   save("output", z.outputs[0]?.output_id);
 }
@@ -191,11 +198,17 @@ export async function loadList(kind: Kind) {
 }
 export const refresh = (kind: Kind) => ask("refresh", { kind });
 
+/** Tells the playhead what Roon last said about the room on screen. */
+function heard() {
+  const z = state.zone, n = z?.now_playing;
+  playhead.report(`${z?.zone_id}|${n?.three_line.line1}|${n?.three_line.line3}|${n?.length}`, n?.seek_position ?? 0, z?.state === "playing", performance.now());
+}
 function zones(list: Zone[]) {
   const zone = pickZone(list, state.settings.output ?? state.zone?.outputs[0]?.output_id);
   const moved = zone?.zone_id !== state.zone?.zone_id;
   const starting = state.starting && waitOn(state.starting, list.find((z) => z.zone_id === state.starting!.zone));
   set({ zones: list, zone, starting });
+  heard();
   if (moved) call("follow", { zone: zone?.zone_id ?? null }).catch(() => {});
 }
 
@@ -214,6 +227,7 @@ export async function start() {
     const s = starting && seeks.find((x) => x.zone_id === starting!.zone), was = state.zones.find((z) => z.zone_id === s?.zone_id);
     if (starting && s) starting = waitOn(starting, list.find((z) => z.zone_id === s.zone_id), s.seek_position > (was?.now_playing?.seek_position ?? 0));
     set({ zones: list, zone: list.find((z) => z.zone_id === state.zone?.zone_id), starting });
+    if (seeks.some((x) => x.zone_id === state.zone?.zone_id)) heard();
   });
   on<{ zone: string | null; items: QueueItem[] }>("queue", (q) => (q.zone === null || q.zone === state.zone?.zone_id) && set({ queue: q.items }));
   on<State["quality"]>("quality", (quality) => set({ quality }));

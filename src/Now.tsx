@@ -1,29 +1,15 @@
 // Now playing, full screen: as a record, as a giant title that fills up, or simply the cover.
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { useMemo, useRef } from "react";
 import { Cover, IconButton, Segments, useSize } from "./bits";
 import { giant, time, untilNext } from "./logic";
 import { Badge, QueueList } from "./Player";
+import { usePlayhead } from "./playhead";
 import { playFrom, save, seek, showNow, use, useSetting } from "./store";
 import { Credits } from "./things";
 import type { QueueItem } from "./types";
 
 export type Look = "record" | "title" | "cover";
 export const LOOKS: [Look, string][] = [["record", "Record"], ["title", "Giant title"], ["cover", "Cover"]];
-
-/** Where the song is right now, between the once-a-second updates from Roon. */
-function useAt() {
-  const z = use((s) => s.zone), at = z?.now_playing?.seek_position ?? 0, on = z?.state === "playing";
-  const from = useRef({ at, t: 0 });
-  const [now, setNow] = useState(at);
-  useEffect(() => {
-    from.current = { at, t: performance.now() };
-    setNow(at);
-    if (!on) return;
-    const t = setInterval(() => setNow(from.current.at + Math.min(1.5, (performance.now() - from.current.t) / 1000)), 250);
-    return () => clearInterval(t);
-  }, [at, on]);
-  return now;
-}
 
 export function Now() {
   const z = use((s) => s.zone), n = z?.now_playing;
@@ -77,13 +63,13 @@ function Soon() {
 }
 
 function Giant() {
-  const n = use((s) => s.zone?.now_playing)!, at = useAt(), box = useRef<HTMLDivElement>(null), { w, h } = useSize(box);
+  const n = use((s) => s.zone?.now_playing)!, fill = useRef<HTMLSpanElement>(null), box = useRef<HTMLDivElement>(null), { w, h } = useSize(box);
   const title = n.three_line.line1, [words, space] = useMemo(() => measure(title), [title]);
-  const pct = n.length ? Math.min(100, (at / n.length) * 100) : 100;
+  usePlayhead((at) => fill.current?.style.setProperty("--at", `${n.length ? Math.min(100, (at / n.length) * 100) : 100}%`));
   return (
     <div className="giantbox"><div className="giant">
       <div className="titlebox" ref={box}>
-        <h1 key={title} style={{ fontSize: giant(words, space, w, h) }}><span style={{ "--at": `${pct}%` } as CSSProperties}>{title}</span></h1>
+        <h1 key={title} style={{ fontSize: giant(words, space, w, h) }}><span ref={fill}>{title}</span></h1>
       </div>
       <div className="line"><Cover k={n.image_key} size={190} /><div><Credits artist={n.three_line.line2} album={n.three_line.line3} /><Badge /></div><Next /></div>
       <div className="beside"><Cover k={n.image_key} size={700} /><Soon /></div>
@@ -107,7 +93,7 @@ function Record() {
   return (
     <div className="recordbox">
       <div className="deck">
-        <div className={`disc ${spinning ? "out" : ""}`}><Disc queue={queue} at={useAt()} len={n.length} k={n.image_key} spinning={spinning} /></div>
+        <div className={`disc ${spinning ? "out" : ""}`}><Disc queue={queue} len={n.length} k={n.image_key} spinning={spinning} /></div>
         <Cover k={n.image_key} size={600} className="sleeve" />
       </div>
       <div className="side">
@@ -121,9 +107,20 @@ function Record() {
   );
 }
 
+/** How much of the playing band the needle has been over. */
+function Played({ from, w, len }: { from: number; w: number; len: number }) {
+  const ring = useRef<SVGCircleElement>(null);
+  usePlayhead((at) => {
+    const wide = Math.max(1.5, w * Math.min(1, at / len));
+    ring.current?.setAttribute("r", String(from - wide / 2));
+    ring.current?.setAttribute("stroke-width", String(wide));
+  });
+  return <circle ref={ring} cx="300" cy="300" fill="none" stroke="var(--glow)" strokeOpacity=".82" />;
+}
+
 const OUTER = 288, INNER = 118, MOST = 14;
 /** Every song in the queue is a band on the record, as wide as it is long; the first is playing. */
-function Disc({ queue, at, len, k, spinning }: { queue: QueueItem[]; at: number; len?: number; k?: string; spinning: boolean }) {
+function Disc({ queue, len, k, spinning }: { queue: QueueItem[]; len?: number; k?: string; spinning: boolean }) {
   const songs = queue.slice(0, MOST), lens = songs.map((s) => Math.max(40, s.length || 200)), all = lens.reduce((a, b) => a + b, 0) || 1;
   let r = OUTER;
   const bands = songs.map((s, i) => {
@@ -131,7 +128,6 @@ function Disc({ queue, at, len, k, spinning }: { queue: QueueItem[]; at: number;
     r -= w;
     return band;
   });
-  const done = len ? Math.min(1, at / len) : 0;
   return (
     <svg viewBox="0 0 600 600" role="group" aria-label="The queue as a record">
       <circle cx="300" cy="300" r="298" fill="#0b0c0f" />
@@ -147,7 +143,7 @@ function Disc({ queue, at, len, k, spinning }: { queue: QueueItem[]; at: number;
           <title>{i ? `Play from ${s.two_line.line1}` : s.two_line.line1}</title>
           <circle cx="300" cy="300" r={from - w / 2} fill="none" stroke={i % 2 ? "#16181e" : "#23262f"} strokeWidth={Math.max(1, w - 2.5)} />
           {Array.from({ length: Math.max(0, Math.floor(w / 5) - 1) }, (_, j) => <circle key={j} cx="300" cy="300" r={from - 5 * (j + 1)} fill="none" stroke="rgba(255,255,255,.045)" />)}
-          {i === 0 && done > 0 && <circle cx="300" cy="300" r={from - (w * done) / 2} fill="none" stroke="var(--glow)" strokeOpacity=".82" strokeWidth={Math.max(1.5, w * done)} />}
+          {i === 0 && !!len && <Played from={from} w={w} len={len} />}
         </g>
       ))}
       <g className={spinning ? "spin" : "spin still"}>

@@ -16,6 +16,7 @@ export const RELEASES: Release[] = [
       "Covers travel between the library, an album and now playing. Pages, menus and buttons ease in and out",
       "Movement can be turned off in Settings, and stays off if Windows' own animation effects are off",
       "Settings has pages of its own, with your version and Check for updates at the bottom of every one",
+      "The progress bar, the giant title and the record move evenly instead of once a second",
       "The giant title fills along its own words, line by line, and is full exactly when the song ends",
       "On a very wide window the giant title uses the space: bigger words, a large cover and the next songs",
       "Stream quality reads in plain words, and says what the verdict means",

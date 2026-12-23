@@ -1,8 +1,9 @@
 // The bar along the bottom, and the panels that open from it.
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Cover, IconButton, Popup, Slider } from "./bits";
 import { Icon } from "./Icon";
 import { MEANS, qualityName, queueLength, roughly, sourceText, stepText, time, volumeText } from "./logic";
+import { usePlayhead } from "./playhead";
 import { ask, control, pick, playFrom, save, say, seek, set, setting, transport, use, useSetting, useStarting } from "./store";
 import type { Output, SignalPath, Zone } from "./types";
 
@@ -25,11 +26,36 @@ export function Buttons({ big }: { big?: boolean }) {
 }
 
 export function Seek() {
-  const n = use((s) => s.zone?.now_playing);
+  const n = use((s) => s.zone?.now_playing), len = n?.length ?? 0;
+  const bar = useRef<HTMLSpanElement>(null), input = useRef<HTMLInputElement>(null), clock = useRef<HTMLTimeElement>(null);
+  const held = useRef(false);
+  const show = (at: number) => {
+    bar.current?.style.setProperty("--p", String(len ? Math.min(1, at / len) : 0));
+    const said = n ? time(at) : "";
+    if (clock.current && clock.current.textContent !== said) clock.current.textContent = said;
+  };
+  usePlayhead((at) => {
+    if (held.current) return;
+    if (input.current) input.current.value = String(at);
+    show(at);
+  });
+  const done = () => {
+    if (held.current && input.current) seek(Number(input.current.value));
+    held.current = false;
+  };
   return (
     <span className="seek">
-      <time>{time(n?.seek_position)}</time>
-      <Slider label="Position" value={n?.seek_position ?? 0} max={n?.length || 1} disabled={!n?.length} text={time} onDone={(v) => seek(v)} />
+      <time ref={clock} />
+      <span className={`seekbar ${len ? "" : "off"}`} ref={bar}>
+        <span className="track"><i /></span><i className="knob" />
+        <input ref={input} type="range" aria-label="Position" min={0} max={len || 1} step="any" defaultValue={0} disabled={!len}
+          onInput={(e) => {
+            held.current = true;
+            show(Number(e.currentTarget.value));
+            e.currentTarget.setAttribute("aria-valuetext", time(Number(e.currentTarget.value)));
+          }}
+          onPointerUp={done} onKeyUp={done} onBlur={done} />
+      </span>
       <time>{n && !n.length ? "Live" : time(n?.length)}</time>
     </span>
   );

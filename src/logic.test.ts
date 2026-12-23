@@ -1,5 +1,6 @@
 import { expect, test } from "vitest";
 import { ago, backdrop, count, filter, giant, heard, isPlayAll, pickZone, song, sort, sourceText, startOf, stepText, waitOn, time, words } from "./logic";
+import { Playhead } from "./playhead";
 import type { Item, Zone } from "./types";
 
 const items: Item[] = [
@@ -116,4 +117,31 @@ test("the giant title takes the lines that let it be biggest", () => {
   // Never wider than the window for one long word, nor taller than most of it for a short one.
   expect(giant([12], 0.25, 1200, 900) * 12).toBeLessThanOrEqual(1200);
   expect(giant([0.5], 0.25, 3000, 600)).toBeLessThanOrEqual(372);
+});
+
+test("the playhead moves evenly, whenever Roon's word arrives", () => {
+  const p = new Playhead();
+  p.report("a", 10, true, 0);
+  let last = p.at(0), most = 0;
+  for (let t = 0; t <= 20000; t += 16) {
+    // Once a second in whole seconds, up to 300 ms late, now and then.
+    if (t > 0 && t % 1008 === 0) p.report("a", 10 + Math.floor((t - ((t / 1008) % 3) * 100) / 1000), true, t);
+    const at = p.at(t);
+    expect(at).toBeGreaterThanOrEqual(last);
+    most = Math.max(most, at - last);
+    last = at;
+  }
+  expect(most).toBeLessThan(0.0201);
+  expect(Math.abs(last - 30)).toBeLessThan(1);
+  // Pausing holds it still; another song starts at once.
+  p.report("a", 30, false, 20000);
+  expect(p.at(25000)).toBe(p.at(20000));
+  p.report("b", 0, true, 25000);
+  expect(p.at(25500)).toBeCloseTo(0.5);
+  // Moved by hand, it doesn't spring back at the old place being told once more.
+  p.jump(90, 26000);
+  p.report("b", 1, true, 26300);
+  expect(p.at(26500)).toBeCloseTo(90.5);
+  p.report("b", 91, true, 27000);
+  expect(Math.abs(p.at(27000) - 91)).toBeLessThan(0.1);
 });
