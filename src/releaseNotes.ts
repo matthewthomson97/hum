@@ -30,6 +30,11 @@ export const RELEASES: Release[] = [
       "Going to another song is one smooth movement in every view: the pictures, the record and the colours change together, the queue glides up, and skipping quickly goes straight to the last one",
       "The background is smooth, without the steps and stripes dark covers used to give it",
       "In the left menu the wavy line goes under the page you're on, also when that's one an entry unfolds to, such as Rediscover under Discover",
+      "Stats opens up: click any artist, album, song, genre, room, hour, day or figure for its own page, go on from there, and play what's on it",
+      "Stats shows your genres by colour, bigger lists of your top artists, songs and albums, your best days and latest nights, and which rooms you listen in. A song whose album is in two genres counts half for each",
+      "Play your week, month or year: a full-screen look back on the Stats page, made from your covers",
+      "hum now also remembers which songs you skip and which you hear to the end, from this version on. Like everything in Stats, that stays on this PC",
+      "Everything you point at in Stats fades in and out gently, as in the rest of hum",
     ],
   },
   {

@@ -27,6 +27,7 @@ const TRANSPORT: &str = "com.roonlabs.transport:2";
 const QUEUE_MAX: u64 = 500;
 /// Years of listening: about seven at 40 songs a day.
 const HISTORY_MAX: usize = 100_000;
+const SKIPS_MAX: usize = 20_000;
 /// Playing a sorted or filtered list means adding its songs one by one; past this it takes too long.
 const MANY_MAX: usize = 500;
 
@@ -57,6 +58,10 @@ struct Play {
     /// What Roon was playing it from, such as "FLAC 96kHz 24bit 2ch", while stream quality is on.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     q: Option<String>,
+    /// How long the song is, in seconds. Only there once it's known how it ended: at its end, or
+    /// because another one was put on. Plays from before 0.6 don't have it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    d: Option<u64>,
 }
 
 /// The song a room is on, and how much of it has been heard so far.
@@ -67,6 +72,11 @@ struct Hearing {
     heard: f64,
     /// When it was written down as played, once it was.
     logged: Option<u64>,
+    /// The play as it would be written down.
+    play: Play,
+    len: f64,
+    /// Where it was when hum first saw it.
+    from: f64,
 }
 impl Hearing {
     /// Adds what was heard since the last look. A jump ahead isn't listening, so no more counts
@@ -77,6 +87,20 @@ impl Hearing {
             self.heard += on.min(by + 1.0);
         }
         (self.pos, self.seen) = (pos, now);
+    }
+    /// Another song came on, or nothing did. Halfway through and then silence can be anything, so
+    /// that isn't held against the song.
+    fn over(mut self, next: bool) -> Self {
+        if (next && self.from < 10.0) || self.heard >= self.len * 0.9 {
+            self.play.d = Some(self.len.round() as u64);
+        }
+        self.play.s = Some(self.heard.round() as u64);
+        self
+    }
+    /// Passed over for another before it counted as played. Clicking on quickly through a few songs
+    /// says nothing about those in between.
+    fn skipped(&self) -> bool {
+        self.logged.is_none() && self.play.d.is_some() && self.heard >= 2.0
     }
 }
 
@@ -195,6 +219,8 @@ pub struct Hub {
     state: Mutex<State>,
     saved: Mutex<Saved>,
     history: Mutex<Vec<Play>>,
+    /// Songs that were passed over before they counted as played.
+    skips: Mutex<Vec<Play>>,
     index: Mutex<HashMap<String, Index>>,
     /// When each album was first seen in the library, for "Recently added".
     seen: Mutex<HashMap<String, u64>>,
@@ -262,6 +288,7 @@ impl Hub {
             state: Mutex::new(State { status: "searching", quality: json!({}), ..State::default() }),
             saved: Mutex::new(store::read(&dir.join("state.json"))),
             history: Mutex::new(store::read(&dir.join("history.json"))),
+            skips: Mutex::new(store::read(&dir.join("skips.json"))),
             index: Mutex::new(store::read(&dir.join("library.json"))),
             seen: Mutex::new(store::read(&dir.join("seen.json"))),
             genres: Mutex::new(store::read(&dir.join("genres.json"))),
@@ -540,7 +567,7 @@ impl Hub {
             let mut guard = self.state.lock().unwrap();
             let st = &mut *guard;
             let gone: Vec<String> = st.hearing.keys().filter(|id| !st.zones.iter().any(|z| z["zone_id"] == ***id)).cloned().collect();
-            done.extend(gone.iter().filter_map(|id| st.hearing.remove(id)));
+            done.extend(gone.iter().filter_map(|id| st.hearing.remove(id)).map(|h| h.over(false)));
             for z in &st.zones {
                 let n = &z["now_playing"];
                 let line = |k: &str| crate::browse::clean(n["three_line"][k].as_str().unwrap_or(""));
@@ -549,13 +576,16 @@ impl Hub {
                 let pos = n["seek_position"].as_f64().unwrap_or(0.0);
                 // Radio has no length; its titles come and go, so it's left out.
                 let Some(len) = n["length"].as_f64().filter(|l| *l > 0.0) else {
-                    done.extend(st.hearing.remove(&id));
+                    done.extend(st.hearing.remove(&id).map(|h| h.over(false)));
                     continue;
                 };
                 let song = album_key(&title, Some(&format!("{a}\u{1}{al}")));
                 // From the top again is another play.
                 if st.hearing.get(&id).is_some_and(|h| h.song != song || (pos < 5.0 && h.pos > pos && h.logged.is_some())) {
-                    done.extend(st.hearing.remove(&id));
+                    done.extend(st.hearing.remove(&id).map(|h| {
+                        let next = h.song != song;
+                        h.over(next)
+                    }));
                 }
                 if z["state"] != "playing" {
                     if let Some(h) = st.hearing.get_mut(&id) {
@@ -563,19 +593,30 @@ impl Hub {
                     }
                     continue;
                 }
-                let h = st.hearing.entry(id).or_insert(Hearing { song, pos, seen: t, heard: 0.0, logged: None });
+                let h = st.hearing.entry(id).or_insert_with(|| {
+                    let k = n["image_key"].as_str().map(str::to_string);
+                    let play = Play { t: title, a, al, k, z: z["display_name"].as_str().unwrap_or("").into(), at: now(), s: None, q: None, d: None };
+                    Hearing { song, pos, seen: t, heard: 0.0, logged: None, play, len, from: pos }
+                });
                 h.look(pos, t);
                 if h.logged.is_none() && pos >= (len / 2.0).min(30.0) {
                     let at = now();
                     h.logged = Some(at);
-                    let k = n["image_key"].as_str().map(str::to_string);
                     let source = z["outputs"].as_array().into_iter().flatten().find_map(|o| {
                         let steps = st.quality[o["display_name"].as_str()?]["steps"].as_array()?;
                         steps.iter().find(|s| s["kind"] == "Source")?["details"]["Format"].as_str().map(str::to_string)
                     });
-                    add.push(Play { q: source, t: title, a, al, k, z: z["display_name"].as_str().unwrap_or("").into(), at, s: Some(h.heard.round() as u64) });
+                    add.push(Play { q: source, at, s: Some(h.heard.round() as u64), ..h.play.clone() });
                 }
             }
+        }
+        let skips: Vec<Play> = done.iter().filter(|h| h.skipped()).map(|h| h.play.clone()).collect();
+        if !skips.is_empty() {
+            let mut l = self.skips.lock().unwrap();
+            l.extend(skips);
+            let extra = l.len().saturating_sub(SKIPS_MAX);
+            l.drain(..extra);
+            store::write(&self.dir.join("skips.json"), &*l);
         }
         done.retain(|h| h.logged.is_some());
         if add.is_empty() && done.is_empty() {
@@ -585,7 +626,7 @@ impl Hub {
         for d in done {
             let same = |p: &&mut Play| Some(p.at) == d.logged && album_key(&p.t, Some(&format!("{}\u{1}{}", p.a, p.al))) == d.song;
             if let Some(p) = h.iter_mut().rev().take(200).find(same) {
-                p.s = Some(d.heard.round() as u64);
+                (p.s, p.d) = (d.play.s, d.play.d);
             }
         }
         h.extend(add);
@@ -1300,6 +1341,7 @@ impl Hub {
                 Ok(Value::Null)
             }
             "history" => Ok(json!(*self.history.lock().unwrap())),
+            "skips" => Ok(json!(*self.skips.lock().unwrap())),
             // The genres of every album, in the order of the album list.
             "genremap" => {
                 let g = self.genres.lock().unwrap();
@@ -1319,6 +1361,8 @@ impl Hub {
             "clear_history" => {
                 self.history.lock().unwrap().clear();
                 store::write(&self.dir.join("history.json"), &json!([]));
+                self.skips.lock().unwrap().clear();
+                store::write(&self.dir.join("skips.json"), &json!([]));
                 self.tell("history", Value::Null);
                 Ok(Value::Null)
             }
@@ -1448,12 +1492,21 @@ mod tests {
     fn jumping_ahead_is_not_listening() {
         let t = std::time::Instant::now();
         let after = |s: u64| t + Duration::from_secs(s);
-        let mut h = Hearing { song: "a".into(), pos: 0.0, seen: t, heard: 0.0, logged: None };
+        let hearing = || Hearing { song: "a".into(), pos: 0.0, seen: t, heard: 0.0, logged: None, play: serde_json::from_value(json!({ "t": "a", "a": "", "al": "", "z": "", "at": 1 })).unwrap(), len: 200.0, from: 0.0 };
+        let mut h = hearing();
         h.look(10.0, after(10));
         h.look(200.0, after(11));
         h.look(150.0, after(12));
         h.look(160.0, after(22));
         assert_eq!(h.heard, 22.0);
+        // Another song in its place is a skip, silence isn't, and neither is one that counted.
+        assert!(h.over(true).skipped());
+        assert!(!hearing().over(true).skipped());
+        assert!(!Hearing { heard: 12.0, from: 100.0, ..hearing() }.over(true).skipped());
+        assert!(!Hearing { heard: 12.0, ..hearing() }.over(false).skipped());
+        assert!(!Hearing { heard: 40.0, logged: Some(1), ..hearing() }.over(true).skipped());
+        assert_eq!(Hearing { heard: 195.0, logged: Some(1), ..hearing() }.over(false).play.d, Some(200));
+        assert_eq!(Hearing { heard: 95.0, logged: Some(1), ..hearing() }.over(false).play.d, None);
     }
 
     #[test]
