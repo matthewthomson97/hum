@@ -1,9 +1,10 @@
-// Settings, Usage: what hum is doing now, and what each part of it takes from this PC. Only this
-// page asks for it, and only while it's open.
+// Settings, Usage: what hum is doing now, and what each part of it takes from this PC. The graphs
+// have their own file.
 import { useEffect, useState } from "react";
 import { call } from "./api";
 import { asleep } from "./awake";
 import { gb, Pause, ratingText } from "./Mood";
+import { PastGraphs } from "./PastGraphs";
 import { ask, openSettings, use, useSetting } from "./store";
 import type { Usage } from "./types";
 
@@ -56,6 +57,7 @@ export function UsagePage() {
       <section className="part">
         <div className="line"><span><b>All of hum</b><small>The same memory as Task Manager shows for hum, give or take a little</small></span>{total != null && <b className="much">{memory(total)}</b>}</div>
       </section>
+      <PastGraphs />
       <section className="part">
         <h3>The app itself</h3>
         <div className="line"><span><b>Showing your music and controlling Roon</b><small>Its windows, the covers on screen and your library's list. The sound goes from Roon to the speakers, not through hum</small>{jobs.map((j) => <small key={j}>{j}</small>)}</span></div>
@@ -86,7 +88,6 @@ export function UsagePage() {
           </>
         ) : <p className="note">Adding it up…</p>}
       </section>
-      <p className="note">These numbers are only read while this page is open.</p>
     </>
   );
 }

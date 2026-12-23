@@ -13,7 +13,12 @@ use crate::hub::Hub;
 #[tauri::command]
 pub fn asleep(app: AppHandle) -> Vec<String> {
     let gone = |w: &tauri::WebviewWindow| !w.is_visible().unwrap_or(true) || w.is_minimized().unwrap_or(false);
-    app.webview_windows().into_iter().filter(|(_, w)| gone(w)).map(|(l, _)| l).collect()
+    let all = app.webview_windows();
+    let (n, l) = (all.len(), all.into_iter().filter(|(_, w)| gone(w)).map(|(l, _)| l).collect::<Vec<_>>());
+    if let Some(hub) = app.try_state::<Arc<Hub>>() {
+        hub.past.set("hidden", l.len() == n);
+    }
+    l
 }
 
 /// Tells the pages, so that what can't be seen isn't drawn either. Hiding a window reports nothing by

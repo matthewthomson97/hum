@@ -29,8 +29,7 @@ export const RELEASES: Release[] = [
       "The wave bends much less under the mouse, and not at all when the mouse only passes by. It can be turned off in Settings, under Look",
       "Going to another song is one smooth movement in every view: the pictures, the record and the colours change together, the queue glides up, and skipping quickly goes straight to the last one",
       "The background is smooth, without the steps and stripes dark covers used to give it",
-      "In the left menu the wavy line goes under the page you're on, also when that's one an entry unfolds to, such as Rediscover under Discover",
-    ],
+      "In the left menu the wavy line goes under the page you're on, also when that's one an entry unfolds to, such as Rediscover under Discover", "Settings, Usage has graphs of what hum took over the last 10 minutes, hour or day, coloured by what it was doing, with the highest of the day in words"],
   },
   {
     version: "0.5",

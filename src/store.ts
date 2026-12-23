@@ -3,6 +3,7 @@
 import { useSyncExternalStore } from "react";
 import { call, on } from "./api";
 import { pickZone, same, startOf, waitOn } from "./logic";
+import { nothingYet } from "./doing";
 import { turn } from "./motion";
 import { playhead } from "./playhead";
 import { remember, type Recent } from "./recent";
@@ -347,6 +348,7 @@ export async function start() {
   });
   on<{ zone: string | null; items: QueueItem[] }>("queue", (q) => (q.zone === null || q.zone === state.zone?.zone_id) && set({ queue: q.items }));
   on<State["quality"]>("quality", (quality) => set({ quality }));
+  if (!small) nothingYet();
   if (!small) on<State["waves"]>("waves", (waves) => set({ waves }));
   on<{ kind: Kind; done: number; total: number }>("indexing", (p) => set({ indexing: { ...state.indexing, [p.kind]: p } }));
   on<{ kind: Kind; error: string | null }>("library", ({ kind, error }) => {

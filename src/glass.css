@@ -11,6 +11,7 @@
   /* Behind what's chosen where solid white would be too much, such as a whole row. */
   --chosen: rgba(255, 255, 255, 0.2);
   --glow: #dfe6f2;
+  --c1: #338ced; --c2: #e76624; --c3: #00a888; --c4: #d28e05; --c5: #e24d8b; --c6: #0aac23; --c7: #9887ef; --c8: #eb6263;
   color-scheme: dark;
   --display: "DM Sans", "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
   font: 14px/1.4 Inter, "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
@@ -916,6 +917,44 @@ div.side .queue { flex: 0 1 auto; width: calc(100% + 8px); margin-left: -8px; pa
 .usage { display: flex; flex-wrap: wrap; gap: 10px 32px; }
 .usage dt { font-size: 13px; color: var(--soft); }
 .usage dd { margin: 0; font-size: 20px; font-weight: 600; font-variant-numeric: tabular-nums; }
+/* The graphs over time. The app's line is solid and the model's dashed; the colours behind them are
+   what hum was doing, and each has a row of its own below. */
+.past { --side: 186px; }
+.past .highest { display: flex; flex-wrap: wrap; gap: 4px 28px; }
+.past .highest b { font-size: 16px; font-variant-numeric: tabular-nums; }
+.graphs { position: relative; display: flex; flex-direction: column; gap: 10px; touch-action: pan-y; }
+.graphs .keys { display: flex; flex-wrap: wrap; gap: 4px 20px; padding-left: var(--side); font-size: 13px; color: var(--soft); }
+.graphs .keys i { display: inline-block; width: 18px; border-top: 2px solid #fff; vertical-align: middle; margin-right: 6px; }
+.graphs .keys .dash { border-top-style: dashed; }
+.graphs .lane { display: grid; grid-template-columns: var(--side) minmax(0, 1fr); align-items: start; }
+.graphs .lane > b { font-size: 13px; padding-right: 10px; }
+.graphs svg { width: 100%; display: block; overflow: visible; }
+.graphs svg rect { opacity: 0.24; }
+.graphs .did { align-items: center; margin-top: -6px; }
+.graphs .did > b { font-weight: 400; display: flex; align-items: center; gap: 8px; }
+.graphs .did svg rect { opacity: 1; }
+.graphs .did b i, .graphs li i { flex: none; width: 10px; height: 10px; border-radius: 3px; }
+.graphs path { fill: none; stroke: #fff; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.graphs .model { stroke-dasharray: 5 5; }
+.graphs .edge { stroke-width: 1; opacity: 0.16; }
+.graphs text { fill: var(--soft); font-size: 12px; }
+.graphs circle { fill: #fff; stroke: #15171c; stroke-width: 2; opacity: 0; transition: opacity 0.18s ease-out; }
+.graphs .on { opacity: 1; }
+.graphs circle.on { opacity: 1; }
+.graphs .times { height: 18px; margin-top: -4px; }
+.graphs .times div { position: relative; }
+.graphs .times small { position: absolute; font-size: 12px; white-space: nowrap; }
+.graphs .over { position: absolute; inset: 0 0 0 var(--side); pointer-events: none; }
+.graphs .over > * { opacity: 0; transition: opacity 0.18s ease-out; }
+.graphs .over > .on { opacity: 1; }
+.graphs .over > i { position: absolute; top: 28px; bottom: 0; width: 1px; background: rgba(255, 255, 255, 0.6); }
+.graphs .over > div { position: absolute; z-index: 2; min-width: 190px; padding: 10px 12px; display: grid; gap: 4px; font-size: 13px; }
+.graphs .over span { display: flex; justify-content: space-between; gap: 18px; white-space: nowrap; }
+.graphs .over em { font-style: normal; font-weight: 600; font-variant-numeric: tabular-nums; }
+.graphs .over em small { font-weight: 400; }
+.graphs ul { list-style: none; padding: 0; display: grid; gap: 2px; }
+.graphs li { display: flex; align-items: center; gap: 8px; }
+@media (max-width: 1100px) { .past { --side: 116px; } .graphs .lane > b, .graphs li { font-size: 12px; } }
 .much { white-space: nowrap; font-variant-numeric: tabular-nums; }
 .moodhead { margin-top: 10px; display: flex; flex-direction: column; gap: 12px; }
 .moodhead h2 { font-size: 26px; overflow-wrap: anywhere; }
