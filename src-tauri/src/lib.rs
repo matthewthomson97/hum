@@ -6,6 +6,7 @@ pub mod moo;
 mod mood;
 pub mod outside;
 pub mod quality;
+mod screens;
 pub mod sood;
 mod store;
 pub mod tidal;
@@ -62,7 +63,7 @@ pub fn run() {
                 }
             });
         })
-        .invoke_handler(tauri::generate_handler![call, desktop::mini, desktop::asleep, desktop::popout, desktop::bridge_installed, desktop::idle])
+        .invoke_handler(tauri::generate_handler![call, desktop::mini, desktop::asleep, desktop::popout, desktop::bridge_installed, desktop::idle, screens::screens])
         .setup(|app| {
             let dir = app.path().app_local_data_dir()?;
             let h = app.handle().clone();
@@ -82,7 +83,10 @@ pub fn run() {
             tauri::async_runtime::spawn(hub.run());
             Ok(())
         })
-        .on_window_event(desktop::window_event)
+        .on_window_event(|w, e| {
+            desktop::window_event(w, e);
+            screens::window_event(w, e);
+        })
         .run(tauri::generate_context!())
         .expect("Hum couldn't start");
 }

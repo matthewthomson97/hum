@@ -4,12 +4,14 @@ import { Cover, IconButton, Segments } from "./bits";
 import { Disc } from "./Disc";
 import { openDrift } from "./Drift";
 import { Flow, isWide } from "./flow";
+import { Icon } from "./Icon";
 import { giant, time, untilNext } from "./logic";
 import { Badge, QueueList } from "./Player";
 import { usePlayhead } from "./usePlayhead";
 import { placeOf, SINGLE, useNext, useRecord } from "./record";
+import { useGuard } from "./screens";
 import { useRooms } from "./Speaker";
-import { play, playFrom, save, showNow, use, useSetting } from "./store";
+import { play, playFrom, save, say, showNow, use, useSetting } from "./store";
 import { Credits, lineMenu, Row } from "./things";
 import type { Item } from "./types";
 
@@ -34,8 +36,19 @@ function Bar({ look }: { look: Look }) {
     <header className="nowbar">
       <IconButton icon="collapse" label="Back to the library" onClick={() => showNow(false)} />
       <span className="grow" />
+      <Guard />
       <Segments label="Look" value={look as Look | "drift"} options={[...LOOKS, ["drift", "Drift"]]} onChange={(v) => (v === "drift" ? openDrift() : save("look", v))} />
     </header>
+  );
+}
+
+/** The burn-in protection for the monitor hum is on, kept faint: it's set once and then left alone. */
+function Guard() {
+  const { on, here, turn } = useGuard(), where = here ? ` on ${here.name}` : "";
+  return (
+    <button className={"ib guard"} aria-label="Burn-in protection" aria-pressed={on} title={`Burn-in protection is ${on ? "on" : "off"}${where}`} onClick={() => (turn(!on, here), say(`Burn-in protection ${on ? "off" : "on"}${where}`))}>
+      <Icon name={on ? "guard" : "unguard"} />
+    </button>
   );
 }
 

@@ -65,3 +65,6 @@ export type MoodSong = { t: string; s?: string; al: string; k?: string; of: stri
 export type MoodList = { q: string; songs: MoodSong[] };
 /** How the model behind mood playlists is doing. */
 export type MoodState = { stage: "missing" | "getting" | "checking" | "ready"; done: number; size: number; rated: number; albums: number; rating: boolean; /** Knows enough albums to start. */ enough: boolean; error?: string | null };
+
+/** A monitor, and whether the window is on it. */
+export type Screen = { id: string; name: string; here: boolean };

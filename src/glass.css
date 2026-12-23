@@ -432,6 +432,8 @@ button.dup:hover { background: color-mix(in srgb, var(--tan) 52%, transparent); 
 /* ---- Now playing ---- */
 .now { display: flex; flex-direction: column; overflow: hidden; }
 .nowbar { display: flex; padding: 12px; }
+.guard { opacity: 0.4; margin-right: 6px; }
+.guard:is(:hover, :focus-visible) { opacity: 1; }
 .now h1 { overflow-wrap: break-word; }
 .now .artist { display: block; font-size: 22px; color: #fff; }
 .now .album { display: block; font-size: 17px; }
@@ -665,7 +667,8 @@ button.dup:hover { background: color-mix(in srgb, var(--tan) 52%, transparent); 
 .drift.touched .driftbar { opacity: 1; }
 
 /* ---- Nobody there ---- */
-.app, .titlebar { translate: var(--shift, 0 0); }
+.isnow > main, .isnow > .queuebox { translate: var(--shift, 0 0); }
+.queuebox { transition: translate 0.4s var(--ease); }
 .isnow > .player, .nowbar, .titlebar { opacity: 1; transition: opacity 0.35s ease, margin-right 0.34s var(--ease); }
 [data-alone="yes"] :is(.isnow > .player, .nowbar), [data-alone="yes"] .titlebar:has(+ .isnow) { opacity: 0.1; transition: opacity 2.5s ease; }
 [data-alone="yes"] .isnow > main { opacity: 0.88; transition: opacity 2.5s ease; }

@@ -7,7 +7,7 @@ import { turn } from "./motion";
 import { playhead } from "./playhead";
 import { remember, type Recent } from "./recent";
 import { combine, complete, doubles, fold, holds, judge, type Verdicts } from "./versions";
-import type { Act, Item, Kind, List, MoodState, Page, Play, QueueItem, Ref, Route, SignalPath, Start, Status, Tidal, Zone } from "./types";
+import type { Act, Item, Kind, List, MoodState, Page, Play, QueueItem, Ref, Route, Screen, SignalPath, Start, Status, Tidal, Zone } from "./types";
 
 export type Popup = "rooms" | "quality" | "sleep" | "sources" | "eras" | "records" | null;
 export type MenuItem = { label: string; run: () => void } | null;
@@ -40,6 +40,8 @@ type State = {
   glow: string;
   /** The view to leave running, and whether it was asked for or opened by itself. */
   drift: "" | "asked" | "itself";
+  /** The monitors, or none while Windows hasn't said. */
+  screens: Screen[];
   /** Full-screen now playing. */
   now: boolean;
   queueOpen: boolean;
@@ -49,7 +51,7 @@ type State = {
 
 let state: State = {
   ready: false, status: { status: "searching" }, zones: [], queue: [], quality: { paths: {} }, settings: {}, lists: {}, indexing: {}, listError: {},
-  history: [], tidal: null, mood: null, moodStep: "", genresRead: 0, job: null, sleep: null, toast: null, routes: [{ at: "list", kind: "albums" }], forward: [], starting: null, glow: "#dfe6f2", drift: "", now: false, queueOpen: false, popup: null, menu: null,
+  history: [], tidal: null, mood: null, moodStep: "", genresRead: 0, job: null, sleep: null, toast: null, routes: [{ at: "list", kind: "albums" }], forward: [], starting: null, glow: "#dfe6f2", drift: "", screens: [], now: false, queueOpen: false, popup: null, menu: null,
 };
 const listeners = new Set<() => void>();
 export const get = () => state;
