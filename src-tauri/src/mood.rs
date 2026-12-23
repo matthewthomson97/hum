@@ -8,8 +8,8 @@
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
-use std::sync::Mutex;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use serde_json::{Value, json};
@@ -38,8 +38,9 @@ const MODEL: File = File {
     size: 6_716_356_800,
     sha256: "90fd44e29e0d7cffeb0fd00dc73cfdab9ed0b0e95306ecf7821ea634c940c370",
 };
-/// The model takes up most of the graphics card's memory, so it doesn't stay when it isn't used.
-const IDLE: Duration = Duration::from_secs(120);
+/// The model takes up most of the graphics card's memory, so it doesn't stay when it isn't used:
+/// only for as long as somebody is likely to ask for another list.
+const IDLE: Duration = Duration::from_secs(30);
 
 #[derive(Clone, Default, PartialEq, Debug)]
 pub enum Stage {
@@ -56,8 +57,17 @@ struct Server {
     url: String,
     key: String,
     used: Instant,
+    _pid: Pid,
     #[cfg(windows)]
     _job: job::Job,
+}
+
+/// Its number for as long as it runs.
+struct Pid(Arc<AtomicU32>);
+impl Drop for Pid {
+    fn drop(&mut self) {
+        self.0.store(0, Ordering::SeqCst);
+    }
 }
 
 pub struct Mood {
@@ -70,6 +80,9 @@ pub struct Mood {
     /// Held while a file is being written: one that's called off takes a moment to notice.
     files: tokio::sync::Mutex<()>,
     server: tokio::sync::Mutex<Option<Server>>,
+    pid: Arc<AtomicU32>,
+    /// Breaks off the question it's on.
+    cut: tokio::sync::Notify,
 }
 
 const CALLED_OFF: &str = "Called off.";
@@ -86,6 +99,8 @@ impl Mood {
             turn: AtomicU64::new(0),
             files: Default::default(),
             server: Default::default(),
+            pid: Default::default(),
+            cut: Default::default(),
         };
         if m.exe().is_file() && m.model().is_file() {
             *m.stage.lock().unwrap() = Stage::Ready;
@@ -106,6 +121,10 @@ impl Mood {
     }
     pub fn ready(&self) -> bool {
         self.stage() == Stage::Ready
+    }
+    /// The program that runs the model, while there is one.
+    pub fn pid(&self) -> Option<u32> {
+        Some(self.pid.load(Ordering::SeqCst)).filter(|p| *p > 0)
     }
     pub fn size() -> u64 {
         MODEL.size + ENGINE.size
@@ -274,6 +293,8 @@ impl Mood {
         let mut c = Command::new(self.exe());
         c.arg("--model").arg(self.model());
         c.args(["--host", "127.0.0.1", "--port", &port.to_string(), "--ctx-size", "8192", "--parallel", "1", "--threads", &half.to_string()]);
+        // By itself it keeps every question it has read, in up to 8 GB of memory. None comes back here.
+        c.args(["--cache-ram", "0"]);
         // Not on the command line, where every program could read it.
         c.env("LLAMA_API_KEY", &key);
         c.stdin(Stdio::null()).stdout(Stdio::null()).stderr(log).kill_on_drop(true);
@@ -281,6 +302,7 @@ impl Mood {
         #[cfg(windows)]
         c.creation_flags(0x4000 | 0x0800_0000);
         let child = c.spawn().map_err(|e| format!("The model couldn't start: {e}"))?;
+        self.pid.store(child.id().unwrap_or(0), Ordering::SeqCst);
         let mut s = Server {
             #[cfg(windows)]
             _job: job::Job::around(&child),
@@ -288,6 +310,7 @@ impl Mood {
             url: format!("http://127.0.0.1:{port}"),
             key,
             used: Instant::now(),
+            _pid: Pid(self.pid.clone()),
         };
         let by = Instant::now() + Duration::from_secs(240);
         loop {
@@ -314,14 +337,24 @@ impl Mood {
             *held = None;
         }
         if held.is_none() {
-            *held = Some(self.start().await?);
+            *held = tokio::select! {
+                s = self.start() => Some(s?),
+                _ = self.cut.notified() => return Err(CALLED_OFF.into()),
+            };
         }
         let s = held.as_mut().unwrap();
         let body = json!({
             "messages": [{ "role": "user", "content": text }], "grammar": grammar, "temperature": 0.2, "max_tokens": most,
             "chat_template_kwargs": { "enable_thinking": false }, "cache_prompt": true,
         });
-        let r = self.here.post(format!("{}/v1/chat/completions", s.url)).bearer_auth(&s.key).header("Content-Type", "application/json").body(body.to_string()).send().await;
+        let answer = self.here.post(format!("{}/v1/chat/completions", s.url)).bearer_auth(&s.key).header("Content-Type", "application/json").body(body.to_string()).send();
+        let r = tokio::select! {
+            r = answer => r,
+            _ = self.cut.notified() => {
+                stop(&mut held).await;
+                return Err(CALLED_OFF.into());
+            }
+        };
         s.used = Instant::now();
         let gone = "The model stopped in the middle of an answer. Try again.";
         let r = match r {
@@ -337,14 +370,18 @@ impl Mood {
         }
     }
 
-    /// Gives the memory back once nobody has asked anything for a while.
-    pub async fn rest(&self) {
-        let Ok(mut s) = self.server.try_lock() else { return };
-        if s.as_ref().is_some_and(|s| s.used.elapsed() > IDLE) {
+    /// Gives the memory back once nobody has asked anything for a while. Says whether it did.
+    pub async fn rest(&self) -> bool {
+        let Ok(mut s) = self.server.try_lock() else { return false };
+        let idle = s.as_ref().is_some_and(|s| s.used.elapsed() > IDLE);
+        if idle {
             stop(&mut s).await;
         }
+        idle
     }
+    /// Gives it back now, even in the middle of a question.
     pub async fn quit(&self) {
+        self.cut.notify_waiters();
         stop(&mut *self.server.lock().await).await;
     }
 }
@@ -492,6 +529,19 @@ pub fn songs_question(q: &str, albums: &[(String, Vec<String>)]) -> (String, Str
         format!("root ::= {}", rows.collect::<Vec<_>>().join(" \"\\n\" ")),
     )
 }
+/// How well each song suits it. An album's mood says little about a single song on it.
+pub fn fit_question(q: &str, songs: &[String]) -> (String, String) {
+    let list: String = songs.iter().enumerate().map(|(i, s)| format!("{}. {s}\n", i + 1)).collect();
+    let rows = (1..=songs.len()).map(|i| format!("\"{i}: \" n")).collect::<Vec<_>>().join(" \"\\n\" ");
+    (
+        format!("Someone wants music for this: \"{}\"\n\nThese songs are in their collection:\n{list}\nRate how well each song suits it, from 0, not at all, to 9, perfectly. Answer with one line per song, as number: rating.", line(q)),
+        format!("root ::= {rows}\nn ::= [0-9]"),
+    )
+}
+pub fn fits(answer: &str) -> Vec<u8> {
+    answer.lines().filter_map(|l| l.split_once(": ")?.1.trim().parse().ok()).collect()
+}
+
 /// The places picked, counted from 0, each once.
 pub fn places(answer: &str) -> Vec<usize> {
     let mut l = Vec::new();
@@ -526,6 +576,7 @@ mod tests {
         assert_eq!(want("3,5,1 2,7").unwrap().genres, [1, 6]);
         assert_eq!(want("3,5"), None);
         assert_eq!(places("4,2,4,0,1"), [3, 1, 0]);
+        assert_eq!(fits("1: 8\n2: 0"), [8, 0]);
     }
 
     #[test]

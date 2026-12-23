@@ -7,7 +7,8 @@ import { turn } from "./motion";
 import { playhead } from "./playhead";
 import { remember, type Recent } from "./recent";
 import { combine, complete, doubles, fold, holds, judge, type Verdicts } from "./versions";
-import type { Act, Item, Kind, List, MoodState, Page, Play, QueueItem, Ref, Route, SignalPath, Start, Status, Tidal, Zone } from "./types";
+import { adopt } from "./moods";
+import type { Act, Item, Kind, List, MoodList, MoodState, Page, Play, QueueItem, Ref, Route, SignalPath, Start, Status, Tidal, Zone } from "./types";
 
 export type Popup = "rooms" | "quality" | "sleep" | "sources" | "eras" | null;
 export type MenuItem = { label: string; run: () => void } | null;
@@ -27,6 +28,9 @@ type State = {
   mood: MoodState | null;
   /** What the model is busy with for a mood, or nothing. */
   moodStep: string;
+  /** Every playlist made for a mood, and which one is open. */
+  moods: MoodList[];
+  moodOpen: string;
   /** Goes up each time the genres of the albums have been read. */
   genresRead: number;
   job: { done: number; total: number } | null;
@@ -49,7 +53,7 @@ type State = {
 
 let state: State = {
   ready: false, status: { status: "searching" }, zones: [], queue: [], quality: { paths: {} }, settings: {}, lists: {}, indexing: {}, listError: {},
-  history: [], tidal: null, mood: null, moodStep: "", genresRead: 0, job: null, sleep: null, toast: null, routes: [{ at: "list", kind: "albums" }], forward: [], starting: null, glow: "#dfe6f2", drift: "", now: false, queueOpen: false, popup: null, menu: null,
+  history: [], tidal: null, mood: null, moodStep: "", moods: [], moodOpen: "", genresRead: 0, job: null, sleep: null, toast: null, routes: [{ at: "list", kind: "albums" }], forward: [], starting: null, glow: "#dfe6f2", drift: "", now: false, queueOpen: false, popup: null, menu: null,
 };
 const listeners = new Set<() => void>();
 export const get = () => state;
@@ -345,9 +349,9 @@ export async function start() {
     set({ indexing: { ...state.indexing, [kind]: undefined }, listError: { ...state.listError, [kind]: error ?? undefined } });
     if (!error) loadList(kind);
   });
-  // Another window changed a setting. The big one only needs to hear about the room: the rest it sets itself.
+  // Another window or the menu by the clock changed a setting. The rest the big one sets itself.
   on<{ key: string; value: unknown }>("setting", ({ key, value }) => {
-    if (state.settings[key] === value || (key !== "output" && !small)) return;
+    if (state.settings[key] === value || (key !== "output" && key !== "mood.pause" && !small)) return;
     set({ settings: { ...state.settings, [key]: value } });
     if (key === "output") zones(state.zones);
   });
@@ -371,7 +375,7 @@ export async function start() {
   // Follow the room even if it's the one followed already: another window may have been in charge.
   if (state.zone) call("follow", { zone: state.zone.zone_id }).catch(() => {});
   if (small) return;
-  set({ history: (await ask<Play[]>("history")) ?? [], tidal: (await ask<Tidal>("tidal")) ?? null, mood: (await ask<MoodState>("mood_state")) ?? null });
+  set({ history: (await ask<Play[]>("history")) ?? [], tidal: (await ask<Tidal>("tidal")) ?? null, mood: (await ask<MoodState>("mood_state")) ?? null, moods: adopt((await ask<MoodList[]>("mood_kept")) ?? [], () => crypto.randomUUID()) });
   await Promise.all((["albums", "artists", "playlists", "genres", "radio"] as Kind[]).map(loadList));
   set({ ready: true });
 }

@@ -9,6 +9,7 @@ pub mod quality;
 pub mod sood;
 mod store;
 pub mod tidal;
+mod usage;
 mod vault;
 
 use std::sync::Arc;

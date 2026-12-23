@@ -62,6 +62,22 @@ export type Found = { q: string; best?: Item | null; groups: { title: string; st
 
 /** A song picked for a mood; `of` is its album. */
 export type MoodSong = { t: string; s?: string; al: string; k?: string; of: string; ref: Ref };
-export type MoodList = { q: string; songs: MoodSong[] };
+export type MoodList = {
+  id: string;
+  q: string;
+  songs: MoodSong[];
+  /** How many of them show: with a shorter list the rest wait. */
+  n: number;
+  /** Nothing else in the library fits. */
+  all?: boolean;
+  saved?: boolean;
+  /** When it was made, in seconds. */
+  at?: number;
+  /** What it had before it was refreshed, newest first. */
+  before?: MoodSong[][];
+};
 /** How the model behind mood playlists is doing. */
-export type MoodState = { stage: "missing" | "getting" | "checking" | "ready"; done: number; size: number; rated: number; albums: number; rating: boolean; /** Knows enough albums to start. */ enough: boolean; error?: string | null };
+export type MoodState = { stage: "missing" | "getting" | "checking" | "ready"; done: number; size: number; rated: number; albums: number; rating: boolean; on: boolean; /** Why it isn't rating: paused by hand, or for a full-screen game. */ paused: "you" | "game" | null; /** The model is in memory. */ loaded: boolean; making: boolean; /** Knows enough albums to start. */ enough: boolean; error?: string | null };
+/** What a part of hum takes: bytes, and percent of the whole. Whatever Windows doesn't say is left out. */
+type Takes = { memory?: number | null; cpu?: number | null; card?: number | null; load?: number | null };
+export type Usage = { app: Takes; model: Takes | null; disk: { covers: number; model: number; window: number; rest: number } | null };

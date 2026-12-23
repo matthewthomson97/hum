@@ -10,6 +10,12 @@ use crate::mood::{self, Feel, Mood, Stage};
 const AT_ONCE: usize = 12;
 /// How many fitting albums the model gets to choose from.
 const SHORTLIST: usize = 60;
+/// Songs that suit a request less than this, out of 9, stay out.
+const FITS: u8 = 5;
+/// How many songs are judged in one question.
+const JUDGED: usize = 30;
+/// After a game: a look at the desktop in between doesn't load the model again.
+const GAME: Duration = Duration::from_secs(120);
 /// Fewer than this and the picks would be the same few albums.
 const ENOUGH: usize = 40;
 
@@ -20,6 +26,8 @@ pub struct Moods {
     kept: Vec<Value>,
     rating: bool,
     error: Option<String>,
+    /// When a full-screen program was last seen.
+    game: Option<std::time::Instant>,
 }
 impl Moods {
     pub fn read(dir: &std::path::Path) -> Moods {
@@ -72,18 +80,35 @@ fn words(s: &str) -> String {
     format!(" {} ", w.split_whitespace().collect::<Vec<_>>().join(" "))
 }
 
-/// The first pick of each album, then the second ones, so an album's songs stay apart.
-fn dealt<T>(albums: Vec<Vec<T>>, n: usize) -> Vec<T> {
-    let mut rounds: Vec<Vec<T>> = Vec::new();
-    for l in albums {
-        for (i, x) in l.into_iter().enumerate() {
-            if rounds.len() <= i {
-                rounds.push(vec![]);
-            }
-            rounds[i].push(x);
-        }
+/// A song that may go in, with how well it suits.
+struct Song {
+    v: Value,
+    who: String,
+    fits: u8,
+}
+
+/// The best of them, with no artist more often than `most` as long as there are others. Songs of
+/// one artist stay apart. `had` is how often each is in already.
+fn arranged(mut l: Vec<Song>, n: usize, most: usize, mut had: HashMap<String, usize>) -> Vec<Song> {
+    l.retain(|s| s.fits >= FITS);
+    // Equals come in any order.
+    let mut l = shuffle(l);
+    l.sort_by_key(|s| std::cmp::Reverse(s.fits));
+    let (mut few, mut rest) = (Vec::new(), Vec::new());
+    for s in l {
+        let k = had.entry(s.who.clone()).or_default();
+        *k += 1;
+        if *k <= most { few.push(s) } else { rest.push(s) }
     }
-    rounds.into_iter().flatten().take(n).collect()
+    few.extend(rest);
+    few.truncate(n);
+    let mut out: Vec<Song> = Vec::new();
+    while !few.is_empty() {
+        let near = |s: &Song, back: usize| out.iter().rev().take(back).any(|o| o.who == s.who);
+        let i = [3, 2, 1].iter().find_map(|b| few.iter().position(|s| !near(s, *b))).unwrap_or(0);
+        out.push(few.remove(i));
+    }
+    out
 }
 
 impl Hub {
@@ -107,39 +132,81 @@ impl Hub {
             Stage::Checking => ("checking", 0),
             Stage::Ready => ("ready", 0),
         };
+        let (paused, on) = (self.held(), self.setting("mood") == true);
         let ix = self.index.lock().unwrap();
         let m = self.moods.lock().unwrap();
         let items = ix.get("albums").map(|l| l.items.as_slice()).unwrap_or_default();
         let rated = items.iter().filter(|i| m.feels.contains_key(&album_key(&i.t, i.s.as_deref()))).count();
-        json!({ "stage": stage, "done": done, "size": Mood::size(), "rated": rated, "albums": items.len(), "rating": m.rating, "enough": rated >= ENOUGH.min(items.len()) && rated > 0, "error": m.error })
+        json!({ "on": on, "paused": paused, "loaded": self.mood.pid().is_some(), "making": ASKING.load(Ordering::SeqCst) > 0, "stage": stage, "done": done, "size": Mood::size(), "rated": rated, "albums": items.len(), "rating": m.rating, "enough": rated >= ENOUGH.min(items.len()) && rated > 0, "error": m.error })
     }
+    /// Why it isn't rating albums, if something keeps it from that.
+    fn held(&self) -> Option<&'static str> {
+        if self.setting("mood.pause") == true {
+            return Some("you");
+        }
+        if self.setting("mood.games") == false {
+            return None;
+        }
+        let game = crate::usage::full_screen();
+        let mut m = self.moods.lock().unwrap();
+        if game {
+            m.game = Some(std::time::Instant::now());
+        }
+        m.game.is_some_and(|t| t.elapsed() < GAME).then_some("game")
+    }
+    /// Closes the model, unless somebody is waiting for a playlist.
+    async fn mood_free(&self) {
+        if ASKING.load(Ordering::SeqCst) == 0 {
+            self.mood.quit().await;
+            self.tell_mood();
+        }
+    }
+    /// One of its settings changed.
+    pub(super) fn mood_set(self: &Arc<Self>) {
+        self.wants_mood.notify_one();
+        if self.setting("mood") != true || self.setting("mood.pause") == true {
+            let hub = self.clone();
+            tokio::spawn(async move { hub.mood_free().await });
+        }
+    }
+
     fn tell_mood(&self) {
         self.tell("mood", self.mood_value());
     }
 
     /// Rates the albums that haven't been yet, whenever there's a model and any are left, and
-    /// closes the model once it's idle.
+    /// closes the model once there's nothing for it to do.
     pub(super) async fn mood_loop(self: Arc<Self>) {
+        let mut was = None;
         loop {
             tokio::select! {
                 _ = self.wants_mood.notified() => {}
-                _ = tokio::time::sleep(Duration::from_secs(20)) => { self.mood.rest().await; continue }
+                _ = tokio::time::sleep(Duration::from_secs(5)) => {
+                    if self.setting("mood") != true || !self.mood.ready() || self.held() == was {
+                        if ASKING.load(Ordering::SeqCst) == 0 && self.mood.rest().await {
+                            self.tell_mood();
+                        }
+                        continue;
+                    }
+                }
             }
+            was = self.held();
             let r = self.rate_all().await;
-            {
+            let done = {
                 let mut m = self.moods.lock().unwrap();
-                m.rating = false;
+                let was = std::mem::take(&mut m.rating);
                 m.error = r.err();
-            }
-            if self.setting("mood") != true {
-                self.mood.quit().await;
+                was
+            };
+            if done || was.is_some() || self.setting("mood") != true {
+                self.mood_free().await;
             }
             self.tell_mood();
         }
     }
 
     async fn rate_all(&self) -> Result<(), String> {
-        let go = || self.setting("mood") == true && self.setting("mood.pause") != true && self.mood.ready();
+        let go = || self.setting("mood") == true && self.held().is_none() && self.mood.ready();
         loop {
             while ASKING.load(Ordering::SeqCst) > 0 {
                 tokio::time::sleep(Duration::from_millis(200)).await;
@@ -178,8 +245,11 @@ impl Hub {
         }
     }
 
-    async fn mood_make(&self, q: &str, n: usize, not: HashSet<String>) -> Result<Value, String> {
+    /// `not` are the albums of songs it was given before. With `add` they're still in the list that
+    /// these go behind; otherwise they only come again when there's nothing else.
+    async fn mood_make(&self, q: &str, n: usize, not: Vec<String>, add: bool) -> Result<Value, String> {
         let _first = Asking::new();
+        self.tell_mood();
         let step = |s: &str| self.tell("moodstep", json!(s));
         let conn = self.conn()?;
         let albums = self.mood_albums();
@@ -202,14 +272,18 @@ impl Hub {
         let wanted: HashSet<&str> = want.genres.iter().filter_map(|i| genres.get(*i)).map(String::as_str).collect();
 
         let said = words(q);
+        let named = |a: &Album| a.item.s.as_deref().is_some_and(|s| words(s).len() > 5 && said.contains(&words(s)));
         let mut near: Vec<(f64, Album)> = rated
             .into_iter()
-            .filter(|(a, _)| !not.contains(&a.key))
+            .filter(|(a, _)| !add || !not.contains(&a.key))
             .map(|(a, f)| {
                 // A little chance, so that asking twice doesn't give the same list.
                 let mut d = mood::far(f, &want, a.genres.iter().any(|g| wanted.contains(g.as_str()))) + dice() * 1.5;
-                if a.item.s.as_deref().is_some_and(|s| words(s).len() > 5 && said.contains(&words(s))) {
+                if named(&a) {
                     d -= 8.0;
+                }
+                if not.contains(&a.key) {
+                    d += 20.0;
                 }
                 (d, a)
             })
@@ -222,14 +296,14 @@ impl Hub {
         near.retain(|(_, a)| {
             let k = by.entry(a.item.s.clone().unwrap_or_default().to_lowercase()).or_default();
             *k += 1;
-            *k <= 3
+            *k <= if named(a) { 8 } else { 2 }
         });
-        // One more than two songs from each need, for albums that turn out to have nothing.
-        let some = (n.div_ceil(2) + 1).min(near.len());
+        // Half as many songs again as it needs, two from each, since some won't suit.
+        let some = (n * 3 / 4 + 1).min(near.len());
         // From a small library, a long list would be mostly albums that don't fit.
-        near.truncate(SHORTLIST.min((near.len() / 3).max(some * 2)));
+        near.truncate(SHORTLIST.max(some * 2).min((near.len() / 3).max(some * 2)));
         if near.is_empty() {
-            return Err("There's nothing left that fits. Start over to see the first picks again.".into());
+            return Ok(json!({ "songs": [], "all": true }));
         }
 
         step("Choosing albums");
@@ -254,7 +328,8 @@ impl Hub {
         if open.is_empty() {
             return Err("Roon didn't open any of the albums. Try again.".into());
         }
-        let mut dealt_to: Vec<Vec<Value>> = Vec::new();
+        let mut songs_of: Vec<Song> = Vec::new();
+        let mut names: Vec<String> = Vec::new();
         // In parts, since the names of many songs together are more than it can take in.
         for part in open.chunks(8) {
             let list: Vec<(String, Vec<String>)> = part.iter().map(|(a, l)| (a.line(), l.iter().map(|s| bare(&s.t)).collect())).collect();
@@ -263,20 +338,43 @@ impl Hub {
             let lines: Vec<&str> = answer.lines().collect();
             for (i, (a, songs)) in part.iter().enumerate() {
                 let two = lines.get(i).and_then(|l| l.split_once(": ")).map(|l| mood::places(l.1)).unwrap_or_default();
-                dealt_to.push(
-                    two.iter()
-                        .filter_map(|p| songs.get(*p))
-                        .map(|s| {
-                            json!({
-                                "t": bare(&s.t), "s": s.s.clone().or(a.item.s.clone()), "al": a.item.t, "k": s.k.clone().or(a.item.k.clone()), "of": a.key,
-                                "ref": { "h": "albums", "path": [{ "i": a.item.i, "t": a.item.t, "s": a.item.s }, { "i": s.i, "t": s.t, "s": s.s }] },
-                            })
-                        })
-                        .collect(),
-                );
+                let by = a.item.s.clone().unwrap_or_default();
+                for s in two.iter().filter_map(|p| songs.get(*p)) {
+                    // Roon names the writers too, behind the artist. On a guest's song the artist is someone else.
+                    let who = s.s.clone().filter(|s| !s.starts_with(&by)).unwrap_or(by.clone());
+                    names.push(format!("{} by {}", mood::line(&bare(&s.t)), mood::line(&who)));
+                    songs_of.push(Song {
+                        v: json!({
+                            "t": bare(&s.t), "s": s.s.clone().or(a.item.s.clone()), "al": a.item.t, "k": s.k.clone().or(a.item.k.clone()), "of": a.key,
+                            "ref": { "h": "albums", "path": [{ "i": a.item.i, "t": a.item.t, "s": a.item.s }, { "i": s.i, "t": s.t, "s": s.s }] },
+                        }),
+                        who: by.to_lowercase(),
+                        fits: 0,
+                    });
+                }
             }
         }
-        Ok(json!({ "q": q, "songs": dealt(dealt_to, n) }))
+
+        step("Checking that they fit");
+        // Songs of one album beside each other would get the same number.
+        let order = shuffle((0..names.len()).collect());
+        for part in order.chunks(JUDGED) {
+            let (text, grammar) = mood::fit_question(q, &part.iter().map(|i| names[*i].clone()).collect::<Vec<_>>());
+            let l = mood::fits(&self.mood.ask(&text, &grammar, 8 * part.len() as u32).await?);
+            for (i, f) in part.iter().zip(l) {
+                songs_of[*i].fits = f;
+            }
+        }
+        let mut had: HashMap<String, usize> = HashMap::new();
+        let there = if add { not.len() } else { 0 };
+        for k in not.iter().take(there) {
+            *had.entry(k.split('\u{1}').nth(1).unwrap_or_default().to_lowercase()).or_default() += 1;
+        }
+        let l = arranged(songs_of, n, ((there + n) / 12).max(1), had);
+        if l.is_empty() && !add {
+            return Err("Nothing in your library fits that well. Try other words.".into());
+        }
+        Ok(json!({ "all": l.len() < n, "songs": l.into_iter().map(|s| s.v).collect::<Vec<_>>() }))
     }
 
     pub(super) async fn mood_call(self: &Arc<Self>, cmd: &str, a: &Value) -> Result<Value, String> {
@@ -306,6 +404,10 @@ impl Hub {
                 self.tell_mood();
                 r.map(|_| Value::Null)
             }
+            "mood_free" => {
+                self.mood_free().await;
+                Ok(Value::Null)
+            }
             "mood_try" => {
                 self.wants_mood.notify_one();
                 Ok(Value::Null)
@@ -315,8 +417,13 @@ impl Hub {
                 if q.trim().is_empty() {
                     return Err("Say what you're in the mood for first.".into());
                 }
-                let n = a["n"].as_u64().unwrap_or(24).clamp(2, 60) as usize;
-                self.mood_make(&q, n, arg(a, "not").unwrap_or_default()).await
+                let n = a["n"].as_u64().unwrap_or(24).clamp(1, 60) as usize;
+                let r = self.mood_make(&q, n, arg(a, "not").unwrap_or_default(), a["add"] == true).await;
+                if self.held().is_some() {
+                    self.mood_free().await;
+                }
+                self.tell_mood();
+                r
             }
             "mood_kept" => Ok(json!(self.moods.lock().unwrap().kept)),
             // The whole list, as the page has it now.
@@ -341,9 +448,14 @@ mod tests {
     use super::*;
 
     #[test]
-    fn songs_of_one_album_stay_apart() {
-        assert_eq!(dealt(vec![vec![1, 2], vec![3], vec![4, 5]], 9), [1, 3, 4, 2, 5]);
-        assert_eq!(dealt(vec![vec![1, 2], vec![3, 4]], 3), [1, 3, 2]);
+    fn artists_are_spread() {
+        let song = |who: &str, fits| Song { v: json!(null), who: who.into(), fits };
+        let who = |l: Vec<Song>| l.into_iter().map(|s| s.who).collect::<Vec<_>>();
+        // The third of a goes in only when there's nobody else, and what doesn't fit never does.
+        let l = || vec![song("a", 9), song("a", 9), song("a", 9), song("b", 6), song("c", 5), song("d", 4)];
+        assert_eq!(who(arranged(l(), 4, 2, HashMap::new())), ["a", "b", "c", "a"]);
+        assert_eq!(who(arranged(l(), 9, 2, HashMap::new())).len(), 5);
+        assert_eq!(who(arranged(l(), 2, 2, HashMap::from([("a".into(), 2)]))), ["b", "c"]);
     }
 
     #[test]

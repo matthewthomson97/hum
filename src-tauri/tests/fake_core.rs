@@ -338,9 +338,25 @@ async fn a_playlist_for_a_mood() {
     std::fs::write(model.join("model.gguf"), "").unwrap();
     let (tx, mut rx) = mpsc::unbounded_channel();
     let hub = Hub::new(dir.clone(), Box::new(move |n, v| drop(tx.send((n.to_string(), v)))));
+    // Something full-screen is in the way, so it waits for that.
+    let game = dir.join("game");
+    unsafe { std::env::set_var("HUM_GAME", &game) };
+    std::fs::write(&game, "").unwrap();
     hub.call("set", json!({ "key": "mood", "value": true })).await.unwrap();
     tokio::spawn(hub.clone().run());
-    until(&mut rx, "rated", |n, v| n == "mood" && v["rated"] == 250 && v["rating"] == false).await;
+    let v = until(&mut rx, "waiting for the game", |n, v| n == "mood" && v["paused"] == "game").await;
+    assert_eq!((&v["rated"], &v["loaded"]), (&json!(0), &json!(false)));
+    // Pausing by hand stays, and frees the model at once.
+    hub.call("set", json!({ "key": "mood.games", "value": false })).await.unwrap();
+    until(&mut rx, "rating", |n, v| n == "mood" && v["rated"].as_u64() > Some(20)).await;
+    hub.call("set", json!({ "key": "mood.pause", "value": true })).await.unwrap();
+    let v = until(&mut rx, "paused", |n, v| n == "mood" && v["paused"] == "you" && v["loaded"] == false).await;
+    assert!(v["rated"].as_u64() < Some(250), "{v}");
+    let u = hub.call("usage", json!({ "disk": true })).await.unwrap();
+    assert!(u["app"]["memory"].as_u64() > Some(100_000) && u["model"].is_null() && u["disk"]["rest"].as_u64() > Some(0), "{u}");
+    hub.call("set", json!({ "key": "mood.pause", "value": false })).await.unwrap();
+    // It's closed again once there's nothing left to rate.
+    until(&mut rx, "rated", |n, v| n == "mood" && v["rated"] == 250 && v["rating"] == false && v["loaded"] == false).await;
 
     let l = hub.call("mood_make", json!({ "q": "calm, for reading", "n": 12 })).await.unwrap();
     let songs = l["songs"].as_array().unwrap();
@@ -354,6 +370,15 @@ async fn a_playlist_for_a_mood() {
     let not: Vec<&Value> = songs.iter().map(|s| &s["of"]).collect();
     let more = hub.call("mood_make", json!({ "q": "calm, for reading", "n": 12, "not": not })).await.unwrap();
     assert!(more["songs"].as_array().unwrap().iter().all(|s| !not.contains(&&s["of"])));
+
+    // A longer list gets songs of other albums, and says when there are no more.
+    let had: Vec<&Value> = songs.iter().map(|s| &s["of"]).collect();
+    let more = hub.call("mood_make", json!({ "q": "calm, for reading", "n": 12, "not": had, "add": true })).await.unwrap();
+    assert_eq!((more["songs"].as_array().unwrap().len(), &more["all"]), (12, &json!(false)));
+    assert!(more["songs"].as_array().unwrap().iter().all(|s| !had.contains(&&s["of"])));
+    assert!(hub.call("usage", json!({})).await.unwrap()["model"]["memory"].as_u64() > Some(0));
+    hub.call("mood_free", json!({})).await.unwrap();
+    assert_eq!(hub.call("mood_state", json!({})).await.unwrap()["loaded"], false);
 
     hub.call("mood_keep", json!({ "lists": [l] })).await.unwrap();
     hub.call("mood_remove", json!({})).await.unwrap();

@@ -16,6 +16,7 @@ use crate::art::Art;
 use crate::browse::{Act, Browser, Item, Ref, Step};
 use crate::moo::{Conn, OFFLINE};
 use crate::mood::Mood;
+use crate::usage::{self, Meter};
 use crate::outside::Outside;
 use crate::tidal::Tidal;
 use crate::{quality, sood, store};
@@ -203,6 +204,7 @@ pub struct Hub {
     mood: Mood,
     moods: Mutex<moods::Moods>,
     wants_mood: Notify,
+    meter: Meter,
     busy: Mutex<HashSet<String>>,
     conn: Mutex<Option<Arc<Conn>>>,
     /// The address or the server changed: drop what we have and connect again.
@@ -266,6 +268,7 @@ impl Hub {
             mood: Mood::new(&dir),
             moods: Mutex::new(moods::Moods::read(&dir)),
             wants_mood: Notify::new(),
+            meter: Meter::default(),
             wants_tidal: Notify::new(),
             busy: Mutex::default(),
             conn: Mutex::default(),
@@ -1123,7 +1126,7 @@ impl Hub {
                     self.wants_quality.notify_one();
                 }
                 if k.starts_with("mood") {
-                    self.wants_mood.notify_one();
+                    self.mood_set();
                 }
                 Ok(Value::Null)
             }
@@ -1280,6 +1283,21 @@ impl Hub {
                     self.sleep_in(arg(&a, "zone")?, arg(&a, "minutes")?);
                 }
                 Ok(Value::Null)
+            }
+            // What hum takes from this PC now. The disk is only looked through when asked.
+            "usage" => {
+                let hub = self.clone();
+                let read = move || {
+                    let model = hub.mood.pid();
+                    let l = hub.meter.read(&[usage::own(), model.into_iter().collect()]);
+                    let disk = (a["disk"] == true).then(|| {
+                        let at = |n: &str| usage::size(&hub.dir.join(n));
+                        let (covers, model, window, all) = (at("art"), at("mood"), at("EBWebView"), usage::size(&hub.dir));
+                        json!({ "covers": covers, "model": model, "window": window, "rest": all.saturating_sub(covers + model + window) })
+                    });
+                    json!({ "app": l[0], "model": model.map(|_| &l[1]), "disk": disk })
+                };
+                tokio::task::spawn_blocking(read).await.map_err(|e| e.to_string())
             }
             _ if cmd.starts_with("mood_") => self.mood_call(cmd, &a).await,
             _ => Err(format!("unknown command: {cmd}")),

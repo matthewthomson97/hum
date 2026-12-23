@@ -11,6 +11,7 @@ import { Dot, Fold, Segments, Slider, Toggle, useGlide } from "./bits";
 import { QualityMark } from "./Mark";
 import { TITLES } from "./Library";
 import { MoodSettings } from "./Mood";
+import { UsagePage } from "./Usage";
 import { MEANS, qualityName } from "./logic";
 import { LOOKS, type Look } from "./Now";
 import { ABOUT_QUALITY } from "./Player";
@@ -21,7 +22,7 @@ import { checkForUpdates, clearAnswer, installUpdate, useUpdates, type UpdateSta
 
 export const visit = (url: string) => (inApp ? openUrl(url).catch((e) => say(String(e), true)) : void window.open(url));
 
-type Tab = "look" | "play" | "sound" | "pc" | "library" | "mood" | "windows" | "server" | "keys" | "notes";
+type Tab = "look" | "play" | "sound" | "pc" | "library" | "mood" | "windows" | "usage" | "server" | "keys" | "notes";
 const TABS: [Tab, string, string][] = [
   ["look", "Look", "How hum looks and moves."],
   ["play", "Playing", "What happens when you press things."],
@@ -30,6 +31,7 @@ const TABS: [Tab, string, string][] = [
   ["library", "Library", "What hum knows about your music."],
   ["mood", "Mood playlists", "Playlists from your own library, made for the moment."],
   ["windows", "Windows", "How hum behaves on this PC."],
+  ["usage", "Usage", "What hum is doing now, and what it takes from this PC."],
   ["server", "Roon Server", "The server hum talks to."],
   ["keys", "Shortcuts", "Quicker ways to get around."],
   ["notes", "What's new", "What each version brought."],
@@ -81,7 +83,7 @@ export function Settings() {
   );
 }
 
-const PAGES: Record<Tab, () => ReactNode> = { look: LookPage, play: Playing, sound: Sound, pc: ThisPc, library: LibraryPage, mood: MoodSettings, windows: Windows, server: Server, keys: Keys, notes: Notes };
+const PAGES: Record<Tab, () => ReactNode> = { look: LookPage, play: Playing, sound: Sound, pc: ThisPc, library: LibraryPage, mood: MoodSettings, windows: Windows, usage: UsagePage, server: Server, keys: Keys, notes: Notes };
 
 const NONE: string[] = [];
 function Part({ title, note, children }: { title: string; note?: ReactNode; children?: ReactNode }) {

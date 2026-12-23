@@ -24,6 +24,35 @@ fn send(app: &AppHandle, what: &'static str) {
     });
 }
 
+/// Pausing the album ratings, from the menu by the clock.
+struct Rating {
+    menu: Menu<tauri::Wry>,
+    item: MenuItem<tauri::Wry>,
+    says: std::sync::Mutex<&'static str>,
+}
+fn rating(app: &AppHandle, m: &Value) {
+    let left = m["on"] == true && m["stage"] == "ready" && m["rated"].as_u64() < m["albums"].as_u64();
+    let says = if !left { "" } else if m["paused"] == "you" { "Carry on rating albums" } else { "Pause rating albums" };
+    let Some(r) = app.try_state::<Rating>() else { return };
+    let was = std::mem::replace(&mut *r.says.lock().unwrap(), says);
+    if was == says {
+        return;
+    }
+    let a = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        let r = a.state::<Rating>();
+        if says.is_empty() {
+            let _ = r.menu.remove(&r.item);
+            return;
+        }
+        let _ = r.item.set_text(says);
+        if was.is_empty() {
+            // Under the ones for the music.
+            let _ = r.menu.insert(&r.item, 4);
+        }
+    });
+}
+
 pub fn setup(app: &App) -> tauri::Result<()> {
     let item = |id: &str, t: &str| MenuItem::with_id(app, id, t, true, None::<&str>);
     let menu = Menu::with_items(
@@ -37,6 +66,8 @@ pub fn setup(app: &App) -> tauri::Result<()> {
             &item("quit", "Quit")?,
         ],
     )?;
+    // Only in the menu while there are albums to rate.
+    app.manage(Rating { menu: menu.clone(), item: item("rating", "")?, says: Default::default() });
     let mut tray = TrayIconBuilder::with_id("tray").tooltip("hum").menu(&menu).show_menu_on_left_click(false);
     if let Some(i) = app.default_window_icon() {
         tray = tray.icon(i.clone());
@@ -45,6 +76,13 @@ pub fn setup(app: &App) -> tauri::Result<()> {
         "playpause" => send(app, "playpause"),
         "next" => send(app, "next"),
         "previous" => send(app, "previous"),
+        "rating" => {
+            let hub = app.state::<Arc<Hub>>().inner().clone();
+            tauri::async_runtime::spawn(async move {
+                let pause = hub.setting("mood.pause") != true;
+                let _ = hub.call("set", serde_json::json!({ "key": "mood.pause", "value": pause })).await;
+            });
+        }
         "show" => show(app),
         "quit" => app.exit(0),
         _ => {}
@@ -304,6 +342,9 @@ pub fn bridge_installed() -> Option<&'static str> {
 /// Sees every event on its way to the screens.
 #[allow(unused_variables)]
 pub fn heard(app: &AppHandle, name: &str, v: &Value) {
+    if name == "mood" {
+        rating(app, v);
+    }
     if name != "zones" && name != "seek" && name != "queue" {
         return;
     }
