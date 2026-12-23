@@ -5,6 +5,7 @@ import { call, on } from "./api";
 import { pickZone, same, startOf, waitOn } from "./logic";
 import { turn } from "./motion";
 import { playhead } from "./playhead";
+import { remember, type Recent } from "./recent";
 import type { Act, Kind, List, MoodState, Page, Play, QueueItem, Ref, Route, SignalPath, Start, Status, Tidal, Zone } from "./types";
 
 export type Popup = "rooms" | "quality" | "sleep" | "sources" | null;
@@ -137,12 +138,17 @@ export async function play(refs: Ref[], act: Act = "now"): Promise<boolean> {
   const r = await ask<{ missed?: number; stopped?: boolean }>("play", { refs, act, zone: z.zone_id });
   if (!r) set({ starting: null });
   if (!r || r.stopped) return false;
+  const was = setting<Recent>("recent", {}), now = remember(was, refs);
+  if (now !== was) save("recent", now);
   if (r.missed) say(`${r.missed} couldn't be added.`, true);
   // With shuffle on, Roon puts new songs anywhere in the queue, not at its end.
   else if (act === "queue" && state.zones.find((x) => x.zone_id === z.zone_id)?.settings?.shuffle) say("Added to the queue. Shuffle is on, so Roon picks the place");
   else if (DONE[act]) say(DONE[act]);
   return !r.missed;
 }
+
+/** Forgets what was played, and what that was started from. */
+export const clearHistory = () => ask("clear_history").then(() => save("recent", {}));
 
 export function pick(z: Zone) {
   set({ zone: z });

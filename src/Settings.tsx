@@ -14,10 +14,10 @@ import { LOOKS, type Look } from "./Now";
 import { ABOUT_QUALITY } from "./Player";
 import { RELEASES, type Release } from "./releaseNotes";
 import type { Kind } from "./types";
-import { ask, get, pick, refresh, save, say, settingsAt, use, useSetting } from "./store";
+import { ask, clearHistory, get, pick, refresh, save, say, settingsAt, use, useSetting } from "./store";
 import { checkForUpdates, clearAnswer, installUpdate, useUpdates, type UpdateState } from "./updates";
 
-const visit = (url: string) => (inApp ? openUrl(url).catch((e) => say(String(e), true)) : void window.open(url));
+export const visit = (url: string) => (inApp ? openUrl(url).catch((e) => say(String(e), true)) : void window.open(url));
 
 type Tab = "look" | "play" | "sound" | "pc" | "library" | "mood" | "windows" | "server" | "keys" | "notes";
 const TABS: [Tab, string, string][] = [
@@ -32,6 +32,8 @@ const TABS: [Tab, string, string][] = [
   ["keys", "Shortcuts", "Quicker ways to get around."],
   ["notes", "What's new", "What each version brought."],
 ];
+/** Which page Settings opens on. */
+export const showSettings = (t: Tab) => void (settingsAt.tab = t);
 
 export function Settings() {
   const [tab, setTab] = useState(settingsAt.tab as Tab);
@@ -249,7 +251,7 @@ function LibraryPage() {
       </Part>
       <Part title="History" note="Roon doesn't share what was played before, so hum. keeps its own record on this PC. Stats, Discover and sorting by plays use it.">
         <Line title={`${n.toLocaleString()} play${n === 1 ? "" : "s"} remembered`} note={sure ? "This can't be undone." : undefined}>
-          {sure ? <><button className="btn" onClick={() => setSure(false)}>Keep it</button><button className="btn main" onClick={() => ask("clear_history").then(() => setSure(false))}>Clear it</button></> : <button className="btn" disabled={!n} onClick={() => setSure(true)}>Clear history</button>}
+          {sure ? <><button className="btn" onClick={() => setSure(false)}>Keep it</button><button className="btn main" onClick={() => clearHistory().then(() => setSure(false))}>Clear it</button></> : <button className="btn" disabled={!n} onClick={() => setSure(true)}>Clear history</button>}
         </Line>
       </Part>
     </>
@@ -261,13 +263,13 @@ const BACK = "http://127.0.0.1:47863/tidal";
 /** Roon knows when things were added but doesn't tell. TIDAL does, to an app of one's own. */
 function TidalDates() {
   const t = use((s) => s.tidal), saved = useSetting("tidal.id", "");
-  const [id, setId] = useState(saved);
-  const connect = () => call<string>("tidal_connect", { id }).then(visit, (e) => say(String(e), true));
+  const [id, setId] = useState(saved), [mixes, setMixes] = useState(true);
+  const connect = () => call<string>("tidal_connect", { id, mixes }).then(visit, (e) => say(String(e), true));
   const read = t && (t.reading ? `Reading ${t.reading.kind}${t.reading.done ? `, ${t.reading.done.toLocaleString()} so far` : ""}…` : `Has dates for ${t.albums.toLocaleString()} albums, ${t.tracks.toLocaleString()} songs and ${t.playlists.toLocaleString()} playlists`);
   return (
-    <Part title="Dates from TIDAL" note={<>Lets you sort albums, songs, playlists and what's in them by when you added them on <button className="link" onClick={() => visit("https://tidal.com")}>TIDAL</button>. hum. can only look, not change anything, and keeps the dates on this PC until you disconnect.</>}>
+    <Part title="TIDAL" note={<>Lets you sort albums, songs, playlists and what's in them by when you added them on <button className="link" onClick={() => visit("https://tidal.com")}>TIDAL</button>, and brings TIDAL's own mixes into Discover. hum. can only look, not change anything, and keeps the dates on this PC until you disconnect.</>}>
       {t?.on ? (
-        <Line title="Connected to TIDAL" note={t.error ?? read}>
+        <Line title="Connected to TIDAL" note={<>{t.error ?? read}{!t.recommends && !t.reading && !t.error && ". TIDAL's mixes aren't included. For those, disconnect and connect again with recommendations.read switched on in your app"}</>}>
           <button className="btn" disabled={!!t.reading} onClick={() => ask("refresh", { kind: "albums" })}>Check now</button>
           <button className="btn" onClick={() => ask("tidal_disconnect")}>Disconnect</button>
         </Line>
@@ -275,9 +277,10 @@ function TidalDates() {
         <>
           <ol className="guide">
             <li><b>Make an app on TIDAL</b><p><button className="btn" onClick={() => visit("https://developer.tidal.com/dashboard")}>Open TIDAL's developer dashboard</button> Sign in with your usual account and create an app. It's free.</p></li>
-            <li><b>Set it up</b><p>In the app's settings, add the redirect URI <code>{BACK}</code> <button className="link" onClick={() => navigator.clipboard.writeText(BACK).then(() => say("Copied"), () => say("Couldn't copy that.", true))}>Copy</button> and switch on the scopes <code>collection.read</code> and <code>playlists.read</code>. Save.</p></li>
+            <li><b>Set it up</b><p>In the app's settings, add the redirect URI <code>{BACK}</code> <button className="link" onClick={() => navigator.clipboard.writeText(BACK).then(() => say("Copied"), () => say("Couldn't copy that.", true))}>Copy</button> and switch on the scopes <code>collection.read</code>, <code>playlists.read</code> and, for the mixes, <code>recommendations.read</code>. Save.</p></li>
             <li><b>Paste its Client ID here</b><p>Not the Client Secret, which hum. doesn't need.</p></li>
           </ol>
+          <Toggle on={mixes} label="Include TIDAL's mixes" note="Turn this off if you left out recommendations.read" onChange={setMixes} />
           <form className="line" onSubmit={(e) => (e.preventDefault(), connect())}>
             <span><b>Client ID</b><small role="status">{t?.waiting ? "Waiting for you to sign in, in your browser" : (t?.error ?? "Your browser opens, for you to sign in to TIDAL there")}</small></span>
             <span className="field"><input aria-label="TIDAL Client ID" value={id} spellCheck={false} autoComplete="off" onChange={(e) => setId(e.target.value)} /></span>

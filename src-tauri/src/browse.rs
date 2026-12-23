@@ -325,6 +325,21 @@ impl Browser {
         Err("Roon has no way to play this.".into())
     }
 
+    /// Only the songs Roon's search finds, and the way to that list.
+    pub async fn songs(&self, conn: &Conn, q: &str, most: u64) -> Result<Option<(Ref, Vec<Item>)>, String> {
+        let _one = self.lock("hum-find").await;
+        let s = Session { conn, key: "hum-find", hierarchy: "search".into() };
+        let list = s.root(Some(q)).await?;
+        let tops = s.all(list["count"].as_u64().unwrap_or(0), 40).await?;
+        let Some((n, v)) = tops.iter().enumerate().find(|(_, v)| v["title"] == "Tracks" && v["hint"] == "list") else { return Ok(None) };
+        let r = s.enter(v, None).await?;
+        let mut l = s.all(r["list"]["count"].as_u64().unwrap_or(0), most).await?;
+        l.truncate(most as usize);
+        let it = item(v, n as u64);
+        let at = Ref { h: "search".into(), input: Some(q.into()), path: vec![Step { i: Some(it.i), t: it.t, s: it.s }] };
+        Ok(Some((at, l.iter().enumerate().map(|(n, v)| item(v, n as u64)).collect())))
+    }
+
     /// Roon's own search: the best match, then each kind of result.
     pub async fn search(&self, conn: &Conn, q: &str, each: u64) -> Result<Value, String> {
         let _one = self.lock("hum-search").await;

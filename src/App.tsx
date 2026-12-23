@@ -1,13 +1,13 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { inApp } from "./api";
-import { Cover, Dot, Field, Leaving, Menu, useGlide } from "./bits";
+import { Dot, Leaving, Menu } from "./bits";
 import { closeDrift, Drift, openDrift } from "./Drift";
 import { Dig, Discover } from "./Discover";
 import { Mixer } from "./Genres";
 import { NewToYou, PlaylistPicker } from "./Outside";
-import { Icon, type IconName } from "./Icon";
-import { Library, TITLES } from "./Library";
+import { Icon } from "./Icon";
+import { Library } from "./Library";
 import { backdrop, PLAIN, type Backdrop } from "./logic";
 import { alone, idle, pixels, win } from "./look";
 import { across } from "./motion";
@@ -16,10 +16,9 @@ import { Now } from "./Now";
 import { History, Page, Search } from "./Pages";
 import { Footer, Quality, Queue, Rooms, Sleep } from "./Player";
 import { Settings } from "./Settings";
+import { NAV, Side } from "./Side";
 import { Stats } from "./Stats";
 import { ahead, ask, back, control, get, go, nudge, save, seek, set, setting, showNow, use, useRoute, useSetting } from "./store";
-import { Credits, lineMenu } from "./things";
-import type { Kind } from "./types";
 import { checkIfDue, installUpdate, useUpdates } from "./updates";
 
 export function App() {
@@ -113,41 +112,6 @@ export function TitleBar() {
       <button className="tb" aria-label={max ? "Restore" : "Maximise"} title={max ? "Restore" : "Maximise"} onClick={() => w?.toggleMaximize()}><svg width="10" height="10"><path d={max ? "M2.5 2.5V.5h7v7h-2M.5 2.5h7v7h-7z" : "M.5.5h9v9h-9z"} /></svg></button>
       <button className="tb close" aria-label="Close" title="Close" onClick={() => w?.close()}><svg width="10" height="10"><path d="M.5.5l9 9M9.5.5l-9 9" /></svg></button>
     </div>
-  );
-}
-
-const NAV: [Kind, IconName][] = [["albums", "disc"], ["artists", "person"], ["playlists", "list"], ["tracks", "note"], ["genres", "tag"], ["radio", "radio"]];
-function Nav({ on, icon, children, to }: { on: boolean; icon: IconName; children: ReactNode; to: () => void }) {
-  return <button className={`navb ${on ? "on" : ""}`} aria-current={on ? "page" : undefined} onClick={to}><Icon name={icon} size={18} />{children}</button>;
-}
-function Side() {
-  const route = useRoute(), n = use((s) => s.zone?.now_playing), mood = useSetting("mood", false);
-  const [q, setQ] = useState("");
-  const inPage = route.at === "page" ? route.ref.h : "";
-  const nav = useGlide<HTMLElement>(`${route.at} ${route.at === "list" ? route.kind : inPage}`);
-  return (
-    <aside className="panel side">
-      <Field value={route.at === "search" ? "" : q} onChange={setQ} label="Search Roon" onEnter={() => q.trim() && (go({ at: "search", q: q.trim() }), setQ(""))} id="find" />
-      <nav aria-label="Library" ref={nav}>
-        <i className="glide" />
-        <Nav icon="compass" on={["discover", "dig", "mix", "new"].includes(route.at)} to={() => go({ at: "discover" })}>Discover</Nav>
-        {mood && <Nav icon="mood" on={route.at === "mood"} to={() => go({ at: "mood" })}>Mood</Nav>}
-        {NAV.map(([k, icon]) => <Nav key={k} icon={icon} on={(route.at === "list" && route.kind === k) || inPage === (k === "radio" ? "internet_radio" : k)} to={() => go({ at: "list", kind: k })}>{TITLES[k]}</Nav>)}
-        <Nav icon="folder" on={inPage === "browse"} to={() => go({ at: "page", ref: { h: "browse", path: [] }, title: "Everything in Roon" })}>Browse</Nav>
-        <Nav icon="clock" on={route.at === "history"} to={() => go({ at: "history" })}>History</Nav>
-        <Nav icon="bars" on={route.at === "stats"} to={() => go({ at: "stats" })}>Stats</Nav>
-        <Nav icon="settings" on={route.at === "settings"} to={() => go({ at: "settings" })}>Settings</Nav>
-      </nav>
-      {n && (
-        <div className="playingnow" onContextMenu={(e) => lineMenu(e, n.three_line)}>
-          <button className="big" aria-label="Open now playing" title="Open now playing" onClick={() => showNow(true)}><Cover k={n.image_key} size={300} /></button>
-          <div key={n.three_line.line1}>
-            <h2 title={n.three_line.line1}>{n.three_line.line1}</h2>
-            <Credits artist={n.three_line.line2} album={n.three_line.line3} />
-          </div>
-        </div>
-      )}
-    </aside>
   );
 }
 

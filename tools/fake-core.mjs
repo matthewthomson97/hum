@@ -111,7 +111,7 @@ const roots = {
   ]),
   search: (q = "") => {
     const has = (s) => s.toLowerCase().includes(q.toLowerCase());
-    const ar = allArtists().filter((a) => has(a.title)), al = [...albums, ...beyond].filter((a) => has(a.title) || has(a.artist) || has(`${a.artist} ${a.title}`)), tr = albums.flatMap((a) => a.tracks).filter((t) => has(t.title) || has(t.artist));
+    const ar = allArtists().filter((a) => has(a.title)), al = [...albums, ...beyond].filter((a) => has(a.title) || has(a.artist) || has(`${a.artist} ${a.title}`)), tr = albums.flatMap((a) => a.tracks).filter((t) => has(t.title) || has(t.artist) || has(`${t.title} ${t.artist}`));
     const cat = (t, x) => x.length ? [{ ...listItem(t, () => x), subtitle: `${x.length} Results` }] : [];
     return list("Search", () => [...(ar[0] ? [ar[0]] : al[0] ? [albumItem(al[0], true)] : []), ...cat("Artists", ar), ...cat("Albums", al.map((a) => albumItem(a, true))), ...cat("Tracks", tr.map((t) => trackItem(t)))]);
   },
@@ -287,12 +287,18 @@ function databases(u) {
 // Strict where TIDAL is: 20 to a page, a sign-in code works once and only with its verifier, and
 // access tokens run out. Two in three albums are there, the last in the list added most recently.
 const TIDAL_LIFE = Number(process.env.FAKE_TIDAL_LIFE ?? 86400);
+let scope = "collection.read playlists.read recommendations.read";
 const codes = new Map(), tokens = new Map();
 let busyOnce = true, signedIn = process.env.FAKE_TIDAL_REVOKED ? null : "refresh-1";
 const day = (n) => new Date(Date.UTC(2026, 11, 20) - n * 864e5).toISOString();
 const tAlbums = albums.map((a, i) => ({ a, i })).filter(({ i }) => i % 3).reverse().map(({ a, i }, n) => ({ type: "albums", id: `al${i}`, title: a.title.replace(" (Remastered)", ""), artist: a.artist, at: day(n) }));
 const tTracks = albums.slice(0, 30).map((a, i) => ({ type: "tracks", id: `tr${i}`, title: a.tracks[0].title, artist: a.artist, at: day(i * 2) }));
 const tLists = playlists.slice(0, 10).map((p, i) => ({ type: "playlists", id: `pl${i}`, p, at: day(i * 9), items: p.tracks.map((t, n) => ({ type: "tracks", id: `t${i}-${n}`, title: t.title, artist: t.artist, at: day((n * 7) % p.tracks.length) })) }));
+const tMixes = [["Daily", "My Mix 1"], ["Daily", "My Mix 2"], ["Daily", "My Mix 3"], ["Discovery", "My Daily Discovery"], ["NewRelease", "My New Arrivals"]].map(([of, name], i) => {
+  const from = albums.slice(i * 30, i * 30 + 24), items = from.map((a, n) => ({ type: "tracks", id: `m${i}-${n}`, title: n === 2 ? `${a.tracks[1].title} (2011 Remaster)` : a.tracks[1].title, artist: a.artist }));
+  items[1] = { type: "tracks", id: `m${i}-x`, title: "Not In Roon", artist: "Nobody At All" };
+  return { type: "playlists", id: `mix${i}`, of, name, sub: [...new Set(from.slice(0, 3).map((a) => a.artist))].join(", ") + " and more", items };
+});
 function tidalPage(u, all, base, doc) {
   const from = Number(u.searchParams.get("page[cursor]")?.slice(1) ?? 0), some = all.slice(from, from + 20), more = from + 20 < all.length;
   return { ...doc(some), links: { self: base, ...(more ? { next: `${base}?page%5Bcursor%5D=c${from + 20}`, meta: { nextCursor: `c${from + 20}` } } : {}) } };
@@ -306,15 +312,18 @@ function tidal(req, u, body) {
   const q = u.searchParams;
   if (u.pathname === "/authorize") {
     const code = crypto.randomUUID();
-    codes.set(code, { challenge: q.get("code_challenge"), id: q.get("client_id"), back: q.get("redirect_uri") });
+    const scopes = q.get("scope").split(" ");
+    if (process.env.FAKE_TIDAL_NO_MIXES && scopes.includes("recommendations.read")) return [302, {}, { Location: `${q.get("redirect_uri")}?error=invalid_scope&state=${q.get("state")}` }];
+    codes.set(code, { scope: q.get("scope"), challenge: q.get("code_challenge"), id: q.get("client_id"), back: q.get("redirect_uri") });
     return [302, {}, { Location: `${q.get("redirect_uri")}?code=${code}&state=${q.get("state")}` }];
   }
   if (u.pathname === "/v1/oauth2/token") {
-    const f = new URLSearchParams(body), give = (extra) => { const t = crypto.randomUUID(); tokens.set(t, Date.now() + TIDAL_LIFE * 1000); return [200, { access_token: t, token_type: "Bearer", expires_in: 86400, ...extra }]; };
+    const f = new URLSearchParams(body), give = (extra) => { const t = crypto.randomUUID(); tokens.set(t, Date.now() + TIDAL_LIFE * 1000); return [200, { access_token: t, token_type: "Bearer", expires_in: 86400, scope, ...extra }]; };
     if (f.get("grant_type") === "refresh_token") return f.get("refresh_token") === signedIn ? give({}) : [400, { error: "invalid_grant" }];
     const c = codes.get(f.get("code"));
     codes.delete(f.get("code"));
     const right = c && c.id === f.get("client_id") && c.back === f.get("redirect_uri") && createHash("sha256").update(f.get("code_verifier")).digest("base64url") === c.challenge;
+    if (right) scope = c.scope;
     return right ? give({ refresh_token: (signedIn = "refresh-1") }) : [400, { error: "invalid_grant" }];
   }
   if (!u.pathname.startsWith("/v2/")) return;
@@ -325,7 +334,12 @@ function tidal(req, u, body) {
   if (path === "/userCollectionTracks/me/relationships/items") return page(tTracks, named);
   if (path === "/userCollectionPlaylists/me/relationships/items") return page(tLists.slice(0, 8), (l) => ({ data: l.map((x) => ({ type: "playlists", id: x.id, meta: { addedAt: x.at } })), included: l.map(listed) }));
   if (path === "/playlists") return page(tLists.slice(6), (l) => ({ data: l.map(listed) }));
-  const l = tLists.find((x) => path === `/playlists/${x.id}/relationships/items`);
+  // Mixes: mostly songs from the library, one Roon can't find, and one with another pressing named.
+  if (/^\/user(Daily|Discovery|NewRelease)Mixes\/me\/relationships\/items$/.test(path)) {
+    if (!scope.includes("recommendations.read")) return [403, { errors: [{ status: "403" }] }];
+    return page(tMixes.filter((m) => path.includes(m.of)), (l) => ({ data: l.map((x) => ({ type: "playlists", id: x.id })), included: l.map((m) => ({ type: "playlists", id: m.id, attributes: { name: m.name, description: m.sub, numberOfTrackItems: m.items.length, playlistType: "MIX" } })) }));
+  }
+  const l = [...tMixes, ...tLists].find((x) => path === `/playlists/${x.id}/relationships/items`);
   return l ? page(l.items, named) : [404, { errors: [{ status: "404" }] }];
 }
 const server = http.createServer(async (req, res) => {

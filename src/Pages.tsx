@@ -5,7 +5,7 @@ import { call } from "./api";
 import { Cover, Dot, Field, IconButton, menuAt, Rows, Segments } from "./bits";
 import { Icon } from "./Icon";
 import { ago, filter, heard, heardKey, isPlayAll, plain, song, sort, SORTS, type Sort } from "./logic";
-import { ask, cached, open, openAlbum, openArtist, play, save, say, swap, use, useSetting } from "./store";
+import { clearHistory, cached, open, openAlbum, openArtist, play, save, say, swap, use, useSetting } from "./store";
 import { Append, openItem, playable, playSong, Row, songMenu, step, Tile, under } from "./things";
 import type { Found, Item, Page as PageT, Ref, Route } from "./types";
 
@@ -215,7 +215,7 @@ export function History() {
           <Segments label="Show" value={look} onChange={setLook} options={[["recent", "Recent"], ["songs", "Top songs"], ["albums", "Top albums"], ["artists", "Top artists"]]} />
           <span className="grow" />
           <Field id="filter" value={q} onChange={setQ} label="Filter history" />
-          <IconButton icon="more" label="More" onClick={(e) => menuAt(e, [{ label: "Clear history on this PC", run: () => ask("clear_history").then(() => say("History cleared")) }])} />
+          <IconButton icon="more" label="More" onClick={(e) => menuAt(e, [{ label: "Clear history on this PC", run: () => clearHistory().then(() => say("History cleared")) }])} />
         </header>
       }
       empty={<div className="empty"><p>{history.length ? "Nothing matches." : "What you play from now on shows up here, in every room, while hum. is running."}</p></div>}>
