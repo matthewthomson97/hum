@@ -331,39 +331,6 @@ export function colours(px: ArrayLike<number>): number[][] {
   const spare = [[176, 156, 136], [128, 120, 114], [156, 134, 122]];
   return [0, 1, 2].map((i) => found[i] ?? (found.length ? found[i % found.length] : spare[i]));
 }
-/** A colour that stands out from a cover: the one across the colour circle, kept between gold and
- *  yellow, for covers that are blue, green or purple. Against warm covers that would be a cold pastel,
- *  which looks out of place, so they get none, and neither do covers without much colour. */
-export function opposite(px: ArrayLike<number>): string | null {
-  if (!colourful(px)) return null;
-  let a = 0, b = 0, strong = 0;
-  for (let i = 0; i < px.length; i += 4) {
-    const c = oklab(px[i], px[i + 1], px[i + 2]);
-    a += c.a, b += c.b, strong += Math.hypot(c.a, c.b);
-  }
-  // Colours from all round the circle cancel each other out. Then it's the strongest one that counts.
-  if (Math.hypot(a, b) < strong * 0.25) {
-    const [r, g, bl] = colours(px)[0];
-    ({ a, b } = oklab(r, g, bl));
-  }
-  const across = (Math.atan2(-b, -a) * 180) / Math.PI;
-  if (across > 160 || across < -65) return null;
-  const hue = (Math.max(74, Math.min(95, across)) * Math.PI) / 180, L = 0.86;
-  for (let chroma = 0.17; ; chroma -= 0.005) {
-    const rgb = fromOklab(L, chroma * Math.cos(hue), chroma * Math.sin(hue));
-    if (chroma <= 0.02 || rgb.every((v) => v >= 0 && v <= 255)) return `#${rgb.map((v) => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, "0")).join("")}`;
-  }
-}
-// Björn Ottosson's Oklab, in which colours that look equally far apart are.
-function oklab(R: number, G: number, B: number) {
-  const [r, g, b] = [R, G, B].map((v) => ((v /= 255) <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
-  const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b), m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b), s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
-  return { a: 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s, b: 0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s };
-}
-function fromOklab(L: number, a: number, b: number) {
-  const l = (L + 0.3963377774 * a + 0.2158037573 * b) ** 3, m = (L - 0.1055613458 * a - 0.0638541728 * b) ** 3, s = (L - 0.0894841775 * a - 1.291485548 * b) ** 3;
-  return [4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s, -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s, -0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s].map((v) => 255 * (v <= 0.0031308 ? 12.92 * v : 1.055 * v ** (1 / 2.4) - 0.055));
-}
 /** Whether a cover has colour worth speaking of, and not just a tinge or a spot. */
 export function colourful(px: ArrayLike<number>) {
   let n = 0;

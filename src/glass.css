@@ -3,9 +3,8 @@
   --pane: rgba(255, 255, 255, 0.09);
   --edge: rgba(255, 255, 255, 0.12);
   --soft: #e4e6ea;
-  /* Whatever is on, chosen or to be pressed is white, or a warm colour on cool covers if that's what
-     Settings says, with --ink on it. The other colours are the covers' own, and what tells the
-     qualities of a stream apart. --glow is the cover's. */
+  /* Whatever is on, chosen or to be pressed is white, with --ink on it. The only colours are the
+     covers', and what tells the qualities of a stream apart. --glow is the cover's own. */
   --accent: #fff;
   --ink: #15171c;
   --pressed: color-mix(in srgb, var(--accent) 88%, #15171c);
@@ -53,10 +52,7 @@ time, .count, .level { font-variant-numeric: tabular-nums; }
 @keyframes arrive { from { opacity: 0; } }
 
 /* ---- Movement, after Kal ---- */
-/* From one cover's colour to the next. */
-@property --accent { syntax: "<color>"; inherits: true; initial-value: #fff; }
-:root { --ease: cubic-bezier(0.2, 0.7, 0.2, 1); transition: --accent 0.6s ease; }
-:root[data-still="yes"] { transition: none; }
+:root { --ease: cubic-bezier(0.2, 0.7, 0.2, 1); }
 button, .btn, select, .field, .row, .tile, .quick, .ib, .link, .toggle input, .lead > .icon, .lead > i, .lead .cover img, .slider::-webkit-slider-thumb {
   transition: background-color 0.18s ease-out, color 0.18s ease-out, opacity 0.18s ease-out, box-shadow 0.18s ease-out, filter 0.18s ease-out, transform 0.18s var(--ease);
 }

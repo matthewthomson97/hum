@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { ago, backdrop, bestOf, colours, count, filter, giant, heard, isPlayAll, notches, opposite, pickZone, song, sort, sourceText, startOf, stepText, waitOn, time, volumeAfter, words } from "./logic";
+import { ago, backdrop, bestOf, colours, count, filter, giant, heard, isPlayAll, notches, pickZone, song, sort, sourceText, startOf, stepText, waitOn, time, volumeAfter, words } from "./logic";
 import { Playhead, wait } from "./playhead";
 import type { Item, Zone } from "./types";
 
@@ -193,14 +193,4 @@ test("a wheel's notches, and a touchpad's small moves", () => {
   const wheel = notches(), at = (deltaY: number, t: number, deltaMode = 0) => wheel({ deltaY, deltaMode }, t);
   expect([at(-100, 0), at(-100, 10), at(400, 20), at(3, 30, 1)]).toEqual([1, 1, -1, -1]);
   expect(Array.from({ length: 10 }, (_, i) => at(-20, 1000 + i * 10)).filter(Boolean)).toEqual([1, 1]);
-});
-
-test("cool covers get a warm colour that dark icons can be read on, and the others none", () => {
-  const cover = (...c: number[][]) => Array.from({ length: 48 }, (_, i) => [...c[i % c.length], 255]).flat();
-  for (const c of [[20, 60, 190], [30, 160, 60], [130, 50, 200], [20, 180, 190]]) {
-    const [r, g, b] = [1, 3, 5].map((i) => parseInt(opposite(cover(c))!.slice(i, i + 2), 16));
-    expect(r).toBeGreaterThan(220), expect(r).toBeGreaterThanOrEqual(g), expect(g).toBeGreaterThan(b);
-    expect((0.2126 * r + 0.7152 * g + 0.0722 * b) / 255).toBeGreaterThan(0.6);
-  }
-  for (const c of [[200, 30, 40], [230, 200, 30], [240, 120, 20], [12, 12, 12], [250, 248, 244]]) expect(opposite(cover(c))).toBeNull();
 });
