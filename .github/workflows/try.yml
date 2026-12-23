@@ -29,6 +29,8 @@ jobs:
           github-token: ${{ github.token }}
       - shell: pwsh
         timeout-minutes: 8
+        env:
+          PICTURES_IN_LOG: 1
         run: ./tools/test-app.ps1 -Installer (Get-ChildItem out/*-setup.exe | Select-Object -First 1).FullName -Out pictures
       - if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

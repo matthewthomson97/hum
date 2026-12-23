@@ -30,6 +30,10 @@ $data = Join-Path $env:LOCALAPPDATA "com.matt.hum"
 New-Item $data -ItemType Directory -Force | Out-Null
 '{"settings":{"host":"127.0.0.1:9330","quality":true}}' | Set-Content (Join-Path $data "state.json") -Encoding ascii
 $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = "--remote-debugging-port=9222"
+# Build machines run everything as administrator, where WebView2 only listens to policies.
+$policy = "HKLM:\SOFTWARE\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments"
+New-Item $policy -Force | Out-Null
+Set-ItemProperty $policy -Name "hum.exe" -Value "--remote-debugging-port=9222"
 $app = Start-Process $exe -PassThru -RedirectStandardError "$Out\hum-errors.txt"
 try {
   node tools/look-inside.mjs $Out
@@ -40,8 +44,8 @@ try {
   $app.Refresh()
   Write-Host "Running: $(-not $app.HasExited)  Exit code: $($app.ExitCode)  Window: '$($app.MainWindowTitle)' $($app.MainWindowHandle)  Responding: $($app.Responding)"
   Get-Content "$Out\hum-errors.txt" -ErrorAction SilentlyContinue | Write-Host
-  Get-ChildItem $data -Recurse -Depth 1 | ForEach-Object { Write-Host "$($_.FullName) $($_.Length)" }
-  Get-CimInstance Win32_Process -Filter "name='msedgewebview2.exe'" | ForEach-Object { Write-Host $_.CommandLine.Substring(0, [Math]::Min(400, $_.CommandLine.Length)) }
+  Get-ChildItem $data | ForEach-Object { Write-Host "$($_.FullName) $($_.Length)" }
+  Get-CimInstance Win32_Process -Filter "name='msedgewebview2.exe'" | Where-Object { $_.CommandLine -notlike "*--type=*" } | ForEach-Object { Write-Host $_.CommandLine }
   Get-WinEvent -FilterHashtable @{ LogName = "Application"; Level = 2; StartTime = (Get-Date).AddMinutes(-5) } -ErrorAction SilentlyContinue | Select-Object -First 3 | ForEach-Object { Write-Host $_.Message }
   Add-Type -AssemblyName System.Windows.Forms, System.Drawing
   $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
