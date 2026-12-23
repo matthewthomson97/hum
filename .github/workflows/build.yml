@@ -42,6 +42,7 @@ jobs:
       - uses: swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           workspaces: src-tauri -> target
+          cache-on-failure: true
 
       - run: npm ci --ignore-scripts
 
@@ -70,6 +71,16 @@ jobs:
           node -e "const f='src-tauri/tauri.conf.json';const c=require('./'+f);c.bundle.createUpdaterArtifacts=false;require('fs').writeFileSync(f,JSON.stringify(c,null,2))"
           npx tauri build --bundles nsis
 
+      # Pull requests keep theirs too, to try before a release. It isn't signed or published.
+      - name: Keep the installer
+        if: github.ref == 'refs/heads/main' || github.event_name == 'pull_request'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: installer
+          path: src-tauri/target/release/bundle/nsis/*-setup.exe
+          if-no-files-found: error
+          retention-days: 7
+
       # Update the published version with this one, then run it, before anyone gets it.
       - name: Try it on Windows
         shell: pwsh
@@ -81,18 +92,8 @@ jobs:
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: pictures
-          path: pictures/*.png
+          path: pictures/*
           if-no-files-found: ignore
-          retention-days: 7
-
-      # Pull requests keep theirs too, to try before a release. It isn't signed or published.
-      - name: Keep the installer
-        if: github.ref == 'refs/heads/main' || github.event_name == 'pull_request'
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: installer
-          path: src-tauri/target/release/bundle/nsis/*-setup.exe
-          if-no-files-found: error
           retention-days: 7
 
   publish:

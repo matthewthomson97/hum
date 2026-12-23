@@ -30,11 +30,24 @@ $data = Join-Path $env:LOCALAPPDATA "com.matt.hum"
 New-Item $data -ItemType Directory -Force | Out-Null
 '{"settings":{"host":"127.0.0.1:9330","quality":true}}' | Set-Content (Join-Path $data "state.json") -Encoding ascii
 $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = "--remote-debugging-port=9222"
-$app = Start-Process $exe -PassThru
+$app = Start-Process $exe -PassThru -RedirectStandardError "$Out\hum-errors.txt"
 try {
   node tools/look-inside.mjs $Out
   if ($LASTEXITCODE) { throw "The window isn't right" }
   if ($app.HasExited) { throw "Hum stopped by itself" }
+} catch {
+  # What it looked like from outside, for whoever has to work out why.
+  $app.Refresh()
+  Write-Host "Running: $(-not $app.HasExited)  Exit code: $($app.ExitCode)  Window: '$($app.MainWindowTitle)' $($app.MainWindowHandle)  Responding: $($app.Responding)"
+  Get-Content "$Out\hum-errors.txt" -ErrorAction SilentlyContinue | Write-Host
+  Get-ChildItem $data -Recurse -Depth 1 | ForEach-Object { Write-Host "$($_.FullName) $($_.Length)" }
+  Get-CimInstance Win32_Process -Filter "name='msedgewebview2.exe'" | ForEach-Object { Write-Host $_.CommandLine.Substring(0, [Math]::Min(400, $_.CommandLine.Length)) }
+  Get-WinEvent -FilterHashtable @{ LogName = "Application"; Level = 2; StartTime = (Get-Date).AddMinutes(-5) } -ErrorAction SilentlyContinue | Select-Object -First 3 | ForEach-Object { Write-Host $_.Message }
+  Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+  $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+  $pic = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+  try { [System.Drawing.Graphics]::FromImage($pic).CopyFromScreen(0, 0, 0, 0, $pic.Size); $pic.Save("$Out\desktop.png") } catch { Write-Host "No desktop picture: $_" }
+  throw
 } finally {
   Stop-Process $app -Force -ErrorAction SilentlyContinue
   Stop-Process $core -Force -ErrorAction SilentlyContinue
