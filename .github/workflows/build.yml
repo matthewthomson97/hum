@@ -124,6 +124,18 @@ jobs:
           signer/node_modules/.bin/tauri signer sign "$exe"
           test -s "$exe.sig"
 
+      # Installed copies only accept updates signed with the key they know.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          path: code
+      - name: Check the signature against the app's key
+        run: |
+          sudo apt-get install -y -qq minisign >/dev/null
+          exe=$(ls out/*-setup.exe)
+          base64 -d "$exe.sig" > check.minisig
+          key=$(jq -r .plugins.updater.pubkey code/src-tauri/tauri.conf.json | base64 -d | tail -1)
+          minisign -Vm "$exe" -x check.minisig -P "$key"
+
       # Publish the installer, its signature and latest.json as a release here. The app's auto-updater reads latest.json
       # from the newest one.
       - name: Publish update

@@ -50,7 +50,7 @@
   },
   "plugins": {
     "updater": {
-      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDc4MTc5RTJGQkU1QTIzRUEKUldUcUkxcStMNTRYZU5jV0dQbFovRXRsbHpCelhzRVBpejhNcGRpL2xwZ2EzMHl2NGlTazNTUU8K",
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDYxMEJFNjlEMjlDRkY1QzQKUldURTljOHBuZVlMWVZRMHRMcnlCdjRYVDdJK1JHN3JiV1ZWYzRLRUJCVEplUHl0N2RWR0NZa3IK",
       "endpoints": ["https://github.com/matthewthomson97/hum/releases/latest/download/latest.json"],
       "windows": { "installMode": "passive" }
     }
