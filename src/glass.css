@@ -760,8 +760,7 @@ div.side .queue { flex: 0 1 auto; width: calc(100% + 8px); margin-left: -8px; pa
 .sounds { position: absolute; inset: 0; z-index: 1; display: grid; place-items: center; border-radius: inherit; background: rgba(0, 0, 0, 0.56); animation: arrive 0.35s ease; transition: opacity 0.35s ease; }
 .lead > .sounds { background: none; }
 .sounds > i { display: block; width: 28px; height: 16px; overflow: hidden; mask-image: linear-gradient(90deg, transparent, #000 5px 23px, transparent); }
-/* Ten small steps a second: at this pace that looks smooth, and is no more work than that. */
-.sounds svg { display: block; fill: none; stroke: rgba(255, 255, 255, 0.86); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; animation: along 6s steps(60) infinite; }
+.sounds svg { display: block; fill: none; stroke: rgba(255, 255, 255, 0.86); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; animation: along 6s var(--pace); }
 .sounds path { d: var(--up); transition: d 0.5s var(--ease); animation: swell 0.5s var(--ease); }
 .sounds:is(.flat, .gone) path { d: var(--flat); }
 .sounds:is(.flat, .gone, .held) svg { animation-play-state: paused; }

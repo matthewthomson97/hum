@@ -19,7 +19,7 @@ export const RELEASES: Release[] = [
       "Pages, menus, lists and popups fade out where there's more to scroll to, where they used to be cut off in a straight line",
       "On a record, the song that's playing and the one under the mouse are easy to see on every kind of vinyl",
       "Right-click a song anywhere to go to its album, in your library or not",
-      "The song that's playing has a small moving wave on it wherever you come across it in a list. It lies flat while the music is paused. The album it's on has a still one",
+      "The song that's playing has a small wave on it wherever you come across it in a list. It moves for a few seconds when it comes up, and lies flat while the music is paused. The album it's on has a still one",
       "The stream quality panel is bigger, with icons you can make out",
       "Songs show their quality in every list where it's known: mood playlists, the queue, History, Discover and search too. Their album sits close by, and only the performers are named, not every writer",
       "The record is already turning when you open its view, and gets going without a pause when you press play",

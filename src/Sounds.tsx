@@ -1,6 +1,7 @@
-// The mark on the song that's playing, wherever it turns up in a list: a small piece of hum's wave that
-// moves along while the music does, and lies flat while it's paused. It never stands for more than that
-// one song, and only the graphics card has work from it, a few times a second.
+// The mark on the song that's playing, wherever it turns up in a list: a small piece of hum's wave. It
+// moves along for a few seconds when it comes up or the music starts, then rests, and lies flat while
+// that's paused. It doesn't go on for ever: a list that fades at its edges is put together anew, all of
+// it, for whatever moves inside, however small.
 import { useEffect, useState, type CSSProperties } from "react";
 import { useAsleep } from "./awake";
 import { use } from "./store";
@@ -13,7 +14,10 @@ const line = (up: number) => `path("${Array.from({ length: LONG + SEEN + 1 }, (_
   const high = HIGH[i] + (HIGH[(i + 1) % HIGH.length] - HIGH[i]) * t;
   return `${x ? "L" : "M"}${x} ${(MID - up * high * Math.sin((x / WIDE) * 2 * Math.PI)).toFixed(2)}`;
 }).join("")}")`;
-const SHAPE = { "--up": line(1), "--flat": line(0), "--long": `${-LONG}px` } as CSSProperties;
+/** Ten small steps a second, at an even pace and then slower until it stands still. */
+const STEPS = 60, far = (t: number) => (t < 0.7 ? t : t - (t - 0.7) ** 2 / 0.6) / 0.85;
+const PACE = `linear(${Array.from({ length: STEPS }, (_, i) => { const v = far(i / STEPS).toFixed(4); return `${v} ${((i / STEPS) * 100).toFixed(2)}%, ${v} ${(((i + 1) / STEPS) * 100).toFixed(2)}%`; }).join(", ")}, 1 100%)`;
+const SHAPE = { "--pace": PACE, "--up": line(1), "--flat": line(0), "--long": `${-LONG}px` } as CSSProperties;
 
 /** Goes inside a cover, or in the place of a song's number. `calm` is for what the song is on: it doesn't move. */
 export function Sounds({ on, calm }: { on: boolean; calm?: boolean }) {
@@ -29,9 +33,12 @@ export function Sounds({ on, calm }: { on: boolean; calm?: boolean }) {
 function Mark({ on, calm }: { on: boolean; calm?: boolean }) {
   // Under Drift nobody sees it, nor in a window that's put away.
   const plays = use((s) => s.zone?.state === "playing"), hidden = use((s) => !!s.drift), away = useAsleep();
+  // Each start of the music sets it off again.
+  const [was, setWas] = useState({ plays, turn: 0 });
+  if (was.plays !== plays) setWas({ plays, turn: was.turn + (plays ? 1 : 0) });
   return (
     <i className={`sounds ${calm ? "calm" : plays ? "" : "flat"} ${hidden || away ? "held" : ""} ${on ? "" : "gone"}`} style={SHAPE} aria-hidden="true">
-      <i><svg width={LONG + SEEN} height={MID * 2}><path /></svg></i>
+      <i><svg key={was.turn} width={LONG + SEEN} height={MID * 2}><path /></svg></i>
     </i>
   );
 }
