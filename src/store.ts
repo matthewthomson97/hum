@@ -147,7 +147,8 @@ export function go(to: Route) {
   const here = state.routes[state.routes.length - 1];
   const rest = { now: false, menu: null, popup: null };
   if (same(here, to) && !state.now) return set(rest);
-  turn(to.at === "page" || to.at === "search" ? "on" : "to", () => set(same(here, to) ? rest : { ...rest, routes: [...state.routes.slice(-60), to], forward: [] }));
+  // Deeper into something comes from the side; the places in the menu are all just there.
+  turn(to.at === "page" && to.ref.path.length ? "on" : "to", () => set(same(here, to) ? rest : { ...rest, routes: [...state.routes.slice(-60), to], forward: [] }));
 }
 /** Opens or closes the full-screen now playing. */
 export function showNow(now: boolean) {

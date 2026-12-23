@@ -17,6 +17,8 @@ export const RELEASES: Release[] = [
       "Now playing rises over the library and sinks away again",
       "Drift: a dark, full screen view to leave running on an OLED screen, with everything always on the move. It can open by itself, too",
       "Left alone, the controls in now playing fade and everything moves over a little, to look after the screen",
+      "The icon's beige is Hum's own colour now: on the sliders, the play button and whatever is chosen",
+      "On the shelf, covers melt into their spines and unfold in one movement when you pull one out",
       "The record looks like real vinyl, and what has been played catches the light. Its bands still take you to a song",
       "A new icon: h. on beige",
       "The giant title flows between its small and wide layouts as you resize, and long titles fit any window",
