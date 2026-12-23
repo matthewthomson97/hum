@@ -1,89 +1,84 @@
-// Ways into the music: Discover, with a section to unfold for each, and Dig, one sleeve at a time.
-import { useEffect, useMemo, useRef, useState } from "react";
-import { Cover, Dot } from "./bits";
-import { fits, forgotten, latest, mixed, mixing, mixName, onlyOnes, PLAIN, rare, rightNow, today } from "./discover";
-import { dig, digging, MixTeaser, useGenres } from "./Genres";
+// Discover's pages, and Dig, which goes through the albums one sleeve at a time.
+import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Cover, Dot, Segments } from "./bits";
+import { useDiary } from "./diary";
+import { fits, forgotten, mixed, mixing, mixName, onlyOnes, PLAIN, today } from "./discover";
+import { Front } from "./Front";
 import { FromTidal } from "./FromTidal";
+import { dig, digging, useGenres } from "./Genres";
 import { Icon } from "./Icon";
-import { DeepCuts, MoreLikeThis, Together, Unfinished, usePlayed, useShared } from "./Inside";
-import { FromPlaylists, LikelyArtists, NewReleases, Online, StartFrom } from "./Outside";
+import { DeepCuts, MoreLikeThis, Together, Unfinished, useShared } from "./Inside";
+import { NewArtists, NewReleases, Online, StartFrom } from "./Outside";
+import { FEATURES } from "./places";
+import { LostAlbums, OldPlaylists } from "./Rediscover";
 import { go, openArtist, play, save, use, useSetting } from "./store";
 import { openItem } from "./things";
-import type { Item, Step } from "./types";
-import { Albums, albumRef, radio, useSorted, Way } from "./ways";
+import type { Item, Step, Way } from "./types";
+import { AlbumGrid, albumRef, radio, ToDiscover, useScroll, useSorted } from "./ways";
 
-export function Discover() {
-  const { albums, played, unplayed } = useSorted(), history = use((s) => s.history);
-  const single = useMemo(() => mixed(onlyOnes(albums), today() + 1), [albums]);
-  const list = use((s) => s.lists.albums), fresh = useMemo(() => latest(albums, list?.added ?? list?.seen), [albums, list]);
-  const old = useMemo(() => forgotten(albums, history, Date.now() / 1000), [albums, history]);
-  const usual = useMemo(() => rightNow(albums, history, new Date()), [albums, history]), some = usePlayed(albums), shared = useShared(albums);
-  const pile = unplayed.length > 2 ? unplayed : albums;
-  if (!albums.length) return <div className="empty"><p>Your albums show up here once hum. has read them from Roon.</p></div>;
+/** Where Discover starts, or one of the pages behind it. */
+export function Discover({ way }: { way?: Way }) {
+  const albums = use((s) => s.lists.albums?.items.length);
+  if (!way) return <Front />;
+  if (!albums) return <div className="empty"><p>Your albums show up here once hum. has read them from Roon.</p></div>;
+  return <Feature key={way} way={way} />;
+}
+
+/** The tab each page was on, for coming back to it. */
+const tabs = new Map<Way, number>();
+
+function Feature({ way }: { way: Way }) {
+  const f = FEATURES.find((x) => x.id === way)!, l = usePages()[way], [tab, setTab] = useState(tabs.get(way) ?? 0), at = Math.min(tab, l.length - 1), scroll = useScroll(`${way} ${at}`);
   return (
-    <div className="rows discover">
-      <h1>Discover<Dot /></h1>
-      <div className="ways">
-        <h2>In your library</h2>
-        <Way id="dig" title="Dig" note="Your albums, one sleeve at a time" peek={pile.slice(4)}>
-          <div className="digin">
-            <button className="pile" aria-label="Start digging" tabIndex={-1} onClick={() => go({ at: "dig" })}>{pile.slice(0, 3).map((a) => <Cover key={a.i} k={a.k} size={200} />)}</button>
-            <div>
-              <p>Flip through your {albums.length.toLocaleString()} albums, starting with the ones you haven’t played in hum. Put aside the ones to come back to.</p>
-              <p className="acts"><button className="btn main" onClick={() => (dig(PLAIN), go({ at: "dig" }))}>Start digging</button></p>
-            </div>
-          </div>
-        </Way>
-        <Way id="mix" title="Mix genres" note="Add some together, leave others out"><MixTeaser albums={albums} /></Way>
-        {fresh.length > 0 && <Way id="added" title="Recently added" note={list?.added ? "By when you added them on TIDAL" : "Albums that came in since hum. first read your library"} peek={fresh}><Albums l={fresh} /></Way>}
-        {unplayed.length > 0 && <Way id="unplayed" title="Not played yet" note="Albums hum. hasn’t heard you play, new picks each day" peek={unplayed}><Albums l={unplayed} /></Way>}
-        <Way id="like" title="More like this" note="Albums close to what’s playing now"><MoreLikeThis albums={albums} /></Way>
-        {usual.length > 0 && <Way id="now" title="Right now" note="What you tend to play at this time of day" peek={usual}><Albums l={usual} /></Way>}
-        {some && <Way id="cuts" title="Deep cuts" note="Songs you haven’t played, from the artists you play most"><DeepCuts albums={albums} /></Way>}
-        {some && <Way id="unfinished" title="Unfinished" note="Albums you started and didn’t get to the end of"><Unfinished albums={albums} /></Way>}
-        {old.length > 0 && <Way id="forgotten" title="Forgotten" note="Played before, but not in the last two months" peek={old}><Albums l={old} /></Way>}
-        {single.length > 0 && <Way id="single" title="One-album artists" note="You have a single album by each of these" peek={single}><Albums l={single} /></Way>}
-        {shared && <Way id="together" title="Played together" note="Hop between artists who share an album"><Together albums={albums} /></Way>}
-        <Way id="rare" title="Off your usual path" note="Genres you have but hardly play"><Rare albums={albums} played={played} unplayed={unplayed} /></Way>
-        <Way id="surprise" title="Surprise me" note="Leave it to chance"><Surprise albums={albums} /></Way>
-      </div>
-      <div className="ways">
-        <h2>Beyond your library</h2>
-        <Way id="releases" title="New releases for you" note="From artists you like, and others like them"><Online><NewReleases /></Online></Way>
-        <Way id="artists" title="Artists you might like" note="Not in your library, picked by what you play"><Online><LikelyArtists /></Online></Way>
-        <Way id="lists" title="From your playlists" note="Choose some, and find artists that go with them"><Online><FromPlaylists /></Online></Way>
-        <Way id="tidal" title="From TIDAL" note="The mixes TIDAL makes for you"><FromTidal /></Way>
-        <Way id="start" title="Start from an artist" note="Go outward from one you like, step by step"><Online><StartFrom /></Online></Way>
-      </div>
+    <div className="rows discover feature" ref={scroll}>
+      <header>
+        <ToDiscover />
+        <div><h1>{f.title}<Dot /></h1>{l.length > 1 && <Segments label={f.title} value={String(at)} options={l.map((p, i) => [String(i), p.name] as [string, string])} onChange={(v) => (tabs.set(way, +v), setTab(+v))} />}</div>
+        <p>{l[at].note}</p>
+      </header>
+      <Fragment key={at}>{l[at].page}</Fragment>
     </div>
   );
 }
 
-function Rare({ albums, played, unplayed }: { albums: Item[]; played: Set<number>; unplayed: Item[] }) {
-  const genres = useGenres(albums), l = useMemo(() => rare(genres.of, played, today()).slice(0, 6), [genres, played]);
-  const [pick, setPick] = useState(""), at = l.includes(pick) ? pick : l[0];
-  if (!at) return <p className="note">hum. is still reading your genres from Roon. This takes a minute the first time.</p>;
-  const has = (a: Item) => genres.of.get(a.i)?.includes(at), fresh = unplayed.filter(has);
-  return (
-    <>
-      <p className="acts wrap finer">{l.map((g) => <button key={g} className={`btn small ${g === at ? "on" : ""}`} aria-pressed={g === at} onClick={() => setPick(g)}><span>{g}</span><small>{genres.n.get(g)?.toLocaleString()}</small></button>)}</p>
-      <Albums l={fresh.length ? fresh : albums.filter(has)} />
-      <p className="acts"><button className="btn" onClick={() => (dig({ ...PLAIN, add: [at] }), go({ at: "dig" }))}>Dig through {at}</button></p>
-    </>
-  );
+type Tab = { name: string; note: string; page: ReactNode };
+function usePages(): Record<Way, Tab[]> {
+  const { albums, unplayed } = useSorted(), history = use((s) => s.history), shared = useShared(albums), dated = useDiary();
+  const old = useMemo(() => forgotten(albums, history, Date.now() / 1000), [albums, history]), single = useMemo(() => mixed(onlyOnes(albums), today() + 1), [albums]);
+  const like: Tab[] = [{ name: "What’s playing", note: "Albums in your library close to what’s playing, or was played last", page: <MoreLikeThis albums={albums} /> }];
+  if (shared) like.push({ name: "Played together", note: "Hop from one artist to the next through the albums they share", page: <Together albums={albums} /> });
+  const again: Tab[] = [{ name: "Lost albums", note: "Not on your newest playlists, not played in hum. lately, and in a new order every day. Artists you hear a lot come last.", page: <LostAlbums albums={albums} /> }];
+  if (dated.length) again.push({ name: "Old playlists", note: "Songs that didn’t make it onto your newer playlists", page: <OldPlaylists /> });
+  if (history.length) again.push({ name: "Left halfway", note: "Albums you started and didn’t get to the end of", page: <Unfinished albums={albums} /> });
+  if (old.length) again.push({ name: "Not lately", note: "Ones you played a lot in hum., but not in the last two months", page: <AlbumGrid id="old" l={old} /> });
+  return {
+    again,
+    unplayed: [
+      { name: "All of them", note: "Albums hum. hasn’t heard you play, in a new order every day", page: <Chance id="unplayed" l={unplayed} /> },
+      { name: "One-album artists", note: "You have a single album by each of these", page: <Chance id="single" l={single} /> },
+    ],
+    like,
+    cuts: [{ name: "", note: "Songs you haven’t played, from the artists you play most", page: <DeepCuts albums={albums} /> }],
+    releases: [{ name: "", note: "Out in the last month, from artists you like and others like them", page: <Online><NewReleases /></Online> }],
+    artists: [
+      { name: "Picked for you", note: "Artists you don’t have, found because people who play yours also play them. Only artist names are looked up online. What you play stays on this PC.", page: <Online><NewArtists /></Online> },
+      { name: "Start from an artist", note: "Go outward from one you like, step by step", page: <Online><StartFrom /></Online> },
+    ],
+    tidal: [{ name: "", note: "The mixes TIDAL makes for you", page: <FromTidal /> }],
+  };
 }
 
-function Surprise({ albums }: { albums: Item[] }) {
-  const [deal, again] = useState(() => Math.floor(Math.random() * 1e6)), l = useMemo(() => mixed(albums, deal).slice(0, 12), [albums, deal]);
+/** Albums to pick from, or to leave to chance. */
+function Chance({ id, l }: { id: string; l: Item[] }) {
+  if (!l.length) return <p className="note">{id === "single" ? "You have more than one album by everyone." : "You’ve played every album you have."}</p>;
   return (
     <>
-      <Albums l={l} />
       <p className="acts wrap">
-        <button className="btn main" onClick={() => play([albumRef(albums[Math.floor(Math.random() * albums.length)])])}>Play a random album</button>
-        <button className="btn" title="Ten whole albums picked at random, one after the other" onClick={() => radio(albums, false)}>Album radio</button>
-        <button className="btn" title="The songs of ten albums picked at random, mixed" onClick={() => radio(albums, true)}>Shuffle</button>
-        <button className="btn" onClick={() => again(deal + 1)}>Deal again</button>
+        <button className="btn main" onClick={() => play([albumRef(l[Math.floor(Math.random() * l.length)])])}>Play one at random</button>
+        <button className="btn" title="Ten whole albums picked at random, one after the other" onClick={() => radio(l, false)}>Album radio</button>
+        <button className="btn" title="The songs of ten albums picked at random, mixed" onClick={() => radio(l, true)}>Shuffle</button>
       </p>
+      <AlbumGrid id={id} l={l} />
     </>
   );
 }
@@ -95,9 +90,9 @@ export function Dig() {
   const [{ mix, at }, setAt] = useState(digging), aside = useSetting<Step[]>("aside", []);
   const [way, setWay] = useState<"on" | "back">("on");
   // Playing something moves it to the played ones; the pile must not change under your hands.
-  const order = useRef<Item[]>([]);
-  if (order.current.length !== albums.length) order.current = [...unplayed, ...rest];
-  const pile = useMemo(() => (mixing(mix) ? order.current.filter((a) => fits(mix, genres.up)(genres.of.get(a.i) ?? [])) : order.current), [mix, genres, albums]);
+  const order = useRef<{ l: Item[]; eras?: unknown }>({ l: [] }), eras = useDiary();
+  if (order.current.l.length !== albums.length || order.current.eras !== eras) order.current = { l: [...unplayed, ...rest], eras };
+  const pile = useMemo(() => (mixing(mix) ? order.current.l.filter((a) => fits(mix, genres.up)(genres.of.get(a.i) ?? [])) : order.current.l), [mix, genres, albums, eras]);
   const move = (to: Partial<typeof digging>) => {
     const d = { mix, at, ...to };
     setWay(d.at < at && d.mix === mix ? "back" : "on");
@@ -127,6 +122,7 @@ export function Dig() {
   if (!cur) return <div className="empty"><p>{albums.length ? "No albums in this mix." : "Your albums show up here once hum. has read them from Roon."}</p>{some && <p className="acts"><button className="btn" onClick={() => go({ at: "mix" })}>Change the mix</button><button className="btn" onClick={() => one("")}>Every genre</button></p>}</div>;
   return (
     <div className="dig">
+      <ToDiscover />
       <header className="tools">
         <h1>Dig<Dot /></h1><small className="count">{(i + 1).toLocaleString()} of {n.toLocaleString()}</small><span className="grow" />
         {genres.names.length > 0 && (
@@ -149,10 +145,10 @@ export function Dig() {
           <p className="acts">
             <button className="btn main" onClick={() => play([albumRef(cur)])}><Icon name="play" size={18} />Play</button>
             <button className="btn" onClick={() => play([albumRef(cur)], "queue")}>Add to end of queue</button>
-            <button className="btn" onClick={next}>Next sleeve</button>
-            <button className="btn" disabled={!i} onClick={prev}>Back</button>
           </p>
           <p className="acts">
+            <button className="btn" onClick={next}>Next sleeve</button>
+            <button className="btn" disabled={!i} onClick={prev}>Back</button>
             <button className="btn" onClick={keep}>{kept ? "Take it back" : "Put aside"}</button>
             {some ? <button className="btn" onClick={() => one("")}>Every genre</button> : like && <button className="btn" onClick={() => one(like)}>More {like}</button>}
           </p>

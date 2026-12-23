@@ -6,7 +6,7 @@ export type Page = { ref: Ref; title: string; subtitle?: string; image?: string;
 export type Act = "now" | "next" | "queue" | "shuffle" | "radio";
 export type Kind = "albums" | "artists" | "playlists" | "tracks" | "genres" | "composers" | "radio";
 export type Tidal = { on: boolean; waiting: boolean; reading: { kind: string; done: number } | null; error: string | null; albums: number; tracks: number; playlists: number; at: number; /** Whether the sign-in covers TIDAL's own mixes. */ recommends: boolean };
-export type List = { items: Item[]; seen?: number[]; /** When TIDAL says each was added, once connected to it. */ added?: number[]; at: number; total: number };
+export type List = { items: Item[]; seen?: number[]; /** When TIDAL says each was added, once connected to it. */ added?: number[]; /** When each playlist was last edited, also from TIDAL. */ edited?: number[]; at: number; total: number };
 
 export type Volume = { type: string; min?: number; max?: number; value?: number; step?: number; is_muted?: boolean };
 export type Output = {
@@ -41,14 +41,15 @@ export type SignalPath = { quality?: unknown; steps: PathStep[] };
 export type Start = { zone: string; title?: string; at: number; moved: boolean; live: boolean };
 export type Status = { status: "searching" | "connecting" | "approve" | "connected"; note?: string; core?: { name: string; version: string }; host?: string };
 
+/** The pages of Discover. Dig and Mix genres have routes of their own. */
+export type Way = "again" | "unplayed" | "like" | "cuts" | "releases" | "artists" | "tidal";
 export type Route =
   | { at: "list"; kind: Kind }
   | { at: "page"; ref: Ref; title: string; sub?: string; image?: string }
   | { at: "search"; q: string }
-  | { at: "discover" }
+  | { at: "discover"; way?: Way }
   | { at: "dig" }
   | { at: "mix" }
-  | { at: "new" }
   | { at: "mood" }
   | { at: "stats" }
   | { at: "history" }

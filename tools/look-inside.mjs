@@ -63,10 +63,10 @@ await check("and back out of it", `!document.querySelector(".drift") && innerWid
 await js(`document.querySelector('.now [aria-label="Back to the library"]').click()`);
 // The left menu, and the pages that nothing else here opens.
 const nav = (name) => js(`[...document.querySelectorAll(".side nav button")].find((b) => b.textContent === "${name}").click()`);
-await js(`document.querySelector(".side .chev").click()`);
+await js(`[...document.querySelectorAll(".side .folds-out")].find((d) => d.textContent === "Albums").querySelector(".chev").click()`);
 await check("the menu unfolds to what was played", `!!document.querySelector(".side .lately img")`);
 await shot("menu");
-await js(`document.querySelector(".side .chev").click()`);
+await js(`[...document.querySelectorAll(".side .folds-out")].find((d) => d.textContent === "Albums").querySelector(".chev").click()`);
 for (const [name, there] of [["Discover", `document.querySelector("main h1")?.textContent === "Discover"`], ["Stats", `!!document.querySelector(".stats") && document.querySelector("main h1")?.textContent === "Stats"`]]) {
   await nav(name);
   await check(name, there);

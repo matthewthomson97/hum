@@ -11,10 +11,27 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
-    version: "0.3",
+    version: "0.4",
     date: "23 Dec 2026",
-    headline: "Smoother all round, and a view to leave running",
+    headline: "Ways to find music again, and playlists for a mood",
     groups: [
+      {
+        title: "Discover",
+        gist: "Ways to dig through your library, and artists you don't have yet",
+        notes: [
+          "A wall of tiles, or a front page to scroll: switch at the top of Discover. Each tile opens a page of its own, and the same pages unfold under Discover in the left menu",
+          "Both start with an album for right now. Something else brings the next one",
+          "Rediscover brings back what you haven't heard in ages: albums you added years ago, and songs from your older half-year playlists that didn't make it onto the newer ones. Time travel plays a few from each",
+          "Playlists named after a time, like JAN-JUN 2026, tell it what you play now. What you hear a lot and what was suggested lately wait their turn",
+          "Dig goes through your albums one sleeve at a time, starting with the ones you haven't played",
+          "Mix genres: click bubbles to add genres together or leave them out, then dig through the result, shuffle it or save it",
+          "More like this follows what's playing. Left halfway, in Rediscover, carries on with albums you didn't finish. Deep cuts finds songs you've missed by the artists you play most",
+          "Also from your library: albums not played yet, one-album artists, artists who share an album, and genres you hardly play",
+          "From outside it: new releases and artists picked by what you play or by playlists you choose, and going outward from one artist",
+          "The mixes TIDAL makes for you, once it's connected in Settings",
+          "Only artist names are looked up online for new releases and artists, and it can be turned off",
+        ],
+      },
       {
         title: "Mood playlists",
         gist: "Type what you're in the mood for, and get a playlist from your own library",
@@ -26,25 +43,19 @@ export const RELEASES: Release[] = [
         ],
       },
       {
+        title: "The left menu",
+        gist: "Unfolds to what you played last",
+        notes: [
+          "Albums, artists, playlists, genres and live radio unfold in the left menu to the last five you played, to open or play from there",
+          "The cover below makes room, and hum. remembers what you left open",
+        ],
+      },
+      {
         title: "Dates from TIDAL",
         gist: "Your newest music first, by when you added it on TIDAL",
         notes: [
           "Sort albums, tracks, playlists and the songs in a playlist by Recently added, and play them in that order",
           "Connect it once in Settings, Library, with a free app you make on TIDAL's developer site",
-        ],
-      },
-      {
-        title: "Discover",
-        gist: "Ways to dig through your library, and artists you don't have yet",
-        notes: [
-          "Each way to find music folds away, and stays how you left it",
-          "Dig goes through your albums one sleeve at a time, starting with the ones you haven't played",
-          "Mix genres: click bubbles to add genres together or leave them out, then dig through the result, shuffle it or save it",
-          "More like this follows what's playing. Deep cuts, Unfinished, Forgotten and Right now follow what you've played, and fill up as you listen",
-          "Also from your library: recently added, not played yet, one-album artists, artists who share an album, genres you hardly play, and leaving it to chance",
-          "From outside it: new releases and artists picked by what you play or by playlists you choose, and going outward from one artist",
-          "The mixes TIDAL makes for you, once it's connected in Settings",
-          "Only artist names are looked up online for new releases and artists, and it can be turned off",
         ],
       },
       {
@@ -55,6 +66,40 @@ export const RELEASES: Release[] = [
           "The history keeps up to 100,000 songs instead of 5,000, with how long you listened",
         ],
       },
+      {
+        title: "By the clock",
+        gist: "Controls without opening hum.",
+        notes: [
+          "Click the icon by the clock for the cover, controls, volume and room. Click anywhere else and it's gone",
+          "Double click the icon to open hum., or right click it for the menu",
+        ],
+      },
+      {
+        title: "Playing",
+        gist: "The end of the queue in one click",
+        notes: [
+          "Hover over a song and one click adds it to the end of the queue. The song playing, the queue and the history have it when you right click",
+          "Previous takes a paused song back to its start, and it waits there until you press play",
+          "While Roon gets a room ready, a ring around the play button ripples like a sound wave, and settles once the music is there",
+        ],
+      },
+      {
+        title: "Look",
+        gist: "The icon's beige is the colour of whatever is on",
+        notes: [
+          "The same beige as the icon is on the sliders, the play button and whatever is chosen",
+          "On the shelf, covers melt into their spines and unfold in one movement when you pull one out",
+          "Headings in Settings and What's new fold",
+          "Nothing is cut off in a small window, and genres have a sign of their own in lists",
+        ],
+      },
+    ],
+  },
+  {
+    version: "0.3",
+    date: "23 Dec 2026",
+    headline: "Smoother all round, and a view to leave running",
+    groups: [
       {
         title: "Drift",
         gist: "A dark, full screen view to leave running, kind to OLED screens",
@@ -75,14 +120,6 @@ export const RELEASES: Release[] = [
         ],
       },
       {
-        title: "By the clock",
-        gist: "Controls without opening hum.",
-        notes: [
-          "Click the icon by the clock for the cover, controls, volume and room. Click anywhere else and it's gone",
-          "Double click the icon to open hum., or right click it for the menu",
-        ],
-      },
-      {
         title: "Movement",
         gist: "Covers travel, pages ease in and out, and nothing jumps",
         notes: [
@@ -93,21 +130,10 @@ export const RELEASES: Release[] = [
         ],
       },
       {
-        title: "Look",
-        gist: "The icon's beige is the colour of whatever is on, and the shelf is softer",
-        notes: [
-          "Albums, artists, playlists, genres and live radio unfold in the left menu to the last five you played, to open or play from there",
-          "A new icon: h. on beige. The same beige is on the sliders, the play button and whatever is chosen",
-          "On the shelf, covers melt into their spines and unfold in one movement when you pull one out",
-        ],
-      },
-      {
         title: "Playing",
         gist: "A ring while speakers wake up, and sleep at the end of the song",
         notes: [
-          "While Roon gets a room ready, a ring around the play button ripples like a sound wave, and settles once the music is there",
-          "Hover over a song and one click adds it to the end of the queue. The song playing, the queue and the history have it when you right click",
-          "Previous takes a paused song back to its start, and it waits there until you press play",
+          "The play button shows a ring while Roon gets a room ready",
           "The sleep timer can stop exactly when the song ends",
           "Choose what clicking a song does, how far to skip, and the room and page to open with",
         ],
@@ -122,10 +148,11 @@ export const RELEASES: Release[] = [
       },
       {
         title: "Settings",
-        gist: "Pages of their own, with headings that fold",
+        gist: "Pages of their own, and a new icon",
         notes: [
           "Your version and Check for updates are at the bottom of every page",
           "Read your library again, clear the history, and choose whether to look for updates by itself",
+          "A new icon: h. on beige",
         ],
       },
     ],

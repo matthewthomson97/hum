@@ -487,6 +487,12 @@ impl Tidal {
         }
     }
 
+    /// When each of these playlists was last edited, for those TIDAL knows.
+    pub fn edited(&self, items: &[(&str, Option<&str>)]) -> Vec<Option<u64>> {
+        let k = self.kept.lock().unwrap();
+        items.iter().map(|(t, s)| find(&k.playlists, t, *s).and_then(|p| seconds(&p.changed))).collect()
+    }
+
     pub fn has_playlist(&self, t: &str, s: Option<&str>) -> bool {
         find(&self.kept.lock().unwrap().playlists, t, s).is_some()
     }

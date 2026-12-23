@@ -7,6 +7,13 @@ const DAY = 86400;
 /** Changes at midnight, so what's suggested holds still for the day. */
 export const today = (d = new Date()) => d.getFullYear() * 1000 + Math.floor((new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime() - new Date(d.getFullYear(), 0, 0).getTime()) / 864e5);
 
+/** Days since 1970. */
+export const day = () => Math.floor(Date.now() / 1000 / DAY);
+/** Notes what was put forward today, and forgets what was longer than `keep` days ago. */
+export function remember(was: Record<string, number>, key: string, keep = 45): Record<string, number> {
+  return { ...Object.fromEntries(Object.entries(was).filter(([, d]) => d > day() - keep)), [key]: was[key] ?? day() };
+}
+
 /** In an order of its own for each seed. */
 export const mixed = <T extends Item>(l: T[], seed: number): T[] => [...l].sort((a, b) => scatter(a.i, seed) - scatter(b.i, seed));
 
@@ -70,6 +77,41 @@ export function rightNow(albums: Item[], history: Play[], now: Date, enough = 15
   l.forEach((p) => add(here, p));
   const by = (a: Item) => (here.get(a)! * here.get(a)!) / all.get(a)!;
   return [...here.keys()].sort((a, b) => by(b) - by(a));
+}
+
+export type Offer = { album: Item; why: string };
+/** Albums to put forward one at a time, taking turns between the reasons for them. `seen` is when
+ *  each came into the library, as far as that's known. */
+export function offers(albums: Item[], history: Play[], now: Date, seen: number[] = [], more: { first?: Offer[][]; /** Put forward lately. */ held?: Set<number> } = {}, most = 8): Offer[] {
+  const find = finder(albums), last = new Map<number, number>(), seed = today(now), secs = now.getTime() / 1000;
+  for (const p of history) {
+    const a = find(p);
+    if (a) last.set(a.i, Math.max(last.get(a.i) ?? 0, p.at));
+  }
+  const month = (at: number) => {
+    const d = new Date(at * 1000);
+    return d.toLocaleDateString(undefined, { month: "long", year: d.getFullYear() === now.getFullYear() ? undefined : "numeric" });
+  };
+  const all: Offer[][] = [
+    ...(more.first ?? []),
+    rightNow(albums, history, now).map((album) => ({ album, why: "You tend to play this around now." })),
+    forgotten(albums, history, secs).map((album) => ({ album, why: `You haven’t played this since ${month(last.get(album.i)!)}.` })),
+    latest(albums, seen).filter((a) => seen[a.i] > secs - 60 * DAY && !last.has(a.i)).map((album) => ({ album, why: "New in your library, and not played yet." })),
+    mixed(albums.filter((a) => !last.has(a.i)), seed).map((album) => ({ album, why: "hum. hasn’t heard you play this one yet." })),
+    mixed(onlyOnes(albums), seed + 1).map((album) => ({ album, why: `The only album you have by ${album.s}.` })),
+  ];
+  const out: Offer[] = [], has = new Set<number>();
+  const fresh = all.map((l) => l.filter((o) => !more.held?.has(o.album.i)));
+  for (let i = 0; i < most; i++) for (const l of fresh) if (l[i] && !has.has(l[i].album.i)) (has.add(l[i].album.i), out.push(l[i]));
+  // With everything played or put forward lately there's no reason to give, but still something to play.
+  return out.length ? out : mixed(albums, seed).slice(0, most).map((album) => ({ album, why: "Picked at random." }));
+}
+
+/** "on Sunday", for when something was last played. */
+export function lastOn(at: number, now = new Date()): string {
+  const d = new Date(at * 1000), n = Math.round((new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime() - new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime()) / 864e5);
+  if (n < 2) return n < 1 ? "today" : "yesterday";
+  return `on ${d.toLocaleDateString(undefined, n < 7 ? { weekday: "long" } : { day: "numeric", month: "long", year: d.getFullYear() === now.getFullYear() ? undefined : "numeric" })}`;
 }
 
 export type Begun = { album: Item; heard: Set<string>; at: number };

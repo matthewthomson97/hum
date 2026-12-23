@@ -8,7 +8,7 @@ import { playhead } from "./playhead";
 import { remember, type Recent } from "./recent";
 import type { Act, Kind, List, MoodState, Page, Play, QueueItem, Ref, Route, SignalPath, Start, Status, Tidal, Zone } from "./types";
 
-export type Popup = "rooms" | "quality" | "sleep" | "sources" | null;
+export type Popup = "rooms" | "quality" | "sleep" | "sources" | "eras" | null;
 export type MenuItem = { label: string; run: () => void } | null;
 type State = {
   ready: boolean;

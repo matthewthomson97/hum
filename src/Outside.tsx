@@ -1,14 +1,16 @@
 // Music from outside the library: new releases, new artists, and going outward from one you like.
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { call } from "./api";
-import { Cover, Dot, Field, Popup } from "./bits";
-import { credits, ideas, mixed, seeds, since, suited, taste, today, type Idea } from "./discover";
+import { Cover, Field, Popup } from "./bits";
+import { nowEras, readDiary, useDiary } from "./diary";
+import { credits, day, ideas, mixed, seeds, remember, since, suited, taste, today, type Idea } from "./discover";
+import { isNow } from "./eras";
 import { Icon } from "./Icon";
 import { plain } from "./logic";
-import { get, go, play, save, set, setting, use, useSetting } from "./store";
+import { get, play, save, set, setting, use, useSetting } from "./store";
 import { Append, openItem, step, Tile, under } from "./things";
 import type { Item, Near, Page, Ref, Release, Step } from "./types";
-import { none, Shelf, Strip } from "./ways";
+import { Grid, none } from "./ways";
 
 type Found = { q: string; groups: { title: string; step: Step; items: Item[] }[] };
 type Pick = { item: Item; at: Ref; idea?: Idea; why?: string };
@@ -56,17 +58,23 @@ async function seek(who: string, src: Sources, again = false) {
   say({ ...BLANK, busy: true });
   const { lists, history } = get(), mine = lists.artists?.items ?? none, hidden = () => setting<string[]>("notforme", []);
   try {
-    const read = [];
+    // The newest playlists named after a time say what's listened to now, also from before hum.
+    if (src.plays) await readDiary();
+    const read: Item[][] = src.plays ? nowEras().filter((e) => isNow(e, new Date())).map((e) => e.songs) : [];
+    // Those suggested on an earlier day make way for others.
+    const met = setting<Record<string, number>>("met", {}), old = (x: Idea) => (met[plain(x.name)] ?? day()) < day();
     for (const l of src.lists) read.push(await songs(l).catch(() => none));
     const liked = taste(src.plays ? history : [], read, mine, Date.now() / 1000);
-    const near = new Map<string, Near[]>(), tried = new Set<string>(), all = () => ideas(near, liked, mine, hidden());
+    const near = new Map<string, Near[]>(), tried = new Set<string>(), all = () => ((l) => [...l.filter((x) => !old(x)), ...l.filter(old)])(ideas(near, liked, mine, hidden()));
     const find = async (most: number) => {
       for (const idea of all()) {
         if (got().picks.length >= most || !going()) return;
         if (tried.has(idea.name)) continue;
         tried.add(idea.name);
         const f = await lookUp(idea.name, (i) => by(i, idea.name)).catch(() => undefined);
-        if (f) say({ picks: [...got().picks, { ...f, idea }] });
+        if (!f) continue;
+        say({ picks: [...got().picks, { ...f, idea }] });
+        save("met", remember(setting<Record<string, number>>("met", {}), plain(idea.name)));
       }
     };
     let failed = "", misses = 0;
@@ -140,13 +148,14 @@ function Chosen({ l }: { l: Step }) {
 }
 
 function BuiltFrom() {
-  const src = useSources();
+  const src = useSources(), now = useDiary().filter((e) => isNow(e, new Date())).slice(0, 2).map((e) => e.name);
   return (
     <p className="acts wrap from">
       <span>Built from</span>
       <button className={`btn ${src.plays ? "on" : ""}`} aria-pressed={src.plays} disabled={!src.lists.length} onClick={() => save("sources", { ...src, plays: !src.plays })}>What I play</button>
       {src.lists.map((l) => <Chosen key={l.t} l={l} />)}
       <button className="btn" onClick={() => set({ popup: "sources" })}>{src.lists.length ? "More playlists" : "Choose playlists"}</button>
+      {src.plays && now.length > 0 && <small>{now.join(" and ")} {now.length > 1 ? "count" : "counts"} as what you play</small>}
     </p>
   );
 }
@@ -162,45 +171,22 @@ function State({ n, some, waiting, nothing }: { n: ReturnType<typeof useNews>; s
   return some ? null : <p className="note looking">{nothing}</p>;
 }
 const NOTHING = "Nothing found that Roon can play. This needs TIDAL or Qobuz in Roon.";
-const Said = ({ l, say }: { l: Pick[]; say: (p: Pick) => string }) => <Strip n={l.length} extra={20}>{(i, w) => <><Tile item={l[i].item} at={l[i].at} w={w} /><small className="why" title={say(l[i])}>{say(l[i])}</small></>}</Strip>;
+
+/** Covers of what has been found, for the tiles on Discover. */
+export function useFound() {
+  const n = useNews("plays", USUAL), covers = (l: Pick[]) => l.flatMap((p) => p.item.k ?? []);
+  return { fresh: covers(n.fresh), picks: covers(n.picks) };
+}
 
 export function NewReleases() {
   const n = useNews("plays", USUAL);
   return (
     <>
-      {n.fresh.length > 0 && <Said l={n.fresh} say={(p) => p.why!} />}
+      {n.fresh.length > 0 && <Grid id="releases" n={n.fresh.length} extra={20}>{(i, w) => <><Tile item={n.fresh[i].item} at={n.fresh[i].at} w={w} /><small className="why" title={n.fresh[i].why}>{n.fresh[i].why}</small></>}</Grid>}
       <State n={n} some={n.fresh.length > 0} waiting="Going through this month’s releases. The first time each day takes about a minute." nothing="Nothing new from your artists, or ones like them, in the last 30 days." />
     </>
   );
 }
-export function LikelyArtists() {
-  const n = useNews("plays", USUAL);
-  return (
-    <>
-      {n.picks.length > 0 && <Said l={n.picks} say={(p) => why(p.idea!)} />}
-      <State n={n} some={n.picks.length > 0} waiting="Looking for artists you don’t have. The first time takes about a minute." nothing={NOTHING} />
-      <p className="acts"><button className="btn" onClick={() => go({ at: "new" })}>See all, and choose what they’re built from</button></p>
-    </>
-  );
-}
-export function FromPlaylists() {
-  const src = { plays: false, lists: useSources().lists }, n = useNews("lists", src);
-  return (
-    <>
-      <p className="acts wrap from">
-        {src.lists.map((l) => <Chosen key={l.t} l={l} />)}
-        <button className={`btn ${src.lists.length ? "" : "main"}`} onClick={() => set({ popup: "sources" })}>{src.lists.length ? "More playlists" : "Choose playlists"}</button>
-      </p>
-      {src.lists.length > 0 && (
-        <>
-          {n.picks.length > 0 && <Said l={n.picks} say={(p) => why(p.idea!)} />}
-          <State n={n} some={n.picks.length > 0} waiting="Reading the playlists and looking for artists like the ones in them. This takes about a minute." nothing={NOTHING} />
-        </>
-      )}
-    </>
-  );
-}
-
 // ---- Outward from one artist ----
 
 /** The artists gone through so far; the last is where you are. */
@@ -269,34 +255,24 @@ export function StartFrom() {
   );
 }
 
-export function NewToYou() {
-  const { picks, fresh, busy, error, again } = useNews("page", useSources()), on = useSetting("newmusic", true), hidden = useSetting<string[]>("notforme", []);
+/** Built from what's played, from playlists, or both. */
+export function NewArtists() {
+  const n = useNews("page", useSources()), hidden = useSetting<string[]>("notforme", []);
   return (
-    <div className="rows discover">
-      <header className="newhead">
-        <h1>New to you<Dot /></h1>
-        <p>Artists you don’t have, found because the people who play your artists also play them. Only artist names are looked up online. When and how often you play them stays on this PC.</p>
-        {on && <BuiltFrom />}
-      </header>
-      {!on ? <div className="empty"><p>Looking for new music is switched off.</p><button className="btn" onClick={() => save("newmusic", true)}>Switch it on</button></div> : (
-        <>
-          {error && <div className="empty"><p>{error}</p><button className="btn" onClick={again}>Try again</button></div>}
-          {picks.length > 0 && <section className="picks">
-            {picks.map((p) => (
-              <article key={p.idea!.name}>
-                <button aria-label={`Open ${p.item.t}`} onClick={() => openItem(p.at, p.item)}><Cover k={p.item.k} size={120} /></button>
-                <div>
-                  <b title={p.item.t}>{p.item.t}</b><span>{p.idea!.name}</span><small>{why(p.idea!)}</small>
-                  <p className="acts"><button className="btn main" aria-label={`Play ${p.item.t}`} onClick={() => play([p.at])}>Play</button><Append what={p.item.t} add={() => play([p.at], "queue")} /><button className="btn" title={`Don’t suggest ${p.idea!.name} again`} onClick={() => save("notforme", [...hidden, p.idea!.name])}>Not for me</button></p>
-                </div>
-              </article>
-            ))}
-          </section>}
-          {busy && <p className="note looking">{picks.length ? "Still looking…" : "Looking for artists you don’t have. The first time takes about a minute."}</p>}
-          {!busy && !error && !picks.length && <p className="note looking">Nothing found that Roon can play. This needs TIDAL or Qobuz in Roon.</p>}
-          {fresh.length > 0 && <Shelf title="New releases for you" note="From artists you like and others like them, best matches first."><Strip n={fresh.length} extra={20}>{(i, w) => <><Tile item={fresh[i].item} at={fresh[i].at} w={w} /><small className="why" title={fresh[i].why}>{fresh[i].why}</small></>}</Strip></Shelf>}
-        </>
-      )}
-    </div>
+    <>
+      <BuiltFrom />
+      {n.picks.length > 0 && <section className="picks">
+        {n.picks.map((p) => (
+          <article key={p.idea!.name}>
+            <button aria-label={`Open ${p.item.t}`} onClick={() => openItem(p.at, p.item)}><Cover k={p.item.k} size={120} /></button>
+            <div>
+              <b title={p.item.t}>{p.item.t}</b><span>{p.idea!.name}</span><small>{why(p.idea!)}</small>
+              <p className="acts"><button className="btn main" aria-label={`Play ${p.item.t}`} onClick={() => play([p.at])}>Play</button><Append what={p.item.t} add={() => play([p.at], "queue")} /><button className="btn" title={`Don’t suggest ${p.idea!.name} again`} onClick={() => save("notforme", [...hidden, p.idea!.name])}>Not for me</button></p>
+            </div>
+          </article>
+        ))}
+      </section>}
+      <State n={n} some={n.picks.length > 0} waiting="Looking for artists you don’t have. The first time takes about a minute." nothing={NOTHING} />
+    </>
   );
 }

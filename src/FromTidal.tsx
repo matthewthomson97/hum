@@ -21,6 +21,9 @@ const fresh = (): Kept => (kept.day === today() ? kept : (kept = { day: today(),
 /** Nothing of TIDAL's stays behind once it's disconnected. */
 const forget = () => (kept = { day: 0, inside: new Map() });
 
+/** Covers of the songs found so far, for its tile on Discover. */
+export const tidalCovers = (): string[] => [...new Set([...kept.inside.values()].flatMap((x) => x.found.flatMap((f) => f.item.k ?? [])))].slice(0, 9);
+
 export function FromTidal() {
   const t = use((s) => s.tidal), ready = !!t?.on && t.recommends;
   useEffect(() => {

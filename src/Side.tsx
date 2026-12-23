@@ -5,6 +5,7 @@ import { Icon, type IconName } from "./Icon";
 import { rootOf, TITLES } from "./Library";
 import { same } from "./logic";
 import { EASE, still } from "./motion";
+import { usePlaces } from "./places";
 import { FOLDS, lately, type Recent } from "./recent";
 import { go, play, save, setting, showNow, use, useRoute, useSetting, type MenuItem } from "./store";
 import { Credits, itemMenu, lineMenu, openItem, under } from "./things";
@@ -74,23 +75,20 @@ function played(kind: Kind, icon: IconName, l: ReturnType<typeof lately>, route:
 /** Pages to go to. */
 const places = (l: Place[], route: Route): Part => ({ lines: l.map((p) => ({ key: p.id, name: p.title, pic: noPic(p.icon), here: same(route, p.route), open: () => go(p.route) })) });
 
-/** What Discover unfolds to, once it has pages of its own. */
-const DISCOVER: Place[] = [];
-
 const height = (f: () => void) => (addEventListener("resize", f), () => removeEventListener("resize", f));
 
 export function Side() {
-  const route = useRoute(), n = use((s) => s.zone?.now_playing), lists = use((s) => s.lists), history = use((s) => s.history);
+  const route = useRoute(), n = use((s) => s.zone?.now_playing), lists = use((s) => s.lists), history = use((s) => s.history), discover = usePlaces();
   const [q, setQ] = useState("");
   const open = useSetting<string[]>("side.open", NONE), recent = useSetting<Recent>("recent", NOTHING);
   const mood = useSetting("mood", false);
   const inPage = route.at === "page" ? route.ref.h : "";
   const nav = useGlide<HTMLElement>(`${route.at} ${route.at === "list" ? route.kind : inPage}`);
   const parts = useMemo(() => {
-    const m = new Map<string, Part>([["discover", places(DISCOVER, route)]]);
+    const m = new Map<string, Part>([["discover", places(discover, route)]]);
     for (const [k, icon] of NAV) if (FOLDS.includes(k) && lists[k]) m.set(k, played(k, icon, lately(k, lists[k], history, recent), route));
     return m;
-  }, [lists, history, recent, route]);
+  }, [lists, history, recent, route, discover]);
   const folds = (id: string) => ({ id, open: open.includes(id), part: parts.get(id) ?? { lines: [] } });
   // What's unfolded takes its room from the cover below, which goes beside its title when it gets small.
   const more = open.reduce((sum, k) => sum + tall(parts.get(k)), mood ? ENTRY : 0);
@@ -101,7 +99,7 @@ export function Side() {
       <Field value={route.at === "search" ? "" : q} onChange={setQ} label="Search Roon" onEnter={() => q.trim() && (go({ at: "search", q: q.trim() }), setQ(""))} id="find" />
       <nav aria-label="Library" ref={nav}>
         <i className="glide" />
-        <Folding {...folds("discover")} name="Discover" icon="compass" on={["discover", "dig", "mix", "new"].includes(route.at)} to={() => go({ at: "discover" })} />
+        <Folding {...folds("discover")} name="Discover" icon="compass" on={["discover", "dig", "mix"].includes(route.at)} to={() => go({ at: "discover" })} />
         {mood && <Nav icon="mood" on={route.at === "mood"} to={() => go({ at: "mood" })}>Mood</Nav>}
         {NAV.map(([k, icon]) => {
           const on = (route.at === "list" && route.kind === k) || inPage === (k === "radio" ? "internet_radio" : k);
