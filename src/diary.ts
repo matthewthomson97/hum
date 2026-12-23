@@ -8,7 +8,7 @@ import { familiar, placed, spanOf, sure, type Era } from "./eras";
 import { plain } from "./logic";
 import { get, setting, use, useSetting } from "./store";
 import { playable, under } from "./things";
-import type { Item, List, Page, Ref } from "./types";
+import type { Far, Item, List, Page, Ref } from "./types";
 
 /** A song of one, with where to find it in Roon. */
 export type Kept = Item & { at: Ref; /** When it was added, where TIDAL says so and it means something. */ added?: number };
@@ -47,8 +47,15 @@ async function date(of: Dated[]) {
     // They were read again in the meantime.
     if (eras !== of) return;
     const item = get().lists.playlists?.items.find((i) => i.t === e.name);
-    const l = item ? await slowly("again", () => call<(number | null)[]>("tidal_inside", { t: item.t, s: item.s, items: e.songs })).catch(() => null) : null;
-    if (l) dates.set(e.songs, l.map((x) => x ?? 0));
+    if (!item) continue;
+    const at = { t: item.t, s: item.s }, ask = () => call<{ dates: (number | null)[]; far: Far } | null>("tidal_inside", { ...at, items: e.songs });
+    const r = await slowly("again", async () => {
+      const r = await ask();
+      if (!r || r.far.whole) return r;
+      // hum hasn't read all of it on TIDAL yet.
+      return call("tidal_read", at).then(ask, () => r);
+    }).catch(() => null);
+    if (r) dates.set(e.songs, r.dates.map((x) => x ?? 0));
   }
   if (eras !== of || !of.some((e) => dates.has(e.songs))) return;
   eras = sure(of.map((e) => ({ ...e, songs: e.songs.map((s, i) => ({ ...s, added: dates.get(e.songs)?.[i] || undefined })) }))) as Dated[];
