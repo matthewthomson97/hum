@@ -566,6 +566,7 @@ button.dup:hover { background: color-mix(in srgb, var(--tan) 52%, transparent); 
 .part h3 { font-size: 17px; }
 .part h3 + .note { margin-top: -10px; }
 .line { display: flex; align-items: center; gap: 12px; }
+.keep { white-space: nowrap; }
 .settings .line { flex-wrap: wrap; min-height: 40px; }
 .settings .line > span:first-child { flex: 1 1 220px; }
 .settings .line .slider { width: 220px; }

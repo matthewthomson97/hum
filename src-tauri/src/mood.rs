@@ -31,13 +31,18 @@ const ENGINE: File = File {
     size: 31_155_240,
     sha256: "53b2798a10f5a336992037d8801986596dfb0050c068c7cfff16e9ee789596eb",
 };
-/// Gemma 4 12B, by Google, in the 4-bit form it was trained for.
+/// Gemma 4 26B, by Google, in the 4-bit form it was trained for. Only a part of it works on each
+/// word, so it's quick even where some of it doesn't fit on the graphics card.
 const MODEL: File = File {
-    url: "https://registry-1.docker.io/v2/ai/gemma4/blobs/sha256:90fd44e29e0d7cffeb0fd00dc73cfdab9ed0b0e95306ecf7821ea634c940c370",
+    url: "https://registry-1.docker.io/v2/ai/gemma4/blobs/sha256:a7c5bc715f5ff8e99a3e8901ce7d2b42b402c669bf24f7c5250747633d0f5891",
     token: Some("https://auth.docker.io/token?service=registry.docker.io&scope=repository:ai/gemma4:pull"),
-    size: 6_716_356_800,
-    sha256: "90fd44e29e0d7cffeb0fd00dc73cfdab9ed0b0e95306ecf7821ea634c940c370",
+    size: 14_249_047_104,
+    sha256: "a7c5bc715f5ff8e99a3e8901ce7d2b42b402c669bf24f7c5250747633d0f5891",
 };
+/// What it's called on the disk, and what the 12B was called that came before it. Whoever has
+/// that one keeps using it until they fetch this one.
+const FILE: &str = "gemma-4-26b.gguf";
+const OLD: &str = "model.gguf";
 /// The model takes up most of the graphics card's memory, so it doesn't stay when it isn't used:
 /// only for as long as somebody is likely to ask for another list.
 const IDLE: Duration = Duration::from_secs(30);
@@ -102,14 +107,22 @@ impl Mood {
             pid: Default::default(),
             cut: Default::default(),
         };
-        if m.exe().is_file() && m.model().is_file() {
-            *m.stage.lock().unwrap() = Stage::Ready;
-        }
+        let at = m.at_rest();
+        *m.stage.lock().unwrap() = at;
         m
     }
 
     fn model(&self) -> PathBuf {
-        self.dir.join("model.gguf")
+        let new = self.dir.join(FILE);
+        if self.old() { self.dir.join(OLD) } else { new }
+    }
+    /// There's only the model from before.
+    pub fn old(&self) -> bool {
+        !self.dir.join(FILE).is_file() && self.dir.join(OLD).is_file()
+    }
+    /// How things stand when nothing is being fetched.
+    fn at_rest(&self) -> Stage {
+        if self.exe().is_file() && self.model().is_file() { Stage::Ready } else { Stage::Missing }
     }
     /// Development and tests bring their own, since the one that's fetched is for Windows.
     fn exe(&self) -> PathBuf {
@@ -136,7 +149,7 @@ impl Mood {
     pub async fn get(&self, tell: impl Fn() + Sync) -> Result<(), String> {
         {
             let mut s = self.stage.lock().unwrap();
-            if *s != Stage::Missing {
+            if matches!(*s, Stage::Getting(_) | Stage::Checking) || (*s == Stage::Ready && !self.old()) {
                 return Ok(());
             }
             *s = Stage::Getting(0);
@@ -149,7 +162,7 @@ impl Mood {
         };
         // Somebody else's turn by now: what they say goes.
         if self.turn.load(Ordering::SeqCst) == me {
-            *self.stage.lock().unwrap() = if r.is_ok() { Stage::Ready } else { Stage::Missing };
+            *self.stage.lock().unwrap() = self.at_rest();
         }
         tell();
         match r {
@@ -167,9 +180,14 @@ impl Mood {
             blocking(move || unpack(&from, &dir)).await?;
             let _ = std::fs::remove_file(&zip);
         }
-        if !self.model().is_file() {
-            self.fetch(&MODEL, &self.model(), ENGINE.size, me, tell).await?;
+        let new = self.dir.join(FILE);
+        if !new.is_file() {
+            self.fetch(&MODEL, &new, ENGINE.size, me, tell).await?;
         }
+        // The one from before has done its work.
+        self.quit().await;
+        let _ = std::fs::remove_file(self.dir.join(OLD));
+        let _ = std::fs::remove_file(self.dir.join("model.part"));
         Ok(())
     }
 
@@ -263,7 +281,7 @@ impl Mood {
         self.turn.fetch_add(1, Ordering::SeqCst);
         let mut s = self.stage.lock().unwrap();
         if *s != Stage::Ready {
-            *s = Stage::Missing;
+            *s = self.at_rest();
         }
     }
 
@@ -396,7 +414,7 @@ async fn blocking<T: Send + 'static>(f: impl FnOnce() -> Result<T, String> + Sen
     tokio::task::spawn_blocking(f).await.map_err(|e| e.to_string())?
 }
 fn disk(e: std::io::Error) -> String {
-    if e.kind() == std::io::ErrorKind::StorageFull { "The disk is full. The model needs 7 GB.".into() } else { format!("Couldn't save the download: {e}") }
+    if e.kind() == std::io::ErrorKind::StorageFull { "The disk is full. The model needs 15 GB.".into() } else { format!("Couldn't save the download: {e}") }
 }
 fn offline(_: reqwest::Error) -> String {
     "The download stopped. Check the internet connection and try again.".into()
@@ -502,6 +520,8 @@ pub enum Way {
 pub struct Want {
     pub feel: [u8; 3],
     pub way: Way,
+    /// Singing and rap get in the way.
+    pub quiet: bool,
     /// The request names these genres, so nothing else will do. Otherwise they only suit it best.
     pub only: bool,
     pub genres: Vec<usize>,
@@ -509,21 +529,23 @@ pub struct Want {
 pub fn want_question(q: &str, need: &str, genres: &[String]) -> (String, String) {
     let list = genres.iter().enumerate().map(|(i, g)| format!("{}. {g}", i + 1)).collect::<Vec<_>>().join("\n");
     let ask = format!(
-        "Genres in someone's music collection:\n{list}\n\nHow music can sound, from 0 to 9:\n{SCALES}\n\nHow a playlist can go: up when it should build, like before a party; down when it should wind down, like before sleep; even otherwise.\n\nThen the genres: \"only\" and their numbers if the request names a kind of music or an instrument; otherwise \"best\" and the numbers of those that serve the moment best. Think of whether words would distract.\n\nAnswer as energy,brightness,roughness way genres, like 1,8,2 even best 4,12.\n\nTheir request: \"{}\"\nWhat it needs: {need}",
+        "Someone wants a playlist for this: \"{}\"\nWhat it needs: {need}\n\nGenres in their music collection:\n{list}\n\nHow music can sound, from 0 to 9:\n{SCALES}\n\nAnswer with four parts:\nThe energy of its first song and of its last. A party builds, bedtime winds down, most others stay level.\nIts brightness and its roughness.\n\"no voices\" if singing or rap gets in the way, otherwise \"voices fine\".\n\"only\" and the numbers of the genres if the request names a kind of music or an instrument; otherwise \"best\" and the numbers of those that serve the moment best.\n\nWrite it as first,last,brightness,roughness voices genres, like 3,3,6,2 voices fine best 4,12.",
         line(q)
     );
     let g = if genres.is_empty() { "\"best none\"".into() } else { format!("(\"only \" | \"best \") g (\",\" g){{0,6}}\ng ::= {}", numbers(genres.len())) };
-    (ask, format!("root ::= n \",\" n \",\" n \" \" (\"up\" | \"down\" | \"even\") \" \" w\nn ::= [0-9]\nw ::= {g}"))
+    (ask, format!("root ::= n \",\" n \",\" n \",\" n (\" no voices \" | \" voices fine \") w\nn ::= [0-9]\nw ::= {g}"))
 }
 pub fn want(answer: &str) -> Option<Want> {
-    let mut l = answer.split_whitespace();
-    let f: Vec<u8> = l.next()?.split(',').filter_map(|x| x.parse().ok()).collect();
-    let way = match l.next()? {
-        "up" => Way::Up,
-        "down" => Way::Down,
+    let l: Vec<&str> = answer.split_whitespace().collect();
+    let [f, v, _, only, g] = l[..] else { return None };
+    let f: Vec<u8> = f.split(',').filter_map(|x| x.parse().ok()).collect();
+    let [first, last, bright, rough] = f[..] else { return None };
+    let way = match i16::from(last) - i16::from(first) {
+        2.. => Way::Up,
+        ..=-2 => Way::Down,
         _ => Way::Even,
     };
-    Some(Want { feel: f.try_into().ok()?, way, only: l.next()? == "only", genres: places(l.next()?) })
+    Some(Want { feel: [(first + last).div_ceil(2), bright, rough], way, quiet: v == "no", only: only == "only", genres: places(g) })
 }
 
 /// What the songs must be like, in the model's own words. Only the model reads the answer: it
@@ -553,17 +575,30 @@ pub fn pick_question(q: &str, albums: &[String], n: usize) -> (String, String) {
         format!("root ::= n {}\nn ::= {}", "\",\" n ".repeat(n - 1), numbers(albums.len())),
     )
 }
-/// How well each song suits it. An album's mood says little about a single song on it.
+/// How energetic a song is, whether there's a voice on it, and how well it suits.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Fit {
+    pub energy: u8,
+    pub voice: bool,
+    pub fit: u8,
+}
+/// How well each song suits it. An album's mood says little about a single song on it, and asked
+/// for a song's energy first, the model lets far fewer in that don't belong.
 pub fn fit_question(q: &str, need: &str, songs: &[String]) -> (String, String) {
     let list: String = songs.iter().enumerate().map(|(i, s)| format!("{}. {s}\n", i + 1)).collect();
-    let rows = (1..=songs.len()).map(|i| format!("\"{i}: \" n")).collect::<Vec<_>>().join(" \"\\n\" ");
+    let rows = (1..=songs.len()).map(|i| format!("\"{i}: \" r")).collect::<Vec<_>>().join(" \"\\n\" ");
     (
-        format!("Someone wants music for this: \"{}\"\nWhat it needs: {need}\n\nThese songs could go in:\n{list}\nRate each song from 0 to 9 on how it sounds, not on how good or famous it is: 0 to 2 would spoil the playlist, 3 to 5 doesn't really belong, 6 or 7 fits, 8 or 9 is exactly right. Be strict: most songs in a collection don't belong. Answer with one line per song, as number: rating.", line(q)),
-        format!("root ::= {rows}\nn ::= [0-9]"),
+        format!("Someone wants music for this: \"{}\"\nWhat it needs: {need}\n\nThese songs could go in:\n{list}\nFor each song give\nenergy: how the song itself sounds, 0 still and quiet, 9 intense and driving.\nvoice: v if someone sings or raps on it, i if it is instrumental.\nfit: 0 to 2 would spoil the playlist, 3 to 5 doesn't really belong, 6 or 7 fits, 8 or 9 is exactly right. A song with the wrong energy doesn't fit, however good or famous it is. Most songs in a collection don't belong.\nAnswer with one line per song, as number: energy,voice,fit.", line(q)),
+        format!("root ::= {rows}\nr ::= n \",\" (\"v\" | \"i\") \",\" n\nn ::= [0-9]"),
     )
 }
-pub fn fits(answer: &str) -> Vec<u8> {
-    answer.lines().filter_map(|l| l.split_once(": ")?.1.trim().parse().ok()).collect()
+pub fn fits(answer: &str) -> Vec<Fit> {
+    let one = |l: &str| {
+        let v: Vec<&str> = l.split_once(": ")?.1.trim().split(',').collect();
+        let [e, v, f] = v[..] else { return None };
+        Some(Fit { energy: e.parse().ok()?, voice: v == "v", fit: f.parse().ok()? })
+    };
+    answer.lines().filter_map(one).collect()
 }
 
 /// The places picked, counted from 0, each once.
@@ -596,17 +631,18 @@ mod tests {
     fn answers_are_read_back() {
         assert_eq!(feels("1: 3,4,1,9\n2: 9,2,8,0", 2), Some(vec![Feel(3, 4, 1, 9), Feel(9, 2, 8, 0)]));
         assert_eq!(feels("1: 3,4,1,9\n2: 9,2", 2), None);
-        assert_eq!(want("3,5,1 even best none"), Some(Want { feel: [3, 5, 1], way: Way::Even, only: false, genres: vec![] }));
-        assert_eq!(want("3,5,1 up only 2,7"), Some(Want { feel: [3, 5, 1], way: Way::Up, only: true, genres: vec![1, 6] }));
+        assert_eq!(want("3,3,5,1 no voices best none"), Some(Want { feel: [3, 5, 1], way: Way::Even, quiet: true, only: false, genres: vec![] }));
+        assert_eq!(want("6,9,5,1 voices fine only 2,7"), Some(Want { feel: [8, 5, 1], way: Way::Up, quiet: false, only: true, genres: vec![1, 6] }));
+        assert_eq!(want("3,0,5,1 voices fine only 2").unwrap().way, Way::Down);
         assert_eq!(new_songs("Says | Nils Frahm\nnothing\n | x"), [("Says".to_string(), "Nils Frahm".to_string())]);
         assert_eq!(want("3,5"), None);
         assert_eq!(places("4,2,4,0,1"), [3, 1, 0]);
-        assert_eq!(fits("1: 8\n2: 0"), [8, 0]);
+        assert_eq!(fits("1: 8,v,9\n2: 0,i,3"), [Fit { energy: 8, voice: true, fit: 9 }, Fit { energy: 0, voice: false, fit: 3 }]);
     }
 
     #[test]
     fn what_fits_comes_first() {
-        let calm = Want { feel: [2, 4, 1], way: Way::Even, only: false, genres: vec![] };
+        let calm = Want { feel: [2, 4, 1], way: Way::Even, quiet: false, only: false, genres: vec![] };
         assert!(far(Feel(2, 4, 1, 9), &calm, false) < far(Feel(3, 5, 1, 9), &calm, false));
         assert!(far(Feel(2, 4, 1, 9), &calm, false) < far(Feel(2, 4, 1, 1), &calm, false));
         let jazz = Want { only: true, genres: vec![0], ..calm };

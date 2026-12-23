@@ -65,7 +65,7 @@ export function UsagePage() {
         <section className="part">
           <h3>The model for mood playlists</h3>
           <div className="line">
-            <span><b>{doing}</b><small>{mood.loaded ? "It needs about 8 GB on the graphics card while it's open" : "It only takes memory while it works"}</small></span>
+            <span><b>{doing}</b><small>{mood.loaded ? `It needs about ${mood.old ? 8 : 15} GB while it's open, most of it on the graphics card` : "It only takes memory while it works"}</small></span>
             {mood.stage === "getting" && <button className="btn" onClick={() => ask("mood_stop")}>Stop</button>}
             {!off && <Pause />}
             {mood.loaded && !mood.rating && !mood.making && <button className="btn" onClick={() => ask("mood_free")}>Free its memory</button>}

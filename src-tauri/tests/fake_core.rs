@@ -344,7 +344,7 @@ async fn a_playlist_for_a_mood() {
     // A second start with the model in place rates every album.
     drop(hub);
     std::fs::create_dir_all(&model).unwrap();
-    std::fs::write(model.join("model.gguf"), "").unwrap();
+    std::fs::write(model.join("gemma-4-26b.gguf"), "").unwrap();
     for k in ["HUM_MUSICBRAINZ", "HUM_LABS", "HUM_LISTENBRAINZ"] {
         unsafe { std::env::set_var(k, format!("http://127.0.0.1:{port}")) };
     }

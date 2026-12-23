@@ -33,7 +33,7 @@ under the Apache License 2.0 (https://www.apache.org/licenses/LICENSE-2.0). The 
 ## llama.cpp and Gemma 4, only if mood playlists are switched on
 hum doesn't contain these. It downloads them when asked to, from where they're published:
 llama.cpp (https://github.com/ggml-org/llama.cpp), under the MIT License, copyright (c) 2023-2026 The ggml authors, and
-Gemma 4 12B by Google (https://ai.google.dev/gemma), under the Apache License 2.0
-(https://www.apache.org/licenses/LICENSE-2.0), in the 4-bit form made by Unsloth and published as `ai/gemma4` on Docker Hub.
+Gemma 4 26B by Google (https://ai.google.dev/gemma), under the Apache License 2.0
+(https://www.apache.org/licenses/LICENSE-2.0), in the 4-bit form published as `ai/gemma4` on Docker Hub.
 
 Hum isn't made or endorsed by Roon Labs. Roon is their trademark.

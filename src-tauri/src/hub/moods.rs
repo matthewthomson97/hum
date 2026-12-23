@@ -125,8 +125,13 @@ fn arranged(mut l: Vec<Song>, n: usize, most: usize, mut had: HashMap<String, us
     let mut out: Vec<Song> = Vec::new();
     while !few.is_empty() {
         let near = |s: &Song, back: usize| out.iter().rev().take(back).any(|o| o.who == s.who);
-        let i = [3, 2, 1].iter().find_map(|b| few.iter().position(|s| !near(s, *b))).unwrap_or(0);
-        out.push(few.remove(i));
+        let i = [3, 2, 1].iter().find_map(|b| {
+            let free = || few.iter().enumerate().filter(|(_, s)| !near(s, *b));
+            // With so many left of one artist, waiting would leave them side by side at the end.
+            let now = |s: &Song| (few.iter().filter(|x| x.who == s.who).count() - 1) * (b + 1) + 1 >= few.len();
+            free().find(|(_, s)| now(s)).or_else(|| free().next()).map(|x| x.0)
+        });
+        out.push(few.remove(i.unwrap_or(0)));
     }
     out
 }
@@ -157,7 +162,7 @@ impl Hub {
         let m = self.moods.lock().unwrap();
         let items = ix.get("albums").map(|l| l.items.as_slice()).unwrap_or_default();
         let rated = items.iter().filter(|i| m.feels.contains_key(&album_key(&i.t, i.s.as_deref()))).count();
-        json!({ "on": on, "paused": paused, "loaded": self.mood.pid().is_some(), "making": ASKING.load(Ordering::SeqCst) > 0, "stage": stage, "done": done, "size": Mood::size(), "rated": rated, "albums": items.len(), "rating": m.rating, "enough": rated >= ENOUGH.min(items.len()) && rated > 0, "error": m.error })
+        json!({ "on": on, "paused": paused, "loaded": self.mood.pid().is_some(), "making": ASKING.load(Ordering::SeqCst) > 0, "stage": stage, "done": done, "size": Mood::size(), "old": self.mood.old(), "rated": rated, "albums": items.len(), "rating": m.rating, "enough": rated >= ENOUGH.min(items.len()) && rated > 0, "error": m.error })
     }
     /// Why it isn't rating albums, if something keeps it from that.
     fn held(&self) -> Option<&'static str> {
@@ -376,9 +381,10 @@ impl Hub {
         for (i, part) in order.chunks(JUDGED).enumerate() {
             step(&format!("Judging songs, {} of {}", i * JUDGED, songs.len()));
             let (text, grammar) = mood::fit_question(q, &need, &part.iter().map(|i| songs[*i].name.clone()).collect::<Vec<_>>());
-            let l = mood::fits(&self.mood.ask(&text, &grammar, 10 * part.len() as u32).await?);
+            let l = mood::fits(&self.mood.ask(&text, &grammar, 14 * part.len() as u32).await?);
             for (i, f) in part.iter().zip(l) {
-                songs[*i].fits = f;
+                songs[*i].fits = if want.quiet && f.voice { f.fit.min(FITS - 1) } else { f.fit };
+                songs[*i].v["e"] = json!(f.energy);
             }
         }
         // The new ones once for each artist, the closer and the stranger ones in turn.
@@ -429,8 +435,11 @@ impl Hub {
         let mut had = HashSet::new();
         if self.setting("newmusic") != false {
             // Only the name of an artist goes out, as on the Discover page.
+            // Somebody is waiting: a slow server gets this long, and then it's up to the model.
+            let by = tokio::time::Instant::now() + std::time::Duration::from_secs(12);
             for seed in like.into_iter().collect::<HashSet<_>>().into_iter().take(4) {
-                let near = self.outside.near(&seed, now()).await.unwrap_or_default();
+                let Ok(near) = tokio::time::timeout_at(by, self.outside.near(&seed, now())).await else { break };
+                let near = near.unwrap_or_default();
                 for a in near.into_iter().map(|x| x.name).filter(|a| is_new(a)).take(n.div_ceil(3) + 1) {
                     if !had.insert(plain(&a)) {
                         continue;
@@ -531,10 +540,14 @@ mod tests {
         let song = |who: &str, fits| Song { v: json!(null), name: String::new(), who: who.into(), fits };
         let who = |l: Vec<Song>| l.into_iter().map(|s| s.who).collect::<Vec<_>>();
         // The third of a goes in only when there's nobody else, and what doesn't fit never does.
-        let l = || vec![song("a", 9), song("a", 9), song("a", 9), song("b", 6), song("c", 5), song("d", 4)];
+        let l = || vec![song("a", 9), song("a", 9), song("a", 9), song("b", 7), song("c", 6), song("d", 4)];
         assert_eq!(who(arranged(l(), 4, 2, HashMap::new())), ["a", "b", "c", "a"]);
         assert_eq!(who(arranged(l(), 9, 2, HashMap::new())).len(), 5);
         assert_eq!(who(arranged(l(), 2, 2, HashMap::from([("a".into(), 2)]))), ["b", "c"]);
+        // Nor do the ones of somebody who's in often end up side by side.
+        let l = ["r", "a", "b", "r", "c", "r", "d", "e", "r", "f", "g", "h"].map(|x| song(x, 8)).into();
+        let l = who(arranged(l, 12, 1, HashMap::new()));
+        assert!(l.windows(3).all(|w| w.iter().filter(|x| *x == "r").count() < 2), "{l:?}");
     }
 
     #[test]

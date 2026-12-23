@@ -47,7 +47,10 @@ async function pick(args: { q: string; n: number; fresh: number; not?: string[];
   set({ moodStep: "Starting the model" });
   try {
     const a = await call<Answer>("mood_make", args);
-    if (me === turn) done(a);
+    if (me === turn) {
+      done(a);
+      if (args.fresh && !a.songs.some((s) => s.new !== undefined)) say("Found no new artists that fit, so these are all from your library");
+    }
   } catch (e) {
     if (me === turn) say(String(e), true);
   }
@@ -140,7 +143,7 @@ export function MoodPage() {
         <Segments label="How many songs" value={n} options={LENGTHS.map(([v, t]) => [v, `${t} songs`])} onChange={(v) => !making && (list ? resize(list, Number(v)) : save("mood.n", v))} />
         {making ? <button type="button" className="btn" onClick={stop}>Stop</button> : <button className="btn main" disabled={!text.trim() || !mood.enough}>Make a playlist</button>}
       </form>
-      <div className="line"><span>Songs you don't have</span><Segments label="Songs you don't have" value={news} options={FRESH} onChange={(v) => save("mood.new", v)} />{news !== "0" && <small>By artists who aren't in your library or your history here. {list ? "Counts from the next Refresh" : ""}</small>}</div>
+      <div className="line"><span className="keep">Songs you don't have</span><Segments label="Songs you don't have" value={news} options={FRESH} onChange={(v) => save("mood.new", v)} />{news !== "0" && <small>By artists who aren't in your library or your history here. {list ? "Counts from the next Refresh" : ""}</small>}</div>
       <Wave on={!!making} />
       {making && <p className="note" role="status">{making}…</p>}
       {!making && mood.rated < mood.albums && (
@@ -184,7 +187,7 @@ export function MoodPage() {
 export function MoodSettings() {
   const mood = use((s) => s.mood), on = useSetting("mood", false), games = useSetting("mood.games", true), [sure, setSure] = useState(false);
   if (!mood) return null;
-  const { stage, done, size, rated, albums, rating, error } = mood, left = albums - rated;
+  const { stage, done, size, old, rated, albums, rating, error } = mood, left = albums - rated;
   return (
     <>
       <section className="part">
@@ -196,15 +199,15 @@ export function MoodSettings() {
           <h3>The model</h3>
           <div className="line">
             <span>
-              <b>{stage === "ready" ? "On this PC" : stage === "missing" ? "Not downloaded" : coming(mood)}</b>
-              <small>{stage === "ready" ? `Gemma 4 12B by Google. Takes up ${gb(size)} on the disk, and memory only while it works` : stage === "getting" ? `${gb(done)} of ${gb(size)}. You can keep using hum.` : `Gemma 4 12B by Google, ${gb(size)}. It works best with a graphics card with 12 GB of memory or more`}</small>
+              <b>{stage === "ready" ? (old ? "A better model is out" : "On this PC") : stage === "missing" ? "Not downloaded" : coming(mood)}</b>
+              <small>{stage === "ready" && old ? `Gemma 4 26B knows songs much better than the 12B you have. It takes ${gb(size)} in place of 6.7 GB, and lists can't be made while it downloads` : stage === "ready" ? `Gemma 4 26B by Google. Takes up ${gb(size)} on the disk, and memory only while it works` : stage === "getting" ? `${gb(done)} of ${gb(size)}. You can keep using hum.` : `Gemma 4 26B by Google, ${gb(size)}. It works best with a graphics card with 16 GB of memory`}</small>
             </span>
-            {stage === "missing" && <button className="btn main" onClick={() => ask("mood_get")}>Download</button>}
+            {(stage === "missing" || (stage === "ready" && old)) && <button className="btn main" onClick={() => ask("mood_get")}>Download</button>}
             {stage === "getting" && <button className="btn" onClick={() => ask("mood_stop")}>Stop</button>}
             {stage === "ready" && (sure ? <><button className="btn" onClick={() => setSure(false)}>Keep it</button><button className="btn main" onClick={() => (setSure(false), ask("mood_remove"))}>Remove it</button></> : <button className="btn" onClick={() => setSure(true)}>Remove</button>)}
           </div>
           {stage === "getting" && <progress aria-label="Download" value={done} max={size} />}
-          {sure && stage === "ready" && <p className="note">Frees {gb(size)}. Saved playlists stay, and so does what hum learned about your albums.</p>}
+          {sure && stage === "ready" && <p className="note">{old ? "Frees 6.7 GB" : `Frees ${gb(size)}`}. Saved playlists stay, and so does what hum learned about your albums.</p>}
           {error && <p className="note bad" role="alert">{error} {stage === "ready" && <button className="link" onClick={() => ask("mood_try")}>Try again</button>}</p>}
         </section>
       )}

@@ -47,7 +47,8 @@ export const RELEASES: Release[] = [
         title: "Mood playlists",
         gist: "Better picks, kept lists, and new artists if you like",
         notes: [
-          "Every song is judged by itself, against what the moment needs: few words for deep work, nothing slow before a party. It takes a little longer. When too few songs fit, the list is shorter instead of padded",
+          "A better model, Gemma 4 26B, knows songs far better. It's 14.3 GB in place of 6.7. Get it in Settings, Mood playlists; until then the one you have keeps working",
+          "Every song is judged by itself, against what the moment needs: no singing for deep work, nothing slow before a party. It takes a little longer. When too few songs fit, the list is shorter instead of padded",
           "A list can build up or wind down, and an artist comes back less often",
           "Every list is kept. Ask for the same thing and it opens at once, Refresh finds other songs, and the version before stays a click away. Save the ones you like",
           "12, 24 and 48 songs change the list you're looking at",
