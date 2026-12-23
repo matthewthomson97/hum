@@ -22,7 +22,7 @@ export function useGenres(albums: Item[]) {
     return () => void (stop = true);
   }, [n, albums]);
   return useMemo(() => {
-    const of = new Map(albums.map((a, i) => [a.i, (g.of[i] ?? []).map((x) => g.names[x])])), n = new Map<string, number>();
+    const of = new Map(albums.map((a) => [a.i, (g.of[a.i] ?? []).map((x) => g.names[x])])), n = new Map<string, number>();
     for (const l of of.values()) for (const x of l) n.set(x, (n.get(x) ?? 0) + 1);
     const up: Up = new Map(g.names.flatMap((x, i) => (g.up?.[i] == null ? [] : [[x, g.names[g.up[i]!]] as [string, string]])));
     return { of, n, up, names: [...n].sort((a, b) => b[1] - a[1]).map(([x]) => x) };

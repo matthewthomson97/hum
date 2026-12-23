@@ -2,7 +2,8 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Cover, IconButton, Popup, Slider } from "./bits";
 import { Icon } from "./Icon";
-import { MEANS, qualityName, queueLength, roughly, sourceText, stepText, time, volumeText } from "./logic";
+import { MEANS, notches, qualityName, queueLength, roughly, sourceText, stepText, time, volumeAfter, volumeText } from "./logic";
+import { QualityMark, stepIcon } from "./Mark";
 import { usePlayhead } from "./playhead";
 import { lineMenu } from "./things";
 import { Ring } from "./Ring";
@@ -85,21 +86,67 @@ export function Footer() {
   );
 }
 
+/** Where each output was last sent, because Roon answers a moment later than the next click comes. */
+const sent = new Map<string, { n: number; at: number }>();
+const waits = new Map<string, number>();
+function louder(o: Output, by: 1 | -1, notch: boolean) {
+  const v = o.volume, id = o.output_id, was = sent.get(id);
+  if (!v) return;
+  const n = volumeAfter(v, was && Date.now() - was.at < 1500 ? was.n : v.value ?? 0, by, notch);
+  if (n == null) return void transport("change_volume", { output_id: id, how: v.type === "incremental" ? "relative" : "relative_step", value: by });
+  sent.set(id, { n, at: Date.now() });
+  // A fast wheel only sends where it has got to.
+  if (!waits.has(id)) waits.set(id, window.setTimeout(() => (waits.delete(id), transport("change_volume", { output_id: id, how: "absolute", value: sent.get(id)!.n })), 50));
+}
+
 /** One output's volume; with `z`, every output of that room moves together. */
 export function Volume({ o, z }: { o: Output; z?: Zone }) {
-  const v = o.volume;
+  const v = o.volume, many = !!z && z.outputs.length > 1, all = many ? z.outputs : [o];
+  const box = useRef<HTMLSpanElement>(null), [want, setWant] = useState<number | null>(null);
+  // The slider holds on to where it was dragged for a moment; an arrow or the wheel takes over.
+  const [moves, setMoves] = useState(0);
+  const move = (by: 1 | -1, notch = false) => {
+    setMoves((n) => n + 1);
+    all.forEach((x) => louder(x, by, notch));
+    setWant(sent.get(o.output_id)?.n ?? null);
+  };
+  const latest = useRef(move);
+  latest.current = move;
+  useEffect(() => {
+    const el = box.current, count = notches();
+    // Not through React, which can't keep what's behind from scrolling along.
+    const turn = (e: WheelEvent) => {
+      e.preventDefault();
+      const by = count(e, e.timeStamp);
+      if (by) latest.current(by, true);
+    };
+    el?.addEventListener("wheel", turn, { passive: false });
+    return () => el?.removeEventListener("wheel", turn);
+  }, [!v]);
+  useEffect(() => {
+    if (want == null) return;
+    const t = setTimeout(() => setWant(null), 1500);
+    return () => clearTimeout(t);
+  }, [want]);
   if (!v) return <small className="fixed">Fixed volume</small>;
-  const many = z && z.outputs.length > 1;
-  const step = (by: number) => (many ? z.outputs : [o]).forEach((x) => x.volume && transport("change_volume", { output_id: x.output_id, how: x.volume.type === "incremental" ? "relative" : "relative_step", value: by }));
-  const mute = <IconButton icon={v.is_muted ? "muted" : "volume"} label={v.is_muted ? "Unmute" : "Mute"} on={v.is_muted} size={18} onClick={() => (many ? z.outputs : [o]).forEach((x) => transport("mute", { output_id: x.output_id, how: v.is_muted ? "unmute" : "mute" }))} />;
+  const mute = <IconButton icon={v.is_muted ? "muted" : "volume"} label={v.is_muted ? "Unmute" : "Mute"} on={v.is_muted} size={18} onClick={() => all.forEach((x) => transport("mute", { output_id: x.output_id, how: v.is_muted ? "unmute" : "mute" }))} />;
   if (v.type === "incremental" || v.value == null || many)
-    return <>{v.is_muted != null && mute}<span className="steps"><button aria-label="Quieter" title="Quieter" onClick={() => step(-1)}>−</button><button aria-label="Louder" title="Louder" onClick={() => step(1)}>+</button></span></>;
+    return <span className="volume" ref={box}>{v.is_muted != null && mute}<span className="steps"><button aria-label="Quieter" title="Quieter" onClick={() => move(-1)}>−</button><button aria-label="Louder" title="Louder" onClick={() => move(1)}>+</button></span></span>;
+  const now = want ?? v.value, go = (n: number) => {
+    clearTimeout(waits.get(o.output_id));
+    waits.delete(o.output_id);
+    sent.set(o.output_id, { n, at: Date.now() });
+    setWant(n);
+    transport("change_volume", { output_id: o.output_id, how: "absolute", value: n });
+  };
   return (
-    <>
+    <span className="volume" ref={box}>
       {mute}
-      <Slider label={`Volume of ${o.display_name}`} value={v.value} min={v.min ?? 0} max={v.max ?? 100} step={v.step || 1} text={(n) => volumeText({ type: v.type, value: n })} onChange={(n) => transport("change_volume", { output_id: o.output_id, how: "absolute", value: n })} onDone={(n) => transport("change_volume", { output_id: o.output_id, how: "absolute", value: n })} />
-      <small className="level">{volumeText(v)}</small>
-    </>
+      <button className="ib nudge" aria-label="Quieter" title="Quieter by 1" onClick={() => move(-1)}><Icon name="back" size={16} /></button>
+      <Slider key={moves} label={`Volume of ${o.display_name}`} value={now} min={v.min ?? 0} max={v.max ?? 100} step={v.step || 1} text={(n) => volumeText({ type: v.type, value: n })} onChange={go} onDone={go} />
+      <button className="ib nudge" aria-label="Louder" title="Louder by 1" onClick={() => move(1)}><Icon name="ahead" size={16} /></button>
+      <small className="level">{volumeText({ type: v.type, value: now })}</small>
+    </span>
   );
 }
 
@@ -170,7 +217,7 @@ export function Badge() {
   const src = path && sourceText(path);
   return (
     <button className={`badge q-${on && path ? path.quality : "off"}`} title="Stream quality" onClick={() => set({ popup: "quality" })}>
-      <i />{!on ? <span>Stream quality</span> : path ? <span><b>{src || qualityName(path.quality)}</b>{src && <small>{qualityName(path.quality)}</small>}</span> : <span>{playing ? "Reading quality…" : "Stream quality"}</span>}
+      <QualityMark q={on && path ? path.quality : undefined} moves />{!on ? <span>Stream quality</span> : path ? <span><b>{src || qualityName(path.quality)}</b>{src && <small>{qualityName(path.quality)}</small>}</span> : <span>{playing ? "Reading quality…" : "Stream quality"}</span>}
     </button>
   );
 }
@@ -184,12 +231,12 @@ export function Quality() {
         <><p className="note">{ABOUT_QUALITY}</p><button className="btn main" onClick={() => save("quality", true)}>Show stream quality</button></>
       ) : path ? (
         <>
-          <p className={`verdict q-${path.quality}`}><i /><b>{qualityName(path.quality)}</b> to {z?.display_name}</p>
+          <p className={`verdict q-${path.quality}`}><QualityMark q={path.quality} /><b>{qualityName(path.quality)}</b> to {z?.display_name}</p>
           {MEANS[String(path.quality)] && <p className="note">{MEANS[String(path.quality)]}</p>}
           <ol className="path">
             {path.steps.map((s, n) => {
               const { title, text } = stepText(s);
-              return <li key={n} className={`q-${s.quality}`}><i /><b>{title}</b>{text.map((t) => <small key={t}>{t}</small>)}</li>;
+              return <li key={n} className={`q-${s.quality}`}><i><Icon name={stepIcon(s.kind)} size={15} /></i><b>{title}</b>{text.map((t) => <small key={t}>{t}</small>)}</li>;
             })}
           </ol>
           <div className="acts">

@@ -1,13 +1,14 @@
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { inApp } from "./api";
-import { Dot, Leaving, Menu } from "./bits";
+import { Dot, fetchAhead, Leaving, Menu } from "./bits";
 import { closeDrift, Drift, openDrift } from "./Drift";
 import { Dig, Discover } from "./Discover";
 import { Mixer } from "./Genres";
 import { readDiary, useNotDated } from "./diary";
 import { PlaylistPicker } from "./Outside";
 import { EraPicker } from "./Rediscover";
+import { Duplicates } from "./Copies";
 import { Icon } from "./Icon";
 import { Library } from "./Library";
 import { backdrop, PLAIN, type Backdrop } from "./logic";
@@ -30,6 +31,9 @@ export function App() {
   const drift = use((s) => !!s.drift);
   useKeys();
   useAlone();
+  // The song playing, and the two after it.
+  const covers = use((s) => [s.zone?.now_playing?.image_key, ...s.queue.slice(0, 3).map((i) => i.image_key)].join("|"));
+  useEffect(() => fetchAhead(covers.split("|")), [covers]);
   // What the playlists named after a time hold decides what Discover puts forward.
   const playlists = use((s) => s.lists.playlists), notDated = useNotDated();
   useEffect(() => {
@@ -54,7 +58,7 @@ export function App() {
         {!now && <Side />}
         {waiting && !(route.at === "settings") ? <Welcome /> : now ? <Now /> : (
           <main className="panel lib">
-            {route.at === "list" ? <Library key={route.kind} kind={route.kind} /> : route.at === "page" ? <Page key={JSON.stringify(route.ref)} route={route} /> : route.at === "search" ? <Search q={route.q} /> : route.at === "discover" ? <Discover way={route.way} /> : route.at === "dig" ? <Dig /> : route.at === "mix" ? <Mixer /> : route.at === "mood" ? <MoodPage /> : route.at === "stats" ? <Stats /> : route.at === "history" ? <History /> : <Settings />}
+            {route.at === "list" ? <Library key={route.kind} kind={route.kind} /> : route.at === "page" ? <Page key={JSON.stringify(route.ref)} route={route} /> : route.at === "search" ? <Search q={route.q} /> : route.at === "discover" ? <Discover way={route.way} /> : route.at === "dig" ? <Dig /> : route.at === "mix" ? <Mixer /> : route.at === "mood" ? <MoodPage /> : route.at === "copies" ? <Duplicates /> : route.at === "stats" ? <Stats /> : route.at === "history" ? <History /> : <Settings />}
           </main>
         )}
         <Leaving>{queueOpen && <Queue />}</Leaving>

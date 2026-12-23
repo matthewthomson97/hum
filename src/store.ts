@@ -6,7 +6,8 @@ import { pickZone, same, startOf, waitOn } from "./logic";
 import { turn } from "./motion";
 import { playhead } from "./playhead";
 import { remember, type Recent } from "./recent";
-import type { Act, Kind, List, MoodState, Page, Play, QueueItem, Ref, Route, SignalPath, Start, Status, Tidal, Zone } from "./types";
+import { combine, complete, doubles, fold, holds, judge, type Verdicts } from "./versions";
+import type { Act, Item, Kind, List, MoodState, Page, Play, QueueItem, Ref, Route, SignalPath, Start, Status, Tidal, Zone } from "./types";
 
 export type Popup = "rooms" | "quality" | "sleep" | "sources" | "eras" | null;
 export type MenuItem = { label: string; run: () => void } | null;
@@ -130,17 +131,20 @@ export function nudge(by: 1 | -1) {
 }
 
 const DONE: Record<Act, string> = { now: "", next: "Playing next", queue: "Added to end of queue", shuffle: "", radio: "Radio started" };
-export async function play(refs: Ref[], act: Act = "now"): Promise<boolean> {
+export async function play(refs: Ref[], act: Act = "now", quiet = false): Promise<boolean> {
   const z = state.zone;
   if (!z) return say("Pick a room to play in first.", true), false;
   if (!refs.length) return false;
   if (act !== "next" && act !== "queue") begin(z);
-  const r = await ask<{ missed?: number; stopped?: boolean }>("play", { refs, act, zone: z.zone_id });
+  // If the copies can't be read, the one that was asked for still plays.
+  const all = await spread(refs, act).catch(() => refs);
+  const r = await ask<{ missed?: number; stopped?: boolean }>("play", { refs: all, act, zone: z.zone_id });
   if (!r) set({ starting: null });
   if (!r || r.stopped) return false;
   const was = setting<Recent>("recent", {}), now = remember(was, refs);
   if (now !== was) save("recent", now);
   if (r.missed) say(`${r.missed} couldn't be added.`, true);
+  else if (quiet) return !r.missed;
   // With shuffle on, Roon puts new songs anywhere in the queue, not at its end.
   else if (act === "queue" && state.zones.find((x) => x.zone_id === z.zone_id)?.settings?.shuffle) say("Added to the queue. Shuffle is on, so Roon picks the place");
   else if (DONE[act]) say(DONE[act]);
@@ -209,8 +213,46 @@ export function openAlbum(title: string, artist?: string) {
 // ---- Pages already opened, so going back is instant ----
 
 const pages = new Map<string, Page>();
-const keyOf = (r: Ref) => JSON.stringify([r.h, r.input, r.path.map((s) => [s.t, s.s])]);
+// With the place in the list, because two versions of an album are called the same.
+const keyOf = (r: Ref) => JSON.stringify([r.h, r.input, r.path.map((s) => [s.t, s.s, s.i])]);
 export const cached = (r: Ref) => pages.get(keyOf(r));
+const refOf = (a: Item): Ref => ({ h: "albums", path: [{ i: a.i, t: a.t, s: a.s }] });
+
+/** The album this points at, if the library has it several times. */
+export function severalOf(ref: Ref, albums = state.lists.albums?.items ?? []): Item | undefined {
+  const [p] = ref.path;
+  return ref.h === "albums" && ref.path.length === 1 ? albums.find((a) => a.v?.some((x) => x.i === p.i && x.t === p.t)) : undefined;
+}
+/** What it has of an album's copies already, or all of them read. */
+export function cachedAlbum(a: Item): Page | undefined {
+  const l = pagesOf(a).map((r) => cached(r));
+  return l.every((p) => !!p) ? joined(l) : undefined;
+}
+export const openAlbumPage = async (a: Item, quiet = false) => {
+  const l: Page[] = [];
+  for (const r of pagesOf(a)) l.push(await open(r, quiet));
+  return joined(l);
+};
+/** The copy in front, and those with songs it doesn't have. */
+const pagesOf = (a: Item) => (complete(a) ? [refOf(a)] : [refOf(a), ...a.v!.filter((x) => x.i !== a.i && !x.spare).map(refOf)]);
+const joined = (l: Page[]) => (l.length > 1 ? combine(l) : l[0]);
+
+/** Albums in several copies as their songs, when no copy has them all. */
+async function spread(refs: Ref[], act: Act): Promise<Ref[]> {
+  const out: Ref[] = [];
+  for (const r of refs) {
+    const a = severalOf(r);
+    // Roon starts its radio from a single album.
+    if (!a || complete(a) || act === "radio") {
+      out.push(a ? refOf(a) : r);
+      continue;
+    }
+    const songs = ((cachedAlbum(a) ?? (await openAlbumPage(a))).items).map((i) => i.at!);
+    out.push(...(act === "shuffle" ? songs.sort(() => Math.random() - 0.5) : songs));
+  }
+  return out;
+}
+
 export async function open(ref: Ref, quiet = false): Promise<Page> {
   const p = await call<Page>(quiet ? "peek" : "open", { ref });
   if (pages.size > 200) pages.clear();
@@ -222,7 +264,44 @@ export async function open(ref: Ref, quiet = false): Promise<Page> {
 
 export async function loadList(kind: Kind) {
   const l = await ask<List>("list", { kind });
-  if (l) set({ lists: { ...state.lists, [kind]: l } });
+  if (!l) return;
+  if (kind === "albums") {
+    every = l.items;
+    l.items = fold(every, setting<Verdicts>("versions", {}));
+    compare();
+  }
+  set({ lists: { ...state.lists, [kind]: l } });
+}
+
+/** The albums as Roon lists them, each version by itself. */
+let every: Item[] = [], comparing = false;
+function refold(versions: Verdicts) {
+  save("versions", versions);
+  const l = state.lists.albums;
+  if (l) set({ lists: { ...state.lists, albums: { ...l, items: fold(every, versions) } } });
+}
+/** Reads the songs of the albums that share a name, once, to tell versions from different albums. */
+const checked = new Set<string>();
+async function compare() {
+  if (comparing || state.status.status !== "connected") return;
+  comparing = true;
+  const known = setting<Verdicts>("versions", {}), found: Verdicts = {}, of = every;
+  for (const [name, l] of doubles(of)) {
+    // Songs come and go with the covers staying the same, so each is read again once every time hum runs.
+    if (holds(known[name], l) && checked.has(name)) continue;
+    if (of !== every || state.status.status !== "connected") break;
+    try {
+      const songs: Item[][] = [];
+      for (const a of l) songs.push((await open(refOf(a), true)).items);
+      const v = judge(l, songs);
+      checked.add(name);
+      if (JSON.stringify(v) !== JSON.stringify(known[name])) found[name] = v;
+    } catch { /* one that can't be read stays as it is until the next time */ }
+  }
+  comparing = false;
+  if (Object.keys(found).length) refold({ ...setting<Verdicts>("versions", {}), ...found });
+  // The library was read again in the meantime.
+  if (of !== every) compare();
 }
 export const refresh = (kind: Kind) => ask("refresh", { kind });
 
@@ -246,7 +325,7 @@ let started = false;
 export async function start() {
   if (started) return;
   started = true;
-  on<Status>("status", (status) => set({ status }));
+  on<Status>("status", (status) => (set({ status }), !small && compare()));
   on<Zone[]>("zones", zones);
   on<{ zone_id: string; seek_position: number }[]>("seek", (seeks) => {
     const list = state.zones.map((z) => {

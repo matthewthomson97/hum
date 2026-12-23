@@ -6,7 +6,7 @@ import { Icon } from "./Icon";
 import { settle, still } from "./motion";
 import { ago, filter, heard, heardKey, plain, sort, song, SORTS, type Sort } from "./logic";
 import { cached, go, loadList, open, play, refresh, save, say, use, useSetting } from "./store";
-import { itemMenu, openItem, playable, Row, step, Tile } from "./things";
+import { isOn, itemMenu, openItem, playable, Row, step, Tile } from "./things";
 import type { Item, Kind, Page, Ref } from "./types";
 
 export const TITLES: Record<Kind, string> = { albums: "Albums", artists: "Artists", playlists: "Playlists", tracks: "Tracks", genres: "Genres", composers: "Composers", radio: "Live radio" };
@@ -78,6 +78,7 @@ export function Library({ kind }: { kind: Kind }) {
         <IconButton icon="more" label="More" onClick={(e) => menuAt(e, [
           ...(kind === "genres" ? [] : [{ label: kind === "albums" ? "Play a random album" : "Play something random", run: () => shown.length && play([at(kind, shown[Math.floor(Math.random() * shown.length)])]) }]),
           ...(kind === "tracks" ? [{ label: `Play these in this order${shown.length > 500 ? " (first 500)" : ""}`, run: () => play(shown.slice(0, 500).map((i) => at(kind, i))) }] : []),
+          ...(kind === "albums" && list?.items.some((i) => i.v) ? [{ label: "Albums you have more than once", run: () => go({ at: "copies" }) }] : []),
           { label: "Look for changes in Roon", run: () => refresh(kind).then(() => say("Up to date")) },
         ])} />
       </span>
@@ -240,7 +241,7 @@ function Shelf({ items, kind }: { items: Item[]; kind: Kind }) {
   const { w, h } = useSize(box);
   const [x, setX] = useState(0);
   const playing = use((s) => s.zone?.now_playing?.image_key);
-  const [out, setOut] = useState(() => Math.max(0, items.findIndex((i) => i.k && i.k === playing)));
+  const [out, setOut] = useState(() => Math.max(0, items.findIndex((i) => isOn(i, playing))));
   // Text under the shelf needs about 170 pixels.
   const tall = Math.max(220, Math.min(560, h - 190));
   const it = items[out];

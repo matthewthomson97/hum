@@ -54,6 +54,11 @@ while (albums.length < ALBUMS) {
   for (const g of [...album.genres]) if (INSIDE[g] && n1 % 5) album.genres.push(INSIDE[g][Math.floor((n1 % INSIDE[g].length) * ((n1 % 7) / 6))]);
   albums.push(album);
 }
+// Some are there twice or three times, as Roon does with versions, and two only share a name: FAKE_TWICE=1.
+if (process.env.FAKE_TWICE) {
+  const again = (n, k, tracks) => albums.push({ ...albums[n], key: k, tracks: tracks ?? albums[n].tracks });
+  again(0, "c90000"), again(0, "c90001"), again(5, "c90002", [...albums[5].tracks.slice(2), ...albums[6].tracks.slice(0, 5)]), again(9, "c90003", albums[30].tracks.map((t, i) => ({ ...t, title: `Other ${i}` })));
+}
 if (REAL) {
   albums.length = 0;
   REAL.forEach((a, i) => {
@@ -66,6 +71,15 @@ const OUTSIDE = ["Paper Lions", "Orla Finnegan", "The Slow Clocks", "Mira Tan", 
 const beyond = OUTSIDE.map((a, i) => ({ title: `${W1[(i * 3) % 20]} ${W2[(i * 7) % 20]}`, artist: a, key: `c${90000 + i * 7}` }))
   .concat(artists.slice(0, 7).map((a, i) => ({ title: `${W1[(i * 5 + 2) % 20]} ${W2[(i * 3 + 1) % 20]} II`, artist: a, key: `c${91000 + i * 11}` })))
   .map((a) => ({ ...a, tracks: [1, 2, 3, 4].map((n) => ({ title: pick(W3), artist: a.artist, album: a.title, key: a.key, len: 200 + n, format: FORMATS[0] })) }));
+// An album of which the library has two songs, a single from an album, and one that's on no album.
+if (process.env.FAKE_TWICE) {
+  const whole = albums.find((a, i) => i > 50 && a.tracks.length > 11), of = albums.find((a) => a !== whole && a.tracks.length === 8);
+  beyond.push({ ...whole, key: "c95000" });
+  whole.tracks = [whole.tracks[2], whole.tracks[6]].map((t) => ({ ...t }));
+  const single = (title, artist, key) => albums.push({ ...of, title, artist, key, tracks: [{ ...of.tracks[0], title, artist, album: title, key }] });
+  single(of.tracks[3].title, of.artist, "c95001"), single("Nowhere Else", artists[3], "c95002");
+  console.log("partly here:", whole.title, "| single:", of.tracks[3].title, "from", of.title);
+}
 // Roon sorts by title, ignoring case.
 albums.sort((x, y) => x.title.localeCompare(y.title));
 const playlists = ["Sunday, slowly", "Loud ones", "Driving after dark", "Dinner", "Headphones only", "New to me", "Rain", "Kitchen dancing", "Deep focus", "Best of 2026", "Road trip", "Late"].map((title, i) => {
@@ -114,7 +128,7 @@ const roots = {
   ]),
   search: (q = "") => {
     const has = (s) => s.toLowerCase().includes(q.toLowerCase());
-    const ar = allArtists().filter((a) => has(a.title)), al = [...albums, ...beyond].filter((a) => has(a.title) || has(a.artist) || has(`${a.artist} ${a.title}`)), tr = albums.flatMap((a) => a.tracks).filter((t) => has(t.title) || has(t.artist) || has(`${t.title} ${t.artist}`));
+    const ar = allArtists().filter((a) => has(a.title)), al = [...albums, ...beyond].filter((a) => has(a.title) || has(a.artist) || has(`${a.artist} ${a.title}`) || has(`${a.title} ${a.artist}`)), tr = albums.flatMap((a) => a.tracks).filter((t) => has(t.title) || has(t.artist) || has(`${t.title} ${t.artist}`));
     const cat = (t, x) => x.length ? [{ ...listItem(t, () => x), subtitle: `${x.length} Results` }] : [];
     return list("Search", () => [...(ar[0] ? [ar[0]] : al[0] ? [albumItem(al[0], true)] : []), ...cat("Artists", ar), ...cat("Albums", al.map((a) => albumItem(a, true))), ...cat("Tracks", tr.map((t) => trackItem(t)))]);
   },

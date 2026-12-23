@@ -3,11 +3,12 @@ import { useEffect, useState, type MouseEvent } from "react";
 import { Icon, type IconName } from "./Icon";
 import { Cover, menuAt } from "./bits";
 import { plain, song } from "./logic";
-import { ask, go, openAlbum, openArtist, play, say, setting, use, type MenuItem } from "./store";
+import { Ring } from "./Ring";
+import { ask, go, openAlbum, openArtist, play, say, setting, use, useStarting, type MenuItem } from "./store";
 import type { Act, Found, Item, Ref } from "./types";
 
 export const step = (i: Item) => ({ i: i.i, t: i.t, s: i.s });
-export const under = (r: Ref, i: Item): Ref => ({ ...r, path: [...r.path, step(i)] });
+export const under = (r: Ref, i: Item): Ref => i.at ?? ({ ...r, path: [...r.path, step(i)] });
 export const playable = (i: Item) => i.h === "action_list" || i.h === "action";
 
 export function openItem(ref: Ref, i: Item) {
@@ -56,14 +57,22 @@ export function Append({ what, add }: { what: string; add: () => Promise<boolean
   return (
     <button className={`ib append ${at}`} aria-label={`Add ${what} to end of queue`} title="Add to end of queue" disabled={at === "busy"} onDoubleClick={(e) => e.stopPropagation()}
       onClick={async () => (setAt("busy"), setAt((await add()) ? "done" : ""))}>
+      <Ring on={at === "busy"} playing={at === "done"} />
       <Icon key={at} name={at === "done" ? "check" : "append"} size={18} />
     </button>
   );
 }
 
+/** Whether an album is the one playing, in any of its versions. */
+export const isOn = (i: Item, k?: string) => !!k && (i.k === k || !!i.v?.some((x) => x.k === k));
+
 export function Tile({ item, at, w, round }: { item: Item; at: Ref; w: number; round?: boolean }) {
-  const playing = use((s) => s.zone?.now_playing?.image_key === item.k && !!item.k);
+  const playing = use((s) => isOn(item, s.zone?.now_playing?.image_key));
   const menu = (e: MouseEvent) => menuAt(e, itemMenu(at, item));
+  // The same ripple as the big play button, until it's heard.
+  const [busy, setBusy] = useState(false), [mine, setMine] = useState(false), starting = useStarting();
+  const start = async () => (setBusy(true), setMine(true), await play([at]), setBusy(false));
+  useEffect(() => void (!busy && !starting && setMine(false)), [busy, starting]);
   return (
     <div className={`tile ${playing ? "playing" : ""} ${round ? "round" : ""}`} onContextMenu={menu}>
       <button className="open" onClick={() => openItem(at, item)} aria-label={`${item.t}${item.s ? `, ${item.s}` : ""}`}>
@@ -73,7 +82,7 @@ export function Tile({ item, at, w, round }: { item: Item; at: Ref; w: number; r
       </button>
       <span className="quick" style={{ top: w - 58 }}>
         <button aria-label={`More for ${item.t}`} title="More" onClick={menu}><Icon name="more" size={18} /></button>
-        <button className="go" aria-label={`Play ${item.t}`} title="Play" onClick={() => play([at])}><Icon name="play" size={18} /></button>
+        <button className="go" aria-label={`Play ${item.t}`} title="Play" onClick={start}><Icon name="play" size={18} /><Ring on={busy || (mine && starting)} playing={playing} /></button>
       </span>
     </div>
   );

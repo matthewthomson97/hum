@@ -284,6 +284,13 @@ option { background: #262a33; color: #fff; }
 .link.big { font-size: 18px; }
 .acts { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .hero .acts { margin-top: 10px; }
+.copies { display: grid; gap: 8px; margin-top: 6px; max-width: 620px; color: var(--soft); }
+.copies.about { max-width: 900px; padding: 0 20px 14px; margin: 0; }
+.copies ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.copies li { display: flex; align-items: center; gap: 10px; }
+.copies li b { color: #fff; font-weight: 600; }
+.copies li .cover { width: 34px; border-radius: 4px; }
+.spare { padding: 2px 8px; border-radius: 6px; background: color-mix(in srgb, var(--tan) 36%, transparent); color: #fff; }
 .divider { padding: 16px 8px 0; }
 .group { padding: 4px 12px 14px; }
 .group h3 { display: flex; align-items: baseline; gap: 12px; padding: 0 8px 6px; font-size: 17px; }
@@ -329,6 +336,10 @@ option { background: #262a33; color: #fff; }
 /* Waiting for the speakers. */
 .ring { position: absolute; inset: -12.5%; width: 125%; height: 125%; overflow: visible; pointer-events: none; fill: none; stroke: var(--accent); stroke-width: 2.4; stroke-linejoin: round; opacity: 0; }
 .ring path + path { stroke-width: 1.4; opacity: 0.45; }
+.quick:has(.ring) { opacity: 1; }
+.quick .go { position: relative; }
+.waves { display: block; width: min(320px, 100%); height: 38px; fill: none; stroke: var(--accent); stroke-width: 1.8; stroke-linecap: round; overflow: visible; }
+.waves path + path { stroke-width: 1.1; opacity: 0.45; }
 .seek { flex: 1; min-width: 120px; display: flex; align-items: center; gap: 10px; }
 .seek time { min-width: 34px; }
 .seek time:first-child { text-align: right; }
@@ -345,7 +356,9 @@ option { background: #262a33; color: #fff; }
 .modes { display: flex; }
 .room { max-width: 200px; }
 .room span { overflow: hidden; text-overflow: ellipsis; }
-.vol { display: flex; align-items: center; gap: 4px; width: 164px; }
+.vol { display: flex; align-items: center; width: 200px; }
+.volume { display: flex; align-items: center; gap: 4px; flex: 1; min-width: 0; }
+.nudge.ib { width: 22px; height: 30px; flex: none; }
 .vol:has(.steps) { width: auto; }
 .level { min-width: 30px; white-space: nowrap; }
 .out .slider { flex: 1; }
@@ -359,12 +372,16 @@ option { background: #262a33; color: #fff; }
 .badge b { font-size: 13px; }
 .badge small { font-size: 12px; }
 .badge > span { min-width: 0; }
-[class*="q-"] > i { flex: none; width: 9px; height: 9px; border-radius: 50%; background: #a9afba; }
-.q-lossless > i { background: #7fd6a4; }
-.q-enhanced > i { background: #86bcff; }
-.q-high > i { background: #f0d58a; }
-.q-low > i, .q-lossy > i { background: #ef9d92; }
-@media (max-width: 1280px) { .player { gap: 8px; } .player .badge small, .player .level { display: none; } .player .badge { max-width: 170px; } .vol { width: 120px; } }
+[class*="q-"] { --q: #a9afba; }
+.q-lossless { --q: #7fd6a4; }
+.q-enhanced { --q: #86bcff; }
+.q-high { --q: #f0d58a; }
+.q-low, .q-lossy { --q: #ef9d92; }
+/* A wave for the whole, in a shape of its own for each quality. */
+.mark { flex: none; width: 24px; height: 16px; fill: none; stroke: var(--q); stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; overflow: visible; }
+.mark path + path { opacity: 0.5; stroke-width: 1.6; }
+.mark.none { stroke-dasharray: 0.1 4.3; }
+@media (max-width: 1280px) { .player { gap: 8px; } .player .badge small, .player .level { display: none; } .player .badge { max-width: 170px; } .vol { width: 156px; } }
 @media (max-width: 1080px) { .player .badge { flex: 0 1 auto; overflow: hidden; } .player .vol .slider { display: none; } .vol { width: auto; } .room { max-width: 130px; } .player .badge { max-width: 130px; } .player .badge b { white-space: normal; line-height: 1.2; } }
 
 .queuebox { grid-area: queue; width: var(--queue); display: flex; flex-direction: column; overflow: hidden; }
@@ -404,9 +421,9 @@ option { background: #262a33; color: #fff; }
 .check.off { opacity: 0.6; }
 .verdict { display: flex; align-items: center; gap: 9px; font-size: 16px; }
 .path { list-style: none; padding: 0; }
-.path li { position: relative; padding: 0 0 16px 24px; }
-.path li > i { position: absolute; left: 1px; top: 6px; }
-.path li:not(:last-child)::before { content: ""; position: absolute; left: 5px; top: 18px; bottom: -4px; width: 1px; background: rgba(255, 255, 255, 0.35); }
+.path li { position: relative; min-height: 28px; padding: 3px 0 16px 40px; }
+.path li > i { position: absolute; left: 0; top: 0; width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; color: var(--q); background: color-mix(in srgb, var(--q) 20%, transparent); }
+.path li:not(:last-child)::before { content: ""; position: absolute; left: 13.5px; top: 32px; bottom: 4px; width: 1px; background: rgba(255, 255, 255, 0.35); }
 .path b, .path small { display: block; }
 .path small span { color: #fff; user-select: text; }
 
@@ -484,9 +501,27 @@ option { background: #262a33; color: #fff; }
 }
 .band { cursor: pointer; pointer-events: stroke; stroke: transparent; transition: stroke 0.18s ease-out; }
 .band:hover { stroke: rgba(255, 255, 255, 0.09); }
+/* A single: smaller, with most of it label. */
+.disc { transform-origin: 100% 50%; }
+.disc.seven { transform: translateX(-34%) scale(0.8); }
+.disc.seven.out { transform: scale(0.8); }
+.vinyl > .said { inset: 0 auto auto 0; z-index: 3; width: max-content; height: auto; max-width: 300px; padding: 7px 11px; border-radius: 6px; background: #252932; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45); pointer-events: none; opacity: 0; transition: opacity 0.14s ease-out; }
+.vinyl > .said.seen { opacity: 1; }
+.said b, .said small { display: block; }
+.said i { font-style: normal; color: var(--soft); margin-right: 8px; }
+.whole { min-height: 34px; margin-top: 12px; opacity: 0; transition: opacity 0.25s ease-out; }
+.whole.seen { opacity: 1; }
+.also { max-width: 100%; overflow: hidden; }
+.also span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.moreby { flex: none; align-self: stretch; margin: 0 0 0 -8px; }
+.moreby .row { height: 52px; }
 /* A paper label, pressed in around the hole, under the same still light. */
-.label { overflow: hidden; animation: spin 14s linear infinite; will-change: transform; pointer-events: none; }
-.label.still { animation-play-state: paused; }
+.label { overflow: hidden; pointer-events: none; }
+.turns { will-change: transform; }
+/* The wear shows a little everywhere, and lights up as it passes under the lights, which stay put. */
+.worn { opacity: 0.65; pointer-events: none; }
+.shine { pointer-events: none; mask-image: conic-gradient(from 41deg, #000, transparent 36deg 56deg, rgba(0, 0, 0, 0.5) 73deg, transparent 90deg 144deg, #000 180deg, transparent 216deg 236deg, rgba(0, 0, 0, 0.5) 253deg, transparent 270deg 324deg, #000); }
+.shine canvas { width: 100%; height: 100%; }
 .label .cover { width: 100%; height: 100%; border-radius: 50%; background: #1b1c20; }
 .label .cover::after { display: none; }
 .label .cover img { filter: saturate(0.86) contrast(0.94); }
@@ -498,11 +533,11 @@ option { background: #262a33; color: #fff; }
     linear-gradient(131deg, rgba(255, 255, 255, 0.16), transparent 45%, rgba(0, 0, 0, 0.2));
 }
 @keyframes spin { to { transform: rotate(360deg); } }
-.side:not(.panel) { flex: 1; min-width: 0; margin-left: -8px; padding: 0 0 0 8px; overflow: hidden; gap: 0; justify-content: center; align-items: flex-start; }
+.side:not(.panel) { flex: 1; min-width: 0; margin-left: -8px; padding: 0 0 0 8px; overflow: hidden auto; gap: 0; justify-content: safe center; align-items: flex-start; }
 .side:not(.panel) h1 { font-weight: 700; line-height: 1; margin-bottom: 6px; padding-bottom: 0.12em; max-width: 100%; }
 .side:not(.panel) > * { flex: none; }
 .side:not(.panel) h3 { margin: 26px 0 6px; }
-.side:not(.panel) .queue { flex: 0 1 auto; width: calc(100% + 8px); margin-left: -8px; padding: 0; }
+.side:not(.panel) .queue { flex: 0 1 auto; width: calc(100% + 8px); margin-left: -8px; padding: 0; min-height: 116px; }
 
 /* ---- Settings, and the first start ---- */
 .settings { flex: 1; min-height: 0; display: flex; }
@@ -534,7 +569,7 @@ option { background: #262a33; color: #fff; }
 .pictured .on { background: color-mix(in srgb, var(--tan) 30%, transparent); box-shadow: 0 0 0 2px var(--accent); font-weight: 600; }
 .pictured svg { display: block; width: 100%; margin-bottom: 4px; }
 .colours { display: grid; gap: 10px; }
-.colours div { display: grid; grid-template-columns: 9px 110px 1fr; align-items: center; gap: 12px; }
+.colours div { display: grid; grid-template-columns: 24px 110px 1fr; align-items: center; gap: 12px; }
 .colours dt { font-weight: 600; }
 .colours dd { color: var(--soft); }
 /* Headings and versions that fold, the way Kal's do. */
@@ -750,6 +785,9 @@ option { background: #262a33; color: #fff; }
 .moodask .field { flex: 1 1 200px; max-width: 620px; }
 .moodhead { margin-top: 10px; display: flex; flex-direction: column; gap: 12px; }
 .moodhead h2 { font-size: 26px; overflow-wrap: anywhere; }
+.coming { gap: 12px; }
+.coming > p, .coming progress { width: min(460px, 100%); }
+.coming b { margin-right: 4px; }
 progress { width: 100%; height: 6px; appearance: none; border: 0; border-radius: 3px; overflow: hidden; background: rgba(255, 255, 255, 0.16); }
 progress::-webkit-progress-bar { background: transparent; }
 progress::-webkit-progress-value { background: var(--accent); border-radius: 3px; }

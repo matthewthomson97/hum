@@ -3,14 +3,20 @@
 import { useEffect, useMemo, useState } from "react";
 import { call } from "./api";
 import { Cover, Dot, Field, IconButton, menuAt, Rows, Segments } from "./bits";
+import { Copies } from "./Copies";
 import { Icon } from "./Icon";
 import { ago, filter, heard, heardKey, isPlayAll, plain, song, sort, SORTS, type Sort } from "./logic";
-import { clearHistory, cached, open, openAlbum, openArtist, play, save, say, swap, use, useSetting } from "./store";
-import { Append, openItem, playable, playSong, Row, songMenu, step, Tile, under } from "./things";
+import { clearHistory, cached, cachedAlbum, open, openAlbum, openAlbumPage, openArtist, play, severalOf, save, say, swap, use, useSetting } from "./store";
+import { Append, openItem, playable, playSong, Row, songMenu, Tile, under } from "./things";
 import type { Found, Item, Page as PageT, Ref, Route } from "./types";
+import { once } from "./versions";
+
+const none: Item[] = [];
 
 export function Page({ route }: { route: Extract<Route, { at: "page" }> }) {
-  const [page, setPage] = useState<PageT | undefined>(() => cached(route.ref));
+  const albums = use((s) => s.lists.albums?.items) ?? none;
+  const several = useMemo(() => severalOf(route.ref, albums), [route.ref, albums]);
+  const [page, setPage] = useState<PageT | undefined>(() => (several ? cachedAlbum(several) : cached(route.ref)));
   const [error, setError] = useState("");
   const history = use((s) => s.history);
   const connected = use((s) => s.status.status === "connected");
@@ -21,7 +27,7 @@ export function Page({ route }: { route: Extract<Route, { at: "page" }> }) {
   const [seed, setSeed] = useState(1);
   const load = () => {
     setError("");
-    open(route.ref).then(setPage, (e) => setError(String(e)));
+    (several ? openAlbumPage(several) : open(route.ref)).then(setPage, (e) => setError(String(e)));
   };
   const isList = route.ref.h === "playlists" && route.ref.path.length === 1;
   const kept = useSetting<Sort>(`sort.in.${route.title}`, "roon");
@@ -30,11 +36,11 @@ export function Page({ route }: { route: Extract<Route, { at: "page" }> }) {
     if (isList && (s === "added") !== (kept === "added")) save(`sort.in.${route.title}`, s === "added" ? s : null);
   };
   // Shows what it had, and reads it again: playlists change.
-  useEffect(() => void (connected && load()), [connected]);
+  useEffect(() => void (connected && load()), [connected, several]);
 
-  const all = page?.items ?? [];
+  const all = page?.items ?? none;
   const everything = all.find(isPlayAll);
-  const items = useMemo(() => all.filter((i) => !isPlayAll(i)), [page]);
+  const items = useMemo(() => once(all.filter((i) => !isPlayAll(i)), albums), [page, albums]);
   const songs = items.length > 0 && items.every((i) => playable(i) || i.h === "header" || !i.h) && items.some(playable);
   const plays = useMemo(() => heard(history, "songs"), [history]);
   const { dates, has, reading } = useDates(isList ? page : undefined, items, (picked ?? kept) === "added");
@@ -47,7 +53,7 @@ export function Page({ route }: { route: Extract<Route, { at: "page" }> }) {
   const at = route.ref, isPlaylist = at.h === "playlists";
   const image = page?.image ?? route.image, sub = page?.subtitle ?? route.sub, title = page?.title || route.title;
   const numbered = items.some((i) => song(i.t).n);
-  const start = (act: "now" | "shuffle" | "next" | "queue") => play(own && songs ? (act === "shuffle" ? refs().sort(() => Math.random() - 0.5) : refs()) : [everything ? under(page!.ref, everything) : at], act);
+  const start = (act: "now" | "shuffle" | "next" | "queue") => play(own && songs ? (act === "shuffle" ? refs().sort(() => Math.random() - 0.5) : refs()) : [everything && !several ? under(page!.ref, everything) : at], act);
   const covers = !songs && items.some((i) => i.k);
 
   const head = (
@@ -63,9 +69,10 @@ export function Page({ route }: { route: Extract<Route, { at: "page" }> }) {
               <button className="btn" onClick={() => start("shuffle")}>Shuffle</button>
               <button className="btn" onClick={() => start("next")}>Play next</button>
               <button className="btn" onClick={() => start("queue")}>Add to end of queue</button>
-              {!own && <button className="btn" onClick={() => play([everything ? under(page!.ref, everything) : at], "radio")}>Start radio</button>}
+              {!own && <button className="btn" onClick={() => play([everything && !several ? under(page!.ref, everything) : at], "radio")}>Start radio</button>}
             </p>
           )}
+          {several && songs && <Copies a={several} />}
           {own && songs && mine.length > 500 && <p className="note">Roon takes these one at a time, so the first 500 are played.</p>}
         </div>
       </div>
@@ -159,7 +166,9 @@ export function Search({ q }: { q: string }) {
     return () => (clearTimeout(t), void (stop = true));
   }, [text]);
   const root: Ref = { h: "search", input: got?.q, path: [] };
-  const groups = got?.groups.filter((g) => g.items.length) ?? [];
+  const albums = use((s) => s.lists.albums?.items) ?? none;
+  const groups = useMemo(() => got?.groups.filter((g) => g.items.length).map((g) => ({ ...g, items: once(g.items, albums) })) ?? [], [got, albums]);
+  const best = got?.best ? once([got.best], albums)[0] : undefined;
   const some = only !== "all" && groups.some((g) => g.title === only) ? groups.filter((g) => g.title === only) : groups;
   return (
     <div className="rows">
@@ -173,7 +182,7 @@ export function Search({ q }: { q: string }) {
       {!got && !error && <div className="empty"><p>{text.trim() ? "Searching…" : "Searches your library, and TIDAL or Qobuz if Roon is signed in to them."}</p></div>}
       {got && !groups.length && !error && <div className="empty"><p>Roon found nothing for “{got.q}”.</p></div>}
       {got?.best && only === "all" && (
-        <section className="group"><h3>Best match</h3><Row item={got.best} at={{ ...root, path: [step(got.best)] }} cover /></section>
+        <section className="group"><h3>Best match</h3><Row item={best!} at={under(root, best!)} cover /></section>
       )}
       {some.map((g) => {
         const tracks = g.items.some(playable), here = { ...root, path: [g.step] };

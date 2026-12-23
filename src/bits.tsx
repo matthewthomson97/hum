@@ -8,25 +8,48 @@ import { set, use, type MenuItem } from "./store";
 
 const bad = new Set<string>();
 export function Cover({ k, size, className = "" }: { k?: string; size: number; className?: string }) {
-  // Asked for in a few fixed sizes, so resizing the window doesn't fetch everything again.
-  const want = [120, 300, 600, 1200].find((s) => s >= size * Math.min(2, devicePixelRatio) * 0.8) ?? 1200;
-  const src = k && art(k, want);
+  const src = k && sized(k, size);
   const [, redraw] = useState(0);
   return (
     <span className={`cover ${className}`} data-k={k}>
-      {src && !bad.has(src) ? <img key={src} ref={arrive} src={src} alt="" draggable={false} loading="lazy" onError={() => (bad.add(src), setTimeout(() => bad.delete(src), 60000), redraw((n) => n + 1))} /> : <i className="nocover" />}
+      {src && !bad.has(src) ? <img key={src} ref={arrive} data-of={k} src={src} alt="" draggable={false} loading="lazy" onError={() => (bad.add(src), setTimeout(() => bad.delete(src), 60000), redraw((n) => n + 1))} /> : <i className="nocover" />}
     </span>
   );
 }
 
+/** Asked for in a few fixed sizes, so resizing the window doesn't fetch everything again. */
+const sized = (k: string, size: number) => art(k, [120, 300, 600, 1200].find((s) => s >= size * Math.min(2, devicePixelRatio) * 0.8) ?? 1200);
+
+/** The last covers that came in, to stand in while the same one is fetched in another size. */
+const here = new Map<string, string>();
+function came(img: HTMLImageElement) {
+  const k = img.dataset.of!;
+  here.delete(k);
+  here.set(k, img.src);
+  if (here.size > 300) here.delete(here.keys().next().value!);
+}
+
 /** Fades a cover in when it has to be waited for; one that's already here is just there. */
 function arrive(img: HTMLImageElement | null) {
-  if (!img || img.complete) return;
+  if (!img) return;
+  if (img.complete && img.naturalWidth) return came(img);
+  const box = img.parentElement!, small = here.get(img.dataset.of!);
+  if (small) box.style.background = `url("${small}") center / ${getComputedStyle(img).objectFit} no-repeat`;
   img.style.opacity = "0";
   img.onload = () => {
+    came(img);
     img.style.opacity = "";
-    if (!still()) img.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 220, easing: "ease-out" });
+    const clear = () => (box.style.background = "");
+    if (still()) return clear();
+    img.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 220, easing: "ease-out" }).onfinish = clear;
   };
+}
+
+/** Fetches the large covers of what's playing and what's next, so opening the full view, or the
+ *  next song coming on in it, doesn't have to wait for them. */
+let ahead: HTMLImageElement[] = [];
+export function fetchAhead(keys: (string | undefined)[]) {
+  ahead = [...new Set(keys)].flatMap((k) => (k ? [sized(k, 700)] : [])).map((src) => ahead.find((i) => i.src === src) ?? Object.assign(new Image(), { src }));
 }
 
 /** Keeps the mark behind the chosen one of a set (`.glide`) sliding to wherever `.on` is. */

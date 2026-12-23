@@ -3,14 +3,17 @@
 import { useEffect, useMemo, useState } from "react";
 import { call } from "./api";
 import { Dot, Field, Rows, Segments, Toggle } from "./bits";
+import { Wave } from "./Mark";
 import { Icon } from "./Icon";
 import { ask, get, go, openSettings, play, save, say, set, use, useSetting } from "./store";
 import { Row } from "./things";
-import type { MoodList, MoodSong } from "./types";
+import type { MoodList, MoodSong, MoodState } from "./types";
 
 const IDEAS = ["Rainy Sunday, slow and warm", "Cooking with friends", "Late night, headphones on", "Wake me up gently", "Loud and angry", "Background for deep work", "Sunny drive, windows down"];
 const LENGTHS: [string, string][] = [["12", "12"], ["24", "24"], ["48", "48"]];
 export const gb = (n: number) => `${(n / 1e9).toFixed(1)} GB`;
+
+const coming = (m: MoodState) => (m.stage === "checking" ? "Checking the download…" : `Downloading, ${Math.floor((m.done / m.size) * 100)}%`);
 
 /** What's on the page, for coming back to it, and the albums already used for it. */
 let last: { text: string; list?: MoodList; seen: string[] } = { text: "", seen: [] };
@@ -55,7 +58,15 @@ export function MoodPage() {
   if (!on || !mood) return <div className="empty"><p>Mood playlists are off.</p><button className="btn main" onClick={() => openSettings("mood")}>Open its settings</button></div>;
   if (mood.stage !== "ready") {
     const busy = mood.stage !== "missing";
-    return <div className="empty"><p>{busy ? `The model is on its way: ${gb(mood.done)} of ${gb(mood.size)}.` : "The model that picks the songs isn't on this PC yet."}</p><button className="btn main" onClick={() => openSettings("mood")}>{busy ? "Show the download" : "Get it in Settings"}</button></div>;
+    return (
+      <div className="empty coming">
+        <p>{busy ? <><b>{coming(mood)}</b>{mood.stage === "getting" && ` ${gb(mood.done)} of ${gb(mood.size)}`}</> : "The model that picks the songs isn't on this PC yet."}</p>
+        {busy && <progress aria-label="Download" value={mood.stage === "getting" ? mood.done : mood.size} max={mood.size} />}
+        {busy && <p className="note">You can keep using hum. This page opens up once it's done.</p>}
+        {mood.error && <p className="note bad" role="alert">{mood.error}</p>}
+        <button className={`btn ${busy ? "" : "main"}`} onClick={() => openSettings("mood")}>{busy ? "Open its settings" : "Get it in Settings"}</button>
+      </div>
+    );
   }
   const top = (
     <div className="mood">
@@ -65,6 +76,7 @@ export function MoodPage() {
         <Segments label="How many songs" value={n} options={LENGTHS.map(([v, t]) => [v, `${t} songs`])} onChange={(v) => save("mood.n", v)} />
         {making ? <button type="button" className="btn" onClick={stop}>Stop</button> : <button className="btn main" disabled={!text.trim() || !mood.enough}>Make a playlist</button>}
       </form>
+      <Wave on={!!making} />
       {making ? <p className="note" role="status">{making}…</p> : !mood.enough ? <p className="note">hum is getting to know your albums. You can start in a few minutes. {mood.rated.toLocaleString()} so far.</p> : mood.rated < mood.albums && <p className="note">It picks from the {mood.rated.toLocaleString()} albums hum knows so far, out of {mood.albums.toLocaleString()}.</p>}
       {!list && <p className="acts wrap">{IDEAS.map((t) => <button key={t} className="btn small" disabled={!!making || !mood.enough} onClick={() => make(t)}>{t}</button>)}</p>}
       {kept.length > 0 && (
@@ -100,7 +112,6 @@ export function MoodSettings() {
   const mood = use((s) => s.mood), on = useSetting("mood", false), pause = useSetting("mood.pause", false), [sure, setSure] = useState(false);
   if (!mood) return null;
   const { stage, done, size, rated, albums, rating, error } = mood, left = albums - rated;
-  const pct = Math.floor((done / size) * 100);
   return (
     <>
       <section className="part">
@@ -112,7 +123,7 @@ export function MoodSettings() {
           <h3>The model</h3>
           <div className="line">
             <span>
-              <b>{stage === "ready" ? "On this PC" : stage === "getting" ? `Downloading, ${pct}%` : stage === "checking" ? "Checking the download…" : "Not downloaded"}</b>
+              <b>{stage === "ready" ? "On this PC" : stage === "missing" ? "Not downloaded" : coming(mood)}</b>
               <small>{stage === "ready" ? `Gemma 4 12B by Google. Takes up ${gb(size)}, and memory on the graphics card only while it works` : stage === "getting" ? `${gb(done)} of ${gb(size)}. You can keep using hum.` : `Gemma 4 12B by Google, ${gb(size)}. It works best with a graphics card with 12 GB of memory or more`}</small>
             </span>
             {stage === "missing" && <button className="btn main" onClick={() => ask("mood_get")}>Download</button>}

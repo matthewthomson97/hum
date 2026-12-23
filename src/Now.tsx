@@ -1,5 +1,5 @@
 // Now playing, full screen: as a record, as a giant title that fills up, or simply the cover.
-import { useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Cover, IconButton, Segments } from "./bits";
 import { Disc } from "./Disc";
 import { openDrift } from "./Drift";
@@ -7,8 +7,10 @@ import { Flow, isWide } from "./flow";
 import { giant, time, untilNext } from "./logic";
 import { Badge, QueueList } from "./Player";
 import { usePlayhead } from "./playhead";
-import { playFrom, save, showNow, use, useSetting } from "./store";
-import { Credits, lineMenu } from "./things";
+import { placeOf, SINGLE, useNext, useRecord } from "./record";
+import { play, playFrom, save, showNow, use, useSetting } from "./store";
+import { Credits, lineMenu, Row } from "./things";
+import type { Item } from "./types";
 
 export type Look = "record" | "title" | "cover";
 export const LOOKS: [Look, string][] = [["record", "Record"], ["title", "Giant title"], ["cover", "Cover"]];
@@ -127,21 +129,34 @@ function Big() {
   );
 }
 
+const lineOf = (n: { three_line: { line1: string; line2?: string; line3?: string } }) => ({ t: n.three_line.line1, a: n.three_line.line2 ?? "", al: n.three_line.line3 ?? "" });
+const none: Item[] = [];
 function Record() {
-  const z = use((s) => s.zone)!, n = z.now_playing!, queue = use((s) => s.queue);
-  const album = n.three_line.line3, mixed = queue.slice(0, 60).some((i) => i.three_line.line3 !== album);
-  const spinning = z.state === "playing";
+  const z = use((s) => s.zone)!, n = z.now_playing!, next = useNext(), line = lineOf(n);
+  const rec = useRecord(line, next && lineOf(next)), [album, setAlbum] = useState(false);
+  useEffect(() => setAlbum(false), [rec]);
+  const spinning = z.state === "playing", shown = album && rec?.also ? rec.also : rec, single = !!shown && shown.tracks.length <= SINGLE;
+  const what = single ? "single" : "album";
   return (
     <div className="recordbox">
       <div className="deck">
-        <div className={`disc ${spinning ? "out" : ""}`}><Disc queue={queue} len={n.length} k={n.image_key} spinning={spinning} /></div>
+        <div className={`disc ${spinning ? "out" : ""} ${single ? "seven" : ""}`}><Disc tracks={shown?.tracks ?? none} on={shown ? placeOf(shown.tracks, line.t) : 0} title={line.t} len={n.length} k={n.image_key} spinning={spinning} small={single} album={`${line.al} ${line.a}`} /></div>
         <Cover k={n.image_key} size={600} className="sleeve" />
       </div>
       <div className="side">
         <Fitted title={n.three_line.line1} most={Math.max(28, Math.min(46, innerWidth * 0.03))} share={0.5} />
         <Credits artist={n.three_line.line2} album={n.three_line.line3} />
         <Badge />
-        <h3>{mixed ? "In the queue" : "On this record"}</h3>
+        {/* Its place is kept, so the queue doesn't move down once the record is known. */}
+        <p className={`acts wrap whole ${shown ? "seen" : ""}`}>
+          {shown && <>
+            <button className="btn small" title={`All ${shown.tracks.length} songs of ${shown.title}`} onClick={() => play(shown.whole, "next")}>Add {what} next</button>
+            <button className="btn small" title={`All ${shown.tracks.length} songs of ${shown.title}`} onClick={() => play(shown.whole, "queue")}>Add {what} to end of queue</button>
+            {rec?.also && <button className="btn small also" aria-pressed={album} title={album ? "Show the single" : "Show that album's songs on the record"} onClick={() => setAlbum(!album)}><span>{album ? "Back to the single" : `Also on ${rec.also.title}`}</span></button>}
+          </>}
+        </p>
+        {!!rec?.more?.length && <><h3>More by {rec.artist || line.a}</h3><div className="moreby">{rec.more.map((i) => <Row key={i.i} item={i} at={i.at!} cover />)}</div></>}
+        <h3>In the queue</h3>
         <QueueList limit={60} />
       </div>
     </div>

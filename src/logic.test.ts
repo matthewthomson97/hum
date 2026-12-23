@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { ago, backdrop, colours, count, filter, giant, heard, isPlayAll, pickZone, song, sort, sourceText, startOf, stepText, waitOn, time, words } from "./logic";
+import { ago, backdrop, colours, count, filter, giant, heard, isPlayAll, notches, pickZone, song, sort, sourceText, startOf, stepText, waitOn, time, volumeAfter, words } from "./logic";
 import { Playhead } from "./playhead";
 import type { Item, Zone } from "./types";
 
@@ -156,4 +156,22 @@ test("Drift's colours", () => {
   expect(c).toEqual(a);
   // A grey one, or none.
   expect(colours(px([90, 90, 90]))).toEqual(colours([]));
+});
+
+test("volume, by arrow and by wheel", () => {
+  const v = { type: "number", min: 0, max: 100, value: 40, step: 1 };
+  expect([volumeAfter(v, 40, 1, false), volumeAfter(v, 40, -1, true)]).toEqual([41, 35]);
+  expect([volumeAfter(v, 98, 1, true), volumeAfter(v, 3, -1, true)]).toEqual([100, 0]);
+  // The wheel stops at the comfort limit, an arrow may pass it, and neither jumps down to it.
+  const soft = { ...v, soft_limit: 60 };
+  expect([volumeAfter(soft, 58, 1, true), volumeAfter(soft, 60, 1, true), volumeAfter(soft, 60, 1, false), volumeAfter(soft, 70, 1, true)]).toEqual([60, 60, 61, 75]);
+  const db = { type: "db", min: -80, max: 0, value: -32, step: 0.5 };
+  expect([volumeAfter(db, -32, 1, false), volumeAfter(db, -32.5, 1, true), volumeAfter(db, -1, 1, true)]).toEqual([-31, -30.5, 0]);
+  expect(volumeAfter({ type: "incremental" }, 0, 1, true)).toBeUndefined();
+});
+
+test("a wheel's notches, and a touchpad's small moves", () => {
+  const wheel = notches(), at = (deltaY: number, t: number, deltaMode = 0) => wheel({ deltaY, deltaMode }, t);
+  expect([at(-100, 0), at(-100, 10), at(400, 20), at(3, 30, 1)]).toEqual([1, 1, -1, -1]);
+  expect(Array.from({ length: 10 }, (_, i) => at(-20, 1000 + i * 10)).filter(Boolean)).toEqual([1, 1]);
 });

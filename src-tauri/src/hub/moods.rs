@@ -215,6 +215,9 @@ impl Hub {
             })
             .collect();
         near.sort_by(|a, b| a.0.total_cmp(&b.0));
+        // Two versions of an album would bring its songs twice.
+        let mut had = HashSet::new();
+        near.retain(|(_, a)| had.insert(a.key.clone()));
         let mut by: HashMap<String, usize> = HashMap::new();
         near.retain(|(_, a)| {
             let k = by.entry(a.item.s.clone().unwrap_or_default().to_lowercase()).or_default();

@@ -1,5 +1,5 @@
 // The sums and sorting behind the screens, kept apart from them so they can be tested.
-import type { Item, Kind, PathStep, Play, QueueItem, Route, SignalPath, Start, Zone } from "./types";
+import type { Item, Kind, PathStep, Play, QueueItem, Route, SignalPath, Start, Volume, Zone } from "./types";
 
 export function time(s: number | undefined | null) {
   if (s == null || !isFinite(s) || s < 0) return "";
@@ -123,6 +123,32 @@ export const queueLength = (q: QueueItem[]) => q.reduce((a, i) => a + (i.length 
 export function volumeText(v?: { type: string; value?: number }) {
   if (v?.value == null) return "";
   return v.type === "db" ? `${v.value} dB` : String(Math.round(v.value));
+}
+
+/** Where one arrow, or one notch of the wheel, takes the volume from `at`; nothing for a room that
+ *  only knows louder and quieter. Decibels go in smaller notches: 5 dB at once is a lot. */
+export function volumeAfter(v: Volume, at: number, by: 1 | -1, notch: boolean): number | undefined {
+  if (v.type === "incremental" || v.value == null) return;
+  const step = v.step || 1, size = Math.max(step, notch ? (v.type === "db" ? 2 : 5) : 1);
+  const min = v.min ?? 0, max = v.max ?? 100, soft = v.soft_limit ?? max;
+  // The wheel stops at Roon's comfort limit. Going past it takes the arrows or the slider.
+  const top = notch && at <= soft ? Math.min(max, soft) : max;
+  return Math.round((by > 0 ? Math.min(top, at + size) : Math.max(min, at - size)) * 100) / 100;
+}
+
+/** Counts the notches of a wheel. A touchpad sends many small moves instead, which add up to one. */
+export function notches() {
+  let sum = 0, last = 0;
+  return (e: { deltaY: number; deltaMode: number }, now: number): 0 | 1 | -1 => {
+    const d = e.deltaMode ? e.deltaY * 34 : e.deltaY;
+    if (!d) return 0;
+    if (now - last > 250 || Math.sign(d) !== Math.sign(sum)) sum = 0;
+    last = now;
+    sum += d;
+    if (Math.abs(d) < 50 && Math.abs(sum) < 100) return 0;
+    sum = 0;
+    return d > 0 ? -1 : 1;
+  };
 }
 
 // ---- Stream quality ----

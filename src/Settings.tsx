@@ -8,6 +8,7 @@ import { call, inApp } from "./api";
 import { LAYOUTS, type Layout } from "./Front";
 import { Icon } from "./Icon";
 import { Dot, Fold, Segments, Slider, Toggle, useGlide } from "./bits";
+import { QualityMark } from "./Mark";
 import { TITLES } from "./Library";
 import { MoodSettings } from "./Mood";
 import { MEANS, qualityName } from "./logic";
@@ -193,7 +194,7 @@ function Sound() {
         <Toggle on={quality} label="Show what Roon is sending" note={ABOUT_QUALITY} onChange={(v) => save("quality", v)} />
       </section>
       <Part title="The colours">
-        <dl className="colours">{(["lossless", "enhanced", "high", "low"] as const).map((q) => <div key={q} className={`q-${q}`}><i /><dt>{qualityName(q)}</dt><dd>{MEANS[q]}</dd></div>)}</dl>
+        <dl className="colours">{(["lossless", "enhanced", "high", "low"] as const).map((q) => <div key={q} className={`q-${q}`}><QualityMark q={q} /><dt>{qualityName(q)}</dt><dd>{MEANS[q]}</dd></div>)}</dl>
       </Part>
     </>
   );
