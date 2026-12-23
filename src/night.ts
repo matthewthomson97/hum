@@ -24,7 +24,7 @@ float pattern(ivec2 p) { return texelFetch(fine, p % ${TILE}, 0).r * 255. / 256.
 void main() {
   vec2 p = vec2(gl_FragCoord.x, size.y - gl_FragCoord.y);
   vec3 c = vec3(0);
-  for (int i = 0; i < 3; i++) { vec2 d = (p - at[i].xy) / at[i].z; c += tint[i] * .3 * pow(max(0., 1. - dot(d, d)), 3.3); }
+  for (int i = 0; i < 3; i++) { vec2 d = (p - at[i].xy) / at[i].z; c += tint[i] * .21 * pow(max(0., 1. - dot(d, d)), 3.); }
   vec2 way = vec2(.32 * size.x, .24 * size.y);
   float b = dot(p - vec2(band * size.x, .5 * size.y), way) / dot(way, way);
   if (abs(b) < .5) c += tint[0] * .065 * (1. + cos(6.2831853 * b));
