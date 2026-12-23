@@ -6,7 +6,7 @@ import type { Item, Play } from "./types";
 
 /** The first and last month, counted from the year 0. `to` is when it was last current. */
 export type Span = { from: number; to: number };
-export type Era = Span & { name: string; songs: Item[] };
+export type Era = Span & { name: string; songs: (Item & { /** When it was added to it, as TIDAL has it. */ added?: number })[] };
 
 const MONTHS = ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"];
 const month = (w: string) => (w === "sept" ? 8 : w.length < 3 ? -1 : MONTHS.findIndex((m) => m.startsWith(w)));
@@ -56,6 +56,29 @@ const FRESH = 9;
 export const monthOf = (d: Date) => d.getFullYear() * 12 + d.getMonth();
 export const isNow = (e: Span, now: Date) => e.to > monthOf(now) - FRESH;
 
+const dayOf = (at: number) => Math.floor(at / DAY);
+/** Whether so much was added on this day and the one next to it that it was brought in from
+ *  somewhere else, which says nothing about when it was first liked. */
+export function imports(dates: number[], most = 40): (at: number) => boolean {
+  const n = new Map<number, number>();
+  for (const at of dates) if (at) n.set(dayOf(at), (n.get(dayOf(at)) ?? 0) + 1);
+  const on = (d: number) => n.get(d) ?? 0;
+  return (at) => on(dayOf(at)) + Math.max(on(dayOf(at) - 1), on(dayOf(at) + 1)) > most;
+}
+/** Leaves out the dates that aren't about when: of an import, and those far from the time the
+ *  playlist is named after, which were put in it later on. */
+export function sure<T extends Era>(eras: T[]): T[] {
+  const bulk = imports(eras.flatMap((e) => e.songs.map((s) => s.added ?? 0)));
+  return eras.map((e) => {
+    const { from, to } = spanOf(e.name) ?? e, near = (at: number) => ((m) => m >= from - 2 && m <= to + 2)(monthOf(new Date(at * 1000)));
+    // A whole playlist put together in one go, however short.
+    const few = imports(e.songs.map((s) => s.added ?? 0), Math.max(6, e.songs.length / 2));
+    return { ...e, songs: e.songs.map((s) => (s.added && (bulk(s.added) || few(s.added) || !near(s.added)) ? { ...s, added: undefined } : s)) };
+  });
+}
+const SHORT = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+export const addedIn = (at: number) => ((d) => `Added ${SHORT[d.getMonth()]} ${d.getFullYear()}`)(new Date(at * 1000));
+
 const nameOf = (i: { t: string; s?: string }) => `${plain(song(i.t).t)}\u0001${plain(i.s ?? "")}`;
 /** Artists there's no need to be reminded of: on the newest dated playlists, or played a few
  *  times in the last three months. */
@@ -76,38 +99,43 @@ export function gone(e: Era, eras: Era[], history: Play[], fam: Set<string>, kno
   return [...l.filter((i) => !usual(i)), ...l.filter(usual)];
 }
 
-export type Lost = { album: Item; /** In a few words, and as a sentence would have it when there's something to go by. */ why: string; say?: string; /** The year it was added, if that's known. */ year?: number };
+export type Lost = { album: Item; /** In a few words, and as a sentence would have it when there's something to go by. */ why: string; say?: string; /** The month it was added, if that's known for sure. */ added?: string; /** The year it's from: when it was added, or else that of the playlist. */ year?: number };
 /** Albums not heard for a long time, as far as can be told: on an older playlist but not on the
  *  newest, or added more than a year ago, and not played in hum for half a year. Artists who are
  *  still played a lot are left for last; so are albums that nothing is known about. */
 export function lost(albums: Item[], o: { eras: Era[]; history: Play[]; last: Map<number, number>; fam: Set<string>; known: Set<string>; added?: number[]; now: Date; seed: number }): Lost[] {
   const { eras, last, fam, known, added = [], now } = o, secs = now.getTime() / 1000;
-  // Hundreds added on one day were brought in from somewhere else, which doesn't say when.
-  const day = (at: number) => Math.floor(at / DAY), days = new Map<number, number>(), bulk = Math.max(30, albums.length * 0.04);
-  for (const a of albums) if (added[a.i]) days.set(day(added[a.i]), (days.get(day(added[a.i])) ?? 0) + 1);
-  const covers = new Set<string>(), old = new Map<string, Era>(), who = new Map<string, Era>();
+  const bulk = imports(albums.map((a) => added[a.i] ?? 0)), covers = new Set<string>(), old = new Map<string, Era>(), who = new Map<string, Era>(), dates = new Map<string, number>();
   for (const e of eras)
     if (isNow(e, now)) e.songs.forEach((i) => i.k && covers.add(i.k));
     else
       // The latest it was on says when it was last around.
       for (const i of e.songs) {
         if (i.k && !(old.get(i.k)?.to! > e.to)) old.set(i.k, e);
+        if (i.k && i.added) dates.set(`${i.k} ${e.name}`, Math.max(dates.get(`${i.k} ${e.name}`) ?? 0, i.added));
         for (const c of credits(i.s ?? "", known)) if (!(who.get(plain(c))?.to! > e.to)) who.set(plain(c), e);
       }
+  // By its name, as the day it was last edited can be years later.
+  const yearOf = (e: Era) => Math.floor((spanOf(e.name)?.to ?? e.from) / 12), dated = (at?: number) => (at ? { added: addedIn(at), year: new Date(at * 1000).getFullYear() } : {});
   const ranked: Lost[][] = [[], [], [], [], []];
   for (const album of mixed(albums, o.seed)) {
-    const at = last.get(album.i) ?? 0, when = added[album.i] ?? 0;
+    const at = last.get(album.i) ?? 0, when = added[album.i] && !bulk(added[album.i]) ? added[album.i] : 0;
     if (at > secs - 180 * DAY || (album.k && covers.has(album.k))) continue;
     const by = credits(album.s ?? "", known), usual = by.some((c) => fam.has(plain(c)));
     // A song's cover is its album's.
     const on = album.k ? old.get(album.k) : undefined, had = by.find((c) => who.has(plain(c)));
-    if (on) ranked[usual ? 2 : 0].push({ album, why: `From ${on.name}`, say: `From your ${on.name} playlist` });
-    else if (when && when < secs - 365 * DAY && days.get(day(when))! <= bulk) {
-      const year = new Date(when * 1000).getFullYear();
-      ranked[usual ? 2 : 0].push({ album, why: `Added in ${year}`, say: `Added on TIDAL in ${year}`, year });
-    } else if (when > secs - 365 * DAY) continue;
-    else if (had && !usual) ranked[1].push({ album, why: `Artist from ${who.get(plain(had))!.name}`, say: `By ${had}, from your ${who.get(plain(had))!.name} playlist` });
-    else ranked[usual ? 4 : 3].push({ album, why: at ? "Not played in the last six months" : "Not played in hum yet" });
+    if (on) {
+      // The day it was saved will do when it fits the playlist.
+      const span = spanOf(on.name) ?? on, m = when ? monthOf(new Date(when * 1000)) : 0, fits = m >= span.from - 2 && m <= span.to + 2;
+      ranked[usual ? 2 : 0].push({ album, why: `From ${on.name}`, say: `From your ${on.name} playlist`, year: yearOf(on), ...dated(dates.get(`${album.k} ${on.name}`) ?? (fits ? when : undefined)) });
+    } else if (when && when < secs - 365 * DAY) {
+      const d = dated(when);
+      ranked[usual ? 2 : 0].push({ album, why: "", say: `${d.added} on TIDAL`, ...d });
+    } else if (when) continue;
+    else if (had && !usual) {
+      const e = who.get(plain(had))!;
+      ranked[1].push({ album, why: `Artist from ${e.name}`, say: `By ${had}, from your ${e.name} playlist`, year: yearOf(e) });
+    } else ranked[usual ? 4 : 3].push({ album, why: at ? "Not played in the last six months" : "Not played in hum yet" });
   }
   return ranked.flat();
 }

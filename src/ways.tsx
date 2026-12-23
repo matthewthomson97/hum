@@ -1,12 +1,12 @@
 // What the ways into the music have in common: rows and grids of tiles, albums at random.
-import { useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
 import { useSize } from "./bits";
 import { useFamiliar, useKnown } from "./diary";
-import { credits, mixed, playedAlbums, today } from "./finding";
+import { credits, fitting, mixed, playedAlbums, today } from "./finding";
 import { Icon } from "./Icon";
 import { plain } from "./logic";
 import { back, get, go, play, transport, use, useTiles } from "./store";
-import { step, Tile } from "./things";
+import { SongTile, step, Tile } from "./things";
 import type { Item, Ref } from "./types";
 
 export const albumRef = (i: Item): Ref => ({ h: "albums", path: [step(i)] });
@@ -17,7 +17,7 @@ export function Strip({ n, min = 150, most = 12, extra = 0, children }: { n: num
   const ref = useRef<HTMLDivElement>(null), { w } = useSize(ref), gap = 8;
   const cols = Math.min(most, Math.max(2, Math.floor((w + gap) / (min + gap)))), cw = (w - gap * (cols - 1)) / cols;
   return (
-    <div className="strip" ref={ref} style={{ "--cols": cols } as CSSProperties}>
+    <div className="strip" ref={ref} style={{ "--cols": cols, "--tile": `${cw + 46}px` } as CSSProperties}>
       {w > 0 && Array.from({ length: Math.min(n, cols) }, (_, i) => <div key={i} style={{ height: cw + 46 + extra }}>{children(i, cw)}</div>)}
     </div>
   );
@@ -28,20 +28,52 @@ export function Albums({ l }: { l: Item[] }) {
 }
 
 /** All of them, a screenful or two at a time. `id` remembers how many were asked for. */
-export function Grid({ id, n, extra = 0, children }: { id: string; n: number; extra?: number; children: (i: number, w: number) => ReactNode }) {
-  const min = useTiles() - 20, ref = useRef<HTMLDivElement>(null), { w } = useSize(ref), gap = 8, [all, setAll] = useState(asked.get(id) ?? 1);
-  const cols = Math.max(2, Math.floor((w + gap) / (min + gap))), cw = (w - gap * (cols - 1)) / cols, shown = Math.min(n, cols * Math.max(4, Math.ceil(48 / cols)) * all);
+type GridProps = {
+  id: string; n: number; extra?: number; children: (i: number, w: number) => ReactNode;
+  /** How many should fill the window: covers grow until they do, where there's room. */
+  fill?: number;
+  /** Fetches more when the end comes near; then there's no button for it. */
+  more?: () => void;
+};
+export function Grid({ id, n, extra = 0, fill, more, children }: GridProps) {
+  const min = useTiles() - 20, ref = useRef<HTMLDivElement>(null), end = useRef<HTMLDivElement>(null), { w } = useSize(ref), gap = 8, room = useRoom(ref, !!fill), [all, setAll] = useState(asked.get(id) ?? 1);
+  const cols = fitting(w, room, fill ?? 0, 60 + extra, min, gap), cw = (w - gap * (cols - 1)) / cols, shown = fill ? n : Math.min(n, cols * Math.max(4, Math.ceil(48 / cols)) * all);
+  useEffect(() => {
+    if (!more || !end.current) return;
+    const o = new IntersectionObserver((l) => l.some((x) => x.isIntersecting) && more(), { root: end.current.closest(".rows"), rootMargin: "900px" });
+    o.observe(end.current);
+    return () => o.disconnect();
+  }, [n, more]);
   return (
     <>
-      <div className="strip many" ref={ref} style={{ "--cols": cols } as CSSProperties}>
+      <div className="strip many" ref={ref} style={{ "--cols": cols, "--tile": `${cw + 46}px` } as CSSProperties}>
         {w > 0 && Array.from({ length: shown }, (_, i) => <div key={i} style={{ height: cw + 46 + extra }}>{children(i, cw)}</div>)}
       </div>
+      {more && <div ref={end} />}
       {shown < n && w > 0 && <p className="acts"><button className="btn" onClick={() => (asked.set(id, all + 1), setAll(all + 1))}>Show more</button><small>{shown.toLocaleString()} of {n.toLocaleString()}</small></p>}
     </>
   );
 }
+/** The height between where this begins and the bottom of the page it's on. */
+function useRoom(ref: RefObject<HTMLElement | null>, on: boolean) {
+  const [room, setRoom] = useState(0);
+  useLayoutEffect(() => {
+    const el = ref.current, page = el?.closest<HTMLElement>(".rows");
+    if (!on || !el || !page) return;
+    const read = () => setRoom(page.clientHeight - (el.getBoundingClientRect().top - page.getBoundingClientRect().top + page.scrollTop) - 24);
+    read();
+    const o = new ResizeObserver(read);
+    o.observe(page);
+    return () => o.disconnect();
+  }, [on]);
+  return room;
+}
+export const SongGrid = ({ l, ...p }: { id: string; l: { item: Item; at: Ref; /** Said underneath. */ note?: string | 0 }[]; fill: number; more?: () => void }) => (
+  <Grid {...p} n={l.length} extra={l.some((x) => x.note) ? 20 : 0}>{(i, w) => <><SongTile key={`${l[i].item.t}|${l[i].item.s}`} item={l[i].item} at={l[i].at} w={w} />{l[i].note && <small className="why">{l[i].note}</small>}</>}</Grid>
+);
+
 const asked = new Map<string, number>();
-export const AlbumGrid = ({ id, l }: { id: string; l: Item[] }) => <Grid id={id} n={l.length}>{(i, w) => <Tile key={l[i].i} item={l[i]} at={albumRef(l[i])} w={w} />}</Grid>;
+export const AlbumGrid = ({ id, l, fill }: { id: string; l: Item[]; fill?: number }) => <Grid id={id} n={l.length} fill={fill}>{(i, w) => <Tile key={l[i].i} item={l[i]} at={albumRef(l[i])} w={w} />}</Grid>;
 
 const scrolls = new Map<string, number>();
 /** Remembers how far down a page was, for coming back to it. */

@@ -58,7 +58,7 @@ function usePages(): Record<Way, Tab[]> {
       { name: "One-album artists", note: "You have a single album by each of these", page: <Chance id="single" l={single} /> },
     ],
     like,
-    cuts: [{ name: "", note: "Songs you haven’t played, from the artists you play most", page: <DeepCuts albums={albums} /> }],
+    cuts: [{ name: "", note: "Songs you haven’t played, from the artists you play most", page: <DeepCuts /> }],
     releases: [{ name: "", note: "Out in the last month, from artists you like and others like them", page: <Online><NewReleases /></Online> }],
     artists: [
       { name: "Picked for you", note: "Artists you don’t have, found because people who play yours also play them. Only artist names are looked up online. What you play stays on this PC.", page: <Online><NewArtists /></Online> },

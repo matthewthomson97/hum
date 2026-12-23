@@ -2,6 +2,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { art, call } from "./api";
 import { Cover, Dot, Field, IconButton, Leaving, Rows, Segments, menuAt, useSize } from "./bits";
+import { useGenreCovers, useGenres } from "./Genres";
 import { Icon } from "./Icon";
 import { settle, still } from "./motion";
 import { ago, filter, heard, heardKey, plain, sort, song, SORTS, type Sort } from "./logic";
@@ -17,12 +18,13 @@ const at = (kind: Kind, i: Item): Ref => ({ ...rootOf(kind), path: [...rootOf(ki
 const filters = new Map<Kind, string>();
 let seed = Math.floor(Math.random() * 1e9);
 
+const none: Item[] = [];
 export function Library({ kind }: { kind: Kind }) {
   const list = use((s) => s.lists[kind]);
   const busy = use((s) => s.indexing[kind]);
   const error = use((s) => s.listError[kind]);
-  const history = use((s) => s.history);
-  const look = useSetting<string>(`view.${kind}`, kind === "tracks" || kind === "genres" ? "list" : "grid");
+  const history = use((s) => s.history), albums = use((s) => s.lists.albums?.items) ?? none;
+  const look = useSetting<string>(`view.${kind}`, kind === "tracks" ? "list" : "grid");
   const want = useSetting<Sort>(`sort.${kind}`, "roon");
   // Only TIDAL knows when songs and playlists were added. For albums hum keeps a record of its own.
   const when = list?.added ?? list?.seen, by = want === "added" && !when ? "roon" : want;
@@ -39,11 +41,14 @@ export function Library({ kind }: { kind: Kind }) {
   }, [kind]);
 
   const plays = useMemo(() => heard(history, kind), [history, kind]);
+  // Roon has no covers for genres.
+  const covers = useGenreCovers(kind === "genres" ? albums : none, useGenres(kind === "genres" ? albums : none));
   const shown = useMemo(() => {
     let l = list?.items ?? [];
+    if (kind === "genres") l = l.map((i) => ({ ...i, k: i.k ?? covers.get(i.t) }));
     if (genre?.keep) l = l.filter((i) => genre.keep!.has(`${i.t}\u0001${i.s ?? ""}`));
     return sort(filter(l, q), by, back, { kind, seen: when, dated: !!list?.added, heard: plays, seed: round });
-  }, [list, q, by, back, plays, round, genre, kind]);
+  }, [list, q, by, back, plays, round, genre, kind, covers]);
 
   const once = useRef(false);
   useLayoutEffect(() => {

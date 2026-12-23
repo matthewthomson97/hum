@@ -1,7 +1,8 @@
 //! Music Hum's owner might not know. Two open databases answer without an account: MusicBrainz
 //! gives an artist's id, and ListenBrainz says who else is played by the people who play them.
-//! The only thing sent is the name of an artist, and new releases are fetched for everybody and
-//! picked through here. What was played, when and where never leaves this PC.
+//! The only thing sent is the name of an artist, or the id one of the databases gave for it, and new
+//! releases are fetched for everybody and picked through here. What was played, when and where never
+//! leaves this PC. Many artists share a name, so who is meant is checked by what they made.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -23,6 +24,8 @@ const ALIKE: &str = "session_based_days_9000_session_300_contribution_5_threshol
 
 #[derive(Clone, Serialize, Deserialize, PartialEq, Debug)]
 pub struct Near {
+    /// Which of the artists with this name, at MusicBrainz.
+    pub id: String,
     pub name: String,
     pub score: f64,
 }
@@ -32,14 +35,26 @@ pub struct Release {
     pub a: String,
     /// "2026-12-19"
     pub on: String,
+    /// Who made it, at MusicBrainz.
+    pub by: Vec<String>,
+}
+/// Something an artist put out under their own name.
+#[derive(Clone, Serialize, Deserialize, PartialEq, Debug)]
+pub struct Work {
+    pub t: String,
+    /// An album or an EP, not a single song.
+    pub long: bool,
 }
 
 #[derive(Default, Serialize, Deserialize)]
 struct Kept {
+    // Older versions kept "near" and "fresh", without saying which artist of that name it was.
     #[serde(default)]
-    near: HashMap<String, (u64, Vec<Near>)>,
+    close: HashMap<String, (u64, Vec<Near>)>,
     #[serde(default)]
-    fresh: (u64, Vec<Release>),
+    recent: (u64, Vec<Release>),
+    #[serde(default)]
+    works: HashMap<String, (u64, Vec<Work>)>,
 }
 
 pub struct Outside {
@@ -56,6 +71,32 @@ pub struct Outside {
 /// Names are matched without capitals.
 fn plain(s: &str) -> String {
     s.trim().to_lowercase()
+}
+
+/// A title without what's in brackets, capitals and punctuation, as those differ between sources.
+fn title(s: &str) -> String {
+    let mut depth = 0;
+    let bare: String = s
+        .chars()
+        .filter(|c| {
+            match c {
+                '(' | '[' => depth += 1,
+                ')' | ']' => depth -= 1,
+                _ => return depth <= 0,
+            }
+            false
+        })
+        .collect();
+    let squeeze = |s: &str| s.to_lowercase().chars().filter(|c| c.is_alphanumeric()).collect::<String>();
+    let t = squeeze(&bare);
+    if t.is_empty() { squeeze(s) } else { t }
+}
+
+/// Whether one of `titles` is by the artist called `name` who made `works`. An album named after
+/// its artist proves nothing: the others with that name have one too.
+pub fn made(works: &[Work], name: &str, titles: &[String]) -> bool {
+    let (name, theirs) = (title(name), works.iter().map(|w| title(&w.t)).collect::<std::collections::HashSet<_>>());
+    titles.iter().map(|t| title(t)).any(|t| t != name && !t.is_empty() && theirs.contains(&t))
 }
 
 impl Outside {
@@ -111,17 +152,28 @@ impl Outside {
         serde_json::from_slice(&b).map_err(|_| (false, "The music database gave an answer hum can't read.".into()))
     }
 
-    /// Who is played by the same people as `name`, closest first. Empty when nobody knows them.
-    pub async fn near(&self, name: &str, now: u64) -> Result<Vec<Near>, String> {
+    /// Who is played by the same people as `name`, closest first. Empty when nobody knows them, or
+    /// when several have that name and none of them made any of `titles`, the albums known to be theirs.
+    pub async fn near(&self, name: &str, titles: &[String], now: u64) -> Result<Vec<Near>, String> {
         let key = plain(name);
-        if let Some((at, l)) = self.kept.lock().unwrap().near.get(&key)
+        if let Some((at, l)) = self.kept.lock().unwrap().close.get(&key)
             && now < at + KEEP
         {
             return Ok(l.clone());
         }
         let ask = format!("artist:\"{}\"", name.replace(['"', '\\'], " "));
-        let found = self.get(&format!("{}/ws/2/artist", self.musicbrainz), &[("query", &ask), ("limit", "5"), ("fmt", "json")]).await?;
-        let near = match artist_id(&found, name) {
+        let found = self.get(&format!("{}/ws/2/artist", self.musicbrainz), &[("query", &ask), ("limit", "10"), ("fmt", "json")]).await?;
+        let ids = artist_ids(&found, name);
+        let mut who = (ids.len() == 1).then(|| ids[0].clone());
+        if ids.len() > 1 && !titles.is_empty() {
+            for id in ids.iter().take(5) {
+                if made(&self.works(id, now).await?, name, titles) {
+                    who = Some(id.clone());
+                    break;
+                }
+            }
+        }
+        let near = match who {
             Some(id) => {
                 let r = self.get(&format!("{}/similar-artists/json", self.labs), &[("artist_mbids", &id), ("algorithm", ALIKE)]).await?;
                 alike(&r, name)
@@ -129,17 +181,43 @@ impl Outside {
             None => vec![],
         };
         let mut k = self.kept.lock().unwrap();
-        k.near.retain(|_, (at, _)| now < *at + KEEP);
-        k.near.insert(key, (now, near.clone()));
+        k.close.retain(|_, (at, _)| now < *at + KEEP);
+        k.close.insert(key, (now, near.clone()));
         store::write(&self.file, &*k);
         Ok(near)
+    }
+
+    /// What the artist with this id put out under their own name. Someone who only sings on other
+    /// people's songs has nothing here.
+    pub async fn works(&self, id: &str, now: u64) -> Result<Vec<Work>, String> {
+        if let Some((at, l)) = self.kept.lock().unwrap().works.get(id)
+            && now < at + KEEP
+        {
+            return Ok(l.clone());
+        }
+        let mut l = Vec::new();
+        // The longest careers don't fit on one page.
+        for page in 0..3 {
+            let from = (page * 100).to_string();
+            let ask = [("artist", id), ("type", "album|ep|single"), ("release-group-status", "website-default"), ("limit", "100"), ("offset", &from), ("fmt", "json")];
+            let r = self.get(&format!("{}/ws/2/release-group", self.musicbrainz), &ask).await?;
+            l.extend(works(&r));
+            if r["release-group-count"].as_u64().unwrap_or(0) <= (page + 1) * 100 {
+                break;
+            }
+        }
+        let mut k = self.kept.lock().unwrap();
+        k.works.retain(|_, (at, _)| now < *at + KEEP);
+        k.works.insert(id.into(), (now, l.clone()));
+        store::write(&self.file, &*k);
+        Ok(l)
     }
 
     /// Albums that came out in the last 30 days by any of `mine`, newest first.
     pub async fn fresh(&self, mine: &[String], now: u64) -> Result<Vec<Release>, String> {
         let kept = {
             let k = self.kept.lock().unwrap();
-            (now < k.fresh.0 + DAY).then(|| k.fresh.1.clone())
+            (now < k.recent.0 + DAY).then(|| k.recent.1.clone())
         };
         let all = match kept {
             Some(l) => l,
@@ -147,7 +225,7 @@ impl Outside {
                 let url = format!("{}/1/explore/fresh-releases/", self.listenbrainz);
                 let l = releases(&self.get(&url, &[("days", "30"), ("past", "true"), ("future", "false")]).await?);
                 let mut k = self.kept.lock().unwrap();
-                k.fresh = (now, l.clone());
+                k.recent = (now, l.clone());
                 store::write(&self.file, &*k);
                 l
             }
@@ -157,10 +235,15 @@ impl Outside {
     }
 }
 
-/// Only an artist with exactly this name will do: a near miss would suggest music for someone else.
-fn artist_id(found: &Value, name: &str) -> Option<String> {
-    let l = found["artists"].as_array()?;
-    l.iter().find(|a| a["name"].as_str().is_some_and(|n| plain(n) == plain(name))).and_then(|a| a["id"].as_str()).map(str::to_string)
+/// Only artists with exactly this name will do: a near miss would suggest music for someone else.
+fn artist_ids(found: &Value, name: &str) -> Vec<String> {
+    let l = found["artists"].as_array().into_iter().flatten();
+    l.filter(|a| a["name"].as_str().is_some_and(|n| plain(n) == plain(name))).filter_map(|a| a["id"].as_str()).map(str::to_string).collect()
+}
+
+fn works(r: &Value) -> Vec<Work> {
+    let l = r["release-groups"].as_array().into_iter().flatten();
+    l.filter_map(|w| Some(Work { t: w["title"].as_str()?.into(), long: matches!(w["primary-type"].as_str(), Some("Album" | "EP")) })).collect()
 }
 
 fn alike(r: &Value, name: &str) -> Vec<Near> {
@@ -168,7 +251,7 @@ fn alike(r: &Value, name: &str) -> Vec<Near> {
         .as_array()
         .into_iter()
         .flatten()
-        .filter_map(|a| Some(Near { name: a["name"].as_str()?.to_string(), score: a["score"].as_f64()? }))
+        .filter_map(|a| Some(Near { id: a["artist_mbid"].as_str()?.to_string(), name: a["name"].as_str()?.to_string(), score: a["score"].as_f64()? }))
         .filter(|n| n.score > 0.0 && plain(&n.name) != plain(name) && plain(&n.name) != "various artists")
         .collect();
     l.sort_by(|a, b| b.score.total_cmp(&a.score));
@@ -185,7 +268,7 @@ fn releases(r: &Value) -> Vec<Release> {
         .into_iter()
         .flatten()
         .filter(|x| matches!(x["release_group_primary_type"].as_str(), Some("Album" | "EP")))
-        .filter_map(|x| Some(Release { t: x["release_name"].as_str()?.into(), a: x["artist_credit_name"].as_str()?.into(), on: x["release_date"].as_str()?.into() }))
+        .filter_map(|x| Some(Release { t: x["release_name"].as_str()?.into(), a: x["artist_credit_name"].as_str()?.into(), on: x["release_date"].as_str()?.into(), by: x["artist_mbids"].as_array().into_iter().flatten().filter_map(|i| i.as_str().map(str::to_string)).collect() }))
         .filter(|x| seen.insert((plain(&x.t), plain(&x.a))))
         .collect();
     l.sort_by(|a, b| b.on.cmp(&a.on));
@@ -199,16 +282,28 @@ mod tests {
 
     #[test]
     fn only_the_same_name_will_do() {
-        let r = json!({ "artists": [{ "id": "1", "name": "Low Tide" }, { "id": "2", "name": "LOW" }] });
-        assert_eq!(artist_id(&r, "Low").as_deref(), Some("2"));
-        assert_eq!(artist_id(&r, "Lo"), None);
-        assert_eq!(artist_id(&json!({}), "Low"), None);
+        let r = json!({ "artists": [{ "id": "1", "name": "Low Tide" }, { "id": "2", "name": "LOW" }, { "id": "3", "name": "Low" }] });
+        assert_eq!(artist_ids(&r, "Low"), ["2", "3"]);
+        assert!(artist_ids(&r, "Lo").is_empty() && artist_ids(&json!({}), "Low").is_empty());
+    }
+
+    #[test]
+    fn who_is_meant_shows_in_what_they_made() {
+        let w = works(&json!({ "release-groups": [{ "title": "Worlds (Remixed)", "primary-type": "Album" }, { "title": "Dan Smith", "primary-type": "EP" }, { "title": "No One’s Here to Sleep", "primary-type": "Single" }] }));
+        assert_eq!(w.iter().map(|x| x.long).collect::<Vec<_>>(), [true, true, false]);
+        let by = |t: &str| made(&w, "Dan Smith", &[t.to_string()]);
+        assert!(by("worlds") && by("No One's Here To Sleep [Deluxe]"));
+        assert!(!by("Nature") && !by("Dan Smith") && !by(""));
+        assert_eq!(title("(What's the Story) Morning Glory?"), "morningglory");
+        assert_eq!(title("(untitled)"), "untitled");
     }
 
     #[test]
     fn closeness_is_a_share_of_the_closest() {
-        let r = json!([{ "name": "B", "score": 50 }, { "name": "A", "score": 200 }, { "name": "Me", "score": 900 }, { "score": 3 }]);
-        assert_eq!(alike(&r, "me"), [Near { name: "A".into(), score: 1.0 }, Near { name: "B".into(), score: 0.25 }]);
+        let x = |n: &str, s: u32| json!({ "artist_mbid": n, "name": n, "score": s });
+        let r = json!([x("B", 50), x("A", 200), x("Me", 900), { "score": 3 }]);
+        let n = |n: &str, score| Near { id: n.into(), name: n.into(), score };
+        assert_eq!(alike(&r, "me"), [n("A", 1.0), n("B", 0.25)]);
         assert!(alike(&json!({ "error": "no" }), "me").is_empty());
     }
 
@@ -226,11 +321,18 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("hum-outside-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let o = Outside::new(&dir);
-        let near = o.near("Radiohead", 1).await.unwrap();
+        let near = o.near("Radiohead", &["OK Computer".into()], 1).await.unwrap();
         println!("{:?}", &near[..5.min(near.len())]);
         assert!(near.len() > 10 && near[0].score == 1.0);
+        // Seen on a real page: "Nature" by some Dan Smith, because the singer of Bastille is on a Madeon song.
+        let dan = o.near("Madeon", &[], 1).await.unwrap().into_iter().find(|n| n.name == "Dan Smith").unwrap();
+        let made_by = o.works(&dan.id, 1).await.unwrap();
+        println!("{dan:?} {made_by:?}");
+        assert!(!made(&made_by, "Dan Smith", &["Nature".into()]));
+        // And First Aid Kit "like Tyla", who is also an English rock musician.
+        assert!(o.near("Tyla", &["TYLA".into(), "Nobody's album".into()], 1).await.unwrap().is_empty());
         o.fresh(&[], 100 * DAY).await.unwrap();
-        let all = o.kept.lock().unwrap().fresh.1.clone();
+        let all = o.kept.lock().unwrap().recent.1.clone();
         println!("{} new, {:?}", all.len(), all.first());
         assert!(all.len() > 100);
         let _ = std::fs::remove_dir_all(dir);

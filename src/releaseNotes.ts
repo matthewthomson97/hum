@@ -15,6 +15,12 @@ export const RELEASES: Release[] = [
     date: "Dec 2026",
     headline: "Waves as loud as the song",
     notes: [
+      "Discover gets its slow pages ready in the background: TIDAL's mixes, Deep cuts, New releases and New artists. It asks for one thing at a time, stops while you do something or a full-screen game is on, and carries on where it was",
+      "Play all on a TIDAL mix starts with the songs found so far, and the others join the queue as they're found, in TIDAL's order",
+      "Deep cuts, From TIDAL, Old playlists and Search show songs as big covers that fill the window. Deep cuts has far more of them, keeps going as you scroll, and gives every artist a turn before anyone comes back",
+      "More like this, New releases and New artists show more, with bigger covers. Genres have covers, a genre shows its albums right away, and so do History's top albums and artists, and Duplicates",
+      "Suggestions are no longer by somebody else with the same name. hum checks what the artist has made first, and leaves out people known only as guests on other people's songs",
+      "Rediscover's years cover everything that has a date or comes from a playlist named after a time, and each album and song says the month you added it, unless it came in with an import",
       "With stream quality on, the wave follows how loud the song really is, once Roon has worked that out: tall where it's loud and nearly flat where it's quiet. Until then, and with stream quality off, hum makes one up as before",
       "Pages, menus, lists and popups fade out where there's more to scroll to, where they used to be cut off in a straight line",
       "On a record, the song that's playing and the one under the mouse are easy to see on every kind of vinyl",

@@ -1,13 +1,14 @@
 // Music that has been out of sight: albums not heard in ages, and what was on older playlists.
 import { useMemo, useState } from "react";
+import { useHurry } from "./background";
 import { Popup } from "./bits";
 import { dated, useDiary, useFamiliar, useKnown, useNotDated, type Kept } from "./diary";
 import { finder, mixed, today } from "./finding";
-import { gone, isNow, lost, travel, type Lost } from "./eras";
+import { addedIn, gone, isNow, lost, travel, type Lost } from "./eras";
 import { play, save, set, use } from "./store";
-import { Append, Row, Tile } from "./things";
+import { Append, Tile } from "./things";
 import type { Item } from "./types";
-import { albumRef, Grid, radio } from "./ways";
+import { albumRef, Grid, radio, SongGrid } from "./ways";
 
 /** See `lost`. */
 export function useLost(albums: Item[]): Lost[] {
@@ -22,14 +23,17 @@ export function useLost(albums: Item[]): Lost[] {
   }, [albums, eras, fam, known, history, added]);
 }
 
+const UNKNOWN = -1;
 export function LostAlbums({ albums }: { albums: Item[] }) {
+  useHurry("again");
   const l = useLost(albums), [year, setYear] = useState(0);
   const years = useMemo(() => {
     const n = new Map<number, number>();
     for (const x of l) if (x.year) n.set(x.year, (n.get(x.year) ?? 0) + 1);
     return [...n].sort((a, b) => a[0] - b[0]);
   }, [l]);
-  const at = years.some(([y]) => y === year) ? year : 0, shown = at ? l.filter((x) => x.year === at) : l;
+  const at = year === UNKNOWN || years.some(([y]) => y === year) ? year : 0, without = l.filter((x) => !x.year), shown = !at ? l : at === UNKNOWN ? without : l.filter((x) => x.year === at);
+  const months = shown.some((x) => x.added);
   if (!l.length) return <p className="note">Nothing is lost: you’ve heard all of it lately.</p>;
   // The first of them are those with the most reason to be here.
   const some = shown.slice(0, 200).map((x) => x.album);
@@ -42,12 +46,13 @@ export function LostAlbums({ albums }: { albums: Item[] }) {
       </p>
       {years.length > 1 && (
         <p className="acts wrap finer">
-          <span>Added on TIDAL in</span>
+          <span>From</span>
           <button className={`btn small ${at ? "" : "on"}`} aria-pressed={!at} onClick={() => setYear(0)}>Any year</button>
           {years.map(([y, n]) => <button key={y} className={`btn small ${y === at ? "on" : ""}`} aria-pressed={y === at} onClick={() => setYear(y)}><span>{y}</span><small>{n.toLocaleString()}</small></button>)}
+          {without.length > 0 && <button className={`btn small ${at === UNKNOWN ? "on" : ""}`} aria-pressed={at === UNKNOWN} title="Not on your playlists named after a time, and TIDAL doesn’t say when you added them" onClick={() => setYear(UNKNOWN)}><span>Not known</span><small>{without.length.toLocaleString()}</small></button>}
         </p>
       )}
-      <Grid key={at} id={`lost ${at}`} n={shown.length} extra={20}>{(i, w) => <><Tile item={shown[i].album} at={albumRef(shown[i].album)} w={w} /><small className="why" title={shown[i].say ?? shown[i].why}>{shown[i].why}</small></>}</Grid>
+      <Grid key={at} id={`lost ${at}`} n={shown.length} extra={months ? 40 : 20}>{(i, w) => <><Tile item={shown[i].album} at={albumRef(shown[i].album)} w={w} />{shown[i].added && <small className="why">{shown[i].added}</small>}{shown[i].why && <small className="why" title={shown[i].say ?? shown[i].why}>{shown[i].why}</small>}</>}</Grid>
     </>
   );
 }
@@ -56,6 +61,7 @@ export function LostAlbums({ albums }: { albums: Item[] }) {
 let chosen = "";
 
 export function OldPlaylists() {
+  useHurry("again");
   const eras = useDiary(), fam = useFamiliar(), known = useKnown(), history = use((s) => s.history), [name, setName] = useState(chosen), [deal, again] = useState(0);
   const old = useMemo(() => {
     const now = new Date();
@@ -76,7 +82,7 @@ export function OldPlaylists() {
         {old.length > 1 && <button className="btn" title="A few songs from each of these playlists, from the oldest to the newest" onClick={() => play(travel(old).map((s) => s.at))}>Time travel</button>}
         {choose}
       </p>
-      <div className="cuts">{l.map((s) => <Row key={`${s.i}${s.t}`} item={s} at={s.at} cover />)}</div>
+      <SongGrid key={e.name} id={e.name} l={l.map((s) => ({ item: s, at: s.at, note: s.added && addedIn(s.added) }))} fill={30} />
     </>
   );
 }
