@@ -78,7 +78,8 @@ export function Append({ what, add }: { what: string; add: () => Promise<boolean
 export const isOn = (i: Item, k?: string) => !!k && (i.k === k || !!i.v?.some((x) => x.k === k));
 
 export function Tile({ item, at, w, round }: { item: Item; at: Ref; w: number; round?: boolean }) {
-  const playing = use((s) => isOn(item, s.zone?.now_playing?.image_key));
+  // An artist can have the cover of an album.
+  const playing = use((s) => !round && isOn(item, s.zone?.now_playing?.image_key));
   const menu = (e: MouseEvent) => menuAt(e, itemMenu(at, item));
   // The same ripple as the big play button, until it's heard.
   const [busy, setBusy] = useState(false), [mine, setMine] = useState(false), starting = useStarting();

@@ -6,6 +6,7 @@ import { closeDrift, Drift, openDrift } from "./Drift";
 import { Dig, Discover } from "./Discover";
 import { Mixer } from "./Genres";
 import { readDiary, useNotDated } from "./diary";
+import { doing } from "./doing";
 import { PlaylistPicker } from "./Outside";
 import { EraPicker } from "./Rediscover";
 import { Duplicates } from "./Copies";
@@ -33,7 +34,9 @@ export function App() {
   const route = useRoute();
   const popup = use((s) => s.popup), now = use((s) => s.now), queueOpen = use((s) => s.queueOpen), status = use((s) => s.status.status), some = use((s) => !!s.lists.albums?.items.length);
   const moves = useSetting("moves", true), looks = useSetting("updates", true), ready = use((s) => s.ready);
-  const drift = use((s) => !!s.drift);
+  const drift = use((s) => !!s.drift), big = use((s) => s.now || !!s.drift);
+  // For the graphs in Settings, Usage.
+  useEffect(() => (big ? doing("full") : undefined), [big]);
   useKeys();
   useAlone();
   // The song playing, and the two after it.

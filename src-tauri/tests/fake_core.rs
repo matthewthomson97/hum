@@ -21,7 +21,7 @@ fn core(port: u16) -> Core {
     Core(
         Command::new("node")
             .arg(script)
-            .envs([("FAKE_PORT", port.to_string()), ("FAKE_ALBUMS", "250".into()), ("FAKE_SPEED", "40".into()), ("FAKE_APPROVE", "50".into()), ("FAKE_LONG", if port == 19360 { "6475" } else { "0" }.into())])
+            .envs([("FAKE_PORT", port.to_string()), ("FAKE_ALBUMS", "250".into()), ("FAKE_SPEED", "40".into()), ("FAKE_APPROVE", "50".into()), ("FAKE_LONG", if port == 19360 { "6475" } else { "0" }.into()), ("FAKE_BARE", if port == 19360 { "1" } else { "" }.into())])
             .stdout(Stdio::null())
             .spawn()
             .expect("Node starts"),
@@ -288,6 +288,26 @@ async fn dates_from_tidal() {
     assert_eq!(when.len(), items.len());
     assert!(items.len() > 20 && when.iter().all(|d| d.is_u64()));
     assert_eq!(when[0].as_u64().unwrap() - when[1].as_u64().unwrap(), 7 * 86400);
+
+    // Albums and artists without a picture get TIDAL's, and artists it has none of an album cover.
+    let l = hub.call("list", json!({ "kind": "albums" })).await.unwrap();
+    let k = |l: &Value, n: usize| l["items"][n]["k"].as_str().unwrap_or("").to_string();
+    assert!(k(&l, 1).starts_with("tidal_album_") && k(&l, 2).starts_with('c'));
+    assert!(String::from_utf8(hub.cover(&k(&l, 1), 300).await.unwrap().0).unwrap().contains("TIDAL 640"));
+    let l = hub.call("list", json!({ "kind": "artists" })).await.unwrap();
+    let all: Vec<String> = (0..l["items"].as_array().unwrap().len()).map(|n| k(&l, n)).collect();
+    assert!(all.iter().all(|k| !k.is_empty()) && all.iter().any(|k| k.starts_with("tidal_artist_")));
+    let lent: Vec<u64> = serde_json::from_value(l["lent"].clone()).unwrap();
+    assert!(!lent.is_empty() && lent.iter().all(|n| !all[*n as usize].starts_with("tidal_artist_")));
+    // Also on their own page, and in what's playing.
+    let n = all.iter().position(|k| k.starts_with("tidal_artist_")).unwrap();
+    let page = hub.call("open", json!({ "ref": { "h": "artists", "path": [step(&l["items"][n])] } })).await.unwrap();
+    assert_eq!(page["image"], l["items"][n]["k"]);
+    let l = hub.call("list", json!({ "kind": "albums" })).await.unwrap();
+    let state = hub.call("state", json!({})).await.unwrap();
+    while rx.try_recv().is_ok() {}
+    hub.call("play", json!({ "refs": [{ "h": "albums", "path": [step(&l["items"][1])] }], "act": "now", "zone": state["zones"][0]["zone_id"] })).await.unwrap();
+    until(&mut rx, "a cover for what's playing", |n, v| n == "zones" && v[0]["now_playing"]["image_key"] == l["items"][1]["k"]).await;
 
     // Roon has no picture for this one, so it's TIDAL's, and the other one has covers from inside.
     let k = p["k"].as_str().unwrap();
