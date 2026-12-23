@@ -34,6 +34,9 @@ const INSIDE = { Jazz: ["Hard Bop", "Fusion", "Vocal Jazz", "Free Jazz"], Electr
 // Bigger libraries have more of them: FAKE_GENRES=40.
 for (let i = 0; GENRES.length < Number(process.env.FAKE_GENRES ?? 8); i++) GENRES.push(["Blues", "Country", "Reggae", "Rap", "Stage & Screen", "New Age", "Religious", "Latin", "Easy Listening", "Avant-Garde", "Children's", "Comedy/Spoken", "Holiday"][i] ?? `Genre ${i}`);
 const artists = [...BAND, ...FIRST.flatMap((f, i) => [0, 7].map((k) => `${f} ${LAST[(i + k) % LAST.length]}`))];
+// Mostly single saved songs, by several hundred people, some with very long names and credits: FAKE_ONE=1.
+const ONE = !!process.env.FAKE_ONE;
+if (ONE) artists.push(...FIRST.flatMap((f) => LAST.map((l) => `${f} ${l}`)).filter((a) => !artists.includes(a)));
 const FORMATS = [["FLAC", 44100, 16], ["FLAC", 96000, 24], ["FLAC", 192000, 24], ["FLAC", 48000, 24], ["ALAC", 44100, 16], ["MP3 320kbps", 44100, 16]];
 const seen = new Set();
 const albums = [];
@@ -45,9 +48,12 @@ while (albums.length < ALBUMS) {
   if (seen.has(t + a)) continue;
   seen.add(t + a);
   const key = `c${String(albums.length).padStart(5, "0")}`;
-  const n = 4 + Math.floor(rnd() * 10);
+  const n = ONE && albums.length % 7 ? 1 : 4 + Math.floor(rnd() * 10);
+  if (ONE && albums.length % 23 === 4) t = `${t}: The Complete Recordings and Everything Else They Left Behind in the ${pick(W1)} House, 1994–2011 (Expanded 30th Anniversary Edition)`;
   const album = { title: t, artist: a, key, genre: GENRES[Math.floor(rnd() ** 1.9 * GENRES.length)], format: pick(FORMATS), tracks: [] };
   for (let i = 0; i < n; i++) album.tracks.push({ title: `${pick(W3)}${i > 7 ? ` ${i}` : ""}`, artist: a, album: t, key, len: 120 + Math.floor(rnd() * 260), format: album.format });
+  if (ONE && albums.length % 9 === 2) album.tracks[0].title = "The Long Way Back to Where We Started Before Anybody Knew What Any of It Was For (Extended Version) [feat. Night Ferry & Glass Harbour]";
+  if (ONE && albums.length % 5 === 3) for (const t of album.tracks) t.artist = `Producer ${pick(LAST)}, ${a}, ${pick(FIRST)} ${pick(LAST)}, ${pick(FIRST)} ${pick(LAST)}, ${pick(FIRST)} ${pick(LAST)}`;
   // Some are in two genres, and most are in a smaller one too.
   const n1 = albums.length, second = n1 % 3 ? [] : [GENRES[(GENRES.indexOf(album.genre) + 1 + (n1 % 4)) % GENRES.length]];
   album.genres = [album.genre, ...second];
@@ -151,7 +157,7 @@ const tidalOffer = () => {
   return [
     listItem("What's New", () => [listItem("Albums", l(5, 40)), listItem("Playlists", p(2, 9)), listItem("Tracks", () => albums.slice(9, 40).map((a) => trackItem(a.tracks[0])))]),
     listItem("New Albums", l(60, 40)),
-    listItem("Top Tracks", () => albums.slice(100, 140).map((a) => trackItem(a.tracks[1]))),
+    listItem("Top Tracks", () => albums.slice(100, 140).map((a) => trackItem(a.tracks[1] ?? a.tracks[0]))),
     listItem("Playlists", p(0, 12)),
     listItem("Genres", () => GENRES.slice(0, 12).map((g) => listItem(g, () => [listItem("Albums", () => inGenre(g).slice(0, 30).map((a) => albumItem(a))), listItem("Playlists", p(1, 6))]))),
     listItem("Nothing Here", () => []),
