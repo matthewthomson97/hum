@@ -243,7 +243,7 @@ function browse(b) {
       if (!zone) return ["Success", { action: "message", is_error: true, message: "Zone not found" }];
       it.run(zone);
       s.length = Math.max(1, s.length - 1);
-      return ["Success", { action: "none" }];
+      return MUTE.includes("add") ? null : ["Success", { action: "none" }];
     }
     s.push(level(it.open()));
   }
@@ -304,6 +304,8 @@ function begin(z) {
 // Songs TIDAL says can't be streamed: FAKE_OFF="Title,Another title".
 const OFF = (process.env.FAKE_OFF ?? "").split(",").filter(Boolean);
 const DROP = (process.env.FAKE_DROP ?? "").split(",").filter(Boolean);
+// What Roon does without ever answering: FAKE_MUTE="play_from_here,control". "add" is for the queue.
+const MUTE = (process.env.FAKE_MUTE ?? "").split(",");
 // FAKE_DEAF=1: until the song that was put on plays, Roon says yes to what's queued and adds nothing.
 const DEAF = !!process.env.FAKE_DEAF;
 function act(z, what, tracks) {
@@ -578,7 +580,10 @@ new WebSocketServer({ server, path: "/api" }).on("connection", (ws) => {
     if (process.env.FAKE_LOG) console.log(full, JSON.stringify(body));
     if (method === "info") return done("Success", { core_id: CORE_ID, display_name: "Pretend Roon", display_version: "2.0 (build 1500)" });
     if (method === "register") return void setTimeout(() => send("CONTINUE", id, "Registered", { core_id: CORE_ID, display_name: "Pretend Roon", display_version: "2.0", token: "t0k3n", provided_services: [], http_port: PORT }), body.token ? 0 : APPROVE);
-    if (svc === "com.roonlabs.browse:1") return done(...(method === "browse" ? browse(body) : load(body)));
+    if (svc === "com.roonlabs.browse:1") {
+      const r = method === "browse" ? browse(body) : load(body);
+      return r ? done(...r) : undefined;
+    }
     if (method === "subscribe_zones") {
       const s = (n, b) => send("CONTINUE", id, n, b);
       zoneSubs.add(s); mine.push(() => zoneSubs.delete(s));
@@ -593,7 +598,10 @@ new WebSocketServer({ server, path: "/api" }).on("connection", (ws) => {
       for (const s of queueSubs) if (s.key === body.subscription_key) { queueSubs.delete(s); s.end(); }
       return done("Unsubscribed");
     }
-    if (transport[method]) return done(transport[method](body) ?? "Success");
+    if (transport[method]) {
+      const r = transport[method](body) ?? "Success";
+      return MUTE.includes(method) ? undefined : done(r);
+    }
     done("InvalidRequest", { error: full });
   });
 });

@@ -189,7 +189,8 @@ impl Conn {
                 Ok(a) => a,
                 Err(_) => {
                     self.waiting.lock().unwrap().remove(&id);
-                    return Err("Roon took too long to answer.".into());
+                    note_slow(name, body.as_ref());
+                    return Err(SLOW.into());
                 }
             },
             None => rx.await,
@@ -199,7 +200,7 @@ impl Conn {
 
     /// Like `ask`, but anything other than Success is an error.
     pub async fn call(&self, name: &str, body: Value) -> Result<Value, String> {
-        let m = self.ask(name, Some(body), Some(Duration::from_secs(20))).await?;
+        let m = self.ask(name, Some(body), Some(Duration::from_millis(PATIENCE.load(Ordering::Relaxed)))).await?;
         if m.name == "Success" { Ok(m.body) } else { Err(format!("Roon said no ({}).", m.name)) }
     }
 
@@ -215,6 +216,24 @@ impl Conn {
 }
 
 pub const OFFLINE: &str = "Not connected to Roon.";
+/// It may still do what it was asked, or have done it already.
+pub const SLOW: &str = "Roon is slow to answer. It may still do that in a moment.";
+
+/// How long an answer is waited for, in milliseconds.
+pub static PATIENCE: AtomicU64 = AtomicU64::new(20_000);
+
+static LEFT: Mutex<Vec<Value>> = Mutex::new(Vec::new());
+/// The last few questions Roon left unanswered since hum started. Only what kind they were.
+pub fn slow() -> Value {
+    json!(*LEFT.lock().unwrap())
+}
+fn note_slow(name: &str, body: Option<&Value>) {
+    let at = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+    let of = |k: &str| body.map_or(Value::Null, |b| b[k].clone());
+    let mut l = LEFT.lock().unwrap();
+    l.insert(0, json!({ "at": at, "what": name, "control": of("control"), "in": of("hierarchy") }));
+    l.truncate(10);
+}
 
 #[cfg(test)]
 mod tests {
