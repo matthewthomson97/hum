@@ -7,6 +7,7 @@ import { dated, useDiary, useNotDated } from "./diary";
 import { isNow, type Lost } from "./eras";
 import { latest, today } from "./finding";
 import { Icon } from "./Icon";
+import { Lined } from "./Lined";
 import { song } from "./logic";
 import { useLost } from "./Rediscover";
 import type { Recent } from "./recent";
@@ -35,6 +36,7 @@ export function Home() {
         <Forgotten albums={albums} />
       </div>
       <Added albums={albums} />
+      <Lined />
     </div>
   );
 }
