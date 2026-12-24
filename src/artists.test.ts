@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { fold, heardBy, inLine, judge, likeness, named, namesakes, NOGENRES, once, peopleIn, pictures, songsBy, together, whoIs, type Genres, type Said, type Verdicts } from "./artists";
+import { fold, heardBy, inLine, judge, likeness, named, namesakes, NOGENRES, once, peopleIn, pictures, songsOf, together, told, whoIs, type Genres, type Said, type Verdicts } from "./artists";
 import { credits, onlyOnes } from "./finding";
 import { artistsIn, fitting, kindsOf, tell, waiting } from "./tally";
 import type { Item, Play } from "./types";
@@ -129,7 +129,7 @@ test("the songs of an artist: their own and as a guest, but not what they only w
     track("Cruel Summer", "Taylor Swift", "taylor"),
     track("Song (Gracie Abrams Remix)", "Taylor Swift, Gracie Abrams", "taylor"),
   ].map((x, i) => ({ ...x, i }));
-  const by = (n: number) => ((r) => [r.songs.map((x) => x.i), r.also.map((x) => x.i)])(songsBy(people[n], l, p, (i) => (i.k ? album(i.k, albums[i.k]) : undefined)));
+  const by = (n: number) => ((r) => [r?.songs.map((x) => x.i) ?? [], r?.also.map((x) => x.i) ?? []])(songsOf(l, p, (i) => (i.k ? album(i.k, albums[i.k]) : undefined)).get(n));
   expect(by(0)).toEqual([[0, 1, 2, 3, 5, 6, 8], [4]]);
   expect(by(2)).toEqual([[], [0, 2]]);
   expect(by(3)).toEqual([[], []]);
@@ -139,11 +139,17 @@ test("the songs of an artist: their own and as a guest, but not what they only w
 test("songs go to the right one of two people with the same name", () => {
   const people = [{ ...artist(0, "Dan Smith", 2), al: ["Porch"] }, { ...artist(1, "Dan Smith"), al: ["Warehouse"] }], p = peopleIn(people);
   const l: Item[] = [{ i: 0, t: "x", s: "Dan Smith", k: "Porch" }, { i: 1, t: "y", s: "Dan Smith", k: "Warehouse" }];
-  expect(people.map((a) => songsBy(a, l, p, (i) => album(i.k!, "Dan Smith")).songs.map((x) => x.i))).toEqual([[0], [1]]);
+  expect(people.map((a) => songsOf(l, p, (i) => album(i.k!, "Dan Smith")).get(a.i)!.songs.map((x) => x.i))).toEqual([[0], [1]]);
 });
 
 test("an artist Roon has twice gets the songs of both", () => {
   const a: Item = { ...artist(0, "The Night Owls"), same: [artist(0, "The Night Owls"), artist(1, "Night Owls")] };
   const l: Item[] = [{ i: 0, t: "x", s: "The Night Owls" }, { i: 1, t: "y", s: "Night Owls" }];
-  expect(songsBy(a, l, peopleIn([a]), () => undefined).songs).toHaveLength(2);
+  expect(songsOf(l, peopleIn([a]), () => undefined).get(0)!.songs).toHaveLength(2);
+});
+
+test("what's under an artist's name", () => {
+  expect(told(artist(0, "A", 12), 31)).toBe("12 albums, 31 songs");
+  expect(told(artist(0, "A", 1), 1)).toBe("1 album, 1 song");
+  expect(told(artist(0, "A", 12))).toBe("12 albums");
 });

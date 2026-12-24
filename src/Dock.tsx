@@ -11,9 +11,9 @@ import { dock, ease, heights, hit, moved, near, parts, topFor, type Mark } from 
 /** The mouse has to rest at the edge for a moment, so that passing it on the way out of the window does nothing. */
 const REST = 80, LEAVE = 160;
 /** How long it's held still, within how many pixels, before a part opens. */
-const HOLD = 300, SHAKE = 4;
+const HOLD = 450, SHAKE = 4;
 /** How lazily things follow, in milliseconds. */
-const SLOW = { mouse: 42, out: 75, away: 95, open: 95, name: 60, list: 85 };
+const SLOW = { mouse: 42, out: 75, away: 95, open: 120, name: 60, list: 85 };
 const SMALL = 16;
 
 export type Skips = { /** Works out the order only once it's needed. */ sign?: () => ((i: number) => Sign) | undefined; /** What there is, such as "songs". */ unit?: string };

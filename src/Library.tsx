@@ -2,7 +2,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { art } from "./api";
 import { Cover, Dot, Field, IconButton, Leaving, Rows, Segments, SONGS, menuAt, useSize } from "./bits";
-import { heardBy } from "./artists";
+import { heardBy, told } from "./artists";
 import { signs, skips } from "./groups";
 import { Icon } from "./Icon";
 import { settle, still } from "./motion";
@@ -11,6 +11,7 @@ import { cached, go, need, open, play, refresh, save, say, shuffle, use, useSett
 import { oncePerAlbum } from "./versions";
 import { isOn, itemMenu, KeepPlaying, openItem, playable, playOn, Row, step, Tile } from "./things";
 import { usePicks } from "./select";
+import { useTheirs } from "./theirs";
 import type { Item, Kind, Page, Ref } from "./types";
 
 export const TITLES: Record<Kind, string> = { albums: "Albums", artists: "Artists", playlists: "Playlists", tracks: "Tracks", genres: "Genres", composers: "Composers", radio: "Live radio" };
@@ -67,6 +68,7 @@ export function Library({ kind }: { kind: Kind }) {
   const id = `${kind}|${look}|${by}|${back}|${q}|${genre?.name}|${round}`;
   const total = list?.items.length ?? 0;
 
+  const theirs = useTheirs(kind === "artists"), named = (i: Item) => (kind === "artists" ? { ...i, s: told(i, theirs?.get(i.i)?.songs.length) } : i);
   const onPlay = (i: Item) => (kind === "tracks" ? () => playOn(shown, i, (x) => at(kind, x), TITLES.tracks) : undefined);
   const tools = (
     <header className="tools">
@@ -116,11 +118,11 @@ export function Library({ kind }: { kind: Kind }) {
       )}
       {look === "list" ? (
         <Rows key={id} id={id} n={shown.length} {...SONGS} sign={sign} skip={skip} height={() => 56} empty={empty}>
-          {(n) => pick(shown[n].i, <Row item={shown[n]} at={at(kind, shown[n])} cover meta={meta(shown[n], kind, by, when, dates, plays)} best={list?.best?.[shown[n].i]} onPlay={onPlay(shown[n])} />)}
+          {(n) => pick(shown[n].i, <Row item={named(shown[n])} at={at(kind, shown[n])} cover meta={meta(shown[n], kind, by, when, dates, plays)} best={list?.best?.[shown[n].i]} onPlay={onPlay(shown[n])} />)}
         </Rows>
       ) : (
         <Rows key={id} id={id} n={shown.length} min={tiles} gap={8} height={(w) => w + 46} skip={skip} empty={empty}>
-          {(n, w) => pick(shown[n].i, <Tile item={shown[n]} at={at(kind, shown[n])} w={w} round={kind === "artists" || kind === "composers"} onPlay={onPlay(shown[n])} />)}
+          {(n, w) => pick(shown[n].i, <Tile item={named(shown[n])} at={at(kind, shown[n])} w={w} round={kind === "artists" || kind === "composers"} onPlay={onPlay(shown[n])} />)}
         </Rows>
       )}
     </>
