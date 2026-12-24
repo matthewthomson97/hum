@@ -47,7 +47,7 @@ export function SignInAgain({ main }: { main?: boolean }) {
   useEffect(() => {
     if (waiting) return void (asked.current = true);
     const t = get().tidal;
-    if (asked.current && t?.on && !t.error && !(t.adds && t.recommends)) say("TIDAL left something out. Check that all six scopes are switched on in your TIDAL app.", true);
+    if (asked.current && t?.on && !t.error && !(t.adds && t.recommends)) say(`TIDAL left something out. In your TIDAL app, switch on ${[!t.adds && "collection.write, playlists.write and search.read", !t.recommends && "recommendations.read"].filter(Boolean).join(", and ")}, save, and sign in again.`, true);
     asked.current = false;
   }, [waiting]);
   if (waiting) return <button className="btn" onClick={() => ((asked.current = false), ask("tidal_cancel"))}>Cancel sign-in</button>;

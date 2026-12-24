@@ -14,20 +14,44 @@ export const RELEASES: Release[] = [
     version: "0.8",
     date: "Dec 2026",
     headline: "Lyrics that move along with the song, and what everybody plays by an artist",
-    notes: [
-      "Lyrics is a new full screen view, next to Record, Giant title and Cover. The line being sung lights up, a click on any line plays from there, and you can scroll ahead. Roon doesn't time every song's words, and has none for some",
-      "The Lyrics button in the bar opens them in a small panel, which stays there while you look around. The L key does too",
-      "Nothing opens in a grey box any more, but in the colours of the cover: rooms, stream quality, the sleep timer, the lyrics panel, the record picker and the rest. Those from the bar can also open at the side, like the queue: Settings, Look, Pop-outs",
-      "An artist's page opens on Popular: the songs most played by them on TIDAL, their albums, EPs and singles, and who their fans also like, in your library or not. Albums and Songs are next to it, as before. This needs hum connected to TIDAL, in Settings under Library",
-      "Double-click a song and the ones right below it follow. Before, hum could skip the first fifty when the song took a moment to start",
-      "Songs that are MQA say so. TIDAL hides it, but Roon notices when one plays, so hum labels it from then on, and shows it with the stream quality. For songs you haven't played, make a playlist named MQA in Roon. More in Settings, under Stream quality",
-      "Songs and albums can be added to your library and to your playlists, or to a new one. Right-click them, or select several. The album page of something you don't have has buttons for it. Adding happens on TIDAL, and Roon follows when it syncs. If hum was connected to TIDAL before, press Sign in again in Settings, under Library",
-      "Where a song or album is by several artists, each name opens its own page, and the menu has a line for each",
-      "A double click on a song in the queue jumps to it once. Before, hum asked Roon twice, and could say that Roon took too long to answer while the song was already playing",
-      "When you start to scroll, the next row slides in from below. It used to appear out of nowhere, half faded. The albums on an artist's page now fill the window too",
-      "Scroll up in the queue for what was played before in this room, the latest nearest to the song that's on. The clock at its top goes there too. A click plays a song again, and the queue goes on after it",
-      "In a low window, the page of an artist no longer looks empty until you scroll",
-      "When something goes wrong, the message has a Copy details button, for sending along. It copies what hum did lately and how long Roon took to answer, without the names of songs or your sign-ins. hum keeps this on your PC only. It's in Settings too, at the bottom left, and much shorter than before",
+    groups: [
+      {
+        title: "Lyrics and the look",
+        gist: "Words that follow the song, and pop-ups in the colours of the cover",
+        notes: [
+          "Lyrics is a new full screen view, next to Record, Giant title and Cover. The line being sung lights up, a click on any line plays from there, and you can scroll ahead. Roon doesn't time every song's words, and has none for some",
+          "The Lyrics button in the bar opens them in a small panel, which stays there while you look around. The L key does too",
+          "Nothing opens in a grey box any more, but in the colours of the cover: rooms, stream quality, the sleep timer, the lyrics panel, the record picker and the rest. Those from the bar can also open at the side, like the queue: Settings, Look, Pop-outs",
+          "When you start to scroll, the next row slides in from below. It used to appear out of nowhere, half faded. The albums on an artist's page now fill the window too",
+          "In a low window, the page of an artist no longer looks empty until you scroll",
+        ],
+      },
+      {
+        title: "Artists and your library",
+        gist: "What everybody plays by an artist, and adding songs without leaving hum",
+        notes: [
+          "An artist's page opens on Popular: the songs most played by them on TIDAL, their albums, EPs and singles, and who their fans also like, in your library or not. Albums and Songs are next to it, as before. This needs hum connected to TIDAL, in Settings under Library",
+          "Where a song or album is by several artists, each name opens its own page, and the menu has a line for each",
+          "Songs and albums can be added to your library and to your playlists, or to a new one. Right-click them, or select several. The album page of something you don't have has buttons for it. Adding happens on TIDAL, and Roon follows when it syncs. If hum was connected to TIDAL before, first switch on collection.write, playlists.write and search.read in your app on TIDAL's developer dashboard, then press Sign in again in Settings, under Library",
+        ],
+      },
+      {
+        title: "Playing and the queue",
+        gist: "Lists that go on from the right song, what was played before, and which songs are MQA",
+        notes: [
+          "Double-click a song and the ones right below it follow. Before, hum could skip the first fifty when the song took a moment to start",
+          "A double click on a song in the queue jumps to it once. Before, hum asked Roon twice, and could say that Roon took too long to answer while the song was already playing",
+          "Scroll up in the queue for what was played before in this room, the latest nearest to the song that's on. The clock at its top goes there too. A click plays a song again, and the queue goes on after it",
+          "Songs that are MQA say so. TIDAL hides it, but Roon notices when one plays, so hum labels it from then on, and shows it with the stream quality. For songs you haven't played, make a playlist named MQA in Roon. More in Settings, under Stream quality",
+        ],
+      },
+      {
+        title: "When something goes wrong",
+        gist: "Details to copy and send along",
+        notes: [
+          "When something goes wrong, the message has a Copy details button, for sending along. It copies what hum did lately and how long Roon took to answer, without the names of songs or your sign-ins. hum keeps this on your PC only. It's in Settings too, at the bottom left, and much shorter than before",
+        ],
+      },
     ],
   },
   {

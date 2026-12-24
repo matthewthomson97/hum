@@ -25,6 +25,8 @@ $exe = Join-Path $dir "hum.exe"
 if (-not (Test-Path $exe)) { throw "hum.exe isn't in $dir" }
 Write-Host "ok    installed in $dir"
 
+# The same words for every song, timed, so that the lyrics can be looked at.
+$env:FAKE_LYRICS = "timed"
 $core = Start-Process node -ArgumentList "tools/fake-core.mjs" -PassThru -NoNewWindow
 $data = Join-Path $env:LOCALAPPDATA "com.matt.hum"
 New-Item $data -ItemType Directory -Force | Out-Null
