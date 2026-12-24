@@ -1,5 +1,5 @@
 // Settings, laid out like Kal's: pages down the side, the version and updates at their foot.
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { getVersion } from "@tauri-apps/api/app";
 import { invoke } from "@tauri-apps/api/core";
 import { disable, enable, isEnabled } from "@tauri-apps/plugin-autostart";
@@ -14,7 +14,10 @@ import { QualityMark } from "./Mark";
 import { TITLES } from "./Library";
 import { MoodSettings } from "./Mood";
 import { UsagePage } from "./Usage";
-import { MEANS, qualityName } from "./logic";
+import { GROUNDS, laid } from "./grounds";
+import { backdrop, MEANS, qualityName } from "./logic";
+import { pixels, wash } from "./look";
+import { nothing, type Grid } from "./wash";
 import { LOOKS, type Look } from "./Now";
 import { ABOUT_QUALITY } from "./Player";
 import { RELEASES, type Release } from "./releaseNotes";
@@ -114,16 +117,35 @@ const PICTURES: Record<string, ReactNode> = {
   title: <><rect x="12" y="14" width="86" height="13" rx="2" opacity="0.92" /><rect x="12" y="32" width="38" height="13" rx="2" opacity="0.92" /><rect x="50" y="32" width="30" height="13" rx="2" opacity="0.35" /><rect x="12" y="52" width="9" height="9" rx="1" opacity="0.6" /><rect x="25" y="55" width="30" height="3" rx="1.5" opacity="0.5" /></>,
   cover: <><rect x="12" y="9" width="50" height="50" rx="2" opacity="0.92" /><rect x="70" y="26" width="30" height="7" rx="1.5" opacity="0.8" /><rect x="70" y="38" width="20" height="3" rx="1.5" opacity="0.45" /></>,
 };
-function Pictured<T extends string>({ label, value, options, onChange }: { label: string; value: T; options: [T, string][]; onChange: (v: T) => void }) {
+function Pictured<T extends string>({ label, value, options, onChange, picture }: { label: string; value: T; options: [T, string][]; onChange: (v: T) => void; picture?: (v: T) => ReactNode }) {
   return (
     <div className="pictured" role="radiogroup" aria-label={label}>
       {options.map(([v, text]) => (
         <button key={v} role="radio" aria-checked={v === value} className={v === value ? "on" : ""} onClick={() => onChange(v)}>
-          <svg viewBox="0 0 110 68" fill="currentColor" aria-hidden="true">{PICTURES[v]}</svg>{text}
+          {picture ? picture(v) : <svg viewBox="0 0 110 68" fill="currentColor" aria-hidden="true">{PICTURES[v]}</svg>}{text}
         </button>
       ))}
     </div>
   );
+}
+
+/** A background in small, the one from the cover with the colours it has now. */
+function Ground({ id }: { id: string }) {
+  const ref = useRef<HTMLCanvasElement>(null), key = use((s) => (id === "cover" ? s.shown?.image_key : undefined));
+  useEffect(() => {
+    let old = false;
+    const draw = ({ n, v }: Grid) => {
+      const x = ref.current?.getContext("2d"), px = new ImageData(n, n);
+      if (old || !x) return;
+      for (let i = 0; i < n * n; i++) px.data.set([v[i * 3], v[i * 3 + 1], v[i * 3 + 2], 255], i * 4);
+      x.putImageData(px, -Math.round((n - 40) / 2), -Math.round((n - 25) / 2));
+    };
+    if (id !== "cover") draw(laid(id));
+    else if (!key) draw(nothing());
+    else pixels(key).then(({ img, px }) => draw((px && wash(img, backdrop(px))) || nothing()), () => draw(nothing()));
+    return () => void (old = true);
+  }, [id, key]);
+  return <canvas ref={ref} width={40} height={25} aria-hidden="true" />;
 }
 
 function LookPage() {
@@ -133,11 +155,13 @@ function LookPage() {
     <>
       <Part title="Albums"><Pictured label="Albums" value={albums} options={[["grid", "Covers"], ["shelf", "Shelf"], ["list", "List"]]} onChange={(v) => save("view.albums", v)} /></Part>
       <Part title="Now playing" note="Click the big cover, or press N, to open it."><Pictured label="Now playing" value={look} options={LOOKS} onChange={(v) => save("look", v)} /></Part>
+      <Part title="Background" note="Takes its colours from the cover that's playing, or always stays the same. Black is fully black, which on an OLED screen means off.">
+        <Pictured label="Background" value={glass} options={[["cover", "From the cover"], ...Object.entries(GROUNDS).map(([k, g]): [string, string] => [k, g.name])]} onChange={(v) => save("glass", v)} picture={(v) => <Ground id={v} />} />
+      </Part>
       <Part title="Details">
         <Line title="Discover" note="A wall of tiles shows everything at once. The front page is one to scroll, with your newest albums on it too"><Segments label="Discover" value={discover} options={LAYOUTS} onChange={(v) => save("discover", v)} /></Line>
         <Line title="Cover size"><Slider label="Cover size" value={tiles} min={120} max={340} step={10} text={(v) => `${v} pixels`} onChange={(v) => save("tiles", v)} onDone={(v) => save("tiles", v)} /></Line>
         <Line title="Records" note="Coloured, marbled and see-through vinyl in the colours of the cover, always the same for an album. Click the label of a record to pick another"><Segments label="Records" value={records} options={[["mixed", "All kinds"], ["black", "Always black"]]} onChange={(v) => save("records", v)} /></Line>
-        <Line title="Background" note="The cover that's playing, blurred, or the same dark blue all the time"><Segments label="Background" value={glass} options={[["cover", "From the cover"], ["plain", "Plain"]]} onChange={(v) => save("glass", v)} /></Line>
         <Toggle on={moves} label="Movement" note="Pages, covers and buttons ease from one place to the next. Always off when Windows' animation effects are off" onChange={(v) => save("moves", v)} />
         <Toggle on={pull} label="The wave follows the mouse" note="It bends a little where the mouse rests on it. Clicking and dragging to move through the song work either way" onChange={(v) => save("pull", v)} />
       </Part>

@@ -20,6 +20,7 @@ import { Library } from "./Library";
 import { backdrop, PLAIN } from "./logic";
 import { asleep } from "./awake";
 import { alone, eachDot, idle, paint, pixels, wash, win } from "./look";
+import { groundOf, laid } from "./grounds";
 import { nothing, type Grid } from "./wash";
 import { across } from "./motion";
 import { useScene } from "./scene";
@@ -104,7 +105,7 @@ export function App() {
 
 /** The cover of what's playing, blurred across the whole window. */
 export function Glass() {
-  const plain = useSetting<string>("glass", "cover") === "plain";
+  const glass = useSetting<string>("glass", "cover"), ground = groundOf(glass);
   const box = useRef<HTMLDivElement>(null), size = useRef({ w: 0, h: 0 });
   const [layers, setLayers] = useState<{ key: string; grid: Grid; picture: ImageBitmap }[]>([]);
   const last = useRef(layers);
@@ -124,15 +125,15 @@ export function Glass() {
     return () => (clearTimeout(later), stop());
   }, []);
   useScene(async (key) => {
-    const got = key && !plain ? await pixels(key).catch(() => undefined) : undefined, b = got?.px ? backdrop(got.px) : PLAIN, on = got ? key! : "", top = last.current[last.current.length - 1];
-    const grid = top?.key === on ? undefined : got ? wash(got.img, b) : nothing(), { w, h } = size.current;
+    const got = key && !ground ? await pixels(key).catch(() => undefined) : undefined, b = got?.px ? backdrop(got.px) : PLAIN, on = got ? key! : ground ? `ground ${glass}` : "", top = last.current[last.current.length - 1];
+    const grid = top?.key === on ? undefined : got ? wash(got.img, b) : ground ? laid(glass) : nothing(), { w, h } = size.current;
     const picture = grid && (await paint(grid, w || Math.round(innerWidth * devicePixelRatio) || 1, h || Math.round(innerHeight * devicePixelRatio) || 1).catch(() => undefined));
     return () => {
       if (grid && picture) setLayers((l) => [...l.filter((y) => y.key !== on).slice(-1), { key: on, grid, picture }]);
       else if (top?.key !== on) setLayers([]);
-      set({ glow: b.glow });
+      set({ glow: ground?.glow ?? b.glow });
     };
-  }, plain);
+  }, glass);
   // Once the new picture covers the old one, that's let go: at the size of the screen it takes a lot of memory.
   useEffect(() => {
     if (layers.length < 2) return;
@@ -142,6 +143,7 @@ export function Glass() {
   // Along with the rest of the page, so that the old song's pictures keep their colour.
   const glow = use((x) => x.glow);
   useLayoutEffect(() => document.documentElement.style.setProperty("--glow", glow), [glow]);
+  useLayoutEffect(() => void (document.documentElement.dataset.ground = ground ? glass : ""), [ground, glass]);
   return (
     <div className="glass" aria-hidden="true" ref={box}>
       {layers.map((l) => <Wash key={l.key} picture={l.picture} />)}

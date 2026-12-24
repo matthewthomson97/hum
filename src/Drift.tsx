@@ -5,6 +5,7 @@ import { inApp } from "./api";
 import { Cover, IconButton } from "./bits";
 import { colours } from "./logic";
 import { useAsleep } from "./awake";
+import { groundOf } from "./grounds";
 import { eachDot, pattern, pixels, win } from "./look";
 import { night, plainNight, sway, type Night } from "./night";
 import { playhead } from "./playhead";
@@ -137,12 +138,13 @@ export function Drift() {
     return () => (clearInterval(every), clearTimeout(t), setHere(true));
   }, [key, shown.key, roams]);
 
-  const tints = useRef(colours([]));
+  const ground = groundOf(useSetting<string>("glass", "cover")), tints = useRef(ground?.drift ?? colours([]));
   useEffect(() => {
     let old = false;
-    if (n?.image_key) pixels(n.image_key).then(({ px }) => !old && px && (tints.current = colours(px)), () => {});
+    if (ground) tints.current = ground.drift;
+    else if (n?.image_key) pixels(n.image_key).then(({ px }) => !old && px && (tints.current = colours(px)), () => {});
     return () => void (old = true);
-  }, [n?.image_key]);
+  }, [n?.image_key, ground]);
 
   // The canvas has a dot for each of the screen's. The graphics card can lose what it was given, and says when it's back.
   const painter = useRef<Night>(undefined), level = useRef(1);

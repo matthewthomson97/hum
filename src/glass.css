@@ -742,7 +742,11 @@ div.side > .listed { flex: 0 1 auto; align-self: stretch; min-height: 158px; dis
 .pictured button { width: 148px; padding: 8px 8px 7px; border-radius: 8px; background: rgba(0, 0, 0, 0.2); box-shadow: 0 0 0 1px var(--edge); text-align: center; }
 .pictured button:hover { background: rgba(255, 255, 255, 0.1); }
 .pictured .on { background: var(--chosen); box-shadow: 0 0 0 2px var(--accent); font-weight: 600; }
+/* What's darker than its surroundings has nothing to be darker than on black. */
+[data-ground="black"] :is(.field, .segments, .nopic, .card, .pictured button:not(.on)) { background: rgba(255, 255, 255, 0.08); }
+[data-ground="black"] .segments.tabs { background: none; }
 .pictured svg { display: block; width: 100%; margin-bottom: 4px; }
+.pictured canvas { display: block; width: 100%; aspect-ratio: 40 / 25; margin-bottom: 6px; border-radius: 5px; box-shadow: 0 0 0 1px var(--edge); }
 .colours { display: grid; gap: 10px; }
 .colours div { display: grid; grid-template-columns: 24px 110px 1fr; align-items: center; gap: 12px; }
 .colours dt { font-weight: 600; }
