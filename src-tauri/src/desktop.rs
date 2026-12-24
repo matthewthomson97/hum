@@ -324,6 +324,18 @@ pub fn keep_on(on: bool) {
     crate::mac::keep_on(on);
 }
 
+/// Has a Mac's window cover the screen it's on, with the menu bar and the Dock. The page does that itself on Windows.
+#[allow(unused_variables)]
+#[tauri::command]
+pub fn cover_screen(window: tauri::WebviewWindow, on: bool) -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    {
+        window.set_simple_fullscreen(on).map_err(|e| e.to_string())?;
+        crate::mac::above(window.ns_window().map_err(|e| e.to_string())?, on);
+    }
+    Ok(())
+}
+
 /// Shows or hides the round buttons a Mac has at the top left. Windows' are drawn by the page.
 #[allow(unused_variables)]
 #[tauri::command]
@@ -348,6 +360,10 @@ pub fn window_event(w: &Window, e: &WindowEvent) {
     // Minimised or brought back, by whatever means.
     if matches!(e, WindowEvent::Focused(_)) {
         rest(w.app_handle());
+    }
+    #[cfg(target_os = "macos")]
+    if let (WindowEvent::Focused(yes), "main", Ok(ns)) = (e, w.label(), w.ns_window()) {
+        crate::mac::in_front(ns, *yes);
     }
     if w.label() == "popout" {
         if let WindowEvent::CloseRequested { api, .. } = e {

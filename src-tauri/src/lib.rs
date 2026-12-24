@@ -73,7 +73,7 @@ pub fn run() {
                 }
             });
         })
-        .invoke_handler(tauri::generate_handler![call, desktop::mini, desktop::asleep, desktop::popout, desktop::bridge_installed, desktop::idle, desktop::lights, desktop::keep_on, screens::screens])
+        .invoke_handler(tauri::generate_handler![call, desktop::mini, desktop::asleep, desktop::popout, desktop::bridge_installed, desktop::idle, desktop::lights, desktop::keep_on, desktop::cover_screen, screens::screens])
         .setup(|app| {
             let dir = app.path().app_local_data_dir()?;
             let h = app.handle().clone();

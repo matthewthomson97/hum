@@ -4,11 +4,12 @@
 
 use std::cell::RefCell;
 use std::ffi::{CStr, c_void};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use objc2::MainThreadMarker;
 use objc2::rc::{Retained, autoreleasepool};
 use objc2::runtime::{AnyClass, AnyObject, NSObjectProtocol, ProtocolObject};
-use objc2_app_kit::{NSColor, NSScreen, NSWindow, NSWindowButton};
+use objc2_app_kit::{NSApplication, NSApplicationPresentationOptions, NSColor, NSScreen, NSWindow, NSWindowButton};
 use objc2_foundation::{NSActivityOptions, NSArray, NSBundle, NSDictionary, NSNumber, NSProcessInfo, NSString};
 
 #[repr(C)]
@@ -113,6 +114,27 @@ pub fn lights(window: *mut c_void, on: bool) {
             b.setHidden(!on);
         }
     }
+}
+
+static COVERS: AtomicBool = AtomicBool::new(false);
+/// Puts a window that covers the screen above the Dock too, which otherwise stays where it is.
+pub fn above(window: *mut c_void, on: bool) {
+    COVERS.store(on, Ordering::Relaxed);
+    in_front(window, true);
+    let Some(main) = MainThreadMarker::new() else { return };
+    // What was there before is put back along with the window's size.
+    if on {
+        NSApplication::sharedApplication(main).setPresentationOptions(NSApplicationPresentationOptions::HideDock | NSApplicationPresentationOptions::HideMenuBar);
+    }
+}
+
+/// It's only up there while it's in use, or it would lie over whatever somebody switches to.
+pub fn in_front(window: *mut c_void, yes: bool) {
+    /// One above the Dock, and that of ordinary windows.
+    const OVER_DOCK: isize = 21;
+    const PLAIN: isize = 0;
+    let (Some(_), Some(w)) = (MainThreadMarker::new(), unsafe { window.cast::<NSWindow>().as_ref() }) else { return };
+    w.setLevel(if yes && COVERS.load(Ordering::Relaxed) { OVER_DOCK } else { PLAIN });
 }
 
 /// Windows without a title bar have square corners here, unlike every other window.

@@ -901,7 +901,8 @@ async fn playing_on_from_a_song() {
     next(&hub, "z1").await;
     when(&hub, "still going", left(88)).await;
 
-    // hum is closed for a while and goes on when it's back.
+    // hum is closed for a while and goes on when it's back. By then it has written down where it was.
+    tokio::time::sleep(Duration::from_millis(500)).await;
     let again = |n: u8| {
         let (tx, rx) = mpsc::unbounded_channel();
         let at = if n == 0 { dir.clone() } else { dir.with_extension(n.to_string()) };

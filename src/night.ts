@@ -36,8 +36,7 @@ void main() {
 export function night(canvas: HTMLCanvasElement, fine: Float32Array): Night | undefined {
   const g = canvas.getContext("webgl2", { alpha: false, antialias: false, depth: false, failIfMajorPerformanceCaveat: true });
   if (!g) return;
-  // Lost again already. It says so when it's back, and this starts over.
-  if (g.isContextLost()) return () => {};
+  if (g.isContextLost()) return;
   const program = g.createProgram()!;
   for (const [kind, text] of [[g.VERTEX_SHADER, EVERY], [g.FRAGMENT_SHADER, DOT]] as const) {
     const part = g.createShader(kind)!;

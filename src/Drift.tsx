@@ -154,13 +154,15 @@ export function Drift() {
   }, [n?.image_key, ground]);
 
   // The canvas has a dot for each of the screen's. The graphics card can lose what it was given, and says when it's back.
-  const painter = useRef<Night>(undefined), level = useRef(1);
+  const painter = useRef<Night>(undefined), level = useRef(1), [plain, setPlain] = useState(false);
   useLayoutEffect(() => {
     const c = canvas.current!;
     let over = false, sizes = () => {};
     const start = () => pattern().then((fine) => {
       if (over) return;
-      const by = night(c, fine);
+      const by = plain ? undefined : night(c, fine);
+      // The graphics card took it on and let go of it again. What it had can't be painted on in another way.
+      if (!by && !plain && c.getContext("webgl2")) return setPlain(true);
       sizes();
       if (by) sizes = eachDot(c, (w, h) => ([c.width, c.height] = [w, h]));
       painter.current = by ?? plainNight(c);
@@ -170,7 +172,7 @@ export function Drift() {
     c.addEventListener("webglcontextlost", lost);
     c.addEventListener("webglcontextrestored", start);
     return () => ((over = true), sizes(), c.removeEventListener("webglcontextlost", lost), c.removeEventListener("webglcontextrestored", start));
-  }, []);
+  }, [plain]);
   const goal = useRef(1);
   goal.current = rest ? 0.35 : 1;
 
@@ -205,7 +207,7 @@ export function Drift() {
   const line = shown.n?.three_line;
   return (
     <div ref={root} className={`drift ${touched ? "touched" : ""} ${lit && !dark && !leaving ? "lit" : ""} ${rest} ${leaving ? "leaving-now" : ""}`} role="dialog" aria-label="Drift" onDoubleClick={closeDrift}>
-      <canvas ref={canvas} />
+      <canvas key={String(plain)} ref={canvas} />
       <div className="adrift" ref={group}>
         <div className={`mate turn${roams ? shown.turn % 4 : 0} ${here ? "" : "away"}`}>
           {line ? (

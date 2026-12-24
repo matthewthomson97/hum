@@ -79,9 +79,8 @@ let filled = false;
 /** Fills the screen for a while, for Drift and the cover. A Mac would slide the window over to a desktop
  *  of its own for that, which takes about a second. So there it covers this one, menu bar and all. */
 export async function fillScreen(on: boolean) {
-  const w = await win();
-  if (!mac) return w.setFullscreen(on);
-  await w.setSimpleFullscreen(on);
+  if (!mac) return (await win()).setFullscreen(on);
+  await invoke("cover_screen", { on });
   filled = on;
 }
 /** Whether it does, in either way. */
