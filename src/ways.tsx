@@ -98,7 +98,7 @@ function useStacked(ref: RefObject<HTMLElement | null>, want: number, under: num
   return high;
 }
 /** The height between where this begins and the bottom of the page it's on. */
-function useRoom(ref: RefObject<HTMLElement | null>) {
+export function useRoom(ref: RefObject<HTMLElement | null>) {
   const [room, setRoom] = useState(0);
   useLayoutEffect(() => {
     const el = ref.current, page = el?.closest<HTMLElement>(".rows");

@@ -6,7 +6,7 @@ import { FOOT, lastWhole, selbar } from "./lineup";
 import { still } from "./motion";
 
 /** What's shown whole or not at all, on pages that have a bit of everything. */
-const PARTS = ".cell, .strip > div, .row, .disc-row > header, .picks > article, .now-pick, .acts, .top > li, .settings :is(.line, .part h3, .part p, .pictured), .queue > li, .homesong, .home .lot, .lost > div";
+const PARTS = ".cell, .strip > div, .row, .disc-row > header, .picks > article, .now-pick, .door, .acts, .top > li, .settings :is(.line, .part h3, .part p, .pictured), .queue > li, .homesong, .home .lot, .lost > div";
 
 /** Titles that say nothing without what's under them. */
 const HEADS = ".group > h3, .disc-row > header, .log > header, .home section > header";
