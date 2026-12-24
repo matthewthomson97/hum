@@ -3,7 +3,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperti
 import { useSize } from "./bits";
 import { useFamiliar, useKnown } from "./diary";
 import { credits, fitting, mixed, playedAlbums, today } from "./finding";
-import { FOOT, lineup, selbar, stacked } from "./lineup";
+import { FOOT, lineup, selbar, stacked, type Lined } from "./lineup";
 import { plain } from "./logic";
 import { get, play, transport, use, useTiles } from "./store";
 import { usePicks } from "./select";
@@ -14,14 +14,19 @@ import { depth, useVisit } from "./visit";
 export const albumRef = (i: Item): Ref => ({ h: "albums", path: [step(i)] });
 export const none: Item[] = [];
 
+/** Covers of that size, with what's left over between them. */
+const spread = ({ cols, cw, rh }: Lined, extra: number) => ({ gridTemplateColumns: `repeat(${cols}, ${cw}px)`, justifyContent: "space-between", rowGap: rh - cw - 46 - extra });
+
 /** As many tiles as fit side by side, in one row. */
 export function Strip({ n, min = 150, most = 12, extra = 0, whole, fits, children }: { n: number; min?: number; most?: number; /** All of them, in as many rows as that takes. */ whole?: boolean; extra?: number; /** Hears how many that is. */ fits?: (n: number) => void; children: (i: number, w: number) => ReactNode }) {
   const ref = useRef<HTMLDivElement>(null), { w } = useSize(ref), gap = 8, high = useStacked(ref, min * 1.1, 46 + extra);
   const usual = Math.floor((w + gap) / (min + gap)), cols = Math.min(most, Math.max(2, high ? Math.ceil((w + gap) / (high + gap)) : usual)), cw = (w - gap * (cols - 1)) / cols;
+  // Several rows of them fill the page, like a grid.
+  const room = useRoom(ref), fit = whole && w && room ? lineup(w, room, cw, min, 60 + extra, gap) : null, full = fit && n > fit.cols * (fit.rows - 1) ? fit : null;
   useEffect(() => void (w > 0 && fits?.(cols)), [w > 0, cols, fits]);
   return (
-    <div className="strip" ref={ref} style={{ "--cols": cols, "--tile": `${cw + 46}px` } as CSSProperties}>
-      {w > 0 && Array.from({ length: whole ? n : Math.min(n, cols) }, (_, i) => <div key={i} style={{ height: cw + 46 + extra }}>{children(i, cw)}</div>)}
+    <div className={`strip ${full ? "many" : ""}`} ref={ref} style={{ "--cols": full?.cols ?? cols, "--tile": `${(full?.cw ?? cw) + 46}px`, ...(full && spread(full, extra)) } as CSSProperties}>
+      {w > 0 && Array.from({ length: whole ? n : Math.min(n, cols) }, (_, i) => <div key={i} style={{ height: (full?.cw ?? cw) + 46 + extra }}>{children(i, full?.cw ?? cw)}</div>)}
     </div>
   );
 }
@@ -50,7 +55,7 @@ export function Grid({ id, n, extra = 0, fill, more, children }: GridProps) {
   }, [n, more]);
   return (
     <>
-      <div className="strip many" ref={ref} style={{ "--cols": cols, "--tile": `${cw + 46}px`, ...(lined && { gridTemplateColumns: `repeat(${cols}, ${cw}px)`, justifyContent: "space-between", rowGap: lined.rh - cw - 46 - extra }) } as CSSProperties}>
+      <div className="strip many" ref={ref} style={{ "--cols": cols, "--tile": `${cw + 46}px`, ...(lined && spread(lined, extra)) } as CSSProperties}>
         {w > 0 && Array.from({ length: shown }, (_, i) => <div key={i} {...(extra && WHOLE)} style={{ height: cw + 46 + extra }}>{children(i, cw)}</div>)}
       </div>
       {more && <div ref={end} />}

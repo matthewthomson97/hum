@@ -22,6 +22,7 @@ export const RELEASES: Release[] = [
       "Double-click a song and the ones right below it follow. Before, hum could skip the first fifty when the song took a moment to start",
       "Songs that are MQA say so. TIDAL hides it, but Roon notices when one plays, so hum labels it from then on, and shows it with the stream quality. For songs you haven't played, make a playlist named MQA in Roon. More in Settings, under Stream quality",
       "Where a song or album is by several artists, each name opens its own page, and the menu has a line for each",
+      "When you start to scroll, the next row slides in from below. It used to appear out of nowhere, half faded. The albums on an artist's page now fill the window too",
       "In a low window, the page of an artist no longer looks empty until you scroll",
     ],
   },

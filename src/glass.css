@@ -75,7 +75,11 @@ time, .count, .level { font-variant-numeric: tabular-nums; }
   animation: over 1ms linear both, under 1ms linear both; animation-timeline: scroll(self); animation-range: 0px var(--top), calc(100% - var(--fade)) 100%; scroll-padding: var(--top) 0 var(--fade);
 }
 /* Not scrolled yet: whole rows only, clear to the last one (see lineup.ts). The fade grows from there. */
-[data-lined] { animation: over 1ms linear both, under 1ms linear both, settle 1ms linear both; animation-timeline: scroll(self); animation-range: 0px var(--top), calc(100% - var(--fade)) 100%, 0px min(110px, 100%); }
+[data-lined] { scroll-timeline: --page y; animation: over 1ms linear both, under 1ms linear both, settle 1ms linear both; animation-timeline: scroll(self); animation-range: 0px var(--top), calc(100% - var(--fade)) 100%, 0px min(110px, 100%); }
+/* What comes next waits right under the edge, however much is left free above that, and moves up a bit
+   faster than the page until it's where it belongs. Nothing appears out of nowhere. */
+@keyframes later { from { translate: 0 var(--wait); } to { translate: 0 0; } }
+[data-later] { animation: later 1ms linear both; animation-timeline: --page; animation-range: 0px var(--catch); }
 .below { position: absolute; left: 50%; bottom: 1px; width: 64px; height: 24px; margin-left: -32px; display: grid; place-items: center; border-radius: 12px; color: var(--soft); transition: opacity 0.2s ease-out, background 0.15s, color 0.15s; }
 .below:hover { background: rgba(255, 255, 255, 0.12); color: #fff; }
 .below.gone { opacity: 0; pointer-events: none; }

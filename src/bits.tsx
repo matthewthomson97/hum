@@ -362,7 +362,7 @@ export function Rows(p: { id: string; n: number; height: (w: number) => number; 
   }, [lit]);
   const from = Math.max(0, Math.floor((y - headH) / rh) - 2), to = Math.min(rows, Math.ceil((y - headH + h) / rh) + 2);
   const cells = [];
-  const put = (i: number, c: number, r: number) => cells.push(<div key={i} className={i === lit ? "cell landed" : "cell"} style={{ transform: `translate(${pad + c * step}px, ${r * rh}px)`, width: cw, height: tiles ? p.height(cw) : rh }}>{p.children(i, cw)}</div>);
+  const put = (i: number, c: number, r: number) => cells.push(<div key={i} className={i === lit ? "cell landed" : "cell"} data-later={lined && r >= lined.rows && r < lined.rows + 2 ? "" : undefined} style={{ transform: `translate(${pad + c * step}px, ${r * rh}px)`, width: cw, height: tiles ? p.height(cw) : rh }}>{p.children(i, cw)}</div>);
   if (w && !parts) for (let i = from * cols; i < Math.min(p.n, to * cols); i++) put(i, i % cols, Math.floor(i / cols));
   for (const b of (w && parts) || []) {
     const top = b.row + (b.title ? 1 : 0);
@@ -377,7 +377,7 @@ export function Rows(p: { id: string; n: number; height: (w: number) => number; 
     <div className={`rows ${p.className ?? ""} ${p.n ? "" : "bare"}`} ref={ref} tabIndex={-1} onScroll={(e) => (setY(e.currentTarget.scrollTop), depth.set(p.id, e.currentTarget.scrollTop))}>
       <div ref={head}>{p.top}</div>
       {p.n ? <div className="run" style={{ height: rows * rh + pad }}>{cells}</div> : p.empty}
-      <Lined at={lined || (!tiles && room > rh * 3) ? tall - FOOT : undefined} />
+      <Lined at={lined || (!tiles && room > rh * 3) ? tall - FOOT : undefined} marked={!!lined} />
     </div>
     {h > 0 && rows * rh > h * 2.5 && <Dock list={ref} n={p.n} sign={p.skip?.sign} usual={p.sign} unit={p.skip?.unit} y={y} h={h} spot={spot} onGo={(i) => setLit(parts ? (under(block(i)) && block(i)!.from !== i ? i : -1) : i % cols ? i : -1)} />}
   </>);
