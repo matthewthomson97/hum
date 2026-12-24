@@ -159,6 +159,9 @@ const actions = (tracks, extra = []) => ({
   title: "Play",
   items: () => ["Play Now", ...extra, "Add Next", "Queue", "Start Radio"].map((t) => ({ title: t, hint: "action", run: (zone) => act(zone, t, tracks) })),
 });
+// Pictures that are named but can't be had, for every fourth cover: FAKE_BROKEN=1 for an error,
+// FAKE_BROKEN=2 for a fine answer with nothing in it.
+const BROKEN = Number(process.env.FAKE_BROKEN ?? 0);
 const trackItem = (t, n) => ({ title: n ? `${n}. ${t.title}` : t.title, subtitle: `[[1|${t.artist}]]`, image_key: t.key, hint: "action_list", open: () => ({ ...actions([t]), title: t.title }) });
 const albumPage = (a) => ({ title: a.title, subtitle: a.artist, image_key: noArt.has(a) ? null : a.key, items: () => [{ title: "Play Album", hint: "action_list", open: () => actions(a.tracks, ["Shuffle"]) }, ...a.tracks.map((t, i) => trackItem(t, t.n ?? i + 1))] });
 const albumItem = (a, nested) => ({ title: a.title, subtitle: a.artist, image_key: noArt.has(a) ? null : a.key, hint: "list", open: () => (nested ? { title: a.title, items: () => [albumItem(a), ...(a.whole ? [albumItem(a.whole)] : [])] } : albumPage(a)) });
@@ -295,10 +298,14 @@ function begin(z) {
   setTimeout(() => z.state === "loading" && ((z.state = "playing"), changed(z)), WAKE);
 }
 // Songs Roon says yes to and then doesn't add: FAKE_DROP="Title,Another title".
+// Songs TIDAL says can't be streamed: FAKE_OFF="Title,Another title".
+const OFF = (process.env.FAKE_OFF ?? "").split(",").filter(Boolean);
 const DROP = (process.env.FAKE_DROP ?? "").split(",").filter(Boolean);
 function act(z, what, tracks) {
   if (what === "Add Next" || what === "Queue") tracks = tracks.filter((t) => !DROP.includes(t.title));
   if (!tracks.length) return;
+  // Put on by itself, such a song only buffers.
+  if (DROP.includes(tracks[0].title) && what === "Play Now") return void (([z.queue, z.pos, z.state] = [tracks.map((t) => ({ ...t, id: qid++ })), 0, "loading"]), changed(z, true));
   const add = tracks.map((t) => ({ ...t, id: qid++ }));
   if (what === "Shuffle") add.sort(() => Math.random() - 0.5);
   if (what === "Queue") z.queue.push(...add);
@@ -437,7 +444,7 @@ const illustrated = (p) => {
 };
 const named = (some) => ({
   data: some.map((x) => ({ type: x.type, id: x.id, meta: { addedAt: x.at } })),
-  included: [...some.map((x) => ({ type: x.type, id: x.id, attributes: { title: x.title, mediaTags: tagsOf(x), ...(x.type === "albums" ? { releaseDate: outOn(x) } : {}) }, relationships: byArtist(x) })), ...[...new Set(some.map((x) => x.artist))].map((a) => ({ type: "artists", id: `ar-${a}`, attributes: { name: a } }))],
+  included: [...some.map((x) => ({ type: x.type, id: x.id, attributes: { title: x.title, mediaTags: tagsOf(x), availability: OFF.includes(x.title) || x.id === process.env.FAKE_OFF_AT ? ["DJ"] : ["STREAM", "DJ"], ...(x.type === "albums" ? { releaseDate: outOn(x) } : {}) }, relationships: byArtist(x) })), ...[...new Set(some.map((x) => x.artist))].map((a) => ({ type: "artists", id: `ar-${a}`, attributes: { name: a } }))],
 });
 const listed = (l) => ({ type: "playlists", id: l.id, relationships: { coverArt: { data: [{ type: "artworks", id: `art-${l.id}` }] } }, attributes: { name: l.p.title, playlistType: l.id === "pl4" ? "EDITORIAL" : "USER", numberOfItems: l.items.length, createdAt: l.at, lastModifiedAt: l.edited } });
 const artOf = (l) => ({ type: "artworks", id: `art-${l.id}`, attributes: { mediaType: "IMAGE", files: [160, 640, 1080].map((w) => ({ href: `http://${HERE}/tidal-cover/${l.id}/${w}.svg`, meta: { width: w, height: w } })) } });
@@ -507,6 +514,7 @@ const server = http.createServer(async (req, res) => {
   }
   const m = /^\/api\/image\/c(\d+)\?.*width=(\d+)/.exec(req.url);
   if (!m) return res.writeHead(404).end();
+  if (BROKEN && m[1] % 4 === 1) return res.writeHead(BROKEN === 2 ? 200 : 404, { "Content-Type": "image/jpeg" }).end();
   // FAKE_COVERS=folder has photos for covers: 0.jpg, 1.jpg and so on.
   if (PHOTOS.length) return res.writeHead(200, { "Content-Type": "image/jpeg" }).end(PHOTOS[Number(m[1]) % PHOTOS.length]);
   res.writeHead(200, { "Content-Type": "image/svg+xml" }).end(cover(Number(m[1]), Number(m[2])));

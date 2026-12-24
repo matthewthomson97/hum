@@ -25,6 +25,7 @@ use crate::{quality, sood, store};
 
 mod moods;
 mod onward;
+mod unplayable;
 
 const TRANSPORT: &str = "com.roonlabs.transport:2";
 /// No list is this long; it only keeps a broken answer from going on for ever.
@@ -84,8 +85,11 @@ struct Hearing {
     /// The play as it would be written down.
     play: Play,
     len: f64,
-    /// Where it was when hum first saw it.
+    /// Where it was when hum first saw it, and when that was.
     from: f64,
+    since: std::time::Instant,
+    /// It has really been heard, for a few seconds.
+    told: bool,
 }
 impl Hearing {
     /// Adds what was heard since the last look. A jump ahead isn't listening, so no more counts
@@ -240,6 +244,10 @@ pub struct Hub {
     state: Mutex<State>,
     saved: Mutex<Saved>,
     history: Mutex<Vec<Play>>,
+    /// The songs that can't be played, as far as is known.
+    marks: Mutex<unplayable::Marks>,
+    /// The song last put on by itself, and in which room.
+    began: Mutex<Option<(String, unplayable::Tune)>>,
     /// Songs that were passed over before they counted as played.
     skips: Mutex<Vec<Play>>,
     index: Mutex<HashMap<String, Index>>,
@@ -348,6 +356,8 @@ impl Hub {
             browser: Browser::default(),
             state: Mutex::new(State { status: "searching", quality: json!({}), ..State::default() }),
             saved: Mutex::new(store::read(&dir.join("state.json"))),
+            marks: Mutex::new(store::read(&dir.join("unplayable.json"))),
+            began: Mutex::default(),
             history: Mutex::new(store::read(&dir.join("history.json"))),
             skips: Mutex::new(store::read(&dir.join("skips.json"))),
             index: Mutex::new(store::read(&dir.join("library.json"))),
@@ -667,7 +677,7 @@ impl Hub {
     /// A song counts as played after 30 seconds, or half of a shorter one. How much of it was
     /// heard is known once the room moves on.
     fn log_plays(&self) {
-        let (mut add, mut done) = (Vec::new(), Vec::new());
+        let (mut add, mut done, mut plays) = (Vec::new(), Vec::new(), Vec::new());
         {
             let t = std::time::Instant::now();
             let mut guard = self.state.lock().unwrap();
@@ -702,9 +712,13 @@ impl Hub {
                 let h = st.hearing.entry(id).or_insert_with(|| {
                     let k = n["image_key"].as_str().map(str::to_string);
                     let play = Play { t: title, a, al, k, z: z["display_name"].as_str().unwrap_or("").into(), at: now(), s: None, q: None, d: None };
-                    Hearing { song, pos, seen: t, heard: 0.0, logged: None, play, len, from: pos }
+                    Hearing { song, pos, seen: t, heard: 0.0, logged: None, play, len, from: pos, since: t, told: false }
                 });
                 h.look(pos, t);
+                if !h.told && h.heard >= 3.0 {
+                    h.told = true;
+                    plays.push((unplayable::Tune::new(&h.play.t, &h.play.a), h.since));
+                }
                 if h.logged.is_none() && pos >= (len / 2.0).min(30.0) {
                     let at = now();
                     h.logged = Some(at);
@@ -715,6 +729,9 @@ impl Hub {
                     add.push(Play { q: source, at, s: Some(h.heard.round() as u64), ..h.play.clone() });
                 }
             }
+        }
+        for (t, since) in plays {
+            self.heard_song(&t, since);
         }
         let skips: Vec<Play> = done.iter().filter(|h| h.skipped()).map(|h| h.play.clone()).collect();
         if !skips.is_empty() {
@@ -853,6 +870,39 @@ impl Hub {
             for (v, k) in l2.iter_mut().zip(self.tidal.album_covers(&ask)) {
                 v["image_key"] = json!(k);
             }
+        }
+        l
+    }
+
+    /// Plays that Roon had no cover for, with the album's from the library or else TIDAL's.
+    fn covered(&self, mut l: Vec<Play>) -> Vec<Play> {
+        let bare: HashSet<(String, String)> = l.iter().filter(|p| p.k.is_none() && !p.al.is_empty()).map(|p| (p.al.clone(), p.a.clone())).collect();
+        if bare.is_empty() {
+            return l;
+        }
+        let mut here: HashMap<String, Vec<(Vec<String>, String)>> = HashMap::new();
+        for a in self.index.lock().unwrap().get("albums").iter().flat_map(|i| &i.items) {
+            if let (Some(s), Some(k)) = (&a.s, &a.k) {
+                here.entry(crate::tidal::plain(&a.t)).or_default().push((crate::tidal::names(s), k.clone()));
+            }
+        }
+        let own = |(t, a): &(String, String)| {
+            let who = crate::tidal::names(a);
+            here.get(&crate::tidal::plain(t))?.iter().find(|(n, _)| n.iter().any(|n| who.contains(n))).map(|x| x.1.clone())
+        };
+        let (mut found, mut left) = (HashMap::new(), vec![]);
+        for b in bare {
+            match own(&b) {
+                Some(k) => drop(found.insert(b, k)),
+                None => left.push(b),
+            }
+        }
+        if self.tidal.on() && !left.is_empty() {
+            let k = self.tidal.album_covers(&left.iter().map(|(t, a)| (t.as_str(), Some(a.as_str()))).collect::<Vec<_>>());
+            found.extend(left.into_iter().zip(k).filter_map(|(b, k)| Some((b, k?))));
+        }
+        for p in l.iter_mut().filter(|p| p.k.is_none()) {
+            p.k = found.get(&(p.al.clone(), p.a.clone())).cloned();
         }
         l
     }
@@ -1068,6 +1118,14 @@ impl Hub {
 
     /// Plays, queues… one thing. What's only known by its name ("named", from the history) is looked up first.
     async fn act(&self, conn: &Conn, r: &Ref, act: Act, zone: &str, ready: &(dyn Fn() + Sync)) -> Result<Value, String> {
+        let r = self.act_on(conn, r, act, zone, ready).await?;
+        if !matches!(act, Act::Next | Act::Queue) {
+            *self.began.lock().unwrap() = unplayable::song_of(&r).filter(|_| act == Act::Now).map(|t| (zone.to_string(), t));
+        }
+        Ok(r)
+    }
+
+    async fn act_on(&self, conn: &Conn, r: &Ref, act: Act, zone: &str, ready: &(dyn Fn() + Sync)) -> Result<Value, String> {
         if r.h != "named" {
             return self.browser.act(conn, r, act, zone, ready).await;
         }
@@ -1131,6 +1189,9 @@ impl Hub {
         let name = r.path.iter().rev().map(|p| p.t.as_str()).find(|t| !t.starts_with("Play ")).unwrap_or("that");
         let z = self.zone(zone).unwrap_or_default();
         self.not_added(json!({ "at": now(), "what": r, "queued": was.left, "state": z["state"], "settings": z["settings"], "roon": answer }));
+        if let Some(t) = unplayable::song_of(&answer) {
+            self.doubt(t);
+        }
         Err(format!("Roon didn't add \u{201c}{name}\u{201d} to the queue. It may not be available right now."))
     }
 
@@ -1254,6 +1315,7 @@ impl Hub {
 
     /// The lists on screen have other dates now.
     fn redate(&self) {
+        self.tell("unplayable", self.unplayable_value());
         for k in ["albums", "artists", "tracks", "playlists"] {
             if self.index.lock().unwrap().contains_key(k) {
                 self.tell("library", json!({ "kind": k, "error": null }));
@@ -1861,8 +1923,26 @@ impl Hub {
                 self.tell("job", Value::Null);
                 Ok(Value::Null)
             }
-            "history" => Ok(json!(*self.history.lock().unwrap())),
-            "skips" => Ok(json!(*self.skips.lock().unwrap())),
+            "unplayable" => Ok(self.unplayable_value()),
+            // Nothing's heard yet of what was put on in this room. `now` is what it shows, if that's
+            // something new: the one that's stuck, also when a whole album was put on.
+            "not_started" => {
+                let zone: String = arg(&a, "zone")?;
+                let began = self.began.lock().unwrap().clone().filter(|(z, _)| *z == zone).map(|(_, t)| t);
+                let shown = a["now"]["t"].as_str().map(|t| unplayable::Tune::new(t, a["now"]["a"].as_str().unwrap_or("")));
+                if let Some(t) = shown.or(began) {
+                    self.doubt(t);
+                }
+                Ok(Value::Null)
+            }
+            "history" => {
+                let l = self.history.lock().unwrap().clone();
+                Ok(json!(self.covered(l)))
+            }
+            "skips" => {
+                let l = self.skips.lock().unwrap().clone();
+                Ok(json!(self.covered(l)))
+            }
             // The genres of every album, in the order of the album list. `all` has the tiny ones too.
             "genremap" => {
                 let g = self.genres.lock().unwrap();
@@ -2052,7 +2132,7 @@ mod tests {
     fn jumping_ahead_is_not_listening() {
         let t = std::time::Instant::now();
         let after = |s: u64| t + Duration::from_secs(s);
-        let hearing = || Hearing { song: "a".into(), pos: 0.0, seen: t, heard: 0.0, logged: None, play: serde_json::from_value(json!({ "t": "a", "a": "", "al": "", "z": "", "at": 1 })).unwrap(), len: 200.0, from: 0.0 };
+        let hearing = || Hearing { song: "a".into(), pos: 0.0, seen: t, heard: 0.0, since: t, told: false, logged: None, play: serde_json::from_value(json!({ "t": "a", "a": "", "al": "", "z": "", "at": 1 })).unwrap(), len: 200.0, from: 0.0 };
         let mut h = hearing();
         h.look(10.0, after(10));
         h.look(200.0, after(11));

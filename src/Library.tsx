@@ -7,7 +7,8 @@ import { signs, skips } from "./groups";
 import { Icon } from "./Icon";
 import { settle, still } from "./motion";
 import { ago, filter, heard, heardKey, plain, sort, song, SORTS, type Sort } from "./logic";
-import { cached, go, need, open, play, refresh, save, say, shuffle, use, useSetting, useTiles } from "./store";
+import { get, cached, go, need, open, play, refresh, save, say, shuffle, use, useSetting, useTiles } from "./store";
+import { able } from "./unplayable";
 import { oncePerAlbum } from "./versions";
 import { isOn, itemMenu, KeepPlaying, openItem, playable, playOn, Row, step, Tile } from "./things";
 import { usePicks } from "./select";
@@ -88,7 +89,7 @@ export function Library({ kind }: { kind: Kind }) {
           <IconButton icon="up" label={back ? "Reversed: click for the usual order" : "Reverse the order"} on={back} className={back ? "down" : ""} onClick={() => save(`back.${kind}`, !back)} />
         )}
         {kind === "tracks" && <KeepPlaying />}
-        {kind === "tracks" && shown.length > 0 && <><button className="btn" title="From the top to the end of the list" onClick={() => void play(shown.map((i) => at(kind, i)), "now", false, TITLES.tracks)}><Icon name="play" size={16} />{by === "roon" && !back && shown.length === total ? "Play" : <span>Play<span className="roomy"> in this order</span></span>}</button><button className="btn" title="All of these in a random order. Songs you heard or skipped in the last four weeks are less likely to come soon" onClick={() => void shuffle(shown, (i) => at(kind, i), TITLES.tracks)}>Shuffle</button></>}
+        {kind === "tracks" && shown.length > 0 && <><button className="btn" title="From the top to the end of the list" onClick={() => void play(able(shown, get().marks).map((i) => at(kind, i)), "now", false, TITLES.tracks)}><Icon name="play" size={16} />{by === "roon" && !back && shown.length === total ? "Play" : <span>Play<span className="roomy"> in this order</span></span>}</button><button className="btn" title="All of these in a random order. Songs you heard or skipped in the last four weeks are less likely to come soon" onClick={() => void shuffle(shown, (i) => at(kind, i), TITLES.tracks)}>Shuffle</button></>}
         <Segments label="Layout" value={look} onChange={(v) => save(`view.${kind}`, v)} options={[["grid", "Covers", "grid"], ...(kind === "albums" ? [["shelf", "Shelf", "shelf"] as ["shelf", string, "shelf"]] : []), ["list", "List", "list"]]} />
         <IconButton icon="more" label="More" onClick={(e) => menuAt(e, [
           { label: kind === "albums" ? "Play a random album" : "Play something random", run: () => shown.length && play([at(kind, shown[Math.floor(Math.random() * shown.length)])]) },

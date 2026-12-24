@@ -8,13 +8,23 @@ import { evenly, FOOT, lineup, selbar } from "./lineup";
 import { blocks, rowOf, rowsIn, songAt, type Block, type Sign } from "./groups";
 import { Icon, type IconName } from "./Icon";
 import { EASE, still } from "./motion";
+import { spares } from "./spare";
 import { set, use, type MenuItem } from "./store";
 import { depth } from "./visit";
 
-const bad = new Set<string>();
-export function Cover({ k, size, className = "", now, children }: { k?: string; size: number; className?: string; children?: ReactNode; /** It shows what's playing, and melts into the next one. */ now?: boolean }) {
-  const src = k && sized(k, size);
-  const [, redraw] = useState(0);
+/** Pictures that couldn't be loaded. Each is tried again after a while, and then after a longer one. */
+const bad = new Set<string>(), times = new Map<string, number>();
+function failed(src: string, again: () => void) {
+  const n = times.get(src) ?? 0;
+  times.set(src, n + 1);
+  bad.add(src);
+  setTimeout(() => (bad.delete(src), again()), Math.min(60000 * 4 ** n, 3600000));
+}
+export function Cover({ k: want, or, size, className = "", now, children }: { k?: string; /** Others that will do when it can't be loaded. An artist's has their albums anyway. */ or?: string[]; size: number; className?: string; children?: ReactNode; /** It shows what's playing, and melts into the next one. */ now?: boolean }) {
+  const fine = (x: string) => x.includes("+") || !bad.has(sized(x, size));
+  const k = [want, ...(or ?? [])].find((x) => x && fine(x)) ?? (want && spares(want).find(fine)) ?? want, src = k && sized(k, size);
+  const [, redraw] = useState(0), alone = useRef(false);
+  useEffect(() => void (alone.current = !src || bad.has(src)));
   useEffect(() => {
     if (!now) return;
     sizes.push(size);
@@ -24,7 +34,7 @@ export function Cover({ k, size, className = "", now, children }: { k?: string; 
   if (k?.includes("+")) return <span className={`cover collage ${className}`} data-k={k}>{k.split("+").map((x) => <Cover key={x} k={x} size={size / 2} />)}</span>;
   return (
     <span className={`cover ${className}`} data-k={k} data-melt={now ? `cover ${k}` : undefined}>
-      {src && !bad.has(src) ? <img key={src} ref={arrive} data-of={k} src={src} alt="" draggable={false} loading="lazy" onError={() => (bad.add(src), setTimeout(() => bad.delete(src), 60000), redraw((n) => n + 1))} /> : <i className="nocover" />}
+      {src && !bad.has(src) ? <img key={src} ref={arrive} data-of={k} src={src} alt="" draggable={false} loading="lazy" onError={() => (failed(src, () => alone.current && redraw((n) => n + 1)), redraw((n) => n + 1))} /> : <i className="nocover" />}
       {children}
     </span>
   );

@@ -5,6 +5,7 @@ import { call, on } from "./api";
 import { draw, lastOn } from "./draw";
 import { dress, learn, type Sleeves } from "./dress";
 import * as people from "./artists";
+import { able, type Tune } from "./unplayable";
 import { isPlayAll, pickZone, same, startOf, waitOn } from "./logic";
 import { after, type Change } from "./moving";
 import { nothingYet } from "./doing";
@@ -55,6 +56,8 @@ type State = {
   job: { done: number; total: number } | null;
   /** What follows by itself in a room once its queue gets shorter: how many songs, and of which list. */
   onward: { output: string; from: string; left: number }[];
+  /** The songs that most likely can't be played. See unplayable.ts. */
+  marks: Tune[];
   sleep: { zone: string; /** Seconds since 1970, or nothing when it waits for the song to end. */ until: number | null } | null;
   toast: { text: string; bad: boolean; n: number } | null;
   routes: Route[];
@@ -80,7 +83,7 @@ type State = {
 
 let state: State = {
   ready: false, status: { status: "searching" }, zones: [], queue: [], quality: { paths: {} }, line: [], back: false, waves: {}, settings: {}, lists: {}, indexing: {}, listError: {},
-  history: [], tidal: null, roon: null, reading: null, mood: null, moodStep: "", moods: [], moodOpen: "", moodReady: "", genresRead: 0, job: null, onward: [], sleep: null, toast: null, routes: [{ at: "list", kind: "albums" }], forward: [], starting: null, glow: "#dfe6f2", drift: "", screens: [], now: false, queueOpen: false, popup: null, menu: null,
+  history: [], tidal: null, roon: null, reading: null, mood: null, moodStep: "", moods: [], moodOpen: "", moodReady: "", genresRead: 0, job: null, onward: [], marks: [], sleep: null, toast: null, routes: [{ at: "list", kind: "albums" }], forward: [], starting: null, glow: "#dfe6f2", drift: "", screens: [], now: false, queueOpen: false, popup: null, menu: null,
 };
 const listeners = new Set<() => void>();
 export const get = () => state;
@@ -169,15 +172,26 @@ export async function change(c: Change): Promise<boolean> {
   else moving.n--;
   return ok;
 }
-let begun = 0;
+let begun = 0, last: { z: Zone; at: number } | undefined;
+/** Has it noted that nothing is heard of what was put on. It's marked once another song does play. */
+function silent(was: Zone) {
+  const n = state.zones.find((x) => x.zone_id === was.zone_id)?.now_playing?.three_line, old = was.now_playing?.three_line;
+  const now = n && (n.line1 !== old?.line1 || n.line2 !== old?.line2) ? { t: n.line1, a: n.line2 ?? "" } : undefined;
+  call("not_started", { zone: was.zone_id, now }).catch(() => {});
+}
 /** Shows the play button as busy until the room is heard, or for 45 seconds at most. Some songs never
  *  start, and Roon doesn't say so: after 25 seconds this does. */
 function begin(z: Zone, what?: string) {
+  // Given up on for something else. A room that was playing already had no waking up to do.
+  if (last && state.starting?.zone === last.z.zone_id && last.z.state === "playing" && performance.now() - last.at > 8000) silent(last.z);
+  last = { z, at: performance.now() };
   const n = ++begun, waits = () => n === begun && state.starting?.zone === z.zone_id;
   set({ starting: startOf(z) });
   setTimeout(() => {
     const stuck = waits() || (n === begun && state.zones.find((x) => x.zone_id === z.zone_id)?.state === "loading");
-    if (stuck) say(`${what ? `“${what}”` : "The music"} hasn’t started yet. Roon may not be able to play it right now.`, true);
+    if (!stuck) return;
+    silent(z);
+    say(`${what ? `“${what}”` : "The music"} hasn’t started yet. Roon may not be able to play it right now.`, true);
   }, 25000);
   setTimeout(() => waits() && set({ starting: null }), 45000);
 }
@@ -242,7 +256,7 @@ export async function play(refs: Ref[], act: Act = "now", quiet = false, from?: 
 /** Plays all of these in a random order, those heard or skipped lately less likely to come soon. */
 export async function shuffle(l: Item[], at: (i: Item) => Ref, from: string): Promise<boolean> {
   const n = putOn.n, skips = await call<Play[]>("skips").catch(() => []), now = Date.now() / 1000;
-  return n === putOn.n && play(draw(l, lastOn(state.history, skips, now), now).map(at), "now", false, from);
+  return n === putOn.n && play(draw(able(l, state.marks), lastOn(state.history, skips, now), now).map(at), "now", false, from);
 }
 
 /** Forgets what was played, and what that was started from. */
@@ -573,6 +587,7 @@ export async function start() {
     if (key === "output") zones(state.zones);
   });
   if (!small) on<State["onward"]>("onward", (onward) => set({ onward }));
+  if (!small) on<Tune[]>("unplayable", (marks) => set({ marks }));
   on<State["job"]>("job", (job) => set({ job }));
   on<State["sleep"]>("sleep", (sleep) => set({ sleep }));
   if (!small) on<Tidal>("tidal", (tidal) => set({ tidal }));
@@ -594,7 +609,7 @@ export async function start() {
   // Follow the room even if it's the one followed already: another window may have been in charge.
   if (state.zone) call("follow", { zone: state.zone.zone_id }).catch(() => {});
   if (small) return;
-  set({ history: (await ask<Play[]>("history")) ?? [], tidal: (await ask<Tidal>("tidal")) ?? null, mood: (await ask<MoodState>("mood_state")) ?? null, moods: adopt((await ask<MoodList[]>("mood_kept")) ?? [], () => crypto.randomUUID()) });
+  set({ marks: (await ask<Tune[]>("unplayable")) ?? [], history: (await ask<Play[]>("history")) ?? [], tidal: (await ask<Tidal>("tidal")) ?? null, mood: (await ask<MoodState>("mood_state")) ?? null, moods: adopt((await ask<MoodList[]>("mood_kept")) ?? [], () => crypto.randomUUID()) });
   await Promise.all((["albums", "artists", "playlists", "genres", "radio"] as Kind[]).map(loadList));
   set({ ready: true });
 }
