@@ -46,7 +46,8 @@ test("fifty songs a day from a long list: hardly any come back within weeks", ()
   }
   // By chance alone it would be about one in five.
   expect(soon / (32 * 50)).toBeLessThan(0.12);
-});
+  // Two months of long lists take a slow machine a while.
+}, 30_000);
 
 test("in a short list songs come back, those heard longest ago first", () => {
   const l = list(40, 20), r = dice(5), last = lastOn(l.slice(0, 20).map((i) => play(i, NOW - DAY)), [], NOW);

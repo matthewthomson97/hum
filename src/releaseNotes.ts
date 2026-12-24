@@ -17,7 +17,7 @@ export const RELEASES: Release[] = [
     notes: [
       "Lyrics is a new full screen view, next to Record, Giant title and Cover. The line being sung lights up, a click on any line plays from there, and you can scroll ahead. Roon doesn't time every song's words, and has none for some",
       "The Lyrics button in the bar opens them in a small panel, which stays there while you look around. The L key does too",
-      "Rooms, stream quality, the sleep timer and the lyrics panel no longer open in a grey box, but in the colours of the cover. In Settings, under Look, they can also do without a box, or open at the side like the queue",
+      "Rooms, stream quality, the sleep timer and the lyrics panel no longer open in a grey box, but in the colours of the cover. In Settings, under Look, they can open at the side instead, like the queue",
       "An artist's page opens on Popular: the songs most played by them on TIDAL, their albums, EPs and singles, and who their fans also like, in your library or not. Albums and Songs are next to it, as before. This needs hum connected to TIDAL, in Settings under Library",
       "Double-click a song and the ones right below it follow. Before, hum could skip the first fifty when the song took a moment to start",
       "Songs that are MQA say so. TIDAL hides it, but Roon notices when one plays, so hum labels it from then on, and shows it with the stream quality. For songs you haven't played, make a playlist named MQA in Roon. More in Settings, under Stream quality",

@@ -3,7 +3,7 @@
 import { useLayoutEffect, useRef, useSyncExternalStore } from "react";
 import { still } from "./motion";
 import { columns, flipLyrics, flipQueue, isRoomy, type Raised } from "./raised";
-import { get, set, setting, use, useRoute, useSetting } from "./store";
+import { get, set, setting, use, useSetting } from "./store";
 
 const roomy = () => isRoomy(innerWidth, innerHeight), way = () => setting<Raised>("raised", "tint");
 const resized = (f: () => void) => (addEventListener("resize", f), () => removeEventListener("resize", f));
@@ -25,46 +25,9 @@ export function washed(c: HTMLCanvasElement) {
   told.forEach((f) => f());
 }
 
-/** How far a cover may stick out from under a panel without a box, and still be cleared away whole. */
-const WHOLE = 340;
-/** Over how many pixels the page gives way, as in glass.css, and how much of a cover may be under the edge. */
-const HUSH = 24, NEAR = 16;
-/** Covers are cleared away whole, as one that's cut off halfway looks like a mistake. */
-function clear(box: HTMLElement) {
-  const panel = box.parentElement!, { offsetLeft: left, offsetTop: top } = panel, right = left + panel.offsetWidth, bottom = top + panel.offsetHeight;
-  const out = { left: 0, top: 0, right: 0 };
-  // The small ones in a list of songs go with their line.
-  const rects = [...document.querySelectorAll("main :is(.tile, .cover)")].map((el) => el.getBoundingClientRect()).filter((r) => r.width >= 90);
-  for (const r of rects) {
-    if (r.right <= left || r.left >= right || r.bottom <= top + NEAR || r.top >= bottom) continue;
-    const by = { left: left - r.left, top: top - r.top, right: r.right - right };
-    for (const side of ["left", "top", "right"] as const) if (by[side] <= WHOLE) out[side] = Math.max(out[side], by[side]);
-  }
-  // Upwards it stops at a heading or the names under the covers above, which leave less room to fade in.
-  const edge = top - out.top;
-  let from = edge - HUSH;
-  const names = [...document.querySelectorAll("main :is(h2, h3)")].map((el) => el.getBoundingClientRect());
-  for (const r of [...rects, ...names]) if (r.right > left - out.left && r.left < right + out.right && r.bottom <= edge + NEAR) from = Math.max(from, r.bottom);
-  const put = (name: string, px: number) => box.style.setProperty(name, `${Math.ceil(px)}px`);
-  put("--left", out.left);
-  put("--right", out.right);
-  put("--top", top - from);
-  put("--up", Math.max(8, edge - from));
-}
-
 /** The part of the background it's in front of. Drawn once, and again only when that changes or it moves. */
 export function Backing() {
-  const ref = useRef<HTMLDivElement>(null), route = useRoute(), bare = useRaised() === "fade";
-  // Another page has its covers elsewhere, and so has one that's been scrolled.
-  useLayoutEffect(() => {
-    if (!bare) return;
-    const now = () => ref.current && clear(ref.current);
-    now();
-    const t = setTimeout(now, 500);
-    addEventListener("resize", now);
-    document.addEventListener("scrollend", now, true);
-    return () => (clearTimeout(t), removeEventListener("resize", now), document.removeEventListener("scrollend", now, true));
-  }, [route, bare]);
+  const ref = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const box = ref.current!, panel = box.parentElement!, timers = new Set<number>();
     let of: HTMLCanvasElement | undefined, moving = 0;

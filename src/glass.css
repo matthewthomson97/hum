@@ -649,9 +649,8 @@ button.dup:hover { background: rgba(255, 255, 255, 0.3); }
 }
 
 /* What opens from the bar has the window's own background, not a box of another colour. */
-.raised { --hush: 24px; }
 .raised h2 { font-size: 30px; font-weight: 800; line-height: 1.1; letter-spacing: -0.04em; }
-.raised:is(.as-tint, .as-fade) { isolation: isolate; }
+.raised.as-tint { isolation: isolate; }
 .popup.raised { padding-top: 18px; }
 .popup.raised > header { padding: 0 16px 0 22px; align-items: flex-start; }
 .raised .within { padding: 4px 22px 22px; }
@@ -660,12 +659,6 @@ button.dup:hover { background: rgba(255, 255, 255, 0.3); }
 .backing .arriving { animation: arrive 0.6s ease both; }
 .as-tint { border-radius: 14px; box-shadow: 0 18px 60px rgba(0, 0, 0, 0.5); }
 .as-tint > .backing::after { content: ""; position: absolute; inset: 0; background: rgba(255, 255, 255, 0.075); }
-/* No box: up to the window's edge and the bar there's nothing to see, and the page gives way over a short stretch. */
-.raised.as-fade { overflow: visible; bottom: var(--foot); }
-.as-fade > .backing { --from: 90deg; inset: calc(var(--top, var(--hush)) * -1) -24px 0 calc(var(--hush) * -1 - var(--left, 0px)); transition: inset 0.25s var(--ease); mask: linear-gradient(var(--from), transparent, rgb(0 0 0 / 0.16) calc(var(--hush) * 0.25), rgb(0 0 0 / 0.5) calc(var(--hush) * 0.5), rgb(0 0 0 / 0.84) calc(var(--hush) * 0.75), #000 var(--hush)), linear-gradient(transparent, #000 var(--up, var(--hush))); mask-composite: intersect; }
-.quality.as-fade > .backing { --from: -90deg; inset: calc(var(--top, var(--hush)) * -1) calc(var(--hush) * -1 - var(--right, 0px)) 0 -18px; }
-.side > .playingnow { transition: opacity 0.2s ease-out; }
-#root:has(.quality.as-fade) .side > .playingnow { opacity: 0; }
 .at-side { grid-area: queue; min-width: 0; min-height: 0; width: var(--panel); margin-top: 6px; display: flex; flex-direction: column; overflow: hidden; animation: aside 0.25s ease-out; }
 .withqueue > .leaving > .at-side { grid-area: beside; }
 .at-side > header { flex: none; display: flex; justify-content: space-between; align-items: flex-start; padding: 12px 10px 10px 16px; }
