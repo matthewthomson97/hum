@@ -1515,3 +1515,23 @@ progress::-webkit-progress-value { background: var(--accent); border-radius: 3px
 .maker .within { --fade: 0px; }
 .maker footer { position: sticky; bottom: -16px; margin: 0 -16px -16px; padding: 12px 16px 16px; background: #272727; }
 .genres > .hero { padding: 0; }
+/* ---- An album's page, and that of an artist with a few ---- */
+.facts { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 9px; color: var(--soft); font-size: 15px; }
+.facts i { display: inline-block; flex: none; width: 3px; height: 3px; border-radius: 50%; background: currentColor; opacity: 0.7; }
+.albumpage .tracks { margin: 4px 12px 26px; }
+.albumpage .tracks > div { min-width: 0; }
+.albumpage .divider { padding: 0 20px 6px; }
+.albumpage .group > h3 .link { margin-left: 12px; }
+.absent :is(.lead i, .name b, .name .link) { opacity: 0.56; transition: opacity 0.15s; }
+.absent:hover :is(.lead i, .name b, .name .link) { opacity: 1; }
+/* Who an artist is: in the middle of the window, in lines of a length that reads well. */
+.popup.bio { left: 0; right: 0; top: 72px; bottom: auto; margin: 0 auto; width: min(720px, calc(100vw - 48px)); max-height: calc(100vh - var(--foot) - 96px); padding-top: 20px; transform-origin: top; }
+.bio h2 { font-size: 26px; letter-spacing: -0.03em; }
+.bio > header { padding: 0 22px 0 26px; }
+.bio .within { padding: 3px 26px 24px; gap: 16px; font-size: 15.5px; line-height: 1.62; user-select: text; }
+.bio .facts span { display: inline-flex; align-items: center; gap: 9px; }
+.bio section { display: grid; gap: 10px; }
+.bio section p { color: var(--soft); text-wrap: pretty; }
+.bio section h3 { font-size: 17px; }
+.bio footer { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; user-select: none; }
+.bio footer .link { font-size: inherit; text-decoration: underline; }

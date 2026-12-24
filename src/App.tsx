@@ -1,4 +1,5 @@
 import { Backs } from "./Backs";
+import { AboutArtist } from "./Artist";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { inApp } from "./api";
@@ -100,7 +101,7 @@ export function App() {
         <Leaving>{queueOpen && <Queue />}</Leaving>
         <Footer />
       </div>
-      <Leaving>{popup === "rooms" ? <Rooms /> : popup === "quality" ? <Quality /> : popup === "sleep" ? <Sleep /> : popup === "sources" ? <PlaylistPicker /> : popup === "eras" ? <EraPicker /> : popup === "records" ? <Records /> : popup === "people" ? <SamePeople /> : popup === "category" ? <Maker /> : popup === "working" ? <WorkingPanel /> : null}</Leaving>
+      <Leaving>{popup === "rooms" ? <Rooms /> : popup === "quality" ? <Quality /> : popup === "sleep" ? <Sleep /> : popup === "sources" ? <PlaylistPicker /> : popup === "eras" ? <EraPicker /> : popup === "records" ? <Records /> : popup === "people" ? <SamePeople /> : popup === "category" ? <Maker /> : popup === "about" ? <AboutArtist /> : popup === "working" ? <WorkingPanel /> : null}</Leaving>
       <Menu />
       <Notices />
       {drift && <Drift />}

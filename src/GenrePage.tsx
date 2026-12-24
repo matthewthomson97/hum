@@ -18,7 +18,7 @@ const NONE: Own[] = [];
 const said = (n: number) => `${n.toLocaleString()} album${n === 1 ? "" : "s"}`;
 
 /** The way to a genre in Roon: through the larger ones it's part of. */
-function wayTo(g: string, up: G["up"]): Ref {
+export function wayTo(g: string, up: G["up"]): Ref {
   const path = [{ t: g }];
   for (let x = up.get(g); x && path.length < 9; x = up.get(x)) path.unshift({ t: x });
   return { h: "genres", path };

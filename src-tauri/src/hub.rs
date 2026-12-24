@@ -1006,6 +1006,9 @@ impl Hub {
             if kind != "playlists" {
                 out["best"] = json!(self.tidal.best_of(kind, &names));
                 out["released"] = json!(self.tidal.released(kind, &names));
+                if kind == "albums" {
+                    out["length"] = json!(self.tidal.lengths(&names));
+                }
             }
             if kind == "playlists" {
                 out["edited"] = self.tidal.edited(&names).into_iter().map(|d| d.unwrap_or(0)).collect();
@@ -1953,6 +1956,11 @@ impl Hub {
             }
             // Outside help, unless it's been switched off.
             "near" | "fresh" | "album_by" | "release_by" if self.setting("newmusic") == false => Err("Looking for new music is switched off in Settings.".into()),
+            // Who an artist is. Only asked for by hand, one artist at a time.
+            "bio" => {
+                let name: String = arg(&a, "artist")?;
+                Ok(json!(self.outside.bio(&name, &self.titles_by(&name), now()).await?))
+            }
             "near" => {
                 let name: String = arg(&a, "artist")?;
                 Ok(json!(self.outside.near(&name, &self.titles_by(&name), now()).await?))
