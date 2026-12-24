@@ -38,7 +38,7 @@ pub(super) fn unnumbered(s: &str) -> &str {
         _ => s,
     }
 }
-fn title(s: &str) -> String {
+pub(super) fn title(s: &str) -> String {
     unnumbered(s).trim().to_lowercase()
 }
 fn titles(q: &[Value]) -> Vec<String> {
@@ -216,6 +216,8 @@ impl Hub {
                         self.onward_get(id, |o| o.rest.push_front(r));
                         return Added::Over;
                     }
+                    // It wasn't even asked to add it, so it still can be.
+                    Err(e) if e == SLOW => {}
                     Err(_) => break,
                 }
             }

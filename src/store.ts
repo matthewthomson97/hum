@@ -153,10 +153,14 @@ export function control(what: "playpause" | "next" | "previous" | "stop") {
   if (what === "previous" && z.state === "paused" && z.now_playing?.length && (z.now_playing.seek_position ?? 0) >= 3) playhead.jump(0, performance.now());
   transport("control", { zone_or_output_id: z.zone_id, control: never ? "pause" : what }).then((r) => r === undefined && set({ starting: null }));
 }
+let skipped = -1e9;
 /** Plays the queue from one of its songs. */
 export function playFrom(queue_item_id: number) {
-  const z = state.zone;
-  if (!z) return;
+  const z = state.zone, now = performance.now();
+  // The second half of a double click: Roon seems to leave that one unanswered, and by then the queue
+  // can have moved up, with another song under the pointer.
+  if (!z || now - skipped < 500) return;
+  skipped = now;
   begin(z);
   transport("play_from_here", { zone_or_output_id: z.zone_id, queue_item_id }).then((r) => r === undefined && set({ starting: null }));
 }

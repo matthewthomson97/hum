@@ -4,7 +4,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -15,7 +15,7 @@ use tokio::sync::Notify;
 use crate::art::Art;
 use crate::lineup::{self, Change, Fail, Order, Song};
 use crate::browse::{Act, Browser, Item, Page, Ref, Step};
-use crate::moo::{Conn, OFFLINE};
+use crate::moo::{Conn, OFFLINE, SLOW};
 use crate::mood::{Mood, Stage};
 use crate::past::Past;
 use crate::usage::{self, Meter};
@@ -1129,11 +1129,38 @@ impl Hub {
 
     /// Plays, queues… one thing. What's only known by its name ("named", from the history) is looked up first.
     async fn act(&self, conn: &Conn, r: &Ref, act: Act, zone: &str, ready: &(dyn Fn() + Sync)) -> Result<Value, String> {
-        let r = self.act_on(conn, r, act, zone, ready).await?;
+        let asked = AtomicBool::new(false);
+        let answer = self.act_on(conn, r, act, zone, &|| (asked.store(true, Ordering::SeqCst), ready()).1).await;
+        let r = match answer {
+            // Roon was asked and only its answer is missing. Whoever adds to the queue looks there anyway.
+            Err(e) if e == SLOW && asked.load(Ordering::SeqCst) && (matches!(act, Act::Next | Act::Queue) || (act == Act::Now && self.is_on(zone, r))) => Value::Null,
+            a => a?,
+        };
         if !matches!(act, Act::Next | Act::Queue) {
             *self.began.lock().unwrap() = unplayable::song_of(&r).filter(|_| act == Act::Now).map(|t| (zone.to_string(), t));
         }
         Ok(r)
+    }
+
+    /// Whether this song is the one that's on in a room.
+    fn is_on(&self, zone: &str, r: &Ref) -> bool {
+        let z = self.zone(zone).unwrap_or_default();
+        let on = z["now_playing"]["three_line"]["line1"].as_str().map(|t| onward::title(&crate::browse::clean(t)));
+        on.is_some() && on == r.path.last().map(|s| onward::title(&s.t)) && (z["state"] == "playing" || z["state"] == "loading")
+    }
+
+    /// Whether Roon did what it was asked, going by what it says of the room now and said before.
+    fn done(&self, m: &str, b: &Value, was: &Value) -> bool {
+        let Some(id) = b["zone_or_output_id"].as_str() else { return false };
+        if m == "play_from_here" {
+            let st = self.state.lock().unwrap();
+            // The song is first in line, or was already heard.
+            if st.queue_zone.as_deref() == Some(id) {
+                return st.queue.iter().position(|i| i["queue_item_id"] == b["queue_item_id"]).is_none_or(|n| n == 0);
+            }
+        }
+        let z = self.zone(id).unwrap_or_default();
+        matches!(m, "play_from_here" | "control") && (song_of(&z) != song_of(was) || z["state"] != was["state"])
     }
 
     async fn act_on(&self, conn: &Conn, r: &Ref, act: Act, zone: &str, ready: &(dyn Fn() + Sync)) -> Result<Value, String> {
@@ -1843,7 +1870,11 @@ impl Hub {
                         return self.place(&z, from + b["seconds"].as_f64().unwrap_or(0.0)).await.map(|_| Value::Null);
                     }
                 }
-                let r = self.conn()?.call(&format!("{TRANSPORT}/{m}"), b.clone()).await?;
+                let was = b["zone_or_output_id"].as_str().and_then(|id| self.zone(id)).unwrap_or_default();
+                let r = match self.conn()?.call(&format!("{TRANSPORT}/{m}"), b.clone()).await {
+                    Err(e) if e == SLOW && self.done(&m, b, &was) => Value::Null,
+                    r => r?,
+                };
                 if m == "transfer_zone" {
                     let id = |k: &str| b[k].as_str().unwrap_or("");
                     self.onward_move(id("from_zone_or_output_id"), id("to_zone_or_output_id"));
@@ -1892,6 +1923,8 @@ impl Hub {
             // TIDAL's own mixes, then the names of the songs in one. Each is then found in Roon by "find_song".
             "tidal_mixes" => Ok(json!(self.tidal.mixes(&self.tidal_id()).await?)),
             "tidal_mix" => Ok(json!(self.tidal.mix(&self.tidal_id(), &arg::<String>(&a, "id")?).await?)),
+            // What Roon left unanswered lately, for "Copy details" in Settings.
+            "slow" => Ok(crate::moo::slow()),
             // Whether slow work that nobody waits for should stay off for now: a game is on.
             "held" => Ok(json!(self.held())),
             // What's popular by an artist, and what else is on their page. Nothing when TIDAL isn't
