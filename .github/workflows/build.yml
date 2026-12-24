@@ -22,6 +22,11 @@ on:
         type: choice
         options: [both, windows, mac]
         default: both
+      mac_on:
+        description: GitHub's Mac to build on. When there's no free one of a kind, try the other, or run the failed job again
+        type: choice
+        options: [macos-26, macos-15]
+        default: macos-26
 
 permissions:
   contents: read
@@ -113,7 +118,7 @@ jobs:
   # asks about it the first time it's opened. After that hum updates itself like on Windows.
   mac:
     if: (github.event_name != 'pull_request' || !github.event.pull_request.draft) && inputs.only != 'windows'
-    runs-on: macos-26
+    runs-on: ${{ inputs.mac_on || 'macos-26' }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
