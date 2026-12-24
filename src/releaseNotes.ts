@@ -24,6 +24,8 @@ export const RELEASES: Release[] = [
       "In Rediscover, the line that says where an album is from lights up along with its cover, and opens it too",
       "In a low window the entries of the left menu move closer together, so Settings stays in sight",
       "The quality labels on songs have a soft colour each: green for CD, yellow for anything better, lilac for Atmos and red for compressed",
+      "A quick way through long lists: move the mouse to the right edge and the letters, months, years or play counts of the list come out, and grow under the mouse. Click one to go there, or drag to run through the list. It follows how the list is sorted, in Tracks, Albums, Artists, playlists, History and more",
+      "Albums, Tracks and playlists can be sorted by release date, oldest first, once hum is connected to TIDAL and has read the dates. That takes a few minutes the first time",
       "Scroll bars stay hidden until you scroll, or point at where they are",
       "Move songs in the queue: drag them, or use the right-click menu. Take them out with the cross or Delete, select several with Ctrl+click, or clear all that's still to come. It's off until you switch it on under Settings, Playing, because Roon has no official way for it",
       "The queue sits on the window like the menu on the left, without a box around it",

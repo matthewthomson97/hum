@@ -931,6 +931,7 @@ impl Hub {
             }
             if kind != "playlists" {
                 out["best"] = json!(self.tidal.best_of(kind, &names));
+                out["released"] = json!(self.tidal.released(kind, &names));
             }
             if kind == "playlists" {
                 out["edited"] = self.tidal.edited(&names).into_iter().map(|d| d.unwrap_or(0)).collect();
