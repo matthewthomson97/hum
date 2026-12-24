@@ -149,7 +149,7 @@ export function SongTile({ item, at, w }: { item: Item; at: Ref; w: number }) {
 /** The quality a song can be had in, on its row. Nothing where it isn't known. */
 export function Best({ t, a, al, tidal }: { t: string; a?: string; al?: string; tidal?: string | null }) {
   const l = useBest({ t, a: a ?? "", al }, tidal);
-  return l.length ? <span className="best">{l.map((x) => <small key={x.t} className="tag" title={x.about}>{x.t}</small>)}</span> : null;
+  return l.length ? <span className="best">{l.map((x) => <small key={x.t} className={`tag q-${x.q}`} title={x.about}>{x.t}</small>)}</span> : null;
 }
 
 /** The people to show under a song. Roon also names its writers and producers, often first. */

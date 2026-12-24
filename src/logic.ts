@@ -216,20 +216,23 @@ export function sourceText(p: SignalPath): string {
 }
 const nice = (s: string) => s.replace(/(\d)\s*k?hz/gi, (m, d) => `${d} ${/k/i.test(m) ? "kHz" : "Hz"}`).replace(/(\d+)\s*-?\s*bits?\b/gi, "$1 bit").replace(/\s*\b2\s*ch\b/i, "").replace(/\s+/g, " ").trim();
 
+/** `q` picks its colour: the same for a quality as the dots of the stream and the page Stats have. */
+export type Badge = { t: string; about: string; q: "high" | "lossless" | "low" | "enhanced" | "around" };
+
 /** The best a song can be had in, in a word or two for its row: from what TIDAL says it has, and from
  *  what Roon was playing the last time, which has the exact numbers. */
-export function bestOf(tidal?: string | null, played?: string): { t: string; about: string }[] {
+export function bestOf(tidal?: string | null, played?: string): Badge[] {
   const has = (re: RegExp) => !!tidal && re.test(tidal), text = played ? sourceText({ steps: [{ kind: "Source", details: { Format: played } }] }) : "";
   const [, rate, bits] = /([\d.]+) kHz(?: (\d+) bit)?/.exec(text) ?? [], dsd = /DSD\s?\d*/i.exec(text)?.[0].toUpperCase(), lossy = /\b(MP3|AAC|Vorbis|Opus|WMA)\b/i.exec(text)?.[0];
-  const high = Number(bits) > 16 || Number(rate) > 48, out: { t: string; about: string }[] = [];
-  if (dsd) out.push({ t: dsd, about: `Played from ${text}` });
-  else if (high && !lossy) out.push({ t: bits ? `${bits}/${rate}` : `${rate} kHz`, about: `Hi-res: ${text}` });
-  else if (has(/HI_?RES/)) out.push({ t: "Hi-Res", about: `TIDAL has this in better than CD quality${text ? `. Roon last played it from ${text}` : ""}` });
-  else if (lossy && !has(/LOSSLESS/)) out.push({ t: codecName(lossy), about: `Compressed: ${text}` });
-  else if (has(/LOSSLESS/) || rate) out.push({ t: "CD", about: `CD quality: ${text || "16 bit, 44.1 kHz"}` });
-  if (has(/MQA/) || /MQA/i.test(played ?? "")) out.push({ t: "MQA", about: "Packed with MQA" });
-  if (has(/ATMOS/)) out.push({ t: "Atmos", about: "TIDAL also has a Dolby Atmos version. Roon plays the stereo one" });
-  if (has(/360/)) out.push({ t: "360", about: "TIDAL also has a 360 Reality Audio version" });
+  const high = Number(bits) > 16 || Number(rate) > 48, out: Badge[] = [];
+  if (dsd) out.push({ q: "high", t: dsd, about: `Played from ${text}` });
+  else if (high && !lossy) out.push({ q: "high", t: bits ? `${bits}/${rate}` : `${rate} kHz`, about: `Hi-res: ${text}` });
+  else if (has(/HI_?RES/)) out.push({ q: "high", t: "Hi-Res", about: `TIDAL has this in better than CD quality${text ? `. Roon last played it from ${text}` : ""}` });
+  else if (lossy && !has(/LOSSLESS/)) out.push({ q: "low", t: codecName(lossy), about: `Compressed: ${text}` });
+  else if (has(/LOSSLESS/) || rate) out.push({ q: "lossless", t: "CD", about: `CD quality: ${text || "16 bit, 44.1 kHz"}` });
+  if (has(/MQA/) || /MQA/i.test(played ?? "")) out.push({ q: "enhanced", t: "MQA", about: "Packed with MQA" });
+  if (has(/ATMOS/)) out.push({ q: "around", t: "Atmos", about: "TIDAL also has a Dolby Atmos version. Roon plays the stereo one" });
+  if (has(/360/)) out.push({ q: "around", t: "360", about: "TIDAL also has a 360 Reality Audio version" });
   return out;
 }
 
