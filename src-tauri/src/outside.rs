@@ -132,15 +132,27 @@ impl Outside {
     async fn get(&self, url: &str, query: &[(&str, &str)]) -> Result<Value, String> {
         for wait in [2, 5] {
             match self.get_once(url, query).await {
-                Err((true, _)) => tokio::time::sleep(Duration::from_secs(wait)).await,
+                Err((Some(_), _)) => tokio::time::sleep(Duration::from_secs(wait)).await,
                 r => return r.map_err(|e| e.1),
             }
         }
         self.get_once(url, query).await.map_err(|e| e.1)
     }
 
-    /// What went wrong comes with whether it's worth asking again.
-    async fn get_once(&self, url: &str, query: &[(&str, &str)]) -> Result<Value, (bool, String)> {
+    /// The same for Wikipedia and Wikidata, which say how long to wait. Somebody is, so not for long.
+    async fn wiki(&self, base: &str, query: &[(&str, &str)]) -> Result<Value, String> {
+        let url = format!("{base}/w/api.php");
+        for _ in 0..2 {
+            match self.ask(&url, query).await {
+                Err((Some(wait), _)) if wait <= 10 => tokio::time::sleep(Duration::from_secs(wait.max(1))).await,
+                r => return r.map_err(|e| e.1),
+            }
+        }
+        self.ask(&url, query).await.map_err(|e| e.1)
+    }
+
+    /// What went wrong comes with after how many seconds it's worth asking again, if it is.
+    async fn get_once(&self, url: &str, query: &[(&str, &str)]) -> Result<Value, (Option<u64>, String)> {
         let mut last = self.last.lock().await;
         if let Some(t) = *last {
             tokio::time::sleep_until(t + APART).await;
@@ -152,19 +164,20 @@ impl Outside {
     }
 
     /// Without waiting for a turn, for who doesn't ask for that.
-    async fn ask(&self, url: &str, query: &[(&str, &str)]) -> Result<Value, (bool, String)> {
-        let mut u = reqwest::Url::parse(url).map_err(|e| (false, e.to_string()))?;
+    async fn ask(&self, url: &str, query: &[(&str, &str)]) -> Result<Value, (Option<u64>, String)> {
+        let mut u = reqwest::Url::parse(url).map_err(|e| (None, e.to_string()))?;
         u.query_pairs_mut().extend_pairs(query);
-        let r = self.http.get(u).send().await.map_err(|_| (false, "Couldn't reach the music databases. Check the internet connection.".to_string()))?;
+        let r = self.http.get(u).send().await.map_err(|_| (None, "Couldn't reach the music databases. Check the internet connection.".to_string()))?;
         if !r.status().is_success() {
             let code = r.status().as_u16();
+            let wait = r.headers().get("retry-after").and_then(|v| v.to_str().ok()?.parse().ok()).unwrap_or(3);
             return Err(match code {
-                429 | 503 => (true, "The music databases are busy. Try again later.".into()),
-                _ => (false, format!("The music database said no ({code}). Try again later.")),
+                429 | 503 => (Some(wait), "The music databases are busy. Try again later.".into()),
+                _ => (None, format!("The music database said no ({code}). Try again later.")),
             });
         }
-        let b = r.bytes().await.map_err(|_| (true, "The music database's answer broke off.".to_string()))?;
-        serde_json::from_slice(&b).map_err(|_| (false, "The music database gave an answer hum can't read.".into()))
+        let b = r.bytes().await.map_err(|_| (Some(1), "The music database's answer broke off.".to_string()))?;
+        serde_json::from_slice(&b).map_err(|_| (None, "The music database gave an answer hum can't read.".into()))
     }
 
     /// Who is played by the same people as `name`, closest first. Empty when nobody knows them, or
@@ -234,10 +247,10 @@ impl Outside {
         let mut out = Bio { facts: bio::facts(&a), ..Bio::default() };
         if let Some(q) = bio::wikidata(&a) {
             let ask = [("action", "wbgetentities"), ("ids", &q), ("props", "sitelinks"), ("sitefilter", "enwiki"), ("format", "json")];
-            let r = self.ask(&format!("{}/w/api.php", self.wikidata), &ask).await.map_err(|e| e.1)?;
+            let r = self.wiki(&self.wikidata, &ask).await?;
             if let Some(t) = bio::article(&r, &q) {
                 let ask = [("action", "query"), ("prop", "extracts"), ("explaintext", "1"), ("redirects", "1"), ("titles", &t), ("format", "json"), ("formatversion", "2")];
-                let r = self.ask(&format!("{}/w/api.php", self.wikipedia), &ask).await.map_err(|e| e.1)?;
+                let r = self.wiki(&self.wikipedia, &ask).await?;
                 (out.text, out.more) = bio::parts(r["query"]["pages"][0]["extract"].as_str().unwrap_or(""));
                 out.url = bio::address(&t);
             }
@@ -393,6 +406,15 @@ mod tests {
         let all = o.kept.lock().unwrap().recent.1.clone();
         println!("{} new, {:?}", all.len(), all.first());
         assert!(all.len() > 100);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
+    #[ignore = "needs the internet"]
+    async fn the_real_article() {
+        let dir = std::env::temp_dir().join(format!("hum-article-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let o = Outside::new(&dir);
         let punk = o.bio("Daft Punk", &["Discovery".into()], 1).await.unwrap().unwrap();
         println!("{:?} {} {:?}", punk.facts, punk.url, punk.text.iter().map(|x| (&x.h, x.p.len())).collect::<Vec<_>>());
         assert!(punk.facts[0].contains("France") && punk.text[0].p[0].starts_with("Daft Punk"));
