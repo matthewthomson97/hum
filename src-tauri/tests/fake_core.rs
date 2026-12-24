@@ -8,6 +8,9 @@ use hum_lib::hub::Hub;
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
 
+/// The song the pretend server on port 19395 says yes to and never adds.
+const DROPPED: &str = "Cavity";
+
 struct Core(Child);
 impl Drop for Core {
     fn drop(&mut self) {
@@ -21,6 +24,7 @@ fn core(port: u16, speed: &str) -> Core {
     Core(
         Command::new("node")
             .arg(script)
+            .env("FAKE_DROP", if port == 19395 { DROPPED } else { "" })
             .envs([("FAKE_PORT", port.to_string()), ("FAKE_ALBUMS", "250".into()), ("FAKE_SPEED", speed.into()), ("FAKE_APPROVE", "50".into()), ("FAKE_LONG", if port == 19360 { "6475" } else { "0" }.into()), ("FAKE_BARE", if port == 19360 { "1" } else { "" }.into()), ("FAKE_NO_EDIT", if port > 19400 { (port - 19400).to_string() } else { String::new() })])
             .stdout(Stdio::null())
             .spawn()
@@ -680,4 +684,35 @@ async fn a_queue_that_cannot_be_changed() {
         until(&mut rx, "off", |n, v| n == "setting" && *v == json!({ "key": "queueedit", "value": false })).await;
         let _ = std::fs::remove_dir_all(dir);
     }
+}
+
+/// Roon can say yes to a song and add nothing, as it does with one TIDAL no longer has.
+#[tokio::test(flavor = "multi_thread")]
+async fn songs_roon_leaves_out() {
+    let (_core, hub, mut rx, dir) = start_at(19395, "1").await;
+    until(&mut rx, "playlists", |n, v| n == "library" && v["kind"] == "playlists").await;
+    let l = hub.call("list", json!({ "kind": "playlists" })).await.unwrap()["items"].clone();
+    let list = json!({ "h": "playlists", "path": [step(&l[0])] });
+    let page = hub.call("open", json!({ "ref": list })).await.unwrap();
+    let songs: Vec<Value> = page["items"].as_array().unwrap()[1..].iter().map(|s| json!({ "h": "playlists", "path": [step(&l[0]), step(s)] })).collect();
+    let title = |r: &Value| r["path"][1]["t"].as_str().unwrap().to_string();
+    let bad = songs.iter().find(|r| title(r) == DROPPED).expect("one that's left out");
+    let good: Vec<Value> = songs.iter().filter(|r| title(r) != DROPPED).take(3).cloned().collect();
+    let play = |zone: &str, act: &str, refs: Value| hub.call("play", json!({ "zone": zone, "act": act, "refs": refs }));
+    hub.call("follow", json!({ "zone": "z1" })).await.unwrap();
+    // The room on screen, and one that isn't.
+    for zone in ["z1", "z2"] {
+        play(zone, "now", json!([good[0]])).await.unwrap();
+        for act in ["next", "queue"] {
+            let e = play(zone, act, json!([bad])).await.unwrap_err();
+            assert!(e.contains("didn't add") && e.contains(DROPPED), "{e}");
+            play(zone, act, json!([good[1]])).await.unwrap();
+        }
+        assert_eq!(play(zone, "queue", json!([good[1], bad, good[2]])).await.unwrap(), json!({ "played": 2, "missed": 1 }));
+    }
+    // What Roon answered is kept, for looking into it.
+    let kept = hub.call("state", json!({})).await.unwrap()["settings"]["queue.missed"].clone();
+    assert_eq!(kept.as_array().unwrap().len(), 5);
+    assert_eq!((&kept[1]["roon"]["chose"], &kept[1]["roon"]["said"]["action"]), (&json!("Queue"), &json!("none")));
+    let _ = std::fs::remove_dir_all(dir);
 }

@@ -164,12 +164,20 @@ export async function change(c: Change): Promise<boolean> {
   else moving.n--;
   return ok;
 }
-/** Shows the play button as busy until the room is heard, or for 45 seconds at most. */
-function begin(z: Zone) {
-  const starting = startOf(z);
-  set({ starting });
-  setTimeout(() => state.starting?.zone === starting.zone && state.starting.at === starting.at && set({ starting: null }), 45000);
+let begun = 0;
+/** Shows the play button as busy until the room is heard, or for 45 seconds at most. Some songs never
+ *  start, and Roon doesn't say so: after 25 seconds this does. */
+function begin(z: Zone, what?: string) {
+  const n = ++begun, waits = () => n === begun && state.starting?.zone === z.zone_id;
+  set({ starting: startOf(z) });
+  setTimeout(() => {
+    const stuck = waits() || (n === begun && state.zones.find((x) => x.zone_id === z.zone_id)?.state === "loading");
+    if (stuck) say(`${what ? `“${what}”` : "The music"} hasn’t started yet. Roon may not be able to play it right now.`, true);
+  }, 25000);
+  setTimeout(() => waits() && set({ starting: null }), 45000);
 }
+/** What a way leads to, by name: "Play Album" stands for the album it's on. */
+const titleOf = (r: Ref) => [...r.path].reverse().find((p) => !/^play /i.test(p.t))?.t;
 export const useStarting = () => use((s) => s.zone?.state === "loading" || (!!s.starting && s.starting.zone === s.zone?.zone_id));
 export function seek(seconds: number, how: "absolute" | "relative" = "absolute") {
   const z = state.zone;
@@ -198,7 +206,7 @@ export async function play(refs: Ref[], act: Act = "now", quiet = false): Promis
   const z = state.zone;
   if (!z) return say("Pick a room to play in first.", true), false;
   if (!refs.length) return false;
-  if (act !== "next" && act !== "queue") (begin(z), putOn.n++);
+  if (act !== "next" && act !== "queue") (begin(z, refs.length === 1 ? titleOf(refs[0]) : undefined), putOn.n++);
   // If the copies can't be read, the one that was asked for still plays.
   const all = await spread(refs, act).catch(() => refs);
   called = false;

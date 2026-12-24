@@ -272,7 +272,11 @@ function begin(z) {
   z.state = "loading";
   setTimeout(() => z.state === "loading" && ((z.state = "playing"), changed(z)), WAKE);
 }
+// Songs Roon says yes to and then doesn't add: FAKE_DROP="Title,Another title".
+const DROP = (process.env.FAKE_DROP ?? "").split(",").filter(Boolean);
 function act(z, what, tracks) {
+  if (what === "Add Next" || what === "Queue") tracks = tracks.filter((t) => !DROP.includes(t.title));
+  if (!tracks.length) return;
   const add = tracks.map((t) => ({ ...t, id: qid++ }));
   if (what === "Shuffle") add.sort(() => Math.random() - 0.5);
   if (what === "Queue") z.queue.push(...add);
