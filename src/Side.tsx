@@ -1,4 +1,5 @@
 // The menu down the side, whose lists unfold to what was played last, and what's playing under it.
+import { useOnRoot } from "./onroot";
 import { useMemo, useRef, useState, type ReactNode, type CSSProperties } from "react";
 import { Cover, Field, Fold, IconButton, menuAt } from "./bits";
 import { entries } from "./artists";
@@ -135,6 +136,7 @@ export function Side() {
     : service ? serviceOf(route) === service
     : to.at === "page" ? route.at === "page" && route.ref.h === "browse" && route.ref.path[1]?.t === to.title
     : route.at === id || (id === "discover" && ["dig", "mix"].includes(route.at));
+  useOnRoot("side-cover", !!n && at === "side");
   const folds = (id: string) => ({ id, open: open.includes(id), part: parts.get(id) ?? { lines: [] } });
   return (
     <aside className="side" style={{ "--n": shown.length } as CSSProperties}>

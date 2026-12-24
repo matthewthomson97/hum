@@ -11,6 +11,7 @@ import { Icon, type IconName } from "./Icon";
 import { EASE, still } from "./motion";
 import { resizing } from "./slide";
 import { spares } from "./spare";
+import { sinceScroll, span, type Span } from "./span";
 import { set, use, type MenuItem } from "./store";
 import { depth } from "./visit";
 
@@ -81,7 +82,8 @@ function arrive(img: HTMLImageElement | null) {
     came(img);
     img.style.opacity = "";
     const clear = () => (box.style.background = "");
-    if (still()) return clear();
+    // While it scrolls, covers come in by the dozen, and before they're in sight.
+    if (still() || sinceScroll() < 200) return clear();
     img.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 220, easing: "ease-out" }).onfinish = clear;
   };
 }
@@ -188,7 +190,7 @@ export function Toggle({ on, label, note, onChange }: { on: boolean; label: stri
 export function Segments<T extends string>({ value, options, label, onChange }: { value: T; options: [T, string, IconName?][]; label: string; onChange: (v: T) => void }) {
   const box = useGlide<HTMLSpanElement>(value);
   return (
-    <span className={`segments ${options[0][2] ? "" : "tabs"}`} role="radiogroup" aria-label={label} ref={box}>
+    <span className={`segments glides ${options[0][2] ? "" : "tabs"}`} role="radiogroup" aria-label={label} ref={box}>
       <i className="glide" />
       {options.map(([v, text, icon]) => (
         <button key={v} type="button" role="radio" aria-checked={v === value} aria-label={text} title={text} className={v === value ? "on" : ""} onClick={() => onChange(v)}>
@@ -331,14 +333,17 @@ export function Columns({ n, min = SONGS.min, sign, children }: { n: number; min
 export function Rows(p: { id: string; n: number; height: (w: number) => number; min?: number; gap?: number; /** What each song is filed under, for the headings in a list with several columns. */ sign?: (i: number) => Sign; /** For the scroller at the side, where it knows more than `sign`. */ skip?: Skips; top?: ReactNode; empty?: ReactNode; className?: string; children: (i: number, w: number) => ReactNode }) {
   const ref = useRef<HTMLDivElement>(null), head = useRef<HTMLDivElement>(null);
   const { w, h } = useSize(ref), headH = useSize(head).h;
-  const [y, setY] = useState(0);
+  // Kept out of React: most of what's scrolled changes nothing that's drawn.
+  const down = useRef(0), [, redraw] = useState(0);
   const { gap = 0 } = p, pad = 12, apart = gap || LANE;
   const inner = Math.max(0, w - pad * 2);
   const usual = p.min ? Math.max(1, Math.floor((inner + apart) / (p.min + apart))) : 1, wide = (inner - apart * (usual - 1)) / usual;
   // What's above the rows can change while they're scrolled. That's no reason for another size.
   const above = useRef(headH);
-  if (y <= 1) above.current = headH;
-  const tall = useSteady(h && h + selbar()), room = tall - above.current - FOOT, tiles = gap > 0;
+  if (down.current <= 1) above.current = headH;
+  // Asked only with another size: it makes the browser lay out the page right then.
+  const bar = useMemo(() => selbar(), [h]);
+  const tall = useSteady(h && h + bar), room = tall - above.current - FOOT, tiles = gap > 0;
   const lined = w && h && tiles ? lineup(inner, room, wide, p.min!, p.height(0) + gap, gap) : null;
   const cols = lined?.cols ?? usual, cw = lined?.cw ?? wide, step = lined?.step ?? cw + apart, rh = lined?.rh ?? (tiles ? p.height(cw) + gap : evenly(room, p.height(cw)));
   // Songs read down each column, covers from left to right.
@@ -348,16 +353,18 @@ export function Rows(p: { id: string; n: number; height: (w: number) => number; 
   useLayoutEffect(() => {
     if (!h || !ref.current) return;
     ref.current.scrollTop = depth.get(p.id);
-    setY(ref.current.scrollTop);
+    down.current = ref.current.scrollTop;
+    redraw((n) => n + 1);
   }, [p.id, h > 0]);
   // With another size, what was on top stays there.
   const was = useRef<{ rh: number; cols: number; parts: Block[] | null }>(null);
   useLayoutEffect(() => {
     if (!w || !h) return;
-    const o = was.current, el = ref.current!, down = el.scrollTop - headH;
+    const o = was.current;
     was.current = { rh, cols, parts };
-    if (!o || down <= 0 || !p.n || (o.rh === rh && o.cols === cols)) return;
-    el.scrollTop = headH + rh * (parts && o.parts ? rowOf(parts, songAt(o.parts, Math.round(down / o.rh))) : ((down / o.rh) * o.cols) / cols);
+    if (!o || !p.n || (o.rh === rh && o.cols === cols)) return;
+    const el = ref.current!, far = el.scrollTop - headH;
+    if (far > 0) el.scrollTop = headH + rh * (parts && o.parts ? rowOf(parts, songAt(o.parts, Math.round(far / o.rh))) : ((far / o.rh) * o.cols) / cols);
   });
   // Where the scroller goes for a song: to the heading it's under, or to its own row, below the fade.
   const block = (i: number) => parts?.find((b) => i < b.from + b.n), under = (b?: Block) => !!b?.title && b.rows <= most;
@@ -369,9 +376,26 @@ export function Rows(p: { id: string; n: number; height: (w: number) => number; 
     const t = setTimeout(() => setLit(-1), 1700);
     return () => clearTimeout(t);
   }, [lit]);
-  const from = Math.max(0, Math.floor((y - headH) / rh) - 2), to = Math.min(rows, Math.ceil((y - headH + h) / rh) + 2);
-  const cells = [];
-  const put = (i: number, c: number, r: number) => cells.push(<div key={i} className={i === lit ? "cell landed" : "cell"} data-later={lined && r >= lined.rows && r < lined.rows + 2 ? "" : undefined} style={{ transform: `translate(${pad + c * step}px, ${r * rh}px)`, width: cw, height: tiles ? p.height(cw) : rh }}>{p.children(i, cw)}</div>);
+  const drawn = useRef<Span>(null), where = () => span(down.current - headH, h, rh, rows, drawn.current), { from, to } = where();
+  useLayoutEffect(() => void (drawn.current = { from, to }));
+  const scrolled = (top: number) => {
+    const was = down.current, o = drawn.current;
+    depth.set(p.id, (down.current = top));
+    const s = where();
+    if (!o || s.from !== o.from || s.to !== o.to || was <= 1 !== top <= 1) redraw((n) => n + 1);
+  };
+  // What was drawn before and hasn't changed is handed to React as it was, which then leaves it alone.
+  // Only the rows that come in are work. The page around it makes new `children` whenever they'd differ.
+  const kept = useRef<{ children: unknown; cw: number; all: Map<string, ReactNode> }>(null), keep = new Map<string, ReactNode>();
+  const old = kept.current?.children === p.children && kept.current.cw === cw ? kept.current.all : undefined;
+  useLayoutEffect(() => void (kept.current = { children: p.children, cw, all: keep }));
+  const cells: ReactNode[] = [];
+  const put = (i: number, c: number, r: number) => {
+    const later = lined && r >= lined.rows && r < lined.rows + 2, x = pad + c * step, y = r * rh, high = tiles ? p.height(cw) : rh, k = `${i}|${x}|${y}|${high}|${i === lit}|${later}`;
+    const cell = old?.get(k) ?? <div key={i} className={i === lit ? "cell landed" : "cell"} data-later={later ? "" : undefined} style={{ transform: `translate(${x}px, ${y}px)`, width: cw, height: high }}>{p.children(i, cw)}</div>;
+    keep.set(k, cell);
+    cells.push(cell);
+  };
   if (w && !parts) for (let i = from * cols; i < Math.min(p.n, to * cols); i++) put(i, i % cols, Math.floor(i / cols));
   for (const b of (w && parts) || []) {
     const top = b.row + (b.title ? 1 : 0);
@@ -383,11 +407,11 @@ export function Rows(p: { id: string; n: number; height: (w: number) => number; 
     }
   }
   return (<>
-    <div className={`rows ${p.className ?? ""} ${p.n ? "" : "bare"}`} ref={ref} tabIndex={-1} onScroll={(e) => (setY(e.currentTarget.scrollTop), depth.set(p.id, e.currentTarget.scrollTop))}>
+    <div className={`rows ${p.className ?? ""} ${p.n ? "" : "bare"}`} ref={ref} tabIndex={-1} onScroll={(e) => scrolled(e.currentTarget.scrollTop)}>
       <div ref={head}>{p.top}</div>
       {p.n ? <div className="run" style={{ height: rows * rh + pad }}>{cells}</div> : p.empty}
       <Lined at={lined || (!tiles && room > rh * 3) ? tall - FOOT : undefined} marked={!!lined} />
     </div>
-    {h > 0 && rows * rh > h * 2.5 && <Dock list={ref} n={p.n} sign={p.skip?.sign} usual={p.sign} unit={p.skip?.unit} y={y} h={h} spot={spot} onGo={(i) => setLit(parts ? (under(block(i)) && block(i)!.from !== i ? i : -1) : i % cols ? i : -1)} />}
+    {h > 0 && rows * rh > h * 2.5 && <Dock list={ref} n={p.n} sign={p.skip?.sign} usual={p.sign} unit={p.skip?.unit} h={h} spot={spot} onGo={(i) => setLit(parts ? (under(block(i)) && block(i)!.from !== i ? i : -1) : i % cols ? i : -1)} />}
   </>);
 }

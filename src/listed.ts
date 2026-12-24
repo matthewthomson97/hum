@@ -2,6 +2,7 @@
 // one takes minutes to read, newest songs first, so it's shown as it comes in.
 import { useEffect, useState } from "react";
 import { call } from "./api";
+import { sinceScroll } from "./span";
 import { playable } from "./things";
 import { use } from "./store";
 import type { Far, Item } from "./types";
@@ -11,11 +12,9 @@ type Got = { of: string; dates: number[]; /** When it was saved in the library, 
  *  first is about a screen or two, the second enough to play from the top. */
 const STAGES = [100, 600];
 
-let scrolled = 0;
-addEventListener("scroll", () => (scrolled = performance.now()), { capture: true, passive: true });
 /** Once nobody has scrolled for a moment. */
 async function atRest() {
-  while (performance.now() - scrolled < 700) await new Promise((r) => setTimeout(r, 200));
+  while (sinceScroll() < 700) await new Promise((r) => setTimeout(r, 200));
 }
 
 /** How many seconds TIDAL still wants hum to wait, or 0. */
