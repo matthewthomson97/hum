@@ -1,7 +1,8 @@
 // The words of the song, moving along with it: full screen, or in a small panel above the bar.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { call } from "./api";
-import { Cover, IconButton } from "./bits";
+import { Backing, useRaised } from "./Backing";
+import { Cover, Dot, IconButton } from "./bits";
 import { Melting } from "./melt";
 import { still } from "./motion";
 import { playhead } from "./playhead";
@@ -61,11 +62,12 @@ export function Lyrics() {
 
 /** Small, beside whatever else is on screen. It stays open until it's closed. */
 export function LyricsPanel() {
-  const box = useRef<HTMLDivElement>(null), n = useShown(), got = useSung();
+  const box = useRef<HTMLDivElement>(null), n = useShown(), got = useSung(), way = useRaised();
   return (
-    <section className="lyricspanel solid" aria-label="Lyrics">
+    <section className={`lyricspanel raised ${way === "side" ? "at-side" : `as-${way}`}`} aria-label="Lyrics">
+      {way !== "side" && <Backing key={way} />}
       <header>
-        <h2>Lyrics</h2>
+        <h2>Lyrics<Dot /></h2>
         <IconButton icon="expand" label="Lyrics full screen" size={16} onClick={() => (void save("look", "lyrics"), showNow(true))} />
         <IconButton icon="close" label="Close the lyrics" size={16} onClick={() => set({ lyricsOpen: false })} />
       </header>
@@ -115,9 +117,9 @@ function Sung({ lines, by }: { lines: ReturnType<typeof timed>; by: Words }) {
   }, () => 500 / Math.max(33, next.current));
 
   const place = useCallback((smooth: boolean) => {
-    const el = ref.current!, li = el.querySelector<HTMLElement>(`[data-n="${Math.max(0, on)}"]`);
+    const el = ref.current, li = el?.querySelector<HTMLElement>(`[data-n="${Math.max(0, on)}"]`);
     // A little above the middle: what's to come matters more than what's been.
-    if (li) el.scrollTo({ top: li.offsetTop + li.offsetHeight / 2 - el.clientHeight * 0.42, behavior: smooth && !still() ? "smooth" : "instant" });
+    if (el && li) el.scrollTo({ top: li.offsetTop + li.offsetHeight / 2 - el.clientHeight * 0.42, behavior: smooth && !still() ? "smooth" : "instant" });
   }, [on]);
   const first = useRef(true);
   useLayoutEffect(() => {

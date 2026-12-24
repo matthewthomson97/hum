@@ -9,6 +9,8 @@ import { Lined } from "./Lined";
 import { Icon } from "./Icon";
 import { span, useHold } from "./listed";
 import { useGuard } from "./screens";
+import { RAISED, type Raised } from "./raised";
+import { useRaised } from "./Backing";
 import { Dot, Fold, Segments, Slider, Toggle, useGlide } from "./bits";
 import { QualityMark } from "./Mark";
 import { TITLES } from "./Library";
@@ -166,6 +168,9 @@ const PICTURES: Record<string, ReactNode> = {
   title: <><rect x="12" y="14" width="86" height="13" rx="2" opacity="0.92" /><rect x="12" y="32" width="38" height="13" rx="2" opacity="0.92" /><rect x="50" y="32" width="30" height="13" rx="2" opacity="0.35" /><rect x="12" y="52" width="9" height="9" rx="1" opacity="0.6" /><rect x="25" y="55" width="30" height="3" rx="1.5" opacity="0.5" /></>,
   cover: <><rect x="12" y="9" width="50" height="50" rx="2" opacity="0.92" /><rect x="70" y="26" width="30" height="7" rx="1.5" opacity="0.8" /><rect x="70" y="38" width="20" height="3" rx="1.5" opacity="0.45" /></>,
   lyrics: <><rect x="10" y="20" width="28" height="28" rx="2" opacity="0.92" /><rect x="48" y="11" width="40" height="5" rx="2" opacity="0.3" /><rect x="48" y="23" width="52" height="8" rx="2" opacity="0.92" /><rect x="48" y="38" width="44" height="5" rx="2" opacity="0.45" /><rect x="48" y="50" width="32" height="5" rx="2" opacity="0.3" /></>,
+  tint: <>{[0, 1, 2].map((n) => <rect key={n} x={12 + n * 30} y="9" width="25" height="22" rx="2" opacity="0.3" />)}<rect x="12" y="37" width="25" height="22" rx="2" opacity="0.3" /><rect x="50" y="21" width="50" height="38" rx="5" opacity="0.92" /></>,
+  fade: <>{[0, 1, 2].map((n) => <rect key={n} x={12 + n * 30} y="9" width="25" height="22" rx="2" opacity={n ? 0.14 : 0.3} />)}<rect x="12" y="37" width="25" height="22" rx="2" opacity="0.3" /><rect x="52" y="24" width="26" height="6" rx="2" opacity="0.92" /><rect x="52" y="37" width="44" height="4" rx="2" opacity="0.7" /><rect x="52" y="46" width="36" height="4" rx="2" opacity="0.7" /><rect x="52" y="55" width="40" height="4" rx="2" opacity="0.7" /></>,
+  side: <>{[0, 1, 2, 3].map((n) => <rect key={n} x={12 + (n % 2) * 28} y={9 + Math.floor(n / 2) * 28} width="23" height="22" rx="2" opacity="0.3" />)}<rect x="72" y="10" width="20" height="6" rx="2" opacity="0.92" />{[0, 1, 2, 3].map((n) => <rect key={n} x="72" y={23 + n * 10} width={28 - (n % 2) * 8} height="4" rx="2" opacity="0.7" />)}</>,
 };
 function Pictured<T extends string>({ label, value, options, onChange, picture }: { label: string; value: T; options: [T, string][]; onChange: (v: T) => void; picture?: (v: T) => ReactNode }) {
   return (
@@ -200,7 +205,7 @@ function Ground({ id }: { id: string }) {
 
 function LookPage() {
   const look = useSetting<Look>("look", "record"), albums = useSetting("view.albums", "grid"), tiles = useTiles();
-  const records = useSetting("records", "mixed"), glass = useSetting("glass", "cover"), moves = useSetting("moves", true), pull = useSetting("pull", true);
+  const records = useSetting("records", "mixed"), glass = useSetting("glass", "cover"), moves = useSetting("moves", true), pull = useSetting("pull", true), raised = useRaised();
   return (
     <>
       <Part title="Albums">
@@ -210,6 +215,9 @@ function LookPage() {
       <Part title="Now playing" note="Click the big cover, or press N, to open it.">
         <Pictured label="Now playing" value={look} options={LOOKS} onChange={(v) => save("look", v)} />
         <Line title="Records" note="Coloured, marbled and see-through vinyl in the colours of the cover, always the same for an album. Click the label of a record to pick another"><Segments label="Records" value={records} options={[["mixed", "All kinds"], ["black", "Always black"]]} onChange={(v) => save("records", v)} /></Line>
+      </Part>
+      <Part title="Pop-outs" note="Rooms, stream quality, the sleep timer and the lyrics, when you open them from the bar. At the side they take turns with the queue, and on an ultrawide window both fit.">
+        <Pictured<Raised> label="Pop-outs" value={raised} options={RAISED} onChange={(v) => save("raised", v)} />
       </Part>
       <Part title="Background" note="Takes its colours from the cover that's playing, or always stays the same. Black is fully black, which on an OLED screen means off.">
         <Pictured label="Background" value={glass} options={[["cover", "From the cover"], ...Object.entries(GROUNDS).map(([k, g]): [string, string] => [k, g.name])]} onChange={(v) => save("glass", v)} picture={(v) => <Ground id={v} />} />

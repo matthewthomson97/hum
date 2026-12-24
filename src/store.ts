@@ -1,5 +1,6 @@
 // What the screens show, in one place. Components read it with `use(…)`; everything that changes
 // it is in here too.
+import { isOurs, type Raised } from "./raised";
 import { useSyncExternalStore } from "react";
 import { call, on } from "./api";
 import { draw, lastOn } from "./draw";
@@ -280,7 +281,9 @@ export function pick(z: Zone) {
 export const useRoute = () => use((s) => s.routes[s.routes.length - 1]);
 export function go(to: Route) {
   const here = state.routes[state.routes.length - 1];
-  const rest = { now: false, menu: null, popup: null };
+  // Down the side a panel stays, like the queue.
+  const stays = isOurs(state.popup) && setting<Raised>("raised", "tint") === "side";
+  const rest = { now: false, menu: null, popup: stays ? state.popup : null };
   if (same(here, to) && !state.now) return set(rest);
   // Deeper into something comes from the side; the places in the menu are all just there.
   // Each visit has its own object, as what it remembers hangs on that (visit.ts).

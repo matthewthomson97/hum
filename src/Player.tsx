@@ -1,6 +1,7 @@
 // The bar along the bottom, and the panels that open from it.
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
-import { Cover, IconButton, Popup, Slider } from "./bits";
+import { toggleLyrics, toggleQueue, useColumns } from "./Backing";
+import { Cover, Fold, IconButton, Popup, Slider } from "./bits";
 import { Icon } from "./Icon";
 import { barTitle, MEANS, notches, qualityName, sourceText, stepText, time, volumeAfter, volumeText } from "./logic";
 import { QualityMark, stepIcon } from "./Mark";
@@ -10,7 +11,7 @@ import { EASE, regrow, still, titleWidth } from "./motion";
 import { Clock, SongString } from "./Wave";
 import { Credits, lineMenu } from "./things";
 import { Ring } from "./Ring";
-import { ask, control, pick, save, say, seek, set, showNow, transport, use, useSetting, useStarting } from "./store";
+import { ask, control, get, pick, save, say, seek, set, showNow, transport, use, useSetting, useStarting } from "./store";
 import { Melting } from "./melt";
 import { idOf, useShown } from "./scene";
 import type { Output, SignalPath, Zone } from "./types";
@@ -90,7 +91,7 @@ export const putCover = (at: CoverAt) => regrow(() => void save("cover", at));
 export function Footer() {
   const ref = useRef<HTMLElement>(null), top = useRef(0);
   const rooms = useRooms();
-  const z = use((s) => s.zone), popup = use((s) => s.popup), queueOpen = use((s) => s.queueOpen), lyricsOpen = use((s) => s.lyricsOpen), sleep = use((s) => s.sleep), now = use((s) => s.now);
+  const z = use((s) => s.zone), popup = use((s) => s.popup), lyricsOpen = use((s) => s.lyricsOpen), { panel, queue } = useColumns(), sleep = use((s) => s.sleep), now = use((s) => s.now);
   const s = z?.settings, one = z?.outputs[0], n = useShown(), at = useCoverAt(), low = useLow();
   // Another height moves its upper edge, so it slides there from where it was. That starts once the
   // cover's flight has been measured, which needs the place it ends up in.
@@ -120,8 +121,8 @@ export function Footer() {
         <button className={`btn room ${popup === "rooms" ? "on" : ""}`} aria-expanded={popup === "rooms"} title="Rooms" onClick={() => toggle("rooms")}><Speaker look={rooms.look(z?.outputs[0])} size={26} /><span>{rooms.room(z) ?? "No room"}</span></button>
         {one?.volume && <span className="vol"><Volume o={one} z={z!} /></span>}
         <IconButton icon="moon" label={sleep ? "Sleep timer is on" : "Sleep timer"} on={!!sleep} onClick={() => toggle("sleep")} />
-        {!now && <IconButton icon="lyrics" label="Lyrics" on={lyricsOpen} onClick={() => set({ lyricsOpen: !lyricsOpen })} />}
-        <IconButton icon="queue" label="Queue" on={queueOpen} onClick={() => set({ queueOpen: !queueOpen })} />
+        {!now && <IconButton icon="lyrics" label="Lyrics" on={lyricsOpen && (!panel || panel === "lyrics")} onClick={toggleLyrics} />}
+        <IconButton icon="queue" label="Queue" on={queue} onClick={toggleQueue} />
       </div>
     </footer>
   );
@@ -217,7 +218,7 @@ export function Volume({ o, z }: { o: Output; z?: Zone }) {
 export function Rooms() {
   const rooms = useRooms();
   const zones = use((s) => s.zones), zone = use((s) => s.zone);
-  const [picked, setPicked] = useState<string[] | null>(null), [editing, setEditing] = useState("");
+  const [picked, setPicked] = useState<string[] | null>(null), [editing, setEditing] = useState(""), [open, setOpen] = useState<string[]>([]);
   const outs = zones.flatMap((z) => z.outputs);
   const main = zone?.outputs[0], can = new Set(main?.can_group_with_output_ids ?? []);
   const apply = async () => {
@@ -230,7 +231,7 @@ export function Rooms() {
     setPicked(null);
   };
   return (
-    <Popup title={picked ? `Play together with ${main && rooms.out(main)}` : "Rooms"} className="rooms" onClose={() => set({ popup: null })}>
+    <Popup title={picked ? `Play together with ${main && rooms.out(main)}` : "Rooms"} own={!picked} raised className="rooms" onClose={() => set({ popup: null })}>
       {!zones.length && <p className="note">Roon has no rooms to play in right now. Turn on a speaker, or set up this PC in Settings, Sound on this PC.</p>}
       {picked ? (
         <>
@@ -245,14 +246,16 @@ export function Rooms() {
         </>
       ) : (
         zones.map((z) => {
-          const here = z.zone_id === zone?.zone_id, n = z.now_playing;
+          const here = z.zone_id === zone?.zone_id, n = z.now_playing, shown = here || open.includes(z.zone_id);
           return (
             <section key={z.zone_id} className={`zone ${here ? "here" : ""}`}>
-              <button className="who" aria-pressed={here} onClick={() => pick(z)}>
+              <div className="head"><button className="who" aria-pressed={here} onClick={() => pick(z)}>
                 <Speaker look={rooms.look(z.outputs[0])} size={38} />
                 <span><b>{rooms.room(z)}</b><small>{n && z.state !== "stopped" ? `${z.state === "playing" ? "" : "Paused: "}${n.two_line.line1}` : "Nothing playing"}</small></span>
                 {here && <Icon name="check" size={18} />}
               </button>
+              {!here && <button className={`chev ${shown ? "open" : ""}`} aria-expanded={shown} aria-label={`Volume and more for ${rooms.room(z)}`} title="Volume and more" onClick={() => setOpen(shown ? open.filter((x) => x !== z.zone_id) : [...open, z.zone_id])}><Icon name="collapse" size={14} /></button>}</div>
+              <Fold open={shown}><div className="controls">
               {z.outputs.map((o) => <div key={o.output_id} className="out">{z.outputs.length > 1 && <small>{rooms.out(o)}</small>}<Volume o={o} /></div>)}
               <div className="acts">
                 {here && (main?.can_group_with_output_ids?.length ?? 0) > 1 && <button className="btn small" onClick={() => setPicked(z.outputs.map((o) => o.output_id))}>{z.outputs.length > 1 ? "Change group" : "Group"}</button>}
@@ -261,6 +264,7 @@ export function Rooms() {
                 {z.outputs.map((o) => <button key={o.output_id} className="btn small" aria-expanded={editing === o.output_id} onClick={() => setEditing(editing === o.output_id ? "" : o.output_id)}>{z.outputs.length > 1 ? `Edit ${rooms.out(o)}` : "Edit"}</button>)}
               </div>
               {z.outputs.map((o) => editing === o.output_id && <RoomLook key={o.output_id} o={o} done={() => setEditing("")} />)}
+              </div></Fold>
             </section>
           );
         })
@@ -281,7 +285,7 @@ export function Badge() {
   const on = useSetting("quality", false), path = usePath(), playing = use((s) => s.zone?.state === "playing");
   const src = path && [sourceText(path), path.mqa && !/mqa/i.test(sourceText(path)) && "MQA"].filter(Boolean).join(", ");
   return (
-    <button className={`badge q-${on && path ? path.quality : "off"}`} title={src ? `Stream quality: ${src}, ${qualityName(path!.quality)}` : "Stream quality"} onClick={() => set({ popup: "quality" })}>
+    <button className={`badge q-${on && path ? path.quality : "off"}`} title={src ? `Stream quality: ${src}, ${qualityName(path!.quality)}` : "Stream quality"} onClick={() => set({ popup: get().popup === "quality" ? null : "quality" })}>
       <QualityMark q={on && path ? path.quality : undefined} moves />{!on ? <span>Stream quality</span> : path ? <span><b>{src || qualityName(path.quality)}</b>{src && <small>{qualityName(path.quality)}</small>}</span> : <span>{playing ? "Reading quality…" : "Stream quality"}</span>}
     </button>
   );
@@ -292,7 +296,7 @@ export function Quality() {
   const rooms = useRooms();
   const on = useSetting("quality", false), path = usePath(), note = use((s) => s.quality.note), z = use((s) => s.zone);
   return (
-    <Popup title="Stream quality" className="quality" onClose={() => set({ popup: null })}>
+    <Popup title="Stream quality" own raised className="quality" onClose={() => set({ popup: null })}>
       {!on ? (
         <><p className="note">{ABOUT_QUALITY}</p><button className="btn main" onClick={() => save("quality", true)}>Show stream quality</button></>
       ) : path ? (
@@ -330,7 +334,7 @@ export function Sleep() {
   }, []);
   const start = (minutes: number | "song") => z && ask("sleep", { zone: z.zone_id, minutes }).then(() => set({ popup: null }));
   return (
-    <Popup title="Sleep timer" className="sleep" onClose={() => set({ popup: null })}>
+    <Popup title="Sleep timer" own raised className="sleep" onClose={() => set({ popup: null })}>
       {sleep ? (
         <><p>{sleep.until ? `Pauses in ${Math.max(1, Math.round((sleep.until - Date.now() / 1000) / 60))} min.` : "Pauses when this song ends."}</p><button className="btn main" onClick={() => start(0)}>Cancel it</button></>
       ) : (

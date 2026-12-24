@@ -2,6 +2,7 @@
 // on screen.
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode, type RefObject } from "react";
 import { art } from "./api";
+import { Backing, useRaised } from "./Backing";
 import { Dock, type Skips } from "./Dock";
 import { Lined } from "./Lined";
 import { evenly, FOOT, lineup, selbar } from "./lineup";
@@ -248,13 +249,22 @@ function OpenMenu({ m }: { m: { x: number; y: number; items: MenuItem[] } }) {
   );
 }
 
-/** A panel above the button that opened it. */
-export function Popup({ title, children, className = "", onClose }: { title: string; children: ReactNode; className?: string; onClose: () => void }) {
+/** A panel above the button that opened it. `raised`: it's one of those that open from the bar, whose look is
+ *  chosen in Settings. `own`: the title is hum's own, with its full stop. */
+export function Popup({ title, children, className = "", raised, own, onClose }: { title: string; children: ReactNode; className?: string; raised?: boolean; own?: boolean; onClose: () => void }) {
+  const way = useRaised();
+  const inside = (
+    <>
+      <header><h2>{title}{own && <Dot />}</h2><IconButton icon="close" label="Close" size={16} onClick={onClose} /></header>
+      <div className="within">{children}</div>
+    </>
+  );
+  if (raised && way === "side") return <section className={`raised at-side ${className}`} role="dialog" aria-label={title}>{inside}</section>;
   return (
     <div className="scrim" onPointerDown={onClose}>
-      <section className={`popup solid ${className}`} role="dialog" aria-label={title} onPointerDown={(e) => e.stopPropagation()}>
-        <header><h2>{title}</h2><IconButton icon="close" label="Close" size={16} onClick={onClose} /></header>
-        <div className="within">{children}</div>
+      <section className={`popup ${raised ? `raised as-${way}` : "solid"} ${className}`} role="dialog" aria-label={title} onPointerDown={(e) => e.stopPropagation()}>
+        {raised && <Backing key={way} />}
+        {inside}
       </section>
     </div>
   );
