@@ -134,7 +134,7 @@ function General() {
       </Part>
       <Part title="Starting and closing">
         {auto !== undefined && <Toggle on={auto} label="Start with Windows" note="Waits by the clock until you open it" onChange={(v) => (v ? enable() : disable()).then(() => setAuto(v), (e) => say(String(e), true))} />}
-        <Toggle on={tray} label="Keep running when closed" note="hum stays by the clock, so history and the sleep timer carry on" onChange={(v) => save("tray", v)} />
+        <Toggle on={tray} label="Keep running when closed" note="hum stays by the clock, so history, the sleep timer and a list that keeps playing carry on" onChange={(v) => save("tray", v)} />
       </Part>
       <Part title="Mini player">
         <Toggle on={top} label="Stays on top" note="Above other windows, from the next time it opens" onChange={(v) => save("mini.top", v)} />
@@ -250,11 +250,12 @@ function EditQueue() {
 }
 
 function Playing() {
-  const tap = useSetting("tap", "now"), skip = useSetting("skip", "10");
+  const tap = useSetting("tap", "now"), on = useSetting("playon", true), skip = useSetting("skip", "10");
   return (
     <>
       <Part title="Songs">
         <Line title="Clicking a song" note="The rest is always in its menu, under the three dots"><Segments label="Clicking a song" value={tap} options={[["now", "Plays it"], ["next", "Plays it next"], ["queue", "Adds it to the queue"]]} onChange={(v) => save("tap", v)} /></Line>
+        {tap === "now" && <Toggle on={on} label="Keep playing" note="Clicking a song in a list also plays the songs below it, in the order they're shown. The next 50 go into the queue, and hum adds another each time one is over. The button above a list of songs switches this too" onChange={(v) => save("playon", v)} />}
         <Line title="Shift and the arrows" note="How far they skip in a song"><Segments label="How far to skip" value={skip} options={[["5", "5 s"], ["10", "10 s"], ["30", "30 s"]]} onChange={(v) => save("skip", v)} /></Line>
       </Part>
       <Part title="The queue">

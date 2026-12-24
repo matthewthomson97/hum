@@ -14,9 +14,9 @@ import { day, plays as played, signs, skips } from "./groups";
 import { Icon } from "./Icon";
 import { span, useHold, useListed } from "./listed";
 import { ago, filter, four, heard, heardKey, isPlayAll, plain, song, sort, SORTS, type Sort } from "./logic";
-import { clearHistory, artistOf, go, cached, cachedAlbum, cachedArtist, open, openAlbumPage, openArtist, openArtistPage, play, severalOf, save, say, swap, use, useSetting, useTiles } from "./store";
+import { clearHistory, artistOf, go, cached, cachedAlbum, cachedArtist, open, openAlbumPage, openArtist, openArtistPage, play, severalOf, save, say, shuffle, swap, use, useSetting, useTiles } from "./store";
 import { openAlbum, useFull } from "./record";
-import { Append, Best, openItem, playable, playSong, Row, songMenu, SongTile, Tile, under, whoOf } from "./things";
+import { Append, Best, KeepPlaying, openItem, playable, playFromHere, playOn, playSong, Row, songMenu, SongTile, Tile, under, whoOf } from "./things";
 import { usePicks } from "./select";
 import type { Far, Found, Item, Page as PageT, Ref, Route } from "./types";
 import { Offered } from "./Service";
@@ -81,7 +81,15 @@ export function Page({ route }: { route: Extract<Route, { at: "page" }> }) {
   const counted = isList && songs && !more && /^[\d,.]+ tracks?$/i.test(sub ?? "") ? `${items.length.toLocaleString()} ${items.length === 1 ? "Track" : "Tracks"}` : undefined;
   const full = useFull(at.h === "albums" && at.path.length === 1 && songs && page ? { t: song(items.find(playable)!.t).t, a: sub ?? "", al: title } : undefined);
   const whole = everything && !several && !joined ? under(page!.ref, everything) : at;
-  const start = (act: "now" | "shuffle" | "next" | "queue") => play(own && songs ? (act === "shuffle" ? refs().sort(() => Math.random() - 0.5) : refs()) : [whole], act);
+  const start = (act: "now" | "shuffle" | "next" | "queue") => {
+    const put = (i: Item) => under(page!.ref, i);
+    // A playlist that's still being read is shuffled once all of it is here.
+    if (act === "shuffle" && songs && (own || isList) && !more) return shuffle(mine, put, title);
+    if (!own || !songs) return play([act === "shuffle" && isList ? at : whole], act);
+    if (act === "next" || act === "queue") return play(refs(), act);
+    // All of them, however many. While dates are still being read, only the newest are in their order.
+    return act === "shuffle" ? shuffle(mine, put, title) : play((reading ? mine.slice(0, 500) : mine).map(put), "now", false, title);
+  };
   const genres = useGenres(at.h === "genres" ? albums : none), last = at.path[at.path.length - 1]?.t;
   const within = useMemo(() => (at.h === "genres" && !songs && !items.some((i) => i.k) ? mixed(albums.filter((a) => genres.of.get(a.i)?.includes(last)), today()) : none), [albums, genres, last, songs, items]);
   // Of a streaming service, what has no cover of its own gets some from inside.
@@ -111,7 +119,7 @@ export function Page({ route }: { route: Extract<Route, { at: "page" }> }) {
             </p>
           )}
           {wait && <p className="note">You can play in this order once hum knows when {top ? "the newest 500 songs" : "all the songs"} were added.</p>}
-          {own && songs && mine.length > 500 && <p className="note">Roon takes these one at a time, so the first 500 are played.</p>}
+          {own && songs && mine.length > 500 && <p className="note">Roon takes these one at a time, so Play next and Add to end of queue take the first 500.</p>}
         </div>
       </div>
       {(items.length > 8 || own) && (
@@ -122,6 +130,7 @@ export function Page({ route }: { route: Extract<Route, { at: "page" }> }) {
           {reading && !more && <Reading far={far} failed={listed.failed} retry={listed.retry} />}
           {reading && !more && about?.some(Boolean) && <small className="count">Until then, the others go by when you saved them on TIDAL.</small>}
           <span className="grow" />
+          {songs && <KeepPlaying />}
           <select aria-label="Sort by" title="Sort by" value={by} onChange={(e) => choose(e.target.value as Sort)}>
             {SORTS.songs.filter(([s]) => (s === "added" ? has : s === "released" ? !!released : songs || !["last", "most"].includes(s))).map(([v, t]) => <option key={v} value={v}>{v === "roon" ? (isPlaylist ? "Playlist order" : numbered ? "Album order" : t) : t}</option>)}
           </select>
@@ -157,8 +166,8 @@ export function Page({ route }: { route: Extract<Route, { at: "page" }> }) {
         const line = numbered && plain(i.s ?? "") === albumArtist ? { ...i, s: undefined } : i;
         const meta = by === "most" && h ? `${h.n} play${h.n === 1 ? "" : "s"}` : by === "last" && h ? ago(h.last) : by === "added" && dates?.[i.i] ? ago(dates[i.i]) : by === "released" && released?.[i.i] ? String(Math.floor(released[i.i] / 10000)) : undefined;
         return pick(i.i,
-          <Row item={line} at={under(page!.ref, i)} cover={!!i.k && !numbered} n={song(i.t).n ?? String(n + 1)} meta={meta} best={best?.[i.i]} by={numbered ? sub : undefined} home={numbered || (at.h === "albums" && at.path.length === 1)} al={numbered ? title : undefined}
-            extra={songs && mine.length > 1 ? [{ label: "Play from here", run: () => play(mine.slice(mine.indexOf(i), mine.indexOf(i) + 500).map((x) => under(page!.ref, x))) }] : []} />,
+          <Row item={line} at={under(page!.ref, i)} cover={!!i.k && !numbered} n={song(i.t).n ?? String(n + 1)} meta={meta} best={best?.[i.i]} by={numbered ? sub : undefined} home={numbered || (at.h === "albums" && at.path.length === 1)} al={numbered ? title : undefined} onPlay={songs && playable(i) ? () => playOn(mine, i, (x) => under(page!.ref, x), title) : undefined}
+            extra={songs && mine.length > 1 ? [{ label: "Play from here", run: () => playFromHere(mine, i, (x) => under(page!.ref, x), title) }] : []} />,
         );
       }}
     </Rows>
