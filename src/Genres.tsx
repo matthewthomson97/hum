@@ -3,7 +3,7 @@ import { Lined } from "./Lined";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { call } from "./api";
 import { Dot, Field, Segments, useSize } from "./bits";
-import { breakable, counts, fits, mixing, mixName, pack, PLAIN, rare, today, turn, type Mix, type Up, mixed } from "./finding";
+import { breakable, counts, faces, fits, mixing, mixName, pack, PLAIN, rare, today, turn, type Mix, type Up } from "./finding";
 import { plain } from "./logic";
 import { go, save, use, useSetting, useTiles } from "./store";
 import { Tile } from "./things";
@@ -30,19 +30,7 @@ export function useGenres(albums: Item[]) {
   }, [g, albums]);
 }
 
-/** A cover for each genre, from an album in it that no other has. Others every day. */
-export function useGenreCovers(albums: Item[], genres: ReturnType<typeof useGenres>): Map<string, string> {
-  return useMemo(() => {
-    const out = new Map<string, string>(), used = new Set<string>(), by = new Map<string, string[]>();
-    for (const a of mixed(albums.filter((x) => x.k), today())) for (const g of genres.of.get(a.i) ?? []) by.set(g, [...(by.get(g) ?? []), a.k!].slice(0, 40));
-    // The smallest choose first, as they have the least to choose from.
-    for (const g of [...genres.names].reverse()) {
-      const k = by.get(g)?.find((x) => !used.has(x)) ?? by.get(g)?.[0];
-      if (k) (out.set(g, k), used.add(k));
-    }
-    return out;
-  }, [albums, genres]);
-}
+export const useGenreCovers = (albums: Item[], genres: ReturnType<typeof useGenres>) => useMemo(() => faces(albums, genres.of, genres.up, today()), [albums, genres]);
 
 const listed = (albums: Item[], g: ReturnType<typeof useGenres>) => g.names.filter((x) => !g.up.has(x)).map((name) => ({ name, n: g.n.get(name) ?? 0 })).filter((x) => x.n > 0 && albums.length);
 

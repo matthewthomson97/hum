@@ -4,6 +4,7 @@ import { inApp } from "./api";
 import { Dot, fetchAhead, Leaving, Menu } from "./bits";
 import { closeDrift, Drift, openDrift } from "./Drift";
 import { Dig, Discover } from "./Discover";
+import { GenrePage } from "./GenrePage";
 import { Mixer } from "./Genres";
 import { readDiary, useNotDated } from "./diary";
 import { watch } from "./background";
@@ -90,7 +91,7 @@ export function App() {
         {!now && <Side />}
         {waiting && !(route.at === "settings") ? <Welcome /> : now ? <Now /> : (
           <main className="lib">
-            {route.at === "home" ? <Home /> : route.at === "list" ? <Library key={route.kind} kind={route.kind} /> : route.at === "page" ? <Page key={JSON.stringify(route.ref)} route={route} /> : route.at === "search" ? <Search q={route.q} /> : route.at === "discover" ? <Discover way={route.way} /> : route.at === "service" ? <Service key={route.t} t={route.t} mixes={route.mixes} /> : route.at === "dig" ? <Dig /> : route.at === "mix" ? <Mixer /> : route.at === "mood" ? <MoodPage /> : route.at === "copies" ? <Duplicates /> : route.at === "namesakes" ? <NamesakeList /> : route.at === "stats" ? <Stats key={JSON.stringify(route)} cuts={route.cuts} list={route.list} /> : route.at === "history" ? <History /> : <Settings />}
+            {route.at === "home" ? <Home /> : route.at === "list" && route.kind === "genres" ? <GenrePage /> : route.at === "list" ? <Library key={route.kind} kind={route.kind} /> : route.at === "page" ? <Page key={JSON.stringify(route.ref)} route={route} /> : route.at === "search" ? <Search q={route.q} /> : route.at === "discover" ? <Discover way={route.way} /> : route.at === "service" ? <Service key={route.t} t={route.t} mixes={route.mixes} /> : route.at === "dig" ? <Dig /> : route.at === "mix" ? <Mixer /> : route.at === "mood" ? <MoodPage /> : route.at === "copies" ? <Duplicates /> : route.at === "namesakes" ? <NamesakeList /> : route.at === "stats" ? <Stats key={JSON.stringify(route)} cuts={route.cuts} list={route.list} /> : route.at === "history" ? <History /> : <Settings />}
             <PickBar />
           </main>
         )}
