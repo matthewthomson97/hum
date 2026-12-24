@@ -1935,8 +1935,14 @@ impl Hub {
                 }
                 Ok(Value::Null)
             }
-            "history" => Ok(json!(self.covered(self.history.lock().unwrap().clone()))),
-            "skips" => Ok(json!(self.covered(self.skips.lock().unwrap().clone()))),
+            "history" => {
+                let l = self.history.lock().unwrap().clone();
+                Ok(json!(self.covered(l)))
+            }
+            "skips" => {
+                let l = self.skips.lock().unwrap().clone();
+                Ok(json!(self.covered(l)))
+            }
             // The genres of every album, in the order of the album list. `all` has the tiny ones too.
             "genremap" => {
                 let g = self.genres.lock().unwrap();
