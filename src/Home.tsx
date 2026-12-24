@@ -13,8 +13,8 @@ import { useLost } from "./Rediscover";
 import type { Recent } from "./recent";
 import { Ring } from "./Ring";
 import { Named } from "./Sounds";
-import { go, openArtist, play, save, setting, use, useSetting, useStarting, useTiles } from "./store";
-import { Append, isOn, itemMenu, lineMenu, menuFor, openItem, playSong, step, usePlaying, whoOf } from "./things";
+import { go, play, save, setting, use, useSetting, useStarting, useTiles } from "./store";
+import { AlbumArtists, Append, Artists, isOn, itemMenu, lineMenu, menuFor, openItem, performing, playSong, step, usePlaying } from "./things";
 import type { Act, Item, Ref } from "./types";
 import { albumRef, none, Strip, useScroll } from "./ways";
 
@@ -108,11 +108,11 @@ function Sleeve({ item, at, w, by, note, title, refs, under }: { item: Item; at:
 // ---- Songs ----
 
 function Line({ t, a, al, k, end, start }: { t: string; a: string; al?: string; k?: string; end?: string; start: () => void }) {
-  const on = usePlaying({ t, a, al, k }), artists = use((s) => s.lists.artists?.items), who = useMemo(() => whoOf({ t, a, al, k }), [artists, t, a, al, k]);
+  const on = usePlaying({ t, a, al, k }), artists = use((s) => s.lists.artists?.items), who = useMemo(() => performing({ t, a, al, k }), [artists, t, a, al, k]);
   return (
     <li className={`homesong ${on ? "playing" : ""}`} onContextMenu={(e) => lineMenu(e, { line1: t, line2: a, line3: al }, k)} onDoubleClick={start}>
       <button className="lead" aria-label={`Play ${t}`} onClick={start}><Cover k={k} size={48} /><Icon name="play" size={16} /></button>
-      <span className="name"><Named on={on}><b title={t}>{t}</b></Named>{who && <button className="link" title={a} onClick={() => openArtist(who, al)}>{who}</button>}</span>
+      <span className="name"><Named on={on}><b title={t}>{t}</b></Named><Artists names={who} title={a} album={al} /></span>
       <small className="end">{end}</small>
     </li>
   );
@@ -175,7 +175,7 @@ function Forgotten({ albums }: { albums: Item[] }) {
         <button className="big" aria-label={`Open ${a.t}`} title="Open the album" onClick={() => openItem(at, a)}><Cover k={a.k} size={296} /></button>
         <div className="what">
           <h3 title={a.t}>{a.t}</h3>
-          {a.s && <button className="link big" onClick={() => openArtist(a.s!, a.t)}>{a.s}</button>}
+          {a.s && <AlbumArtists className="big" line={a.s} album={a.t} />}
           <p>{x.say ? `${x.say}, and not heard in hum lately.` : `${x.why}.`}</p>
           <p className="acts wrap"><button className="btn main" onClick={() => play([at])}><Icon name="play" size={18} />Play</button><Append what={a.t} add={() => play([at], "queue")} />{l.length > 1 && <button className="btn" onClick={other}>Something else</button>}</p>
         </div>

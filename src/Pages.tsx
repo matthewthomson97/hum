@@ -21,7 +21,7 @@ import { ago, filter, four, heard, heardKey, isPlayAll, plain, song, sort, SORTS
 import { get, clearHistory, artistOf, cached, cachedAlbum, cachedArtist, open, openAlbumPage, openArtist, openArtistPage, play, severalOf, save, say, shuffle, swap, use, useSetting, useTiles } from "./store";
 import { able } from "./unplayable";
 import { openAlbum, useFull } from "./record";
-import { Append, Best, KeepPlaying, openItem, playable, playFromHere, playOn, playSong, Row, songMenu, SongTile, Tile, under, whoOf } from "./things";
+import { albumBy, AlbumArtists, Append, Best, KeepPlaying, openItem, performing, playable, playFromHere, playOn, playSong, Row, songMenu, SongTile, Tile, toArtists, under, whoOf } from "./things";
 import { usePicks } from "./select";
 import type { Far, Found, Item, Page as PageT, Ref, Route } from "./types";
 import { Offered } from "./Service";
@@ -124,7 +124,7 @@ export function Page({ route }: { route: Extract<Route, { at: "page" }> }) {
         {(image || songs) && <Cover k={image} size={220} />}
         <div>
           <h1 title={title}>{title}</h1>
-          {sub && (at.h === "albums" || numbered ? <button className="link big" onClick={() => openArtist(sub, title)}>{sub}</button> : <p>{theirs ? told(theirs, every?.get(theirs.i)?.songs.length) : (counted ?? sub)}</p>)}
+          {sub && (at.h === "albums" || numbered ? <AlbumArtists className="big" line={sub} album={title} most={30} /> : <p>{theirs ? told(theirs, every?.get(theirs.i)?.songs.length) : (counted ?? sub)}</p>)}
           {facts ?? (theirs && <Facts of={theirAlbums} />)}
           {several && <Copies a={several} />}
           {person && <Namesakes a={person} />}
@@ -335,13 +335,13 @@ export function History() {
         const p = rows[n], songs = look === "recent" || look === "songs", goto = () => (look === "artists" ? openArtist(p.a, p.al) : look === "albums" ? openAlbum({ ...p, t: "" }) : playSong(p));
         if (!songs)
           return (
-            <div className={`tile ${look === "artists" ? "round" : ""}`} onContextMenu={(e) => menuAt(e, [{ label: "Open", run: () => void goto() }, look === "albums" && { label: `Go to ${p.a}`, run: () => openArtist(p.a, p.al) }].filter((x) => !!x))}>
+            <div className={`tile ${look === "artists" ? "round" : ""}`} onContextMenu={(e) => menuAt(e, [{ label: "Open", run: () => void goto() }, ...(look === "albums" ? toArtists(albumBy(p.a), p.al) : [])].filter((x) => !!x))}>
               <button className="open" aria-label={`Open ${p.t}`} onClick={() => void goto()}><Cover k={p.k} size={w - 20} /><b title={p.t}>{p.t}</b>{p.s && <small title={p.s}>{p.s}</small>}<small>{p.n} play{p.n === 1 ? "" : "s"}</small></button>
             </div>
           );
         const now = n === on;
         return pick(keyOf(p),
-          <div className={`row ${now ? "playing" : ""}`} onDoubleClick={goto} onContextMenu={(e) => menuAt(e, [...songMenu(p), { label: "Go to album", more: p.al, run: () => openAlbum(p) }, { label: `Go to ${p.a}`, run: () => openArtist(p.a, p.al) }])}>
+          <div className={`row ${now ? "playing" : ""}`} onDoubleClick={goto} onContextMenu={(e) => menuAt(e, [...songMenu(p), { label: "Go to album", more: p.al, run: () => openAlbum(p) }, ...toArtists(performing(p), p.al)])}>
             <button className="lead" aria-label={`Play ${p.t}`} onClick={goto}><Cover k={p.k} size={40} /><Icon name="play" size={16} /></button>
             <span className="name"><Named on={now}><b title={p.t}>{p.t}</b></Named><small title={p.s}>{songs ? whoOf({ t: p.t, a: p.a, al: p.al, k: p.k }) : p.s}</small></span>
             {songs && <span className="from">{p.al && <button className="link" title={p.al} onClick={() => void openAlbum(p)}>{p.al}</button>}</span>}
