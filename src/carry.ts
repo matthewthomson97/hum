@@ -7,8 +7,8 @@ export type Spot = { at: number; x: number; y: number };
 /** Follows the mouse from a press on a line. The lines are what in `box` has a `data-id`, and nothing
  *  goes in front of the first `fixed` of them. `over` hears where it would go, and null at the end.
  *  Gives the way to stop it early. */
-export function carry(e: PointerEvent, o: { box: HTMLElement; /** What scrolls, if not the box. */ scroller?: HTMLElement; fixed?: number; over: (s: Spot | null) => void; drop: (at: number) => void }): () => void {
-  const { box, scroller = box, fixed = 0 } = o, from = { x: e.clientX, y: e.clientY };
+export function carry(e: PointerEvent, o: { box: HTMLElement; /** What scrolls, if not the box. */ scroller?: HTMLElement; fixed?: number; /** How far up it goes on by itself. */ top?: number; over: (s: Spot | null) => void; drop: (at: number) => void }): () => void {
+  const { box, scroller = box, fixed = 0 } = o, top = Math.min(o.top ?? 0, scroller.scrollTop), from = { x: e.clientX, y: e.clientY };
   let now: Spot | null = null, frame = 0, last = from;
   const place = () => {
     const rows = [...box.querySelectorAll<HTMLElement>(":scope > [data-id]")];
@@ -18,7 +18,7 @@ export function carry(e: PointerEvent, o: { box: HTMLElement; /** What scrolls, 
   // Near an end the list goes on by itself.
   const roll = () => {
     const b = scroller.getBoundingClientRect(), by = last.y < b.top + 48 ? last.y - b.top - 48 : last.y > b.bottom - 48 ? last.y - b.bottom + 48 : 0;
-    if (by) scroller.scrollTop += Math.max(-14, Math.min(14, by / 4)), place();
+    if (by) scroller.scrollTop = Math.max(top, scroller.scrollTop + Math.max(-14, Math.min(14, by / 4))), place();
     frame = requestAnimationFrame(roll);
   };
   const moved = (e: globalThis.PointerEvent) => {

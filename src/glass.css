@@ -79,13 +79,23 @@ time, .count, .level { font-variant-numeric: tabular-nums; }
 /* What comes next waits right under the edge, however much is left free above that, and moves up a bit
    faster than the page until it's where it belongs. Nothing appears out of nowhere. */
 @keyframes later { from { translate: 0 var(--wait); } to { translate: 0 0; } }
-[data-later] { animation: later 1ms linear both; animation-timeline: --page; animation-range: 0px var(--catch); }
+[data-later] { animation: later 1ms linear both; animation-timeline: --page; animation-range: var(--sits, 0px) calc(var(--sits, 0px) + var(--catch)); }
 .below { position: absolute; left: 50%; bottom: 1px; width: 64px; height: 24px; margin-left: -32px; display: grid; place-items: center; border-radius: 12px; color: var(--soft); transition: opacity 0.2s ease-out, background 0.15s, color 0.15s; }
 .below:hover { background: rgba(255, 255, 255, 0.12); color: #fff; }
 .below.gone { opacity: 0; pointer-events: none; }
 .side nav, .songs { --bar: 0px; }
 .side nav, .songs, .queue, .setside, .found, .within, .pick, .choose { --fade: 64px; --top: 48px; }
 .shelf, .aside div { --fade: 90px; --top: 90px; --way: to right; --barred: 0 100% / 100% var(--bar); animation-timeline: scroll(self inline); scroll-padding: 0 var(--fade); }
+
+/* The queue with what was played before it rests at --sits, on the song that's on. Nothing fades there,
+   and it does either way from it. */
+@property --dip { syntax: "<number>"; inherits: false; initial-value: 0; }
+@keyframes dip { 50% { --dip: 1; } }
+@keyframes settled { 50% { --rest: var(--hold); --grown: 0; } }
+.queue.haspast { --rise: calc(var(--over) * (1 - var(--dip))); --start: transparent calc(var(--rise) * 0.12), rgb(0 0 0 / 0.17) calc(var(--rise) * 0.36), rgb(0 0 0 / 0.75) calc(var(--rise) * 0.71), #000 var(--rise); overflow-anchor: none;
+  animation: over 1ms linear both, under 1ms linear both, dip 1ms linear both; animation-timeline: scroll(self); animation-range: 0px var(--top), calc(100% - var(--fade)) 100%, calc(var(--sits) - var(--top)) calc(var(--sits) + var(--top)); }
+.queue.haspast[data-lined] { animation: over 1ms linear both, under 1ms linear both, dip 1ms linear both, settled 1ms linear both; animation-timeline: scroll(self);
+  animation-range: 0px var(--top), calc(100% - var(--fade)) 100%, calc(var(--sits) - var(--top)) calc(var(--sits) + var(--top)), calc(var(--sits) - 110px) calc(var(--sits) + 110px); }
 
 /* ---- Behind everything ---- */
 .glass { position: fixed; inset: 0; z-index: -1; overflow: hidden; background: #151516; }
@@ -558,7 +568,8 @@ button.dup:hover { background: rgba(255, 255, 255, 0.3); }
 /* On the window itself, like the menu on the other side. */
 .queuebox { grid-area: queue; min-width: 0; min-height: 0; margin-top: 6px; width: var(--queue); display: flex; flex-direction: column; overflow: hidden; }
 .queuebox header { display: flex; align-items: center; gap: 10px; padding: 12px 10px 8px 16px; }
-.queuebox header small { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.queuebox header > div { flex: 1; min-width: 0; animation: aside 0.24s ease-out; }
+.queuebox header small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .queuebox > .note { padding: 8px 16px 14px; font-size: 13px; }
 .queuebox > .follows { display: flex; align-items: center; gap: 10px; }
 .follows span { flex: 1; min-width: 0; }
@@ -571,6 +582,11 @@ button.dup:hover { background: rgba(255, 255, 255, 0.3); }
 .queue b, .queue small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .queue b { font-weight: 500; }
 .queue time { font-size: 13px; color: var(--soft); }
+.queue .past button:not(:hover, :focus-visible) > :is(.pic, span) { opacity: 0.62; }
+.queue .pic { position: relative; flex: none !important; }
+.queue .pic .ring { position: absolute; inset: -4px; width: 44px; height: 44px; }
+.queue > .note { padding: 8px; font-size: 13px; }
+.queuebox h2 { white-space: nowrap; line-height: 1.2; }
 /* Where songs can be moved: the way to take one out comes up over its length. */
 .queue li { position: relative; }
 .queue.edits { user-select: none; }

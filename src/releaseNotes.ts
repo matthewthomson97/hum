@@ -25,6 +25,7 @@ export const RELEASES: Release[] = [
       "Where a song or album is by several artists, each name opens its own page, and the menu has a line for each",
       "A double click on a song in the queue jumps to it once. Before, hum asked Roon twice, and could say that Roon took too long to answer while the song was already playing",
       "When you start to scroll, the next row slides in from below. It used to appear out of nowhere, half faded. The albums on an artist's page now fill the window too",
+      "Scroll up in the queue for what was played before in this room, the latest nearest to the song that's on. The clock at its top goes there too. A click plays a song again, and the queue goes on after it",
       "In a low window, the page of an artist no longer looks empty until you scroll",
     ],
   },
