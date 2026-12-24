@@ -32,8 +32,11 @@ impl Art {
         }
         let size = size.clamp(16, 1600);
         let file = self.dir.join(format!("{key}_{size}"));
-        if let Ok(b) = tokio::fs::read(&file).await {
-            let t = kind(&b);
+        // One that isn't a picture was kept by an earlier version, and is asked for again.
+        if let Ok(b) = tokio::fs::read(&file).await
+            && let t = kind(&b)
+            && t.starts_with("image/")
+        {
             return Some((b, t));
         }
         let _slot = self.few.acquire().await.ok()?;
@@ -43,11 +46,15 @@ impl Art {
             return None;
         }
         let b = r.bytes().await.ok()?.to_vec();
+        let t = kind(&b);
+        // Roon can say it's fine and send nothing.
+        if !t.starts_with("image/") {
+            return None;
+        }
         let part = self.dir.join(format!("{key}_{size}.{}", uuid::Uuid::new_v4()));
         if tokio::fs::write(&part, &b).await.is_ok() {
             let _ = tokio::fs::rename(&part, &file).await;
         }
-        let t = kind(&b);
         Some((b, t))
     }
 }
@@ -57,7 +64,7 @@ pub fn kind(b: &[u8]) -> String {
         [0xff, 0xd8, ..] => "image/jpeg",
         [0x89, b'P', ..] => "image/png",
         [b'R', b'I', b'F', b'F', ..] => "image/webp",
-        [b'<', ..] => "image/svg+xml",
+        [b'<', b's', b'v', b'g', ..] | [b'<', b'?', b'x', b'm', b'l', ..] => "image/svg+xml",
         _ => "application/octet-stream",
     }
     .into()

@@ -44,6 +44,8 @@ export const RELEASES: Release[] = [
       "The background can stay the same whatever is playing: Violet, Midnight, Deep sea, Forest, Ember, Charcoal or Black. It's under Settings, Look, and following the cover is still how it starts",
       "Genres shows the smaller genres too, under the large ones they're part of or all together, each with a typical cover from your library. Put genres together into categories of your own, like Late night, and they come first",
       "Small bars beside the song that's playing rise and fall with how loud it is, for as long as it plays. They take the place of the wave on its cover. With stream quality on they follow the song itself, otherwise they move gently",
+      "An artist whose picture can't be loaded shows the cover of one of their albums, everywhere artists are shown. Songs Roon has no cover for get one in History and Stats too, and the white strip in empty pictures is gone",
+      "Pointing at a genre in Stats only lights it up. It used to jump out of the list, and the page moved with it",
     ],
   },
   {
