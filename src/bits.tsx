@@ -249,21 +249,22 @@ function OpenMenu({ m }: { m: { x: number; y: number; items: MenuItem[] } }) {
   );
 }
 
-/** A panel above the button that opened it. `raised`: it's one of those that open from the bar, whose look is
- *  chosen in Settings. `own`: the title is hum's own, with its full stop. */
-export function Popup({ title, children, className = "", raised, own, onClose }: { title: string; children: ReactNode; className?: string; raised?: boolean; own?: boolean; onClose: () => void }) {
+/** A panel above the button that opened it. `raised`: it's one of those that open from the bar, which can
+ *  go down the side instead (Settings, Look). `foot` stays in sight under what scrolls. `own`: the title is hum's own, with its full stop. */
+export function Popup({ title, children, className = "", raised, own, foot, onClose }: { title: string; children: ReactNode; className?: string; raised?: boolean; own?: boolean; foot?: ReactNode; onClose: () => void }) {
   const way = useRaised();
   const inside = (
     <>
       <header><h2>{title}{own && <Dot />}</h2><IconButton icon="close" label="Close" size={16} onClick={onClose} /></header>
       <div className="within">{children}</div>
+      {foot && <footer>{foot}</footer>}
     </>
   );
   if (raised && way === "side") return <section className={`raised at-side ${className}`} role="dialog" aria-label={title}>{inside}</section>;
   return (
     <div className="scrim" onPointerDown={onClose}>
-      <section className={`popup ${raised ? `raised as-${way}` : "solid"} ${className}`} role="dialog" aria-label={title} onPointerDown={(e) => e.stopPropagation()}>
-        {raised && <Backing key={way} />}
+      <section className={`popup raised as-tint ${className}`} role="dialog" aria-label={title} onPointerDown={(e) => e.stopPropagation()}>
+        <Backing />
         {inside}
       </section>
     </div>

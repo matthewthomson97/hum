@@ -32,7 +32,7 @@ export function WorkingPanel() {
   if (!mood) return null;
   const waits = leftToGame(mood), left = mood.albums - mood.rated, rates = mood.on && mood.stage === "ready" && left > 0;
   return (
-    <Popup title="Mood playlists" className="atwork" onClose={close}>
+    <Popup title="Mood playlists" own className="atwork" onClose={close}>
       {step && (
         <div className="line">
           <span><b>{waits ? "Your playlist waits" : "Making a playlist"}</b><small>{waits ? "It carries on by itself" : `${step}…`}</small></span>
