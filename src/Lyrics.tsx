@@ -16,6 +16,8 @@ import { lineAt, timed, type Words } from "./words";
 const EARLY = 0.2;
 /** How long the words stay where they were scrolled to by hand. */
 const READING = 6000;
+/** How long the words take to move up to the next line. */
+const GLIDE = 700;
 /** Those of the last songs, so going back shows them at once. Null: Roon has none. */
 const known = new Map<string, Words | null>();
 
@@ -116,24 +118,49 @@ function Sung({ lines, by }: { lines: ReturnType<typeof timed>; by: Words }) {
     setOn(n);
   }, () => 500 / Math.max(33, next.current));
 
+  const roll = useRef<HTMLDivElement>(null), moving = useRef<Animation>(null), latest = useRef({ on, reading });
+  latest.current = { on, reading };
+  /** How far the words still are from where they're going. */
+  const off = () => (moving.current?.playState === "running" ? new DOMMatrixReadOnly(getComputedStyle(roll.current!).transform).m42 : 0);
+  /** The list is scrolled to its new place at once, and the words glide there from where they were: that
+   *  goes by parts of a pixel, and at hum's own pace instead of the browser's. */
   const place = useCallback((smooth: boolean) => {
-    const el = ref.current, li = el?.querySelector<HTMLElement>(`[data-n="${Math.max(0, on)}"]`);
+    const el = ref.current, li = el?.querySelector<HTMLElement>(`[data-n="${Math.max(0, latest.current.on)}"]`);
+    if (!el || !li) return;
+    const was = el.scrollTop - off();
     // A little above the middle: what's to come matters more than what's been.
-    if (el && li) el.scrollTo({ top: li.offsetTop + li.offsetHeight / 2 - el.clientHeight * 0.42, behavior: smooth && !still() ? "smooth" : "instant" });
-  }, [on]);
+    el.scrollTop = li.offsetTop + li.offsetHeight / 2 - el.clientHeight * 0.42;
+    const by = el.scrollTop - was;
+    moving.current?.cancel();
+    moving.current = null;
+    if (!smooth || still() || Math.abs(by) < 0.5) return;
+    // Where lines come fast, it's there before the next one.
+    const time = Math.max(260, Math.min(GLIDE, next.current * 0.85));
+    moving.current = roll.current!.animate([{ transform: `translateY(${by}px)` }, { transform: "none" }], { duration: time, easing: "cubic-bezier(.35,.05,.15,1)" });
+  }, []);
   const first = useRef(true);
   useLayoutEffect(() => {
     if (!reading) place(!first.current);
     first.current = false;
   }, [on, reading]);
-  // Another size of window has other line breaks.
+  // Another size of window has other line breaks. It also tells the size it starts with, which is no
+  // reason to move: that would cut a glide short.
   useEffect(() => {
-    const o = new ResizeObserver(() => reading || place(false));
-    o.observe(ref.current!);
+    const el = ref.current!, size = () => `${el.clientWidth} ${el.clientHeight}`;
+    let was = size();
+    const o = new ResizeObserver(() => was !== size() && ((was = size()), latest.current.reading || place(false)));
+    o.observe(el);
     return () => o.disconnect();
-  }, [place, reading]);
+  }, [place]);
   useEffect(() => () => clearTimeout(timer.current), []);
   const read = () => {
+    // Halfway to the next line, they stop where they are and follow the hand.
+    if (moving.current) {
+      const left = off();
+      moving.current.cancel();
+      moving.current = null;
+      ref.current!.scrollTop -= left;
+    }
     setReading(true);
     clearTimeout(timer.current);
     timer.current = window.setTimeout(() => setReading(false), READING);
@@ -141,14 +168,14 @@ function Sung({ lines, by }: { lines: ReturnType<typeof timed>; by: Words }) {
   return (
     <>
       <div className={`lines ${reading ? "reading" : ""}`} ref={ref} onWheel={read} onTouchMove={read} aria-label="Lyrics">
-        <ol>
+        <div className="roll" ref={roll}><ol>
           {lines.map((l, i) => (
             <li key={i} data-n={i} className={i < on ? "past" : i === on ? "on" : ""} aria-current={i === on || undefined}>
               {l.text ? <button title="Play from here" onClick={() => (setReading(false), seek(l.at))}>{l.text}</button> : <span className="rest" aria-label="Nothing sung"><i /><i /><i /></span>}
             </li>
           ))}
         </ol>
-        <By {...by} />
+        <By {...by} /></div>
       </div>
       {reading && <button className="btn follow" onClick={() => setReading(false)}>Back to the song</button>}
     </>

@@ -62,13 +62,15 @@ pub struct Fail {
     pub text: String,
     /// Roon doesn't work the way hum thinks, so there's no use in trying on.
     pub broken: bool,
+    /// What Roon answered instead of doing it, in its own word.
+    pub status: Option<String>,
 }
 impl Fail {
     pub fn now(text: impl Into<String>) -> Self {
-        Fail { text: text.into(), broken: false }
+        Fail { text: text.into(), broken: false, status: None }
     }
     fn broken(text: &str) -> Self {
-        Fail { text: text.into(), broken: true }
+        Fail { text: text.into(), broken: true, status: None }
     }
 }
 impl From<String> for Fail {
@@ -229,7 +231,7 @@ impl Link {
             Ok(None) => {}
             Ok(Some(s)) if s.is_empty() || s == "Success" => {}
             Ok(Some(s)) if s.contains("Method") => return Err(Fail::broken("This version of Roon doesn't let hum change the queue.")),
-            Ok(Some(s)) => return Err(Fail::now(format!("Roon wouldn't do that ({s})."))),
+            Ok(Some(s)) => return Err(Fail { status: Some(s.to_string()), ..Fail::now(format!("Roon wouldn't do that ({s}).")) }),
             Err(_) => return Err(Fail::broken("hum can't read what Roon answers about the queue.")),
         }
         Ok(got[got.len() - r.left()..].to_vec())

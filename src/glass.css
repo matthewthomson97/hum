@@ -764,14 +764,15 @@ button.dup:hover { background: rgba(255, 255, 255, 0.3); }
 .lines { position: relative; height: 100%; overflow: hidden auto; scrollbar-width: none; font: 700 clamp(24px, min(3.6cqw, 5.4cqh), 76px)/1.16 var(--display); letter-spacing: -0.03em; mask: linear-gradient(transparent 2%, #000 24% 66%, transparent 98%); }
 .lines ol { margin: 0; padding: 42cqh 0 30cqh; list-style: none; max-width: 22em; }
 .lines li { padding: 0.3em 0; }
-.lines button { text-align: left; white-space: pre-line; text-wrap: balance; overflow-wrap: anywhere; font: inherit; letter-spacing: inherit; padding-bottom: 0.08em; opacity: 0.42; transition: opacity 0.35s ease-out; }
+.lines button { text-align: left; white-space: pre-line; text-wrap: balance; overflow-wrap: anywhere; font: inherit; letter-spacing: inherit; padding-bottom: 0.08em; opacity: 0.42; transition: opacity 0.6s cubic-bezier(0.35, 0.05, 0.15, 1); }
 .lines .past button { opacity: 0.24; }
 .lines .on button, .lines button:is(:hover, :focus-visible) { opacity: 1; }
+.lines button:hover { transition-duration: 0.18s; }
 .lines.reading button { opacity: 0.7; }
 .lines.reading .on button, .lines.reading button:hover { opacity: 1; }
 /* Three dots for a while without words. */
 .rest { display: flex; gap: 0.28em; padding: 0.42em 0; }
-.rest i { width: 0.26em; height: 0.26em; border-radius: 50%; background: #fff; opacity: 0.24; transition: opacity 0.35s ease-out; }
+.rest i { width: 0.26em; height: 0.26em; border-radius: 50%; background: #fff; opacity: 0.24; transition: opacity 0.6s cubic-bezier(0.35, 0.05, 0.15, 1); }
 .on .rest i { opacity: 0.95; }
 .lines .by, .lines .hint { font: 400 14px/1.4 Inter, "Segoe UI", system-ui, sans-serif; letter-spacing: 0; color: var(--soft); }
 .lines .by { padding-bottom: 20cqh; }

@@ -24,12 +24,15 @@ function picture(el: HTMLElement) {
     b.removeAttribute("data-melt");
     if (a instanceof HTMLCanvasElement && a.width) (b as HTMLCanvasElement).getContext("2d")!.drawImage(a, 0, 0);
   });
+  const rolled = from.flatMap((a, i) => (a.scrollTop ? [[i, a.scrollTop] as const] : []));
   // The colours of its own cover, not the next one's.
   copy.style.setProperty("--glow", getComputedStyle(el).getPropertyValue("--glow"));
   copy.classList.add("ghost");
   copy.inert = true;
   return {
     copy,
+    /** A list is copied from its start, and can only be scrolled once it's on the page. */
+    roll: () => rolled.forEach(([i, y]) => (to[i].scrollTop = y)),
     turn: () => from.forEach((a, i) => {
       const t = a.matches(".turns") && a.getAnimations()[0];
       if (!t) return;
@@ -76,7 +79,7 @@ export class Melting extends Component<{ k: string; box: () => Element | null | 
       const box = this.props.box(), same = new Set<Element>();
       if (!box) return;
       const before = new Set(was.old.map((o) => o.says));
-      for (const { el, into, says, r, w, h, o, copy, turn } of was.old) {
+      for (const { el, into, says, r, w, h, o, copy, turn, roll } of was.old) {
         if (el.isConnected && el.dataset.melt === says) {
           same.add(el);
           continue;
@@ -87,6 +90,7 @@ export class Melting extends Component<{ k: string; box: () => Element | null | 
           continue;
         }
         put(copy, into, r, w, h, el.isConnected ? el : undefined);
+        roll();
         turn();
         // Another record, and not just more of its songs found.
         if (el.matches(".vinyl") && el.dataset.of !== copy.dataset.of) {

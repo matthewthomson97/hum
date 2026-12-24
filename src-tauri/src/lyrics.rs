@@ -31,7 +31,12 @@ async fn ask(l: &mut Link, outs: &[String], song: &Song) -> Result<Value, Fail> 
     let (library, track) = found.ok_or_else(|| Fail::now("hum can't find this song in what Roon sends."))?;
     let mut args = Vec::new();
     put_long(&mut args, track);
-    let got = l.call(library, GET, &args, true).await.map_err(|f| if f.broken { Fail::now("This version of Roon doesn't let hum read lyrics.") } else { f })?;
+    let got = match l.call(library, GET, &args, true).await {
+        // How Roon says it has no words for a song.
+        Err(f) if f.status.as_deref() == Some("NotFound") => return Ok(Value::Null),
+        Err(f) if f.broken => return Err(Fail::now("This version of Roon doesn't let hum read lyrics.")),
+        r => r?,
+    };
     if got.is_empty() {
         return Ok(Value::Null);
     }

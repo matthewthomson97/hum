@@ -733,7 +733,9 @@ function called(s, on, method, num) {
     const id = num(), t = zones.flatMap(lineup).find((t) => oid(t) + 3 === id), w = t && wordsOf(t);
     if (process.env.FAKE_LYRICS === "missing") return [str("MissingMethod")];
     if (!t) return [str("InvalidTrack")];
-    return [flex(0), w ? inl(18, ...(w.text ? [f(2, str(w.text))] : []), ...(w.lrc ? [f(4, str(w.lrc))] : []), f(5, str("A. Nobody"))) : flex(0)];
+    // Roon's own way of saying there are none.
+    if (!w) return [str("NotFound")];
+    return [flex(0), inl(18, ...(w.text ? [f(2, str(w.text))] : []), ...(w.lrc ? [f(4, str(w.lrc))] : []), f(5, str("A. Nobody")))];
   }
   if (NO_EDIT === "1" || !z) return [str("MissingMethod")];
   if (is("GetItems")) {
