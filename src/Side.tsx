@@ -142,7 +142,7 @@ export function Side() {
       <nav aria-label="Library" ref={nav}>
         <Gliding k={shown.map((e) => e.id).join("\n")} box={() => nav.current} />
         {shown.map((e) => {
-          const { id, name, icon, kind, service } = e, to = () => go(e.route);
+          const { id, name, icon, kind, service } = e, to = () => (id === STAYS ? openSettings("general") : go(e.route));
           return id === "discover" || service || (kind && FOLDS.includes(kind)) ? <Folding key={id} {...folds(id)} name={name} icon={icon} on={isOn(e)} to={to} /> : <Nav key={id} id={id} icon={icon} on={isOn(e)} to={to}>{name}</Nav>;
         })}
       </nav>

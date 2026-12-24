@@ -1,15 +1,16 @@
 // What the ways into the music have in common: rows and grids of tiles, albums at random.
+import { Icon } from "./Icon";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode, type RefObject } from "react";
 import { useSize } from "./bits";
 import { useFamiliar, useKnown } from "./diary";
 import { credits, fitting, mixed, playedAlbums, today } from "./finding";
-import { Icon } from "./Icon";
 import { FOOT, lineup, selbar, stacked } from "./lineup";
 import { plain, same } from "./logic";
 import { back, get, go, play, transport, use, useTiles } from "./store";
 import { usePicks } from "./select";
 import { SongTile, step, Tile } from "./things";
 import type { Item, Ref, Route } from "./types";
+import { depth, useVisit } from "./visit";
 
 export const albumRef = (i: Item): Ref => ({ h: "albums", path: [step(i)] });
 export const none: Item[] = [];
@@ -39,7 +40,7 @@ type GridProps = {
   more?: () => void;
 };
 export function Grid({ id, n, extra = 0, fill, more, children }: GridProps) {
-  const min = useTiles() - 20, ref = useRef<HTMLDivElement>(null), end = useRef<HTMLDivElement>(null), { w } = useSize(ref), gap = 8, room = useRoom(ref), [all, setAll] = useState(asked.get(id) ?? 1);
+  const min = useTiles() - 20, ref = useRef<HTMLDivElement>(null), end = useRef<HTMLDivElement>(null), { w } = useSize(ref), gap = 8, room = useRoom(ref), [all, setAll] = useVisit(`more ${id}`, 1);
   const usual = fitting(w, room, fill ?? 0, 60 + extra, min, gap), wide = (w - gap * (usual - 1)) / usual, lined = w && room ? lineup(w, room, wide, min, 60 + extra, gap) : null;
   const cols = lined?.cols ?? usual, cw = lined?.cw ?? wide, shown = fill ? n : Math.min(n, cols * Math.max(4, Math.ceil(48 / cols)) * all);
   useEffect(() => {
@@ -54,7 +55,7 @@ export function Grid({ id, n, extra = 0, fill, more, children }: GridProps) {
         {w > 0 && Array.from({ length: shown }, (_, i) => <div key={i} {...(extra && WHOLE)} style={{ height: cw + 46 + extra }}>{children(i, cw)}</div>)}
       </div>
       {more && <div ref={end} />}
-      {shown < n && w > 0 && <p className="acts"><button className="btn" onClick={() => (asked.set(id, all + 1), setAll(all + 1))}>Show more</button><small>{shown.toLocaleString()} of {n.toLocaleString()}</small></p>}
+      {shown < n && w > 0 && <p className="acts"><button className="btn" onClick={() => setAll(all + 1)}>Show more</button><small>{shown.toLocaleString()} of {n.toLocaleString()}</small></p>}
     </>
   );
 }
@@ -131,23 +132,36 @@ export function SongGrid({ l, ...p }: { id: string; l: Tune[]; fill: number; mor
   return <Grid {...p} n={l.length} extra={extra}>{(i, w) => <>{pick(picks[i].k, <SongTile item={l[i].item} at={l[i].at} w={w} />)}{l[i].note && <small className="why">{l[i].note}</small>}</>}</Grid>;
 }
 
-const asked = new Map<string, number>();
 export const AlbumGrid = ({ id, l, fill }: { id: string; l: Item[]; fill?: number }) => <Grid id={id} n={l.length} fill={fill}>{(i, w) => <Tile key={l[i].i} item={l[i]} at={albumRef(l[i])} w={w} />}</Grid>;
 
-const scrolls = new Map<string, number>();
 /** Remembers how far down a page was, for coming back to it. */
 export function useScroll(id: string) {
-  const ref = useRef<HTMLDivElement>(null), [drawn, setDrawn] = useState(false);
+  const [el, ref] = useState<HTMLDivElement | null>(null), [drawn, setDrawn] = useState(0);
   // What's sized by the window is drawn in a second go; before that there's nothing to scroll.
-  useLayoutEffect(() => setDrawn(true), []);
+  useLayoutEffect(() => setDrawn(1), []);
   useLayoutEffect(() => {
-    const el = ref.current;
     if (!el || !drawn) return;
-    el.scrollTop = scrolls.get(id) ?? 0;
-    const keep = () => scrolls.set(id, el.scrollTop);
+    const want = depth.get(id), own = ["wheel", "pointerdown", "keydown"], until = performance.now() + 500;
+    el.scrollTop = want;
+    // Some things only get their height once others have theirs. Those come first, before anything shows.
+    if (el.scrollTop < want - 1 && drawn < 5) return setDrawn(drawn + 1);
+    // What still comes in after that doesn't push it from its place, until somebody scrolls.
+    let frame = 0;
+    const hold = () => {
+      if (Math.abs(el.scrollTop - want) > 1) el.scrollTop = want;
+      frame = performance.now() < until ? requestAnimationFrame(hold) : 0;
+    };
+    const free = () => (cancelAnimationFrame(frame), (frame = 0));
+    if (want) frame = requestAnimationFrame(hold);
+    const keep = () => frame || depth.set(id, el.scrollTop);
     el.addEventListener("scroll", keep, { passive: true });
-    return () => el.removeEventListener("scroll", keep);
-  }, [id, drawn]);
+    for (const e of own) el.addEventListener(e, free, { passive: true });
+    return () => {
+      free();
+      el.removeEventListener("scroll", keep);
+      for (const e of own) el.removeEventListener(e, free);
+    };
+  }, [id, drawn, el]);
   return ref;
 }
 

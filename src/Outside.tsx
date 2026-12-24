@@ -14,6 +14,7 @@ import { get, play, save, set, setting, use, useSetting } from "./store";
 import { Append, menuFor, openItem, step, Tile } from "./things";
 import type { Item, Near, Page, Ref, Release, Step } from "./types";
 import { Grid, none } from "./ways";
+import { useVisit } from "./visit";
 
 type Found = { item: Item; at: Ref };
 type Pick = Found & { idea?: Idea; why?: string };
@@ -205,16 +206,15 @@ export function NewReleases() {
 }
 // ---- Outward from one artist ----
 
-/** The artists gone through so far; the last is where you are. */
-let trail: string[] = [];
 const around = new Map<string, { name: string; item: Item; at: Ref; mine: boolean }[]>();
 
 export function StartFrom() {
-  const [path, setPath] = useState(trail), [q, setQ] = useState(""), [, redraw] = useState(0), [state, setState] = useState("");
+  // The artists gone through so far; the last is where you are.
+  const [path, setPath] = useVisit<string[]>("trail", []), [q, setQ] = useState(""), [, redraw] = useState(0), [state, setState] = useState("");
   const artists = use((s) => s.lists.artists?.items) ?? none, albums = use((s) => s.lists.albums?.items) ?? none;
   const history = use((s) => s.history), line = use((s) => s.zone?.now_playing?.three_line.line2);
   const here = path[path.length - 1], people = peopleIn(artists), known = people.names;
-  const to = (p: string[]) => (setPath((trail = p.slice(-12))), setQ(""));
+  const to = (p: string[]) => (setPath(p.slice(-12)), setQ(""));
   const first = (s?: string) => credits(s ?? "", known)[0];
   const likely = useMemo(() => {
     const top = [...taste(history, [], artists, Date.now() / 1000).values()].sort((a, b) => b.w - a.w).map((x) => x.name);

@@ -28,6 +28,8 @@ export const RELEASES: Release[] = [
       "Albums, Tracks and playlists can be sorted by release date, oldest first, once hum is connected to TIDAL and has read the dates. That takes a few minutes the first time",
       "Settings has a General page: which page and room hum opens with, starting with Windows, closing, the mini player and updates. The size of covers now sits with albums, and the kind of vinyl with now playing",
       "Covers move more smoothly when you open something or go back: the line around them, the shadow and the lit box no longer jump",
+      "No line above the bar for what you've selected",
+      "Opening a page always starts at the top, without the filter you left there. Back and forward still return to where you were",
       "Scroll bars stay hidden until you scroll, or point at where they are",
       "Move songs in the queue: drag them, or use the right-click menu. Take them out with the cross or Delete, select several with Ctrl+click, or press Clear for all that's still to come. The song that's playing can go too. It's off until you switch it on under Settings, Playing, because Roon has no official way for it",
       "Play next and Add to end of queue only say so once the song is in Roon's queue. Roon sometimes says yes and adds nothing, for example when a song isn't available, and hum tells you now. It also tells you when a song doesn't start",

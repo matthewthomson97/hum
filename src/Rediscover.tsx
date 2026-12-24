@@ -9,6 +9,7 @@ import { play, save, set, use } from "./store";
 import { Append, Tile } from "./things";
 import type { Item } from "./types";
 import { albumRef, Grid, radio, SongGrid } from "./ways";
+import { useVisit } from "./visit";
 
 /** See `lost`. */
 export function useLost(albums: Item[]): Lost[] {
@@ -57,12 +58,9 @@ export function LostAlbums({ albums }: { albums: Item[] }) {
   );
 }
 
-/** The playlist being looked at, for coming back to it. */
-let chosen = "";
-
 export function OldPlaylists() {
   useHurry("again");
-  const eras = useDiary(), fam = useFamiliar(), known = useKnown(), history = use((s) => s.history), [name, setName] = useState(chosen), [deal, again] = useState(0);
+  const eras = useDiary(), fam = useFamiliar(), known = useKnown(), history = use((s) => s.history), [name, setName] = useVisit("playlist", ""), [deal, again] = useState(0);
   const old = useMemo(() => {
     const now = new Date();
     return eras.filter((e) => !isNow(e, now)).map((e) => ({ ...e, songs: gone(e, eras, history, fam, known, now, today() + deal) as Kept[] })).filter((e) => e.songs.length);
@@ -74,7 +72,7 @@ export function OldPlaylists() {
   if (!old.length) return <><p className="note">Nothing here yet. Everything on your playlists named after a time, like JAN-JUN 2026, is on your newest ones too, or they’re all recent.</p><p className="acts">{choose}</p></>;
   return (
     <>
-      <p className="acts wrap finer">{old.map((x) => <button key={x.name} className={`btn small ${x === e ? "on" : ""}`} aria-pressed={x === e} onClick={() => setName((chosen = x.name))}><span>{x.name}</span><small>{x.songs.length}</small></button>)}</p>
+      <p className="acts wrap finer">{old.map((x) => <button key={x.name} className={`btn small ${x === e ? "on" : ""}`} aria-pressed={x === e} onClick={() => setName(x.name)}><span>{x.name}</span><small>{x.songs.length}</small></button>)}</p>
       <p className="acts wrap">
         <button className="btn main" onClick={() => play(refs)}>Play these</button>
         <Append what={`these songs from ${e.name}`} add={() => play(refs, "queue")} />

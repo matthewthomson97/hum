@@ -1,6 +1,6 @@
 // The songs of an artist, on their page beside their albums: every one in the library they're on,
 // also as a guest on somebody else's album, and from albums that aren't there as a whole.
-import { useMemo, useState, type ReactNode } from "react";
+import { useMemo, type ReactNode } from "react";
 import type { Theirs } from "./artists";
 import { Field, IconButton, Rows, SONGS } from "./bits";
 import { signs, skips } from "./groups";
@@ -13,13 +13,14 @@ import { able } from "./unplayable";
 import { KeepPlaying, playFromHere, playOn, Row, under } from "./things";
 import type { Act, Item } from "./types";
 import { useTheirs } from "./theirs";
+import { useVisit } from "./visit";
 
 const nothing: Theirs = { songs: [], also: [] };
 const root = rootOf("tracks");
 
 export function Songs({ a, header, between }: { a: Item; /** The top of the page, around the buttons. */ header: (acts: ReactNode) => ReactNode; /** The switch back to the albums. */ between: ReactNode }) {
   const list = use((s) => s.lists.tracks), busy = use((s) => s.indexing.tracks), error = use((s) => s.listError.tracks), history = use((s) => s.history);
-  const [q, setQ] = useState(""), [wide, setWide] = useState(false), [seed, setSeed] = useState(1);
+  const [q, setQ] = useVisit("songs q", ""), [wide, setWide] = useVisit("wide", false), [seed, setSeed] = useVisit("songs seed", 1);
   const { songs, also } = useTheirs()?.get(a.i) ?? nothing;
   const all = useMemo(() => (wide ? [...songs, ...also] : songs), [songs, also, wide]);
 
