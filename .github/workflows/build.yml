@@ -107,6 +107,8 @@ jobs:
       - name: Try it on Windows
         shell: pwsh
         timeout-minutes: 8
+        env:
+          PICTURES_IN_LOG: ${{ inputs.only == 'windows' && '1' || '' }}
         run: ./tools/test-app.ps1 -Installer (Get-ChildItem src-tauri/target/release/bundle/nsis/*-setup.exe | Select-Object -First 1).FullName -Out pictures
 
       - name: Keep the pictures
@@ -177,6 +179,8 @@ jobs:
 
       - name: Try it on a Mac
         timeout-minutes: 8
+        env:
+          PICTURES_IN_LOG: ${{ inputs.only == 'mac' && '1' || '' }}
         run: tools/test-app.sh src-tauri/target/debug/bundle/macos/Hum.app src-tauri/target/aarch64-apple-darwin/release/bundle/macos/Hum.app pictures
 
       - name: Keep the pictures

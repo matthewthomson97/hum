@@ -62,7 +62,7 @@ async function check(what, expression, seconds = 20) {
   console.log(v ? "ok   " : "FAIL ", what);
 }
 const shot = async (name) => {
-  if (mac) return void execFileSync("screencapture", ["-x", `${out}/${name}.png`]);
+  if (mac) return void execFileSync("tools/picture.sh", [`${out}/${name}.png`], { stdio: "inherit" });
   fs.writeFileSync(`${out}/${name}.png`, Buffer.from((await send("Page.captureScreenshot")).data, "base64"));
   // Small enough to read back from the build log.
   if (process.env.PICTURES_IN_LOG) console.log(`${name}.jpg ${(await send("Page.captureScreenshot", { format: "jpeg", quality: 45 })).data}`);

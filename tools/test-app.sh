@@ -19,7 +19,7 @@ codesign -dv "$app" 2>&1 | grep -E 'Identifier|Signature'
 
 "$inside/Contents/MacOS/hum" 2> "$out/hum-errors.txt" & hum=$!
 if ! node tools/look-inside.mjs "$out"; then
-  screencapture -x "$out/desktop.png" || true
+  tools/picture.sh "$out/desktop.png" || true
   cat "$out/hum-errors.txt"
   tail -40 "$data/log.txt" || true
   exit 1
@@ -36,7 +36,7 @@ sleep 12
 pid=$(pgrep -f "$app/Contents/MacOS/hum") || { echo "The released hum doesn't run"; exit 1; }
 hum=$pid
 if nc -z 127.0.0.1 9222; then echo "The released hum lets others look inside"; exit 1; fi
-screencapture -x "$out/released.png"
+tools/picture.sh "$out/released.png"
 osascript -e 'tell application id "com.matt.hum" to quit' || true
 for _ in 1 2 3 4 5 6 7 8 9 10; do kill -0 "$pid" 2>/dev/null || { hum=; echo "ok    opens, and quits when asked"; exit 0; }; sleep 1; done
 echo "It didn't quit when asked"; exit 1
