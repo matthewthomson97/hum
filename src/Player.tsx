@@ -1,18 +1,17 @@
 // The bar along the bottom, and the panels that open from it.
-import { Sounds } from "./Sounds";
-import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Cover, IconButton, Popup, Slider } from "./bits";
 import { Icon } from "./Icon";
-import { barTitle, MEANS, notches, qualityName, queueLength, roughly, sourceText, stepText, time, volumeAfter, volumeText } from "./logic";
+import { barTitle, MEANS, notches, qualityName, sourceText, stepText, time, volumeAfter, volumeText } from "./logic";
 import { QualityMark, stepIcon } from "./Mark";
 import { RoomLook, Speaker, useRooms } from "./Speaker";
 import { usePlayhead } from "./usePlayhead";
 import { EASE, regrow, still, titleWidth } from "./motion";
 import { Clock, SongString } from "./Wave";
-import { Best, Credits, lineMenu, whoOf } from "./things";
+import { Credits, lineMenu } from "./things";
 import { Ring } from "./Ring";
-import { ask, control, pick, playFrom, save, say, seek, set, showNow, setting, transport, use, useSetting, useStarting } from "./store";
-import { Gliding, Melting } from "./melt";
+import { ask, control, pick, save, say, seek, set, showNow, transport, use, useSetting, useStarting } from "./store";
+import { Melting } from "./melt";
 import { idOf, useShown } from "./scene";
 import type { Output, SignalPath, Zone } from "./types";
 
@@ -342,41 +341,5 @@ export function Sleep() {
         </>
       )}
     </Popup>
-  );
-}
-
-// ---- The queue ----
-
-export function QueueList({ limit }: { limit?: number }) {
-  const q = use((s) => s.line), playing = use((s) => !!s.shown), ref = useRef<HTMLOListElement>(null), some = q.slice(0, limit ?? 500);
-  // What's playing is the first in the queue.
-  return (
-    <ol className="queue" ref={ref}>
-      <Gliding k={some.map((i) => i.queue_item_id).join()} box={() => ref.current} />
-      {some.map((i, n) => (
-        <li key={i.queue_item_id} data-id={i.queue_item_id} className={n === 0 && playing ? "playing" : ""}>
-          <button onClick={() => playFrom(i.queue_item_id)} title={`Play from ${i.two_line.line1}`} onContextMenu={(e) => lineMenu(e, i.three_line, i.image_key)}>
-            <Cover k={i.image_key} size={36}><Sounds on={n === 0 && playing} /></Cover>
-            <span><b>{i.two_line.line1}</b><small title={i.two_line.line2}>{whoOf({ t: i.three_line.line1, a: i.three_line.line2 ?? "", al: i.three_line.line3, k: i.image_key })}</small></span>
-            <Best t={i.three_line.line1} a={i.three_line.line2} al={i.three_line.line3} />
-            <time>{time(i.length || undefined)}</time>
-          </button>
-        </li>
-      ))}
-    </ol>
-  );
-}
-
-export function Queue() {
-  const q = use((s) => s.queue), z = use((s) => s.zone);
-  const [wait, setWait] = useState(false);
-  let body: ReactNode = <QueueList />;
-  if (!q.length) body = <p className="note">Nothing's queued. Right-click anything to add it.</p>;
-  return (
-    <aside className="queuebox" aria-label="Queue">
-      <header><h2>Queue</h2><small>{q.length ? `${q.length} song${q.length === 1 ? "" : "s"}, ${roughly(queueLength(q))}` : ""}</small><IconButton icon="close" label="Close the queue" size={16} onClick={() => set({ queueOpen: false })} /></header>
-      {body}
-      {q.length > 0 && z && setting("queuehint", true) && !wait && <p className="note hint">Click a song to jump to it. Roon only lets its own app reorder the queue. <button className="link" onClick={() => (setWait(true), save("queuehint", false))}>Got it</button></p>}
-    </aside>
   );
 }

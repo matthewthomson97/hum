@@ -6,7 +6,7 @@ import { openDrift } from "./Drift";
 import { Flow, isWide } from "./flow";
 import { Icon } from "./Icon";
 import { giant, song, time, untilNext } from "./logic";
-import { QueueList } from "./Player";
+import { QueueList } from "./Queue";
 import { usePlayhead } from "./usePlayhead";
 import { placeOf, playKeeping, useNext, useRecord, type Rec } from "./record";
 import { Gliding, Melting } from "./melt";

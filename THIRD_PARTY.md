@@ -27,7 +27,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ## deep-roon-mcp, by René Bouwmeester
-Parts of the same reader were worked out with the help of https://github.com/renebouwmeester/deep-roon-mcp, licensed
+How songs are moved in the queue (`src-tauri/src/lineup.rs`), and parts of the same reader, were worked out with the help of https://github.com/renebouwmeester/deep-roon-mcp, licensed
 under the Apache License 2.0 (https://www.apache.org/licenses/LICENSE-2.0). The code here is a new Rust version, not a copy. Copyright 2026 René Bouwmeester.
 
 ## llama.cpp and Gemma 4, only if mood playlists are switched on

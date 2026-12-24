@@ -72,7 +72,8 @@ export async function playSong({ t, a }: Song, act: Act = "now", quiet = false):
 }
 export const songMenu = (p: Song): MenuItem[] => ACTS.filter(([a]) => a === "now" || a === "next" || a === "queue").map(([a, label]) => ({ label, run: () => void playSong(p, a) }));
 /** For what's playing now, or waiting in the queue. */
-export const lineMenu = (e: MouseEvent, l: { line1: string; line2?: string; line3?: string }, k?: string) => menuAt(e, [...songMenu({ t: l.line1, a: l.line2 ?? "" }), null, toAlbum({ t: l.line1, a: l.line2 ?? "", al: l.line3, k }), ...(l.line2 ? [whoOf({ t: l.line1, a: l.line2, al: l.line3, k })].map((s) => ({ label: `Go to ${s}`, run: () => openArtist(s, l.line3) })) : [])]);
+export const songLines = (l: { line1: string; line2?: string; line3?: string }, k?: string): MenuItem[] => [...songMenu({ t: l.line1, a: l.line2 ?? "" }), null, toAlbum({ t: l.line1, a: l.line2 ?? "", al: l.line3, k }), ...(l.line2 ? [whoOf({ t: l.line1, a: l.line2, al: l.line3, k })].map((s) => ({ label: `Go to ${s}`, run: () => openArtist(s, l.line3) })) : [])];
+export const lineMenu = (e: MouseEvent, l: { line1: string; line2?: string; line3?: string }, k?: string) => menuAt(e, songLines(l, k));
 
 /** Adds to the end of the queue in one click, and says so where it was clicked. */
 export function Append({ what, add }: { what: string; add: () => Promise<boolean> }) {

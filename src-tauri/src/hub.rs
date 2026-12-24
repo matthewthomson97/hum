@@ -13,6 +13,7 @@ use serde_json::{Map, Value, json};
 use tokio::sync::Notify;
 
 use crate::art::Art;
+use crate::lineup::{self, Change, Fail, Order, Song};
 use crate::browse::{Act, Browser, Item, Page, Ref, Step};
 use crate::moo::{Conn, OFFLINE};
 use crate::mood::{Mood, Stage};
@@ -250,10 +251,17 @@ pub struct Hub {
     again: Notify,
     follow: Notify,
     wants_quality: Notify,
+    /// To whoever changes the queue, while it's connected.
+    lineup: Mutex<Option<tokio::sync::mpsc::UnboundedSender<Order>>>,
     job: AtomicU64,
     /// Held by whoever is adding songs, so that a second lot waits for the first.
     adding: tokio::sync::Mutex<()>,
     sleeping: AtomicU64,
+}
+
+/// Where Roon's own apps connect. The pretend server, on `port`, has it two further on: HUM_FAKE=1.
+fn own_port(port: u16) -> u16 {
+    if std::env::var_os("HUM_FAKE").is_some() { port + 2 } else { quality::PORT }
 }
 
 pub(crate) fn now() -> u64 {
@@ -341,6 +349,7 @@ impl Hub {
             again: Notify::new(),
             follow: Notify::new(),
             wants_quality: Notify::new(),
+            lineup: Mutex::default(),
             job: AtomicU64::new(0),
             adding: Default::default(),
             sleeping: AtomicU64::new(0),
@@ -1276,6 +1285,60 @@ impl Hub {
         Ok(json!(url))
     }
 
+    // ---- Changing the queue ----
+
+    /// The extension API can only read the queue, so this asks the way Roon's own apps do. See lineup.rs.
+    async fn queue_edit(self: &Arc<Self>, zone: String, change: Change) -> Result<Value, String> {
+        if change != Change::Look && self.setting("queueedit") != true {
+            return Err("Changing the queue is switched off in Settings.".into());
+        }
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        let order = Order { zone, change, tell: tx };
+        {
+            let mut l = self.lineup.lock().unwrap();
+            // The last connection can have closed on its own.
+            let left = match l.as_ref() {
+                Some(t) => t.send(order).err().map(|e| e.0),
+                None => Some(order),
+            };
+            if let Some(order) = left {
+                let (host, port, core) = {
+                    let st = self.state.lock().unwrap();
+                    match (&st.host, &st.core) {
+                        (Some((h, p)), Some(c)) if st.status == "connected" => (h.clone(), own_port(*p), c["id"].as_str().unwrap_or("").to_string()),
+                        _ => return Err("Not connected to Roon.".into()),
+                    }
+                };
+                let (t, orders) = tokio::sync::mpsc::unbounded_channel();
+                let _ = t.send(order);
+                *l = Some(t);
+                let me = self.clone();
+                tokio::spawn(lineup::serve(host, port, core, orders, move |zone| me.lined_up(zone)));
+            }
+        }
+        rx.await.unwrap_or_else(|_| Err(Fail::now("Roon's own connection closed."))).map_err(|f| {
+            if f.broken && self.setting("queueedit") == true {
+                self.saved.lock().unwrap().settings.insert("queueedit".into(), json!(false));
+                self.save();
+                self.tell("setting", json!({ "key": "queueedit", "value": false }));
+                return format!("{} hum has switched this off. You can turn it on again in Settings, under Playing.", f.text);
+            }
+            f.text
+        })
+    }
+
+    /// The outputs of a room and what's in its queue, as Roon last said.
+    fn lined_up(&self, zone: &str) -> Option<(Vec<String>, Vec<Song>)> {
+        let st = self.state.lock().unwrap();
+        if st.queue_zone.as_deref() != Some(zone) {
+            return None;
+        }
+        let z = st.zones.iter().find(|z| z["zone_id"] == zone)?;
+        let outs = z["outputs"].as_array()?.iter().filter_map(|o| o["display_name"].as_str().map(str::to_string)).collect();
+        let song = |i: &Value| Song { id: i["queue_item_id"].as_i64().unwrap_or(-1), title: i["three_line"]["line1"].as_str().unwrap_or("").into(), length: i["length"].as_f64() };
+        Some((outs, st.queue.iter().map(song).collect()))
+    }
+
     // ---- Stream quality ----
 
     async fn quality_loop(self: Arc<Self>) {
@@ -1288,11 +1351,11 @@ impl Hub {
                 let on = st.status == "connected" && st.zones.iter().any(|z| z["state"] == "playing" || z["state"] == "loading");
                 on.then(|| (st.host.clone(), st.core.clone()))
             };
-            let (Some((Some((host, _)), Some(core))), true) = (ready, self.setting("quality") == true) else {
+            let (Some((Some((host, port)), Some(core))), true) = (ready, self.setting("quality") == true) else {
                 self.wants_quality.notified().await;
                 continue;
             };
-            let port = std::env::var("HUM_QUALITY_PORT").ok().and_then(|p| p.parse().ok()).unwrap_or(quality::PORT);
+            let port = own_port(port);
             // Roon Labs ask that these connections don't linger: it closes when switched off, and
             // two minutes after the music stops.
             let me = self.clone();
@@ -1551,6 +1614,7 @@ impl Hub {
                 }
                 Ok(Value::Null)
             }
+            "queue_edit" => self.queue_edit(arg(&a, "zone")?, arg(&a, "change")?).await,
             "transport" => {
                 let m: String = arg(&a, "method")?;
                 const OK: [&str; 13] = [

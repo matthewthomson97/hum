@@ -21,7 +21,7 @@ fn core(port: u16, speed: &str) -> Core {
     Core(
         Command::new("node")
             .arg(script)
-            .envs([("FAKE_PORT", port.to_string()), ("FAKE_ALBUMS", "250".into()), ("FAKE_SPEED", speed.into()), ("FAKE_APPROVE", "50".into()), ("FAKE_LONG", if port == 19360 { "6475" } else { "0" }.into()), ("FAKE_BARE", if port == 19360 { "1" } else { "" }.into())])
+            .envs([("FAKE_PORT", port.to_string()), ("FAKE_ALBUMS", "250".into()), ("FAKE_SPEED", speed.into()), ("FAKE_APPROVE", "50".into()), ("FAKE_LONG", if port == 19360 { "6475" } else { "0" }.into()), ("FAKE_BARE", if port == 19360 { "1" } else { "" }.into()), ("FAKE_NO_EDIT", if port > 19370 { (port - 19370).to_string() } else { String::new() })])
             .stdout(Stdio::null())
             .spawn()
             .expect("Node starts"),
@@ -166,8 +166,7 @@ async fn library_and_playing() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn grouping_and_quality() {
-    // Set before anything else runs in this test; the other test never reads it.
-    unsafe { std::env::set_var("HUM_QUALITY_PORT", "19342") };
+    unsafe { std::env::set_var("HUM_FAKE", "1") };
     let (_core, hub, mut rx, dir) = start(19340).await;
     until(&mut rx, "connected", |n, v| n == "status" && v["status"] == "connected").await;
     until(&mut rx, "albums", |n, v| n == "library" && v["kind"] == "albums").await;
@@ -599,4 +598,71 @@ async fn passed_over_songs() {
     hub.call("clear_history", json!({})).await.unwrap();
     assert_eq!(hub.call("skips", json!({})).await.unwrap(), json!([]));
     let _ = std::fs::remove_dir_all(dir);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn changing_the_queue() {
+    unsafe { std::env::set_var("HUM_FAKE", "1") };
+    let (_core, hub, mut rx, dir) = start_at(19370, "1").await;
+    until(&mut rx, "albums", |n, v| n == "library" && v["kind"] == "albums").await;
+    let l = hub.call("list", json!({ "kind": "albums" })).await.unwrap()["items"].clone();
+    let refs: Vec<Value> = (0..3).map(|n| json!({ "h": "albums", "path": [step(&l[n])] })).collect();
+    hub.call("follow", json!({ "zone": "z1" })).await.unwrap();
+    hub.call("play", json!({ "zone": "z1", "act": "now", "refs": refs })).await.unwrap();
+    let ids = |v: &Value| v["items"].as_array().unwrap().iter().map(|i| i["queue_item_id"].as_i64().unwrap()).collect::<Vec<_>>();
+    let edit = |change: Value| hub.call("queue_edit", json!({ "zone": "z1", "change": change }));
+    let state = async || ids(&hub.call("state", json!({})).await.unwrap()["queue"]);
+    // What was played before is in Roon's own queue still.
+    let was = state().await;
+    hub.call("transport", json!({ "method": "play_from_here", "body": { "zone_or_output_id": "z1", "queue_item_id": was[2] } })).await.unwrap();
+    until(&mut rx, "two songs on", |n, v| n == "queue" && ids(v) == was[2..]).await;
+    let q = was[2..].to_vec();
+
+    // Nothing's changed until it's switched on, but whether it could be can be asked.
+    assert!(edit(json!({ "remove": { "ids": [q[1]] } })).await.unwrap_err().contains("switched off"));
+    let look = edit(json!("look")).await.unwrap();
+    assert_eq!((&look["songs"], &look["known"], &look["played"]), (&json!(q.len()), &json!(q.len()), &json!(2)));
+    assert_eq!(state().await, q);
+    hub.call("set", json!({ "key": "queueedit", "value": true })).await.unwrap();
+
+    // Several, to right after what's playing, in the order given.
+    edit(json!({ "move": { "ids": [q[5], q[3]], "to": q[0], "before": false } })).await.unwrap();
+    let want = [&[q[0], q[5], q[3], q[1], q[2], q[4]], &q[6..]].concat();
+    until(&mut rx, "moved", |n, v| n == "queue" && ids(v) == want).await;
+    edit(json!({ "move": { "ids": [q[1]], "to": q[5], "before": true } })).await.unwrap();
+    let want = [&[q[0], q[1], q[5], q[3], q[2], q[4]], &q[6..]].concat();
+    until(&mut rx, "moved in front", |n, v| n == "queue" && ids(v) == want).await;
+    edit(json!({ "remove": { "ids": [q[5], q[2]] } })).await.unwrap();
+    let want = [&[q[0], q[1], q[3], q[4]], &q[6..]].concat();
+    until(&mut rx, "removed", |n, v| n == "queue" && ids(v) == want).await;
+
+    // What's playing stays, and so does everything when something's off.
+    for bad in [json!({ "remove": { "ids": [q[0]] } }), json!({ "remove": { "ids": [q[1], q[5]] } }), json!({ "move": { "ids": [q[1]], "to": q[0], "before": true } }), json!({ "move": { "ids": [q[1]], "to": q[1], "before": true } })] {
+        assert!(edit(bad).await.is_err());
+        assert_eq!(state().await, want);
+    }
+    assert!(hub.call("queue_edit", json!({ "zone": "z2", "change": "clear" })).await.is_err());
+
+    edit(json!("clear")).await.unwrap();
+    until(&mut rx, "cleared", |n, v| n == "queue" && ids(v) == q[..1]).await;
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// A Roon that calls it something else, or doesn't do it. hum says so, and doesn't go on trying.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_queue_that_cannot_be_changed() {
+    unsafe { std::env::set_var("HUM_FAKE", "1") };
+    for (port, says) in [(19371, "This version of Roon"), (19372, "didn't change the queue")] {
+        let (_core, hub, mut rx, dir) = start_at(port, "1").await;
+        until(&mut rx, "albums", |n, v| n == "library" && v["kind"] == "albums").await;
+        let l = hub.call("list", json!({ "kind": "albums" })).await.unwrap()["items"].clone();
+        hub.call("follow", json!({ "zone": "z1" })).await.unwrap();
+        hub.call("play", json!({ "zone": "z1", "act": "now", "refs": [{ "h": "albums", "path": [step(&l[0])] }] })).await.unwrap();
+        until(&mut rx, "queue", |n, v| n == "queue" && !v["items"].as_array().unwrap().is_empty()).await;
+        hub.call("set", json!({ "key": "queueedit", "value": true })).await.unwrap();
+        let e = hub.call("queue_edit", json!({ "zone": "z1", "change": "clear" })).await.unwrap_err();
+        assert!(e.contains(says) && e.contains("has switched this off"), "{e}");
+        until(&mut rx, "off", |n, v| n == "setting" && *v == json!({ "key": "queueedit", "value": false })).await;
+        let _ = std::fs::remove_dir_all(dir);
+    }
 }

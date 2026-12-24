@@ -23,9 +23,10 @@ const change = (p: Picked) => {
 
 export const picking = () => now.on.size > 0;
 export const clearPicked = () => change(NONE);
-/** Everything in the list that was last clicked in, or in the first one there is. */
+/** Everything in the list that was last clicked in, or in the first one there is. The queue only
+ *  counts once it's been clicked in, as it sits beside the others. */
 export function pickAll() {
-  const id = lists.get(now.list)?.l.length ? now.list : [...lists].find(([, x]) => x.l.length)?.[0];
+  const id = lists.get(now.list)?.l.length ? now.list : [...lists].find(([id, x]) => id !== "queue" && x.l.length)?.[0];
   if (id !== undefined) change(all(now, id, lists.get(id)!.l));
   return id !== undefined;
 }
@@ -53,7 +54,16 @@ export function usePicks(id: string, l: Entry[], { one = "song", whole }: { one?
   return (k: Key, row: ReactNode) => <Pick key={k} list={id} k={k}>{row}</Pick>;
 }
 
-function Pick({ list, k, children }: { list: string; k: Key; children: ReactNode }) {
+/** For a list that wraps its rows itself, and has things of its own to do with them: what's selected in it. */
+export function usePicked(id: string, l?: Entry[]) {
+  useLayoutEffect(() => {
+    if (l) lists.set(id, { l, one: "song" }), tell();
+  }, [id, l]);
+  useEffect(() => () => void (l && (lists.delete(id), now.list === id && clearPicked())), [id, !l]);
+  return useSyncExternalStore(listen, () => (now.list === id ? now.on : NONE.on));
+}
+/** Whether a row is selected, and what a click on it does to that. */
+export function usePick(list: string, k: Key) {
   const on = useSyncExternalStore(listen, () => now.list === list && now.on.has(k));
   const click = (e: MouseEvent) => {
     const how = { ctrl: e.ctrlKey || e.metaKey, shift: e.shiftKey }, l = lists.get(list)?.l ?? [];
@@ -61,6 +71,11 @@ function Pick({ list, k, children }: { list: string; k: Key; children: ReactNode
     if (how.ctrl || how.shift) e.preventDefault(), e.stopPropagation();
     change(clicked(now, list, l, k, how));
   };
+  return { on, click };
+}
+
+function Pick({ list, k, children }: { list: string; k: Key; children: ReactNode }) {
+  const { on, click } = usePick(list, k);
   const menu = (e: MouseEvent) => {
     if (!on) return;
     const items: MenuItem[] = ACTS.map(([act, label]) => ({ label, more: count(now.on.size, lists.get(list)?.one ?? "song"), run: () => void run(act) }));
@@ -71,7 +86,9 @@ function Pick({ list, k, children }: { list: string; k: Key; children: ReactNode
 }
 
 export function PickBar() {
-  const p = useSyncExternalStore(listen, () => now), list = useSyncExternalStore(listen, () => lists.get(now.list)), n = p.on.size;
+  const p = useSyncExternalStore(listen, () => now), list = useSyncExternalStore(listen, () => lists.get(now.list));
+  // The queue has its own.
+  const n = p.list === "queue" ? 0 : p.on.size;
   const { refs, hidden } = n ? chosen() : { refs: [], hidden: 0 }, over = refs.length > MOST;
   const text = n ? `${count(n, list?.one ?? "song")} selected` : "", note = over ? `Roon takes these one at a time, so the first ${MOST} are added` : hidden ? `${hidden.toLocaleString()} of them not in what's shown` : "";
   // Keeps what it said while it closes.

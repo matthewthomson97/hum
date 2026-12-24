@@ -2,6 +2,7 @@ pub mod art;
 pub mod browse;
 mod desktop;
 pub mod hub;
+pub mod lineup;
 pub mod moo;
 mod mood;
 pub mod outside;

@@ -26,31 +26,31 @@ const MAX_FRAME: usize = 64 * 1024 * 1024;
 const OLD: Duration = Duration::from_secs(2 * 60 * 60);
 const MANY: u32 = 10_000;
 const SETTLED: Duration = Duration::from_secs(10 * 60);
-const ROOT_SERVICE: [u8; 16] = [0xbc, 0xd3, 0x6e, 0x84, 0x78, 0xa3, 0xe1, 0x11, 0xb2, 0x72, 0x5b, 0x4a, 0x61, 0x88, 0x70, 0x9b];
+pub(crate) const ROOT_SERVICE: [u8; 16] = [0xbc, 0xd3, 0x6e, 0x84, 0x78, 0xa3, 0xe1, 0x11, 0xb2, 0x72, 0x5b, 0x4a, 0x61, 0x88, 0x70, 0x9b];
 
 /// A malformed message. The connection is dropped and opened again later.
 #[derive(Debug)]
-struct Bad;
-type R<T> = Result<T, Bad>;
+pub(crate) struct Bad;
+pub(crate) type R<T> = Result<T, Bad>;
 
-struct Reader<'a> {
+pub(crate) struct Reader<'a> {
     b: &'a [u8],
     at: usize,
 }
 
 impl<'a> Reader<'a> {
-    fn new(b: &'a [u8]) -> Self {
+    pub(crate) fn new(b: &'a [u8]) -> Self {
         Reader { b, at: 0 }
     }
-    fn left(&self) -> usize {
+    pub(crate) fn left(&self) -> usize {
         self.b.len() - self.at
     }
-    fn take(&mut self, n: usize) -> R<&'a [u8]> {
+    pub(crate) fn take(&mut self, n: usize) -> R<&'a [u8]> {
         let s = self.b.get(self.at..self.at.checked_add(n).ok_or(Bad)?).ok_or(Bad)?;
         self.at += n;
         Ok(s)
     }
-    fn long(&mut self) -> R<u64> {
+    pub(crate) fn long(&mut self) -> R<u64> {
         let mut n = 0u64;
         for _ in 0..10 {
             let b = self.take(1)?[0];
@@ -61,25 +61,25 @@ impl<'a> Reader<'a> {
         }
         Err(Bad)
     }
-    fn int(&mut self) -> R<i32> {
+    pub(crate) fn int(&mut self) -> R<i32> {
         Ok(self.long()? as u32 as i32)
     }
-    fn count(&mut self) -> R<usize> {
+    pub(crate) fn count(&mut self) -> R<usize> {
         usize::try_from(self.int()?).map_err(|_| Bad)
     }
     fn flag(&mut self) -> R<bool> {
         Ok(self.take(1)?[0] != 0)
     }
-    fn bytes(&mut self) -> R<Option<&'a [u8]>> {
+    pub(crate) fn bytes(&mut self) -> R<Option<&'a [u8]>> {
         let n = self.int()?;
         if n < 0 { Ok(None) } else { self.take(n as usize).map(Some) }
     }
-    fn text(&mut self) -> R<Option<String>> {
+    pub(crate) fn text(&mut self) -> R<Option<String>> {
         Ok(self.bytes()?.map(|b| String::from_utf8_lossy(b).into_owned()))
     }
 }
 
-fn put_long(out: &mut Vec<u8>, v: u64) {
+pub(crate) fn put_long(out: &mut Vec<u8>, v: u64) {
     let groups = (64 - v.leading_zeros()).div_ceil(7).max(1);
     for g in (0..groups).rev() {
         out.push(((v >> (g * 7)) & 0x7f) as u8 | if g > 0 { 0x80 } else { 0 });
@@ -87,7 +87,7 @@ fn put_long(out: &mut Vec<u8>, v: u64) {
 }
 
 #[derive(Debug, Clone, PartialEq)]
-enum Val {
+pub(crate) enum Val {
     Null,
     Int(i64),
     Num(f64),
@@ -97,7 +97,7 @@ enum Val {
     Obj(Fields),
     List(Vec<Val>),
 }
-type Fields = HashMap<String, Val>;
+pub(crate) type Fields = HashMap<String, Val>;
 
 struct Type {
     name: String,
@@ -106,9 +106,11 @@ struct Type {
 
 /// The server's objects, as far as they matter here.
 #[derive(Default)]
-struct Graph {
+pub(crate) struct Graph {
     types: HashMap<u32, Type>,
-    objects: HashMap<u64, (String, Fields)>,
+    pub(crate) objects: HashMap<u64, (String, Fields)>,
+    /// Keeps the songs as well.
+    songs: bool,
 }
 
 /// Library objects arrive by the thousand and play no part in the signal path.
@@ -121,6 +123,11 @@ fn short(name: &str) -> &str {
 }
 
 impl Graph {
+    /// One that keeps the songs too, for telling what's in the queue.
+    pub(crate) fn with_songs() -> Self {
+        Graph { songs: true, ..Graph::default() }
+    }
+
     fn read(&self, r: &mut Reader, kind: i32, depth: u8) -> R<Val> {
         if depth > 12 {
             return Err(Bad);
@@ -199,7 +206,7 @@ impl Graph {
     }
 
     /// Takes in one message from the server. True when it could have changed a signal path.
-    fn take(&mut self, cmd: u8, body: &[u8]) -> R<bool> {
+    pub(crate) fn take(&mut self, cmd: u8, body: &[u8]) -> R<bool> {
         let r = &mut Reader::new(body);
         match cmd {
             7 => {
@@ -222,7 +229,7 @@ impl Graph {
                 let id = r.int()? as u32;
                 let Some(t) = self.types.get(&id) else { return Ok(false) };
                 let name = t.name.rsplit('.').next().unwrap_or("").to_string();
-                if !t.name.contains("DataList<") && SKIP.contains(&name.as_str()) {
+                if !(t.name.contains("DataList<") || self.songs && name.starts_with("Track")) && SKIP.contains(&name.as_str()) {
                     return Ok(false);
                 }
                 // One object that can't be read is no reason to drop the rest.
@@ -240,7 +247,7 @@ impl Graph {
         }
     }
 
-    fn get<'a>(&'a self, v: Option<&'a Val>) -> Option<&'a Fields> {
+    pub(crate) fn get<'a>(&'a self, v: Option<&'a Val>) -> Option<&'a Fields> {
         match v? {
             Val::Ref(o) => self.objects.get(o).map(|o| &o.1),
             Val::Obj(f) => Some(f),
@@ -248,7 +255,7 @@ impl Graph {
         }
     }
 
-    fn list<'a>(&'a self, v: Option<&'a Val>) -> &'a [Val] {
+    pub(crate) fn list<'a>(&'a self, v: Option<&'a Val>) -> &'a [Val] {
         let l = match v {
             Some(Val::List(l)) => return l,
             Some(Val::Ref(o)) => self.objects.get(o).and_then(|o| o.1.get("$items")),
@@ -257,7 +264,7 @@ impl Graph {
         if let Some(Val::List(l)) = l { l } else { &[] }
     }
 
-    fn of_type(&self, t: &str) -> impl Iterator<Item = (u64, &Fields)> {
+    pub(crate) fn of_type(&self, t: &str) -> impl Iterator<Item = (u64, &Fields)> {
         self.objects.iter().filter(move |(_, o)| o.0.rsplit('.').next() == Some(t)).map(|(id, o)| (*id, &o.1))
     }
 
@@ -373,13 +380,15 @@ const OUTPUTS: [&str; 38] = [
 ];
 
 /// One whole message at the front of `buf`, and its length. None until all of it has arrived.
-struct Frame {
-    answer: bool,
-    cmd: u8,
-    rid: Option<u64>,
-    body: std::ops::Range<usize>,
+pub(crate) struct Frame {
+    pub answer: bool,
+    /// An answer can come in parts. This says it's the last.
+    pub last: bool,
+    pub cmd: u8,
+    pub rid: Option<u64>,
+    pub body: std::ops::Range<usize>,
 }
-fn frame(buf: &[u8]) -> R<Option<Frame>> {
+pub(crate) fn frame(buf: &[u8]) -> R<Option<Frame>> {
     let Some(&b) = buf.first() else { return Ok(None) };
     let mut r = Reader::new(buf);
     r.at = 1;
@@ -398,10 +407,10 @@ fn frame(buf: &[u8]) -> R<Option<Frame>> {
     if buf.len() < at + n {
         return Ok(None);
     }
-    Ok(Some(Frame { answer, cmd: b & 0x3f, rid, body: at..at + n }))
+    Ok(Some(Frame { answer, last: b & 0x40 != 0, cmd: b & 0x3f, rid, body: at..at + n }))
 }
 
-fn request(cmd: u8, rid: u64, body: &[u8]) -> Vec<u8> {
+pub(crate) fn request(cmd: u8, rid: u64, body: &[u8]) -> Vec<u8> {
     let mut out = vec![cmd | 0x40];
     put_long(&mut out, rid);
     put_long(&mut out, body.len() as u64);
@@ -409,7 +418,7 @@ fn request(cmd: u8, rid: u64, body: &[u8]) -> Vec<u8> {
     out
 }
 
-fn answer(rid: u64) -> Vec<u8> {
+pub(crate) fn answer(rid: u64) -> Vec<u8> {
     let mut out = vec![0xc0];
     put_long(&mut out, rid);
     out.push(0);
@@ -484,11 +493,13 @@ impl Waves {
     }
 }
 
-/// Stays connected until `stop` is done, calling `tell` whenever what's playing where has changed,
-/// and `wave` when it's `Graph::waves` that has.
-pub async fn listen(host: &str, port: u16, core_id: &str, mut tell: impl FnMut(Value), mut wave: impl FnMut(Map<String, Value>), stop: impl Future<Output = ()>) -> Result<End, String> {
-    let lost = |_| "Roon's quality connection closed.".to_string();
-    const SLOW: &str = "Roon's quality connection timed out.";
+const SLOW: &str = "Roon's own connection timed out.";
+fn lost(_: std::io::Error) -> String {
+    "Roon's own connection closed.".into()
+}
+
+/// Connects and says hello, as far as the first question.
+pub(crate) async fn greet(host: &str, port: u16, core_id: &str) -> Result<TcpStream, String> {
     let slow = |_| SLOW.to_string();
     let id = broker_id(core_id).ok_or("Unexpected server id.")?;
     let me = *uuid::Uuid::new_v4().as_bytes();
@@ -501,15 +512,22 @@ pub async fn listen(host: &str, port: u16, core_id: &str, mut tell: impl FnMut(V
     let mut ack = [0u8; 6];
     tokio::time::timeout(wait, s.read_exact(&mut ack)).await.map_err(slow)?.map_err(lost)?;
     if &ack[..4] != b"ROON" || ack[5] != 0x80 {
-        return Err(format!("Roon turned the quality connection down (0x{:02x}).", ack[5]));
+        return Err(format!("Roon turned its own connection down (0x{:02x}).", ack[5]));
     }
     s.write_all(b"ROON\x01\x02").await.map_err(lost)?;
     let mut session = [0u8; 22];
     tokio::time::timeout(wait, s.read_exact(&mut session)).await.map_err(slow)?.map_err(lost)?;
     if &session[..4] != b"ROON" || session[5] != 0x82 {
-        return Err(format!("Roon turned the quality connection down (0x{:02x}).", session[5]));
+        return Err(format!("Roon turned its own connection down (0x{:02x}).", session[5]));
     }
     s.write_all(&connect_request(&me)).await.map_err(lost)?;
+    Ok(s)
+}
+
+/// Stays connected until `stop` is done, calling `tell` whenever what's playing where has changed,
+/// and `wave` when it's `Graph::waves` that has.
+pub async fn listen(host: &str, port: u16, core_id: &str, mut tell: impl FnMut(Value), mut wave: impl FnMut(Map<String, Value>), stop: impl Future<Output = ()>) -> Result<End, String> {
+    let mut s = greet(host, port, core_id).await?;
 
     let mut rid = 1u64;
     let mut asked = false;
@@ -541,7 +559,7 @@ pub async fn listen(host: &str, port: u16, core_id: &str, mut tell: impl FnMut(V
                     wr.write_all(&request(2, rid, &ROOT_SERVICE)).await.map_err(lost)?;
                 }
                 let mut at = 0;
-                while let Some(f) = frame(&buf[at..]).map_err(|_| "Roon's quality connection sent something unexpected.")? {
+                while let Some(f) = frame(&buf[at..]).map_err(|_| "Roon's own connection sent something unexpected.")? {
                     let body = &buf[at + f.body.start..at + f.body.end];
                     if !f.answer {
                         dirty |= graph.take(f.cmd, body).unwrap_or(false);

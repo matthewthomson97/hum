@@ -166,6 +166,22 @@ function Resting() {
 
 // ---- Playing ----
 
+/** Switching it on first looks whether hum understands this Roon's queue, which changes nothing. */
+function EditQueue() {
+  const on = useSetting("queueedit", false), [busy, setBusy] = useState(false), zone = use((s) => s.zone?.zone_id), some = use((s) => s.queue.length > 0);
+  const turn = async (v: boolean) => {
+    if (!v) return void save("queueedit", false);
+    if (!zone || !some) return say("Queue some songs first, so hum can check that it reads Roon's queue right.", true);
+    setBusy(true);
+    const r = await ask<{ songs: number; known: number; played: number; number: string | null }>("queue_edit", { zone, change: "look" });
+    setBusy(false);
+    if (!r) return;
+    save("queue.look", r);
+    save("queueedit", true).then(() => say(`Checked against ${r.songs} song${r.songs === 1 ? "" : "s"}. You can move songs in the queue now`));
+  };
+  return <Toggle on={on || busy} label="Move songs and take them out" note={busy ? "Checking the queue. Nothing is changed…" : "Drag songs, remove them or clear the queue. Roon has no official way for this, so hum does it over the connection Roon's own apps use. It connects for the change and hangs up 20 seconds later. It checks the queue first and changes nothing else. A Roon update can break it, and then it switches itself off."} onChange={(v) => !busy && void turn(v)} />;
+}
+
 function Playing() {
   const tap = useSetting("tap", "now"), skip = useSetting("skip", "10"), first = useSetting("room.first", ""), page = useSetting("page.first", "albums");
   const rooms = use((s) => s.zones).flatMap((z) => z.outputs), names = useRooms();
@@ -174,6 +190,9 @@ function Playing() {
       <Part title="Songs">
         <Line title="Clicking a song" note="The rest is always in its menu, under the three dots"><Segments label="Clicking a song" value={tap} options={[["now", "Plays it"], ["next", "Plays it next"], ["queue", "Adds it to the queue"]]} onChange={(v) => save("tap", v)} /></Line>
         <Line title="Shift and the arrows" note="How far they skip in a song"><Segments label="How far to skip" value={skip} options={[["5", "5 s"], ["10", "10 s"], ["30", "30 s"]]} onChange={(v) => save("skip", v)} /></Line>
+      </Part>
+      <Part title="The queue">
+        <EditQueue />
       </Part>
       <Part title="When hum opens">
         <Line title="Room">

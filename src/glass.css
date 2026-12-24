@@ -504,6 +504,25 @@ button.dup:hover { background: rgba(255, 255, 255, 0.3); }
 .queue b, .queue small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .queue b { font-weight: 500; }
 .queue time { font-size: 13px; color: var(--soft); }
+/* Where songs can be moved: the way to take one out comes up over its length. */
+.queue li { position: relative; }
+.queue.edits { user-select: none; }
+.queue .ib.out { position: absolute; right: 4px; top: 50%; width: 30px; height: 30px; margin-top: -15px; padding: 0; display: grid; opacity: 0; }
+.queue li:hover > .ib.out { opacity: 1; }
+.queue li:hover:has(> .out) time { visibility: hidden; }
+.queue li.on > button:first-child { background: rgba(255, 255, 255, 0.16); box-shadow: inset 3px 0 var(--accent); border-radius: 0 5px 5px 0; }
+.queue.dragging, .queue.dragging button { cursor: grabbing; }
+.queue.dragging button:hover { background: none; }
+.queue.dragging .ib.out { display: none; }
+.queue.dragging li:hover time { visibility: visible; }
+.queue li.held > button { opacity: 0.35; }
+.queue li:is(.above, .below)::after { content: ""; position: absolute; z-index: 1; left: 8px; right: 8px; height: 2px; border-radius: 1px; background: var(--accent); pointer-events: none; }
+.queue li.above::after { top: -1px; }
+.queue li.below::after { bottom: -1px; }
+.carried { position: fixed; z-index: 20; max-width: 240px; padding: 7px 12px; border-radius: 5px; background: var(--accent); color: var(--ink); font-size: 14px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; pointer-events: none; }
+.queuebox .selbar { flex: none; }
+.queuebox .selbar p { padding: 10px 8px 12px 16px; gap: 6px; }
+.queuebox .selbar .btn { padding-inline: 10px; }
 
 /* ---- Popups ---- */
 .scrim { position: fixed; inset: 0; z-index: 10; }

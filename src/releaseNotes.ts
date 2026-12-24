@@ -18,6 +18,7 @@ export const RELEASES: Release[] = [
       "A sign in the title bar shows when a mood playlist is being made, albums are being rated or the model downloads, and when a playlist is ready",
       "The model waits while a game is open, also in the middle of a playlist. Carry on anyway makes it go on. Stop now really stops it",
       "Scroll bars stay hidden until you scroll, or point at where they are",
+      "Move songs in the queue: drag them, or use the right-click menu. Take them out with the cross or Delete, select several with Ctrl+click, or clear all that's still to come. It's off until you switch it on under Settings, Playing, because Roon has no official way for it",
       "The queue sits on the window like the menu on the left, without a box around it",
       "Playlists with only the default picture of four albums get a cover drawn by hum, different for each and in the colours of the music in it. Right-click a playlist to go back to its original cover",
       "Reading when songs were added to a long playlist no longer seems to get stuck. When TIDAL asks for a break, the page says so and for how long, and hum goes on by itself. The playlist you're looking at is read before the rest of your library, and until its dates are in, its songs go by when you saved them on TIDAL",

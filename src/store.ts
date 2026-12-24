@@ -5,6 +5,7 @@ import { call, on } from "./api";
 import { dress, learn, type Sleeves } from "./dress";
 import * as people from "./artists";
 import { isPlayAll, pickZone, same, startOf, waitOn } from "./logic";
+import { after, type Change } from "./lineup";
 import { nothingYet } from "./doing";
 import { turn } from "./motion";
 import { playhead } from "./playhead";
@@ -138,6 +139,28 @@ export function playFrom(queue_item_id: number) {
   if (!z) return;
   begin(z);
   transport("play_from_here", { zone_or_output_id: z.zone_id, queue_item_id }).then((r) => r === undefined && set({ starting: null }));
+}
+const moving = { n: 0, zone: "", was: [] as QueueItem[], held: null as QueueItem[] | null, timer: 0 };
+/** Moves songs in the queue or takes them out. It shows at once, and goes back if Roon wouldn't. */
+export async function change(c: Change): Promise<boolean> {
+  const z = state.zone;
+  if (!z) return false;
+  // Another room's changes are its own business: what's on screen is this one's.
+  if (!moving.n || moving.zone !== z.zone_id) Object.assign(moving, { n: 0, zone: z.zone_id, was: state.queue, held: null });
+  clearTimeout(moving.timer);
+  moving.n++;
+  const queue = after(state.queue, c), here = () => moving.zone === z.zone_id && state.zone?.zone_id === z.zone_id;
+  set({ queue, line: queue });
+  const ok = (await ask("queue_edit", { zone: z.zone_id, change: c })) !== undefined;
+  if (!here()) return ok;
+  if (!ok) set({ queue: moving.held ?? moving.was, line: moving.held ?? moving.was });
+  // Roon tells of a change on another connection, which can be a little later.
+  if (moving.n === 1) moving.timer = window.setTimeout(() => {
+    moving.n = 0;
+    if (moving.held && here()) set({ queue: moving.held });
+  }, ok ? 500 : 0);
+  else moving.n--;
+  return ok;
 }
 /** Shows the play button as busy until the room is heard, or for 45 seconds at most. */
 function begin(z: Zone) {
@@ -495,7 +518,12 @@ export async function start() {
     set({ zones: list, zone: list.find((z) => z.zone_id === state.zone?.zone_id), starting });
     if (seeks.some((x) => x.zone_id === state.zone?.zone_id)) heard();
   });
-  on<{ zone: string | null; items: QueueItem[] }>("queue", (q) => (q.zone === null || q.zone === state.zone?.zone_id) && set({ queue: q.items }));
+  on<{ zone: string | null; items: QueueItem[] }>("queue", (q) => {
+    if (q.zone !== null && q.zone !== state.zone?.zone_id) return;
+    // While songs are being moved, what comes in between isn't where they end up.
+    if (moving.n && q.zone === moving.zone) moving.held = q.items;
+    else set({ queue: q.items });
+  });
   on<State["quality"]>("quality", (quality) => set({ quality }));
   if (!small) nothingYet();
   if (!small) on<State["waves"]>("waves", (waves) => set({ waves }));
@@ -506,7 +534,7 @@ export async function start() {
   });
   // Another window or the menu by the clock changed a setting. The rest the big one sets itself.
   on<{ key: string; value: unknown }>("setting", ({ key, value }) => {
-    if (state.settings[key] === value || (key !== "output" && key !== "mood.pause" && !small)) return;
+    if (state.settings[key] === value || (!["output", "mood.pause", "queueedit"].includes(key) && !small)) return;
     set({ settings: { ...state.settings, [key]: value } });
     if (key === "output") zones(state.zones);
   });
