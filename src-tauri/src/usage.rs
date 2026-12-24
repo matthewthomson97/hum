@@ -136,7 +136,13 @@ pub fn view(dir: &Path) -> u64 {
 
 /// Whether something fills the whole screen, other than hum: most likely a game.
 pub fn full_screen() -> bool {
-    os::full_screen()
+    stand_in().map_or_else(os::full_screen, |f| f.is_some())
+}
+/// Tests name a file instead of looking at the screen. It's there while something fills the screen,
+/// and has a game's name in it if it's one.
+fn stand_in() -> Option<Option<String>> {
+    let file = if cfg!(debug_assertions) { std::env::var_os("HUM_GAME") } else { None };
+    file.map(|f| std::fs::read_to_string(f).ok())
 }
 
 /// A game somebody is playing.
@@ -149,12 +155,15 @@ pub struct Game {
 /// The game in front, in a window or on the whole screen. hum only looks at the window in front,
 /// so what merely runs in the background isn't taken for one.
 pub fn game() -> Option<Game> {
-    os::game()
+    match stand_in() {
+        Some(f) => f.filter(|n| !n.is_empty()).map(|name| Game { pid: 1, name, path: String::new() }),
+        None => os::game(),
+    }
 }
 impl Game {
     /// It stays until it's closed, also behind other windows.
     pub fn runs(&self) -> bool {
-        os::runs(self)
+        if stand_in().is_some() { game().as_ref() == Some(self) } else { os::runs(self) }
     }
 }
 
@@ -457,18 +466,14 @@ mod os {
             Cards::default()
         }
     }
-    /// The file is there while something fills the screen, and has a game's name in it if it's one.
-    fn stand_in() -> Option<String> {
-        std::fs::read_to_string(std::env::var_os("HUM_GAME")?).ok()
-    }
     pub fn full_screen() -> bool {
-        stand_in().is_some()
+        false
     }
     pub fn game() -> Option<Game> {
-        stand_in().filter(|n| !n.is_empty()).map(|name| Game { pid: 1, name, path: String::new() })
+        None
     }
-    pub fn runs(g: &Game) -> bool {
-        game().as_ref() == Some(g)
+    pub fn runs(_: &Game) -> bool {
+        false
     }
 }
 

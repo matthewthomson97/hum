@@ -142,14 +142,18 @@ jobs:
 
       - run: npm ci --ignore-scripts
 
+      # A free Mac can take hours to get, so whatever fails, the rest is still tried. Nothing is
+      # released unless all of it went well.
       - name: Rust tests
-        run: cargo test --manifest-path src-tauri/Cargo.toml
+        run: cargo test --manifest-path src-tauri/Cargo.toml --no-fail-fast
 
       - name: Mood playlists' program
+        if: ${{ !cancelled() }}
         run: cargo test --manifest-path src-tauri/Cargo.toml --lib the_real_engine -- --ignored
 
       # The same number as the Windows version.
       - name: Set version
+        if: ${{ !cancelled() }}
         run: |
           base=$(node -p "require('./package.json').version.split('.').slice(0,2).join('.')")
           if [ "$GITHUB_REF" = "refs/heads/main" ]; then
@@ -158,6 +162,7 @@ jobs:
 
       # One to look into, which stays here, and the one to release, always for Apple's processors.
       - name: Build the app
+        if: ${{ !cancelled() }}
         run: |
           node -e "const f='src-tauri/tauri.conf.json';const c=require('./'+f);c.bundle.createUpdaterArtifacts=false;require('fs').writeFileSync(f,JSON.stringify(c,null,2))"
           npx tauri build --debug --bundles app --features look
@@ -170,6 +175,7 @@ jobs:
           COPYFILE_DISABLE=1 tar -czf "out/$dmg.app.tar.gz" -C src-tauri/target/aarch64-apple-darwin/release/bundle/macos Hum.app
 
       - name: Keep the app
+        if: ${{ !cancelled() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: mac
@@ -178,6 +184,7 @@ jobs:
           retention-days: 7
 
       - name: Try it on a Mac
+        if: ${{ !cancelled() }}
         timeout-minutes: 8
         env:
           PICTURES_IN_LOG: ${{ inputs.only == 'mac' && '1' || '' }}
@@ -192,7 +199,7 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
-  # GitHub drops a job that no Mac took, so ask for one again, until any run of this commit has got one.
+  # GitHub drops a job that no Mac took, so ask for one again until there is one.
   again:
     needs: mac
     if: always() && github.event_name == 'workflow_dispatch' && inputs.only == 'mac' && inputs.tries > 0 && needs.mac.result != 'success'
@@ -207,10 +214,8 @@ jobs:
           TRIES: ${{ inputs.tries }}
         run: |
           runs="repos/$GITHUB_REPOSITORY/actions/runs"
-          for run in $(gh api "$runs?head_sha=$GITHUB_SHA&event=workflow_dispatch&per_page=100" --jq '.workflow_runs[].id'); do
-            got=$(gh api "$runs/$run/jobs" --jq '[.jobs[] | select(.name == "mac" and (.runner_name // "") != "")] | length')
-            if [ "$got" != 0 ]; then echo "Run $run got a Mac"; exit 0; fi
-          done
+          got=$(gh api "$runs/$GITHUB_RUN_ID/jobs" --jq '[.jobs[] | select(.name == "mac" and (.runner_name // "") != "")] | length')
+          if [ "$got" != 0 ]; then echo "There was a Mac this time"; exit 0; fi
           gh api -X POST "repos/$GITHUB_REPOSITORY/actions/workflows/build.yml/dispatches" \
             -f ref="$GITHUB_REF_NAME" -f "inputs[only]=mac" -f "inputs[mac_on]=$MAC_ON" -f "inputs[tries]=$((TRIES - 1))"
 
