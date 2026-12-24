@@ -423,7 +423,7 @@ function Server() {
 
 function Keys() {
   const skip = useSetting("skip", "10");
-  const KEYS = [["Space", "Play or pause"], [`${CTRL} + ← →`, "Previous, next"], ["Shift + ← →", `Back or on ${skip} seconds`], [`${CTRL} + ↑ ↓`, "Louder, quieter"], [`${CTRL} + K`, "Search all of Roon"], [`${CTRL} + F or /`, "Filter this list"], ["N", "Now playing"], ["D", "Drift"], ["Q", "Queue"], ["L", "Lyrics"], [`${ALT} + ←`, "Back"], ["1 to 6", "Albums, Artists, Playlists, Tracks, Genres, Radio"], [mac ? "Ctrl + Cmd + F" : "F11", "Full screen"]];
+  const KEYS = [["Space", "Play or pause"], [`${CTRL} + ← →`, "Previous, next"], ["Shift + ← →", `Back or on ${skip} seconds`], [`${CTRL} + ↑ ↓`, "Louder, quieter"], [`${CTRL} + K`, "Search all of Roon"], [`${CTRL} + F or /`, "Filter this list"], ["N", "Now playing"], ["D", "Drift"], ["Q", "Queue"], ["L", "Lyrics"], [`${ALT} + ←`, "Back"], ["1 to 6", "Albums, Artists, Playlists, Tracks, Genres, Radio"], [mac ? "Globe + F" : "F11", "Full screen"]];
   return <section className="part"><dl className="keys">{KEYS.map(([k, t]) => <div key={k}><dt>{k}</dt><dd>{t}</dd></div>)}</dl></section>;
 }
 
