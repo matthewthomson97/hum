@@ -57,10 +57,16 @@ function settle() {
 function leave(el: Element, o: At, main: Element) {
   // In the full screen views a lot depends on what it's in.
   const into = main.matches(".now") && o.p?.isConnected ? o.p : main, copy = el.cloneNode(true) as HTMLElement, b = main.getBoundingClientRect();
-  Object.assign(copy.style, { position: "absolute", left: `${o.l - b.left}px`, top: `${o.t - b.top}px`, width: `${o.w}px`, height: `${o.h}px`, margin: "0", maxWidth: "none", transform: "none", pointerEvents: "none" });
+  Object.assign(copy.style, { position: "absolute", left: `${o.l - b.left}px`, top: `${o.t - b.top}px`, width: `${o.w}px`, height: `${o.h}px`, margin: "0", maxWidth: "none", transform: "none", animation: "none", pointerEvents: "none" });
   copy.classList.add("ghost");
   delete copy.dataset.later;
   copy.inert = true;
+  // What it's in can be narrower now. It's only cut off or faded there if there's more to scroll to.
+  if (into !== main && getComputedStyle(into).overflowX !== "visible" && into.scrollHeight <= into.clientHeight + 1) {
+    const box = into as HTMLElement, was = [box.style.overflow, box.style.maskImage];
+    Object.assign(box.style, { overflow: "visible", maskImage: "none" });
+    undo.push(() => void Object.assign(box.style, { overflow: was[0], maskImage: was[1] }));
+  }
   // Behind what glides over its place.
   into.prepend(copy);
   if (into !== main) {
@@ -109,10 +115,10 @@ function glide(main: HTMLElement, old: Map<Element, At>) {
     } else (x = px), (y = py);
     if (!el.matches(WHOLE)) for (const c of el.children) go(c, x, y);
   };
-  // There's no copy of these in the new layout, such as the last cover of a row that got shorter.
+  for (const x of [...main.children]) if (!x.matches(".ghost")) go(x, 0, 0);
+  // After the rest, since what these were in has to be back at its old place first. There's no copy of these in the new layout, such as the last cover of a row that got shorter.
   const gone = [...old].filter(([el]) => !el.isConnected && el.matches(ITEM));
   for (const [el, o] of gone) if (ghosts < 24 && !gone.some(([x]) => x !== el && x.contains(el))) ghosts++, leave(el, o, main);
-  for (const x of [...main.children]) if (!x.matches(".ghost")) go(x, 0, 0);
 }
 
 type Was = { app: HTMLElement; main: HTMLElement; width: number; old: Map<Element, At>; side: Map<Element, At> };
