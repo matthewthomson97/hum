@@ -133,7 +133,6 @@ button, .btn, select, .field, .row, .tile, .navb, .lately li, .quick, .ib, .link
 /* The full stop takes its colour from the cover that's playing. */
 .brand i { display: inline-block; width: 0.19em; height: 0.19em; margin-left: 0.06em; border-radius: 50%; background: var(--glow); pointer-events: none; }
 .tb { width: 44px; height: 44px; display: grid; place-items: center; }
-.tb.nav { width: 32px; height: 28px; border-radius: 5px; }
 .tb:hover:not(:disabled) { background: rgba(255, 255, 255, 0.14); }
 .tb.close:hover { background: #c42b1c; }
 .tb > svg:not(.icon) { fill: none; stroke: currentColor; }
@@ -298,6 +297,15 @@ option { background: #272727; color: #fff; }
 .tools { display: flex; align-items: center; gap: 8px; padding: 14px 16px 12px 20px; flex-wrap: wrap; }
 /* The name of the page, larger in a larger window. */
 :is(.tools, .feature, .fronthead, .mood) h1 { font-size: clamp(40px, 5vw, 104px); letter-spacing: -0.045em; line-height: 0.95; padding-bottom: 3px; }
+/* The way back, above the page (Backs.tsx). Lined up with the title's left edge. */
+.backs { position: relative; z-index: 2; flex: none; display: flex; gap: 6px; height: 34px; margin: 4px 16px -8px 10px; }
+.backs button { display: flex; align-items: center; gap: 4px; min-width: 0; max-width: 340px; height: 34px; padding: 0 12px 0 6px; border-radius: 6px; font-weight: 600; font-size: 15px; transition: background-color 0.18s ease-out, color 0.18s ease-out; }
+.backs button.on { padding: 0 6px 0 12px; color: var(--soft); }
+.backs button:hover { background: rgba(255, 255, 255, 0.12); color: #fff; }
+.backs span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.backs .icon { flex: none; transition: transform 0.24s var(--ease); }
+.backs button:hover .icon { transform: translateX(-3px); }
+.backs button.on:hover .icon { transform: translateX(3px); }
 .tools h1 { margin-right: 6px; }
 .tools .count { padding-left: 4px; }
 .tools .end { margin-left: auto; display: flex; align-items: center; gap: 8px; }
@@ -982,10 +990,8 @@ div.side > .listed { flex: 0 1 auto; align-self: stretch; min-height: 158px; dis
 
 /* A page behind Discover */
 /* In front, because the letters of a big heading reach over it and take the clicks. */
-.up { position: relative; z-index: 1; align-self: flex-start; display: inline-flex; align-items: center; gap: 4px; margin-left: -4px; padding: 3px 8px 3px 0; color: var(--soft); border-radius: 5px; }
+.up { position: relative; z-index: 1; align-self: flex-start; display: inline-flex; align-items: center; gap: 4px; padding: 3px 8px 3px 0; color: var(--soft); border-radius: 5px; }
 .up:hover { color: #fff; }
-.dig > .up { margin: 10px 0 -12px 16px; }
-.mixer > .up { margin: 12px 0 -24px -4px; }
 .feature { gap: 18px; padding-top: 12px; }
 .feature > header { display: flex; flex-direction: column; align-items: stretch; }
 .feature > header > div { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 28px; }
@@ -1404,7 +1410,6 @@ progress::-webkit-progress-value { background: var(--accent); border-radius: 3px
 .service h2 button:hover { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 4px; }
 .coming { pointer-events: none; }
 .coming .cover { background: rgba(255, 255, 255, 0.07); }
-.up:has(+ .hero) { margin: 14px 0 -10px 16px; }
 
 /* ---- Selecting several ---- */
 /* The wrapper takes no part in the layout. What's selected has a tick in white on its cover or number
@@ -1492,7 +1497,7 @@ progress::-webkit-progress-value { background: var(--accent); border-radius: 3px
   .half > div { flex-direction: column; }
   .half ol { flex: none; }
 }
-@media (max-height: 700px) { .home { padding-top: 8px; gap: 14px; } }
+@media (max-height: 700px) { .home { padding-top: 8px; gap: 14px; } .backs { margin-top: 0; height: 28px; } .backs button { height: 28px; } .backs + .home { gap: 6px; } }
 
 /* ---- Genres ---- */
 .genres { padding: 0 20px 20px; display: flex; flex-direction: column; gap: 22px; }
@@ -1509,5 +1514,4 @@ progress::-webkit-progress-value { background: var(--accent); border-radius: 3px
 .maker .left { flex: none; }
 .maker .within { --fade: 0px; }
 .maker footer { position: sticky; bottom: -16px; margin: 0 -16px -16px; padding: 12px 16px 16px; background: #272727; }
-.genres > .up { margin: 14px 0 -10px; }
 .genres > .hero { padding: 0; }

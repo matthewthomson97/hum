@@ -29,6 +29,7 @@ export const RELEASES: Release[] = [
       "Settings has a General page: which page and room hum opens with, starting with Windows, closing, the mini player and updates. The size of covers now sits with albums, and the kind of vinyl with now playing",
       "Covers move more smoothly when you open something or go back: the line around them, the shadow and the lit box no longer jump",
       "No line above the bar for what you've selected",
+      "Back is above the page now, with the name of where it goes, and stays there when you scroll. After going back, the way forward is next to it",
       "Opening a page always starts at the top, without the filter you left there. Back and forward still return to where you were",
       "Scroll bars stay hidden until you scroll, or point at where they are",
       "Move songs in the queue: drag them, or use the right-click menu. Take them out with the cross or Delete, select several with Ctrl+click, or press Clear for all that's still to come. The song that's playing can go too. It's off until you switch it on under Settings, Playing, because Roon has no official way for it",

@@ -10,7 +10,7 @@ import { plain } from "./logic";
 import { go, refresh, save, say, set, use, useSetting, useTiles } from "./store";
 import { Tile } from "./things";
 import type { Item, Own, Ref } from "./types";
-import { AlbumGrid, Grid, none, radio, Strip, Up, useScroll } from "./ways";
+import { AlbumGrid, Grid, none, radio, Strip, useScroll } from "./ways";
 import { useVisit } from "./visit";
 
 type G = ReturnType<typeof useGenres>;
@@ -108,7 +108,6 @@ export function OwnPage({ id }: { id: string }) {
   return (
     <div className="rows genres" ref={scroll}>
       <Lined />
-      <Up to={{ at: "list", kind: "genres" }}>Genres</Up>
       <div className="hero">
         <Cover k={k} size={220} />
         <div>
