@@ -43,7 +43,7 @@ const HOLD: u64 = 15 * 60;
 const PATIENCE: u64 = 45 * 60;
 const SIGN_IN: Duration = Duration::from_secs(5 * 60);
 /// Goes up when what's kept of each album or song changes, so that everything is read once more.
-const FORM: u32 = 2;
+const FORM: u32 = 3;
 const REFUSED: &str = "TIDAL said no (400).";
 const GONE: &str = "TIDAL has signed hum out. Connect again in Settings, Library.";
 pub const OFF: &str = "hum isn't connected to TIDAL.";
@@ -67,6 +67,12 @@ pub struct One {
     /// Of an album, its cover.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     art: Option<Art>,
+    /// Of an album, the day it came out as a number, like 20240531, or 0.
+    #[serde(default, skip_serializing_if = "nought")]
+    out: u32,
+}
+fn nought(n: &u32) -> bool {
+    *n == 0
 }
 /// An artist of something saved.
 #[derive(Clone, Default, Serialize, Deserialize, PartialEq, Debug)]
@@ -140,6 +146,7 @@ pub struct Inside {
     dates: Vec<Option<u64>>,
     about: Vec<Option<u64>>,
     best: Vec<Option<String>>,
+    out: Vec<u32>,
     far: Far,
 }
 /// One of the mixes TIDAL makes for its listener.
@@ -710,6 +717,15 @@ impl Tidal {
         }
     }
 
+    /// The day each album came out, or the album each saved song is on: of several, the earliest.
+    pub fn released(&self, kind: &str, items: &[(&str, Option<&str>)]) -> Vec<u32> {
+        let k = self.kept.lock().unwrap();
+        let ones = if kind == "albums" { k.all_albums() } else { k.tracks.clone() };
+        let saved: HashMap<&str, u32> = k.homes.values().chain(&k.albums).filter(|o| o.out > 0).map(|o| (o.id.as_str(), o.out)).collect();
+        let day = |o: &One| if kind == "albums" { o.out } else { o.of.iter().filter_map(|id| saved.get(id.as_str()).copied()).min().unwrap_or(0) };
+        matched(&ones, items).into_iter().map(|n| n.map_or(0, |n| day(&ones[n]))).collect()
+    }
+
     /// When each of these playlists was last edited, for those TIDAL knows.
     pub fn edited(&self, items: &[(&str, Option<&str>)]) -> Vec<Option<u64>> {
         let k = self.kept.lock().unwrap();
@@ -733,7 +749,7 @@ impl Tidal {
         let n = matched(&ones, items);
         let dates = n.iter().map(|n| n.map(|n| ones[n].at).filter(|d| *d > 0)).collect();
         let best = n.iter().map(|n| n.map(|n| ones[n].q.join(" ")).filter(|q| !q.is_empty())).collect();
-        Some(Inside { dates, about, best, far })
+        Some(Inside { dates, about, best, out: self.released("tracks", items), far })
     }
 
     /// Reads all of a playlist someone is looking at. `step` hears about each page.
@@ -1099,7 +1115,14 @@ fn one(about: &About, x: &Value, at: u64) -> Option<One> {
     let ids = |of: &str| x["relationships"][of]["data"].as_array().into_iter().flatten().filter_map(|a| a["id"].as_str()).collect::<Vec<_>>();
     let a = ids("artists").into_iter().filter_map(|a| about.get(&("artists", a))?["attributes"]["name"].as_str().map(str::to_string)).collect();
     let q = x["attributes"]["mediaTags"].as_array().into_iter().flatten().filter_map(|q| q.as_str().map(str::to_string)).collect();
-    Some(One { id: x["id"].as_str()?.into(), t, a, at, q, of: ids("albums").into_iter().map(str::to_string).collect(), art: cover_of(about, x, "coverArt") })
+    Some(One { id: x["id"].as_str()?.into(), t, a, at, q, of: ids("albums").into_iter().map(str::to_string).collect(), art: cover_of(about, x, "coverArt"), out: x["attributes"]["releaseDate"].as_str().map_or(0, day_out) })
+}
+
+/// "2024-05-31" as 20240531. Some only have a year.
+fn day_out(s: &str) -> u32 {
+    let n = |a: usize, b: usize| s.get(a..b).and_then(|x| x.parse::<u32>().ok()).unwrap_or(0);
+    let y = n(0, 4);
+    if y < 1000 { 0 } else { y * 10_000 + n(5, 7) * 100 + n(8, 10) }
 }
 
 /// The albums or songs of a page, in its order, with 0 for no date. What TIDAL no longer has comes without a name, and is left out.
@@ -1336,7 +1359,7 @@ mod tests {
     use super::*;
 
     fn one(t: &str, a: &str, at: u64) -> One {
-        One { id: format!("{t}{at}"), t: t.into(), a: a.split('|').map(str::to_string).collect(), at, q: vec![], of: vec![], art: None }
+        One { id: format!("{t}{at}"), t: t.into(), a: a.split('|').map(str::to_string).collect(), at, q: vec![], of: vec![], art: None, out: 0 }
     }
 
     #[test]
@@ -1404,6 +1427,18 @@ mod tests {
         };
         // The newest song counts, but not over the day the album itself was saved.
         assert_eq!(dates(&k.all_albums(), &[("Saved", Some("J")), ("Blue", Some("J")), ("Other", Some("J"))]), [Some(5), Some(70), None]);
+    }
+
+    #[test]
+    fn the_day_it_came_out() {
+        assert_eq!([day_out("2024-05-31"), day_out("1969"), day_out("")], [20_240_531, 19_690_000, 0]);
+        let t = Tidal::new(&std::env::temp_dir().join("hum-test-released"));
+        let album = |id: &str, t: &str, out| One { id: id.into(), out, ..one(t, "J", 1) };
+        let song = |t: &str, of: &[&str]| One { of: of.iter().map(|x| x.to_string()).collect(), ..one(t, "J", 1) };
+        *t.kept.lock().unwrap() = Kept { albums: vec![album("x", "Saved", 20_010_203)], homes: HashMap::from([("y".into(), album("y", "Home", 19_990_101))]), tracks: vec![song("a", &["x", "y"]), song("b", &["x"]), song("c", &["gone"])], ..Kept::default() };
+        let j = Some("J");
+        assert_eq!(t.released("tracks", &[("a", j), ("b", j), ("c", j), ("d", j)]), [19_990_101, 20_010_203, 0, 0]);
+        assert_eq!(t.released("albums", &[("Saved", j), ("Home", j)]), [20_010_203, 19_990_101]);
     }
 
     #[test]

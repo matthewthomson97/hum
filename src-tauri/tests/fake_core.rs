@@ -186,7 +186,7 @@ async fn grouping_and_quality() {
     assert!(p["steps"][0]["details"]["Format"].as_str().unwrap().contains("kHz"));
     assert_eq!(q["paths"]["Living Room"], *p);
     let w = until(&mut rx, "waves", |n, v| n == "waves" && v["This PC"].is_array()).await;
-    assert_eq!(w["This PC"].as_array().unwrap().len(), 500);
+    assert_eq!(w["This PC"].as_array().unwrap().len(), 1000);
     hub.call("set", json!({ "key": "quality", "value": false })).await.unwrap();
     until(&mut rx, "waves off", |n, v| n == "waves" && *v == json!({})).await;
     until(&mut rx, "quality off", |n, v| n == "quality" && v["paths"] == json!({}) && v["note"].is_null()).await;

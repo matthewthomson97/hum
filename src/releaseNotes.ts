@@ -24,6 +24,9 @@ export const RELEASES: Release[] = [
       "In Rediscover, the line that says where an album is from lights up along with its cover, and opens it too",
       "In a low window the entries of the left menu move closer together, so Settings stays in sight",
       "The quality labels on songs have a soft colour each: green for CD, yellow for anything better, lilac for Atmos and red for compressed",
+      "A quick way through long lists: move the mouse to the right edge and the letters, months, years or play counts of the list come out, and grow under the mouse. Click one to go there, or drag to run through the list. It follows how the list is sorted, in Tracks, Albums, Artists, playlists, History and more",
+      "Albums, Tracks and playlists can be sorted by release date, oldest first, once hum is connected to TIDAL and has read the dates. That takes a few minutes the first time",
+      "Settings has a General page: which page and room hum opens with, starting with Windows, closing, the mini player and updates. The size of covers now sits with albums, and the kind of vinyl with now playing",
       "Scroll bars stay hidden until you scroll, or point at where they are",
       "Move songs in the queue: drag them, or use the right-click menu. Take them out with the cross or Delete, select several with Ctrl+click, or press Clear for all that's still to come. The song that's playing can go too. It's off until you switch it on under Settings, Playing, because Roon has no official way for it",
       "The queue sits on the window like the menu on the left, without a box around it",
@@ -31,6 +34,7 @@ export const RELEASES: Release[] = [
       "Reading when songs were added to a long playlist no longer seems to get stuck. When TIDAL asks for a break, the page says so and for how long, and hum goes on by itself. The playlist you're looking at is read before the rest of your library, and until its dates are in, its songs go by when you saved them on TIDAL",
       "In the left menu, the entry you're on lights up under the mouse like the others, also with one of its pages open",
       "The background can stay the same whatever is playing: Violet, Midnight, Deep sea, Forest, Ember, Charcoal or Black. It's under Settings, Look, and following the cover is still how it starts",
+      "Small bars beside the song that's playing rise and fall with how loud it is, for as long as it plays. They take the place of the wave on its cover. With stream quality on they follow the song itself, otherwise they move gently",
     ],
   },
   {
