@@ -96,8 +96,9 @@ button, .btn, select, .field, .row, .tile, .navb, .lately li, .quick, .ib, .link
 }
 .btn:active:not(:disabled), .ib:active:not(:disabled), .quick button:active { transform: scale(0.94); }
 .play:active:not(:disabled) { transform: scale(0.92); }
-.tile .cover { transition: transform 0.28s var(--ease), box-shadow 0.28s ease-out; }
-.tile:hover .cover { transform: translateY(-2px); box-shadow: 0 8px 22px rgba(0, 0, 0, 0.32); }
+.tile .cover:not(.collage > *) { transition: transform 0.28s var(--ease), box-shadow 0.28s ease-out; }
+/* Not the four inside a playlist's cover, which would come loose from it. `under` is set by motion.ts. */
+.tile:is(:hover, .under) .cover:not(.collage > *) { transform: translateY(-2px); box-shadow: 0 8px 22px rgba(0, 0, 0, 0.32); }
 .quick { transform: translateY(4px); }
 .tile:hover .quick, .quick:focus-within { transform: none; }
 .slider:hover::-webkit-slider-thumb { transform: scale(1.15); }
@@ -132,6 +133,7 @@ button, .btn, select, .field, .row, .tile, .navb, .lately li, .quick, .ib, .link
 /* The full stop takes its colour from the cover that's playing. */
 .brand i { display: inline-block; width: 0.19em; height: 0.19em; margin-left: 0.06em; border-radius: 50%; background: var(--glow); pointer-events: none; }
 .tb { width: 44px; height: 44px; display: grid; place-items: center; }
+.tb.nav { width: 32px; height: 28px; border-radius: 5px; }
 .tb:hover:not(:disabled) { background: rgba(255, 255, 255, 0.14); }
 .tb.close:hover { background: #c42b1c; }
 .tb > svg:not(.icon) { fill: none; stroke: currentColor; }
@@ -294,20 +296,6 @@ option { background: #272727; color: #fff; }
 .tools { display: flex; align-items: center; gap: 8px; padding: 14px 16px 12px 20px; flex-wrap: wrap; }
 /* The name of the page, larger in a larger window. */
 :is(.tools, .feature, .fronthead, .mood) h1 { font-size: clamp(40px, 5vw, 104px); letter-spacing: -0.045em; line-height: 0.95; padding-bottom: 3px; }
-/* Back and forward lie on the page's corner, level with its title, and what's at the top of the page
-   makes room for them. They're dark enough to be seen on any cover that scrolls under them. */
-main.lib { position: relative; --backs: 0px; }
-main.lib[data-backs="1"] { --backs: 52px; }
-main.lib[data-backs="2"] { --backs: 98px; }
-.backs { position: absolute; z-index: 4; left: 16px; top: calc(clamp(40px, 5vw, 104px) * 0.475 - 5px); display: flex; gap: 6px; }
-.backs button { width: 40px; height: 40px; display: grid; place-items: center; border-radius: 50%; background: rgba(20, 20, 20, 0.6); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.2); transition: background-color 0.15s, transform 0.15s var(--ease); }
-.backs button:hover { background: rgba(70, 70, 70, 0.92); }
-.backs button:active { transform: scale(0.94); }
-:is(.lib > .tools, .rows > .tools:not(.sub), .rows > div > .tools:not(.sub), .dig > .tools, .mixer > .tools, .fronthead, .feature > header, .home > h1, .mood > h1, .hero) { margin-left: var(--backs); }
-.lib[data-backs] :is(.dig, .mixer) > .up, .lib[data-backs] .up:has(+ .hero) { margin-left: calc(var(--backs) + var(--edged, 0px)); }
-/* Its title has a narrow column to itself, so there they go above it. */
-.lib:is([data-backs="1"], [data-backs="2"]) .setside { padding-top: calc(clamp(40px, 5vw, 104px) * 0.475 + 47px); }
-.stats .hero { margin-left: 0; }
 .tools h1 { margin-right: 6px; }
 .tools .count { padding-left: 4px; }
 .tools .end { margin-left: auto; display: flex; align-items: center; gap: 8px; }
@@ -353,7 +341,7 @@ main.lib[data-backs="2"] { --backs: 98px; }
 .found h3 { padding: 2px 8px 6px; }
 
 .tile { position: relative; height: 100%; border-radius: 8px; }
-.tile:hover, .tile:focus-within { background: rgba(255, 255, 255, 0.1); }
+.tile:hover, .tile.under, .tile:focus-within { background: rgba(255, 255, 255, 0.1); }
 .tile.playing { background: var(--chosen); }
 .tile .open { display: block; width: 100%; height: 100%; padding: 10px; border-radius: 8px; }
 .tile b, .tile small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -979,9 +967,9 @@ div.side > .listed { flex: 0 1 auto; align-self: stretch; min-height: 158px; dis
 
 /* A page behind Discover */
 /* In front, because the letters of a big heading reach over it and take the clicks. */
-.up { position: relative; z-index: 1; align-self: flex-start; display: inline-flex; align-items: center; gap: 4px; padding: 3px 8px 3px 0; color: var(--soft); border-radius: 5px; }
+.up { position: relative; z-index: 1; align-self: flex-start; display: inline-flex; align-items: center; gap: 4px; margin-left: -4px; padding: 3px 8px 3px 0; color: var(--soft); border-radius: 5px; }
 .up:hover { color: #fff; }
-.dig > .up { --edged: 20px; margin: 10px 0 -12px 16px; }
+.dig > .up { margin: 10px 0 -12px 16px; }
 .mixer > .up { margin: 12px 0 -24px -4px; }
 .feature { gap: 18px; padding-top: 12px; }
 .feature > header { display: flex; flex-direction: column; align-items: stretch; }
@@ -1400,7 +1388,7 @@ progress::-webkit-progress-value { background: var(--accent); border-radius: 3px
 .service h2 button:hover { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 4px; }
 .coming { pointer-events: none; }
 .coming .cover { background: rgba(255, 255, 255, 0.07); }
-.up:has(+ .hero) { --edged: 20px; margin: 14px 0 -10px 16px; }
+.up:has(+ .hero) { margin: 14px 0 -10px 16px; }
 
 /* ---- Selecting several ---- */
 /* The wrapper takes no part in the layout. What's selected has a tick in white on its cover or number

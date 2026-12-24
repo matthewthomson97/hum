@@ -114,7 +114,7 @@ const BEHIND: Record<What, string> = { plays: "Songs played", time: "Listened to
 function Crumbs({ cuts, list, called }: { cuts: Cut[]; list?: What; called: (n: string) => string }) {
   return (
     <nav className="crumbs" aria-label="Where you are">
-      <button className="up" onClick={() => toCuts([])}>Stats</button>
+      <button className="up" onClick={() => toCuts([])}><Icon name="back" size={15} />Stats</button>
       {cuts.map((c, i) => (i < cuts.length - 1 || list ? <button key={i} className="up" onClick={() => toCuts(cuts.slice(0, i + 1))}><Icon name="ahead" size={13} />{nameOf(c, called)}</button> : null))}
     </nav>
   );

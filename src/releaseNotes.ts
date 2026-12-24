@@ -28,7 +28,6 @@ export const RELEASES: Release[] = [
       "Albums, Tracks and playlists can be sorted by release date, oldest first, once hum is connected to TIDAL and has read the dates. That takes a few minutes the first time",
       "Settings has a General page: which page and room hum opens with, starting with Windows, closing, the mini player and updates. The size of covers now sits with albums, and the kind of vinyl with now playing",
       "Covers move more smoothly when you open something or go back: the line around them, the shadow and the lit box no longer jump",
-      "Back is beside the page's title now, always in the same spot, also when you've scrolled down. Forward shows next to it when there's something to go forward to",
       "No line above the bar for what you've selected",
           "Opening a page always starts at the top, without the filter you left there. Back and forward still return to where you were",
       "Scroll bars stay hidden until you scroll, or point at where they are",

@@ -1,4 +1,5 @@
 // What the ways into the music have in common: rows and grids of tiles, albums at random.
+import { Icon } from "./Icon";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode, type RefObject } from "react";
 import { useSize } from "./bits";
 import { useFamiliar, useKnown } from "./diary";
@@ -167,7 +168,7 @@ export function useScroll(id: string) {
 /** To the page this one is behind. */
 export function Up({ to, children }: { to: Route; children: ReactNode }) {
   const from = use((s) => s.routes[s.routes.length - 2]);
-  return <button className="up" onClick={() => (from && (from.at === "page" && to.at === "page" ? JSON.stringify(from.ref) === JSON.stringify(to.ref) : same(from, to)) ? back() : go(to))}>{children}</button>;
+  return <button className="up" onClick={() => (from && (from.at === "page" && to.at === "page" ? JSON.stringify(from.ref) === JSON.stringify(to.ref) : same(from, to)) ? back() : go(to))}><Icon name="back" size={15} />{children}</button>;
 }
 /** Back to Discover, from one of its pages. */
 export const ToDiscover = () => <Up to={{ at: "discover" }}>Discover</Up>;

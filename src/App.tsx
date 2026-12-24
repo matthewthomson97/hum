@@ -82,7 +82,6 @@ export function App() {
     return () => (removeEventListener("focus", checkIfDue), clearInterval(t));
   }, [ready, looks]);
   // With a library already read once, a lost connection doesn't take it off the screen.
-  const canBack = use((s) => s.routes.length > 1), canGo = use((s) => s.forward.length > 0);
   const waiting = status === "approve" || (status !== "connected" && !some);
   return (
     <>
@@ -91,8 +90,7 @@ export function App() {
       <div className={`app ${now ? "isnow" : ""} ${queueOpen ? "withqueue" : ""}`}>
         {!now && <Side />}
         {waiting && !(route.at === "settings") ? <Welcome /> : now ? <Now /> : (
-          <main className="lib" data-backs={(canBack ? 1 : 0) + (canGo ? 1 : 0)}>
-            <Backs back={canBack} ahead={canGo} />
+          <main className="lib">
             {route.at === "home" ? <Home /> : route.at === "list" && route.kind === "genres" ? <GenrePage /> : route.at === "list" ? <Library key={route.kind} kind={route.kind} /> : route.at === "page" ? <Page key={JSON.stringify(route.ref)} route={route} /> : route.at === "search" ? <Search q={route.q} /> : route.at === "discover" ? <Discover way={route.way} /> : route.at === "service" ? <Service key={route.t} t={route.t} mixes={route.mixes} /> : route.at === "dig" ? <Dig /> : route.at === "mix" ? <Mixer /> : route.at === "mood" ? <MoodPage /> : route.at === "copies" ? <Duplicates /> : route.at === "own" ? <OwnPage key={route.id} id={route.id} /> : route.at === "namesakes" ? <NamesakeList /> : route.at === "stats" ? <Stats key={JSON.stringify(route)} cuts={route.cuts} list={route.list} /> : route.at === "history" ? <History /> : <Settings />}
             <PickBar />
           </main>
@@ -171,20 +169,11 @@ function Wash({ picture }: { picture: ImageBitmap }) {
   return <canvas ref={ref} className="wash" />;
 }
 
-/** Back and forward, in the corner of the page beside its title. They stay there when it's scrolled. */
-function Backs(on: { back: boolean; ahead: boolean }) {
-  return (
-    <div className="backs">
-      {on.back && <button aria-label="Back" title="Back" onClick={back}><Icon name="back" size={20} /></button>}
-      {on.ahead && <button aria-label="Forward" title="Forward" onClick={ahead}><Icon name="ahead" size={20} /></button>}
-    </div>
-  );
-}
-
 type Win = Awaited<ReturnType<typeof win>>;
 export function TitleBar() {
   const [w, setW] = useState<Win>();
   const [max, setMax] = useState(false);
+  const canBack = use((s) => s.now || s.routes.length > 1), canGo = use((s) => s.forward.length > 0);
   const u = useUpdates();
   useEffect(() => {
     if (!inApp) return;
@@ -199,6 +188,8 @@ export function TitleBar() {
   return (
     <div className="titlebar" data-tauri-drag-region>
       <span className="brand" aria-label="Hum" data-tauri-drag-region>hum<i /></span>
+      <button className="tb nav" aria-label="Back" title="Back" disabled={!canBack} onClick={back}><Icon name="back" size={16} /></button>
+      <button className="tb nav" aria-label="Forward" title="Forward" disabled={!canGo} onClick={ahead}><Icon name="ahead" size={16} /></button>
       <span className="grow" data-tauri-drag-region />
       {(u.kind === "ready" || u.kind === "downloading") && <button className="btn small update" onClick={() => u.kind === "ready" && installUpdate(u.update)}>{u.kind === "ready" ? `Update to ${u.update.version}` : `Updating ${u.pct ?? 0}%`}</button>}
       <Working />
