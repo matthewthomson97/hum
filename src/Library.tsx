@@ -4,6 +4,7 @@ import { art, call } from "./api";
 import { Cover, Dot, Field, IconButton, Leaving, Rows, Segments, SONGS, menuAt, useSize } from "./bits";
 import { useGenreCovers, useGenres } from "./Genres";
 import { heardBy } from "./artists";
+import { signs } from "./groups";
 import { Icon } from "./Icon";
 import { settle, still } from "./motion";
 import { ago, filter, heard, heardKey, plain, sort, song, SORTS, type Sort } from "./logic";
@@ -54,6 +55,8 @@ export function Library({ kind }: { kind: Kind }) {
     if (genre?.keep) l = l.filter((i) => genre.keep!.has(`${i.t}\u0001${i.s ?? ""}`));
     return sort(filter(l, q), by, back, { kind, seen: when, dated: !!list?.added, heard: plays, seed: round });
   }, [list, q, by, back, plays, round, genre, kind, covers]);
+
+  const sign = useMemo(() => signs(shown, by, { kind, seen: when, heard: plays }), [shown, by, kind, when, plays]);
 
   const once = useRef(false);
   useLayoutEffect(() => {
@@ -116,7 +119,7 @@ export function Library({ kind }: { kind: Kind }) {
         </div>
       )}
       {look === "list" ? (
-        <Rows key={id} id={id} n={shown.length} {...SONGS} height={() => 56} empty={empty}>
+        <Rows key={id} id={id} n={shown.length} {...SONGS} sign={sign} height={() => 56} empty={empty}>
           {(n) => pick(shown[n].i, <Row item={shown[n]} at={at(kind, shown[n])} cover={kind !== "genres"} meta={meta(shown[n], kind, by, when, plays)} best={list?.best?.[shown[n].i]} />)}
         </Rows>
       ) : (

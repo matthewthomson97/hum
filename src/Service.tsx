@@ -1,5 +1,6 @@
 // The page of a streaming service, such as TIDAL: everything Roon offers from it, a row of covers for
 // each part. TIDAL's also has the mixes it makes, which hum asks TIDAL for itself.
+import { Lined } from "./Lined";
 import { useMemo, useState } from "react";
 import { Dot } from "./bits";
 import { FromTidal, MixTiles } from "./FromTidal";
@@ -22,6 +23,7 @@ export function Service({ t, mixes }: { t: string; mixes?: true }) {
       <div className="rows discover feature" ref={scroll}>
         <header><Up to={{ at: "service", t }}>{t}</Up><div><h1>Your mixes<Dot /></h1></div><p>The mixes TIDAL makes for you</p></header>
         <FromTidal />
+        <Lined />
       </div>
     );
   const parts = page?.items.filter((i) => !i.prompt && i.h && i.h !== "header" && !isPlayAll(i)) ?? none, lists = parts.filter((i) => i.h === "list" && !i.k), loose = parts.filter((i) => !lists.includes(i));
@@ -35,6 +37,7 @@ export function Service({ t, mixes }: { t: string; mixes?: true }) {
         <p className="acts wrap offline"><span>{gone ? `Roon isn’t signed in to ${t} any more.` : error || `Roon has nothing from ${t} right now.`}</span>{!gone && <button className="btn" onClick={() => again(turn + 1)}>Try again</button>}</p>
       ) : <p className="note looking">Asking Roon what {t} has…</p>)}
       {isTidal(t) && tidal && !tidal.on && <p className="acts wrap offline"><span>Connect hum to TIDAL to see the mixes it makes for you here too.</span><button className="btn" onClick={() => (showSettings("library"), go({ at: "settings" }))}>Open Settings</button></p>}
+      <Lined />
     </div>
   );
 }

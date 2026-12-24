@@ -5,6 +5,7 @@ import { useDiary } from "./diary";
 import { fits, forgotten, mixed, mixing, mixName, onlyOnes, PLAIN, today } from "./finding";
 import { Front } from "./Front";
 import { dig, digging, useGenres } from "./Genres";
+import { Lined } from "./Lined";
 import { Icon } from "./Icon";
 import { DeepCuts, MoreLikeThis, Together, Unfinished, useShared } from "./Inside";
 import { NewArtists, NewReleases, Online, StartFrom } from "./Outside";
@@ -35,7 +36,7 @@ function Feature({ way }: { way: Way }) {
         <div><h1>{f.title}<Dot /></h1>{l.length > 1 && <Segments label={f.title} value={String(at)} options={l.map((p, i) => [String(i), p.name] as [string, string])} onChange={(v) => (tabs.set(way, +v), setTab(+v))} />}</div>
         <p>{l[at].note}</p>
       </header>
-      <Fragment key={at}>{l[at].page}</Fragment>
+      <Fragment key={at}>{l[at].page}<Lined /></Fragment>
     </div>
   );
 }

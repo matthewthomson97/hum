@@ -5,6 +5,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { disable, enable, isEnabled } from "@tauri-apps/plugin-autostart";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { call, inApp } from "./api";
+import { Lined } from "./Lined";
 import { Icon } from "./Icon";
 import { span, useHold } from "./listed";
 import { useGuard } from "./screens";
@@ -80,6 +81,7 @@ export function Settings() {
         <Updates version={version} />
       </div>
       <div className="setbody" role="tabpanel" aria-label={name} key={tab}>
+        <Lined />
         <h2>{name}<Dot /></h2>
         <p className="lead-in">{lead}</p>
         <div className="setpage"><Page /></div>

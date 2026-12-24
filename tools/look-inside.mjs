@@ -43,6 +43,11 @@ const shot = async (name) => {
 // Build machines have Windows' animations switched off. Most people don't, so it's looked at with them.
 console.log("      Windows' own animations:", (await js(`matchMedia("(prefers-reduced-motion: reduce)").matches`)) ? "off" : "on");
 await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "no-preference" }] });
+const nav = (name) => js(`[...document.querySelectorAll(".side nav button")].find((b) => b.textContent === "${name}").click()`);
+await check("opens on Home, with something on it", `document.querySelector(".home h1")?.textContent === "Home" && [...document.querySelectorAll(".home .cover img")].some((i) => i.naturalWidth > 0)`);
+await wait(1500);
+await shot("home");
+await nav("Albums");
 await check("albums from the server", `document.querySelectorAll(".tile").length > 5`);
 await check("covers", `[...document.querySelectorAll(".tile img")].some((i) => i.naturalWidth > 0)`);
 await check("Kal's typeface", `document.fonts.check("700 20px 'DM Sans'")`);
@@ -80,7 +85,6 @@ await check("and back out of it with a click", `!document.querySelector(".drift"
 await wait(1000);
 await js(`document.querySelector('.now [aria-label="Back to the library"]').click()`);
 // The left menu, and the pages that nothing else here opens.
-const nav = (name) => js(`[...document.querySelectorAll(".side nav button")].find((b) => b.textContent === "${name}").click()`);
 await js(`[...document.querySelectorAll(".side .folds-out")].find((d) => d.textContent === "Albums").querySelector(".chev").click()`);
 await check("the menu unfolds to what was played", `!!document.querySelector(".side .lately img")`);
 await shot("menu");

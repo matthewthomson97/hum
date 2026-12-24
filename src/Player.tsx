@@ -2,6 +2,7 @@
 import { Sounds } from "./Sounds";
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { Cover, IconButton, Popup, Slider } from "./bits";
+import { Lined } from "./Lined";
 import { Icon } from "./Icon";
 import { barTitle, MEANS, notches, qualityName, queueLength, roughly, sourceText, stepText, time, volumeAfter, volumeText } from "./logic";
 import { QualityMark, stepIcon } from "./Mark";
@@ -352,6 +353,7 @@ export function QueueList({ limit }: { limit?: number }) {
   // What's playing is the first in the queue.
   return (
     <ol className="queue" ref={ref}>
+      <Lined quiet />
       <Gliding k={some.map((i) => i.queue_item_id).join()} box={() => ref.current} />
       {some.map((i, n) => (
         <li key={i.queue_item_id} data-id={i.queue_item_id} className={n === 0 && playing ? "playing" : ""}>
