@@ -4,7 +4,7 @@ import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "
 import { call } from "./api";
 import { peopleIn } from "./artists";
 import { useSize } from "./bits";
-import { discs, lasting, released } from "./disc";
+import { discs, lasting, released } from "./discs";
 import { alike, credits, mixed, today } from "./finding";
 import { wayTo } from "./GenrePage";
 import { useGenres } from "./Genres";

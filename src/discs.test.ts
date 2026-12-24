@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { discs, lasting, released } from "./disc";
+import { discs, lasting, released } from "./discs";
 
 test("songs disc by disc", () => {
   expect(discs(["1", "12"])).toEqual([{ from: 0, n: 2 }]);
