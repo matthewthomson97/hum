@@ -1,5 +1,8 @@
 import { expect, test } from "vitest";
-import css from "./glass.css?raw";
+// @ts-expect-error type error without @types/node package
+import { readFileSync } from "node:fs";
+
+const css: string = readFileSync(new URL("./glass.css", import.meta.url), "utf8");
 
 // Every row that comes into a list would make the browser work out the whole page again (see onroot.ts).
 test("no style looks through the whole page for something", () => {

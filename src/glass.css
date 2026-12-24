@@ -365,8 +365,9 @@ option { background: #272727; color: #fff; }
 .cell { position: absolute; left: 0; top: 0; }
 /* Songs in several columns: what each part has, and a line between the columns it reads down. */
 .filed { display: flex; align-items: flex-end; padding: 0 8px 9px; font-size: 17px; }
-.between { width: 1px; margin-left: -7px; background: rgba(255, 255, 255, 0.09); }
-.columns { position: relative; display: grid; grid-auto-flow: column; }
+.between { width: 1px; background: rgba(255, 255, 255, 0.09); }
+/* The space is LANE in bits.tsx. */
+.columns { position: relative; display: grid; grid-auto-flow: column; column-gap: 17px; }
 .columns > .between { position: absolute; top: 0; bottom: 0; }
 .columns + .filed { padding-top: 24px; }
 .empty { min-height: 45%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 40px; text-align: center; }
