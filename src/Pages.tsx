@@ -1,6 +1,6 @@
 // Everything opened from a list: an album, an artist, a playlist, a genre, any folder in Roon.
 // Also Roon's own search, and what was played before.
-import { Sounds } from "./Sounds";
+import { Named } from "./Sounds";
 import { useEffect, useMemo, useState } from "react";
 import { call } from "./api";
 import { once as oneEach, peopleIn } from "./artists";
@@ -298,8 +298,8 @@ export function History() {
         const now = n === on;
         return pick(keyOf(p),
           <div className={`row ${now ? "playing" : ""}`} onDoubleClick={goto} onContextMenu={(e) => menuAt(e, [...songMenu(p), { label: "Go to album", more: p.al, run: () => openAlbum(p) }, { label: `Go to ${p.a}`, run: () => openArtist(p.a, p.al) }])}>
-            <button className="lead" aria-label={`Play ${p.t}`} onClick={goto}><Cover k={p.k} size={40}><Sounds on={now} /></Cover><Icon name="play" size={16} /></button>
-            <span className="name"><b title={p.t}>{p.t}</b><small title={p.s}>{songs ? whoOf({ t: p.t, a: p.a, al: p.al, k: p.k }) : p.s}</small></span>
+            <button className="lead" aria-label={`Play ${p.t}`} onClick={goto}><Cover k={p.k} size={40} /><Icon name="play" size={16} /></button>
+            <span className="name"><Named on={now}><b title={p.t}>{p.t}</b></Named><small title={p.s}>{songs ? whoOf({ t: p.t, a: p.a, al: p.al, k: p.k }) : p.s}</small></span>
             {songs && <span className="from">{p.al && <button className="link" title={p.al} onClick={() => void openAlbum(p)}>{p.al}</button>}</span>}
             {songs && <Best t={p.t} a={p.a} al={p.al} />}
             <small className="meta">{look === "recent" ? `${ago(p.at)} · ${p.z}` : `${p.n} play${p.n === 1 ? "" : "s"}`}</small>

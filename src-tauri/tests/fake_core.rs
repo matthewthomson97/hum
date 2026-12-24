@@ -186,7 +186,7 @@ async fn grouping_and_quality() {
     assert!(p["steps"][0]["details"]["Format"].as_str().unwrap().contains("kHz"));
     assert_eq!(q["paths"]["Living Room"], *p);
     let w = until(&mut rx, "waves", |n, v| n == "waves" && v["This PC"].is_array()).await;
-    assert_eq!(w["This PC"].as_array().unwrap().len(), 500);
+    assert_eq!(w["This PC"].as_array().unwrap().len(), 1000);
     hub.call("set", json!({ "key": "quality", "value": false })).await.unwrap();
     until(&mut rx, "waves off", |n, v| n == "waves" && *v == json!({})).await;
     until(&mut rx, "quality off", |n, v| n == "quality" && v["paths"] == json!({}) && v["note"].is_null()).await;
@@ -652,8 +652,14 @@ async fn changing_the_queue() {
     }
     assert!(hub.call("queue_edit", json!({ "zone": "z2", "change": "clear" })).await.is_err());
 
+    // Emptying it is only for the last one: more can have come since it was asked for.
+    assert!(edit(json!("empty")).await.unwrap_err().contains("More songs"));
+    assert_eq!(state().await, want);
     edit(json!("clear")).await.unwrap();
     until(&mut rx, "cleared", |n, v| n == "queue" && ids(v) == q[..1]).await;
+    // With only that one left, the queue can be emptied too. The music stops.
+    edit(json!("empty")).await.unwrap();
+    until(&mut rx, "emptied", |n, v| n == "queue" && ids(v).is_empty()).await;
     let _ = std::fs::remove_dir_all(dir);
 }
 

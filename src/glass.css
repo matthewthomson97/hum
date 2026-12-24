@@ -538,7 +538,7 @@ button.dup:hover { background: rgba(255, 255, 255, 0.3); }
 .queue button:hover { background: rgba(255, 255, 255, 0.12); }
 .queue .playing button { background: var(--chosen); }
 .queue .cover { width: 36px; border-radius: 3px; }
-.queue span:not(.cover, .best) { flex: 1; min-width: 0; }
+.queue span:not(.cover, .best, .named) { flex: 1; min-width: 0; }
 .queue b, .queue small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .queue b { font-weight: 500; }
 .queue time { font-size: 13px; color: var(--soft); }
@@ -784,6 +784,7 @@ div.side > .listed { flex: 0 1 auto; align-self: stretch; min-height: 158px; dis
 @container setbody (min-width: 1500px) {
   .setpage:has(> .part ~ .part) { display: grid; grid-template-columns: repeat(2, minmax(0, 780px)); column-gap: 72px; align-items: start; }
   .setpage:has(> .part ~ .part) > :not(.part) { grid-column: 1 / -1; }
+  .setpage:has(> .part ~ .part) { margin-top: 16px; }
   .setpage > .part { border-top: 1px solid var(--edge); }
 }
 .part h3 { font-size: 17px; }
@@ -866,24 +867,13 @@ div.side > .listed { flex: 0 1 auto; align-self: stretch; min-height: 158px; dis
 [data-still="yes"] .spin { animation: none; }
 
 /* ---- The song that's playing, in a list ---- */
-.sounds { position: absolute; inset: 0; z-index: 1; display: grid; place-items: center; border-radius: inherit; background: rgba(0, 0, 0, 0.56); animation: arrive 0.35s ease; transition: opacity 0.35s ease; }
-.lead > .sounds { background: none; }
-.sounds > i { display: block; width: 28px; height: 16px; overflow: hidden; mask-image: linear-gradient(90deg, transparent, #000 5px 23px, transparent); }
-.sounds svg { display: block; fill: none; stroke: rgba(255, 255, 255, 0.86); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; animation: along 6s var(--pace); }
-.sounds path { d: var(--up); transition: d 0.5s var(--ease); animation: swell 0.5s var(--ease); }
-.sounds:is(.flat, .gone) path { d: var(--flat); }
-.sounds:is(.flat, .gone, .held) svg { animation-play-state: paused; }
-.sounds.gone { opacity: 0; }
-@keyframes along { to { transform: translateX(var(--long)); } }
-@keyframes swell { from { d: var(--flat); } }
-.row.playing .lead > i:first-child, .row:hover .lead .sounds { opacity: 0; }
-.lead > i { transition: opacity 0.3s ease; }
-/* On what the song is on, small in a corner and without moving. */
-.sounds.calm { inset: auto auto 8px 8px; width: 36px; height: 22px; border-radius: 11px; background: #15171c; }
-.sounds.calm svg { animation: none; }
-.round .sounds.calm { left: 50%; margin-left: -18px; }
-@media (prefers-reduced-motion: reduce) { .sounds svg { animation: none; } }
-[data-still="yes"] .sounds svg { animation: none; }
+.named { display: flex; align-items: center; min-width: 0; max-width: 100%; }
+.named > :is(b, small) { min-width: 0; }
+.sounds { flex: none; width: 31px; padding-left: 10px; overflow: hidden; animation: beside 0.35s var(--ease); transition: width 0.3s var(--ease), padding 0.3s var(--ease), opacity 0.2s; }
+.sounds canvas { display: block; }
+.sounds.gone { width: 0; padding-left: 0; opacity: 0; }
+@keyframes beside { from { width: 0; padding-left: 0; opacity: 0; } }
+.tile .named > .sounds { margin-top: 7px; }
 
 /* ---- Drift ---- */
 .drift { position: fixed; inset: 0; z-index: 50; background: #000; cursor: none; overflow: hidden; }

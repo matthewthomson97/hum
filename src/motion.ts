@@ -2,7 +2,7 @@
 import { flushSync } from "react-dom";
 
 export const EASE = "cubic-bezier(.2,.7,.2,1)";
-/** Set by the Movement switch in Settings; Windows' own animation setting counts too. */
+/** Set by "Move smoothly" in Settings, Look; Windows' own animation setting counts too. */
 export const still = () => document.documentElement.dataset.still === "yes" || matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 const BIG = ".hero > .cover, .sleeve, .bigcover > .cover, .giant > .cover";

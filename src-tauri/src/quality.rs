@@ -322,12 +322,12 @@ impl Graph {
     /// How loud the song on each output is along its length, once Roon has worked that out: null while
     /// it hasn't, and left out while it isn't known.
     fn waves(&self) -> Map<String, Value> {
-        const POINTS: usize = 500;
+        const POINTS: usize = 1000;
         let mut out = Map::new();
         for (_, e) in self.of_type("Endpoint") {
             let Some(Val::Text(name)) = e.get("Name") else { continue };
             let Some(wave) = self.get(e.get("Zone")).and_then(|z| z.get("WaveformData")) else { continue };
-            // Roon says each number twice, 2,000 in all. A few put together are plenty to draw from.
+            // Roon says each number twice, 2,000 in all.
             let all: Vec<f64> = self.list(Some(wave)).iter().filter_map(|v| match v { Val::Int(n) => Some(*n as f64), Val::Num(n) => Some(*n), _ => None }).collect();
             if !all.is_empty() {
                 let some = all.chunks(all.len().div_ceil(POINTS));
@@ -687,7 +687,7 @@ mod tests {
         g.take(3, &long).unwrap();
         g.take(3, &[101, 2, 1, 102, 0]).unwrap();
         let w = g.waves();
-        assert_eq!((w["PC"].as_array().unwrap().len(), &w["PC"][499]), (500, &json!(99)));
+        assert_eq!((w["PC"].as_array().unwrap().len(), &w["PC"][999]), (1000, &json!(99)));
     }
 
     #[test]

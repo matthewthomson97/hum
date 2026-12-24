@@ -28,17 +28,17 @@ import { checkForUpdates, clearAnswer, installUpdate, useUpdates, type UpdateSta
 
 export const visit = (url: string) => (inApp ? openUrl(url).catch((e) => say(String(e), true)) : void window.open(url));
 
-type Tab = "look" | "play" | "sound" | "pc" | "library" | "mood" | "windows" | "usage" | "server" | "keys" | "notes";
+type Tab = "general" | "look" | "play" | "sound" | "library" | "mood" | "pc" | "server" | "usage" | "keys" | "notes";
 const TABS: [Tab, string, string][] = [
+  ["general", "General", "How hum starts, closes and stays up to date."],
   ["look", "Look", "How hum looks and moves."],
   ["play", "Playing", "What happens when you press things."],
   ["sound", "Stream quality", "What Roon sends, from the file to the speaker."],
-  ["pc", "This PC", "Hear Roon through this PC, at full quality."],
   ["library", "Library", "What hum knows about your music."],
   ["mood", "Mood playlists", "Playlists from your own library, made for the moment."],
-  ["windows", "Windows", "How hum behaves on this PC."],
-  ["usage", "Usage", "What hum is doing now, and what it takes from this PC."],
+  ["pc", "Sound on this PC", "Hear Roon through this PC, at full quality."],
   ["server", "Roon Server", "The server hum talks to."],
+  ["usage", "Usage", "What hum is doing now, and what it takes from this PC."],
   ["keys", "Shortcuts", "Quicker ways to get around."],
   ["notes", "What's new", "What each version brought."],
 ];
@@ -90,7 +90,7 @@ export function Settings() {
   );
 }
 
-const PAGES: Record<Tab, () => ReactNode> = { look: LookPage, play: Playing, sound: Sound, pc: ThisPc, library: LibraryPage, mood: MoodSettings, windows: Windows, usage: UsagePage, server: Server, keys: Keys, notes: Notes };
+const PAGES: Record<Tab, () => ReactNode> = { general: General, look: LookPage, play: Playing, sound: Sound, library: LibraryPage, mood: MoodSettings, pc: ThisPc, server: Server, usage: UsagePage, keys: Keys, notes: Notes };
 
 const NONE: string[] = [];
 function Part({ title, note, children }: { title: string; note?: ReactNode; children?: ReactNode }) {
@@ -105,6 +105,45 @@ function Part({ title, note, children }: { title: string; note?: ReactNode; chil
 }
 function Line({ title, note, children }: { title: string; note?: ReactNode; children: ReactNode }) {
   return <div className="line"><span><b>{title}</b>{note && <small>{note}</small>}</span>{children}</div>;
+}
+
+// ---- General ----
+
+function General() {
+  const tray = useSetting("tray", false), top = useSetting("mini.top", true), look = useSetting("updates", true), first = useSetting("room.first", ""), page = useSetting("page.first", "home");
+  const rooms = use((s) => s.zones).flatMap((z) => z.outputs), names = useRooms();
+  const [auto, setAuto] = useState<boolean>();
+  useEffect(() => {
+    if (inApp) isEnabled().then(setAuto).catch(() => {});
+  }, []);
+  return (
+    <>
+      <Part title="When hum opens">
+        <Line title="Page">
+          <select aria-label="Page to open on" value={page} onChange={(e) => save("page.first", e.target.value)}>
+            {["home", "discover", "albums", "artists", "playlists", "tracks", "genres", "radio", "history", "stats"].map((k) => <option key={k} value={k}>{TITLES[k as Kind] ?? k[0].toUpperCase() + k.slice(1)}</option>)}
+          </select>
+        </Line>
+        <Line title="Room">
+          <select aria-label="Room to open with" value={first} onChange={(e) => save("room.first", e.target.value)}>
+            <option value="">The one used last</option>
+            {rooms.map((o) => <option key={o.output_id} value={o.output_id}>{names.out(o)}</option>)}
+            {first && !rooms.some((o) => o.output_id === first) && <option value={first}>A room that's off now</option>}
+          </select>
+        </Line>
+      </Part>
+      <Part title="Starting and closing">
+        {auto !== undefined && <Toggle on={auto} label="Start with Windows" note="Waits by the clock until you open it" onChange={(v) => (v ? enable() : disable()).then(() => setAuto(v), (e) => say(String(e), true))} />}
+        <Toggle on={tray} label="Keep running when closed" note="hum stays by the clock, so history and the sleep timer carry on" onChange={(v) => save("tray", v)} />
+      </Part>
+      <Part title="Mini player">
+        <Toggle on={top} label="Stays on top" note="Above other windows, from the next time it opens" onChange={(v) => save("mini.top", v)} />
+      </Part>
+      <Part title="Updates">
+        <Toggle on={look} label="Look for updates by itself" note="A button appears at the top when there's a new version. Nothing installs until you press it" onChange={(v) => save("updates", v)} />
+      </Part>
+    </>
+  );
 }
 
 // ---- Look ----
@@ -154,15 +193,19 @@ function LookPage() {
   const records = useSetting("records", "mixed"), glass = useSetting("glass", "cover"), moves = useSetting("moves", true), pull = useSetting("pull", true);
   return (
     <>
-      <Part title="Albums"><Pictured label="Albums" value={albums} options={[["grid", "Covers"], ["shelf", "Shelf"], ["list", "List"]]} onChange={(v) => save("view.albums", v)} /></Part>
-      <Part title="Now playing" note="Click the big cover, or press N, to open it."><Pictured label="Now playing" value={look} options={LOOKS} onChange={(v) => save("look", v)} /></Part>
+      <Part title="Albums">
+        <Pictured label="Albums" value={albums} options={[["grid", "Covers"], ["shelf", "Shelf"], ["list", "List"]]} onChange={(v) => save("view.albums", v)} />
+        <Line title="Cover size" note="Of artists, playlists and songs too. They grow or shrink a little to fill the window"><Slider label="Cover size" value={tiles} min={120} max={340} step={10} text={(v) => `${v} pixels`} onChange={(v) => save("tiles", v)} onDone={(v) => save("tiles", v)} /></Line>
+      </Part>
+      <Part title="Now playing" note="Click the big cover, or press N, to open it.">
+        <Pictured label="Now playing" value={look} options={LOOKS} onChange={(v) => save("look", v)} />
+        <Line title="Records" note="Coloured, marbled and see-through vinyl in the colours of the cover, always the same for an album. Click the label of a record to pick another"><Segments label="Records" value={records} options={[["mixed", "All kinds"], ["black", "Always black"]]} onChange={(v) => save("records", v)} /></Line>
+      </Part>
       <Part title="Background" note="Takes its colours from the cover that's playing, or always stays the same. Black is fully black, which on an OLED screen means off.">
         <Pictured label="Background" value={glass} options={[["cover", "From the cover"], ...Object.entries(GROUNDS).map(([k, g]): [string, string] => [k, g.name])]} onChange={(v) => save("glass", v)} picture={(v) => <Ground id={v} />} />
       </Part>
-      <Part title="Details">
-        <Line title="Cover size"><Slider label="Cover size" value={tiles} min={120} max={340} step={10} text={(v) => `${v} pixels`} onChange={(v) => save("tiles", v)} onDone={(v) => save("tiles", v)} /></Line>
-        <Line title="Records" note="Coloured, marbled and see-through vinyl in the colours of the cover, always the same for an album. Click the label of a record to pick another"><Segments label="Records" value={records} options={[["mixed", "All kinds"], ["black", "Always black"]]} onChange={(v) => save("records", v)} /></Line>
-        <Toggle on={moves} label="Movement" note="Pages, covers and buttons ease from one place to the next. Always off when Windows' animation effects are off" onChange={(v) => save("moves", v)} />
+      <Part title="Movement">
+        <Toggle on={moves} label="Move smoothly" note="Pages, covers and buttons ease from one place to the next. Always off when Windows' animation effects are off" onChange={(v) => save("moves", v)} />
         <Toggle on={pull} label="The wave follows the mouse" note="It bends a little where the mouse rests on it. Clicking and dragging to move through the song work either way" onChange={(v) => save("pull", v)} />
       </Part>
       <Resting />
@@ -207,8 +250,7 @@ function EditQueue() {
 }
 
 function Playing() {
-  const tap = useSetting("tap", "now"), skip = useSetting("skip", "10"), first = useSetting("room.first", ""), page = useSetting("page.first", "home");
-  const rooms = use((s) => s.zones).flatMap((z) => z.outputs), names = useRooms();
+  const tap = useSetting("tap", "now"), skip = useSetting("skip", "10");
   return (
     <>
       <Part title="Songs">
@@ -217,20 +259,6 @@ function Playing() {
       </Part>
       <Part title="The queue">
         <EditQueue />
-      </Part>
-      <Part title="When hum opens">
-        <Line title="Room">
-          <select aria-label="Room to open with" value={first} onChange={(e) => save("room.first", e.target.value)}>
-            <option value="">The one used last</option>
-            {rooms.map((o) => <option key={o.output_id} value={o.output_id}>{names.out(o)}</option>)}
-            {first && !rooms.some((o) => o.output_id === first) && <option value={first}>A room that's off now</option>}
-          </select>
-        </Line>
-        <Line title="Page">
-          <select aria-label="Page to open on" value={page} onChange={(e) => save("page.first", e.target.value)}>
-            {["home", "discover", "albums", "artists", "playlists", "tracks", "genres", "radio", "history", "stats"].map((k) => <option key={k} value={k}>{TITLES[k as Kind] ?? k[0].toUpperCase() + k.slice(1)}</option>)}
-          </select>
-        </Line>
       </Part>
     </>
   );
@@ -347,27 +375,7 @@ function TidalDates() {
   );
 }
 
-// ---- Windows, and the server ----
-
-function Windows() {
-  const tray = useSetting("tray", false), top = useSetting("mini.top", true), look = useSetting("updates", true);
-  const [auto, setAuto] = useState<boolean>();
-  useEffect(() => {
-    if (inApp) isEnabled().then(setAuto).catch(() => {});
-  }, []);
-  return (
-    <>
-      <Part title="Starting and closing">
-        {auto !== undefined && <Toggle on={auto} label="Start with Windows" note="Waits by the clock until you open it" onChange={(v) => (v ? enable() : disable()).then(() => setAuto(v), (e) => say(String(e), true))} />}
-        <Toggle on={tray} label="Keep running when closed" note="hum stays by the clock, so history and the sleep timer carry on" onChange={(v) => save("tray", v)} />
-        <Toggle on={top} label="Mini player stays on top" note="Above other windows, from the next time it opens" onChange={(v) => save("mini.top", v)} />
-      </Part>
-      <Part title="Updates">
-        <Toggle on={look} label="Look for updates by itself" note="A button appears at the top when there's a new version. Nothing installs until you press it" onChange={(v) => save("updates", v)} />
-      </Part>
-    </>
-  );
-}
+// ---- The server, and shortcuts ----
 
 function Server() {
   const status = use((s) => s.status), host = useSetting("host", "");

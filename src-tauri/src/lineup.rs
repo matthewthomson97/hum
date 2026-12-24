@@ -1,7 +1,7 @@
 //! Changing the queue: moving songs, taking them out, and clearing it.
 //!
 //! Roon's extension API only lets the queue be read, so this goes over the connection Roon's own apps
-//! use, like quality.rs. It's off until switched on in Settings. It calls three methods, and changes
+//! use, like quality.rs. It's off until switched on in Settings. It calls four methods, and changes
 //! nothing but the queue. The connection opens for the first change and closes 20 seconds after the last.
 //!
 //! The two connections number the songs differently. So before every change the queue as Roon's own
@@ -30,6 +30,7 @@ const SHOWN: usize = 500;
 const GET: &str = "Sooloos.Broker.Api.Queue::GetItems(Base.ResultCallback<System.Collections.Generic.IList<Sooloos.Broker.Api.TransportItem>>)";
 const MOVE: &str = "Sooloos.Broker.Api.Queue::MoveItems(System.Collections.Generic.IEnumerable<Sooloos.Broker.Api.TransportItem>, Sooloos.Broker.Api.InsertionPoint, Sooloos.Broker.Api.TransportItem, Base.ResultCallback)";
 const REMOVE: &str = "Sooloos.Broker.Api.Queue::RemoveItems(System.Collections.Generic.IEnumerable<Sooloos.Broker.Api.TransportItem>)";
+const REMOVE_ALL: &str = "Sooloos.Broker.Api.Queue::RemoveAll()";
 const AFTER: u64 = 2;
 const BEFORE: u64 = 3;
 
@@ -44,6 +45,8 @@ pub enum Change {
     Move { ids: Vec<i64>, to: i64, before: bool },
     /// Everything after the song that's playing.
     Clear,
+    /// That song as well, which stops the music.
+    Empty,
 }
 
 /// A song in the queue, as the extension API has it.
@@ -338,6 +341,15 @@ impl Link {
             Change::Clear => {
                 let l = ahead.get(1..).unwrap_or_default().to_vec();
                 self.remove(q, &l).await
+            }
+            Change::Empty => {
+                // Roon Radio can have added one since it was asked for.
+                if ahead.len() > 1 {
+                    return Err(Fail::now("More songs have joined the queue, so nothing was cleared."));
+                }
+                self.call(q, REMOVE_ALL, &[], false).await?;
+                self.check(q, |now| !now.iter().any(|i| ahead.contains(i))).await?;
+                Ok(json!({ "removed": ahead.len() }))
             }
             Change::Move { ids, to, before } => {
                 let (l, to) = (all(ids)?, find(to)?);
