@@ -27,7 +27,7 @@ import { Home } from "./Home";
 import { Library } from "./Library";
 import { backdrop, PLAIN } from "./logic";
 import { asleep } from "./awake";
-import { alone, eachDot, idle, paint, pixels, wash, win } from "./look";
+import { alone, eachDot, idle, lights, paint, pixels, wash, win } from "./look";
 import { groundOf, laid } from "./grounds";
 import { nothing, type Grid } from "./wash";
 import { across } from "./motion";
@@ -47,6 +47,7 @@ import { Stats } from "./Stats";
 import { clearPicked, pickAll, PickBar, picking } from "./select";
 import { useGuard } from "./screens";
 import { ahead, back, control, get, go, nudge, save, seek, set, setting, showNow, stopJob, use, useRoute, useSetting } from "./store";
+import { PC, held, mac } from "./platform";
 import { checkIfDue, installUpdate, useUpdates } from "./updates";
 
 export function App() {
@@ -183,7 +184,7 @@ function Wash({ picture }: { picture: ImageBitmap }) {
 type Win = Awaited<ReturnType<typeof win>>;
 export function TitleBar() {
   const [w, setW] = useState<Win>();
-  const [max, setMax] = useState(false);
+  const [max, setMax] = useState(false), [full, setFull] = useState(false);
   const u = useUpdates();
   useEffect(() => {
     if (!inApp) return;
@@ -191,20 +192,21 @@ export function TitleBar() {
     win().then(async (x) => {
       setW(x);
       setMax(await x.isMaximized());
-      off = await x.onResized(async () => setMax(await x.isMaximized()));
+      off = await x.onResized(async () => mac ? setFull(await x.isFullscreen()) : setMax(await x.isMaximized()));
     }).catch(() => {});
     return () => off?.();
   }, []);
   return (
-    <div className="titlebar" data-tauri-drag-region>
+    <div className={`titlebar ${mac && !full ? "lights" : ""}`} data-tauri-drag-region>
       <span className="brand" aria-label="Hum" data-tauri-drag-region>hum<i /></span>
       <span className="grow" data-tauri-drag-region />
       {(u.kind === "ready" || u.kind === "downloading") && <button className="btn small update" onClick={() => u.kind === "ready" && installUpdate(u.update)}>{u.kind === "ready" ? `Update to ${u.update.version}` : `Updating ${u.pct ?? 0}%`}</button>}
       <Working />
       <button className="tb" aria-label="Mini player" title="Mini player" onClick={() => inApp && invoke("mini", { on: true })}><Icon name="mini" size={16} /></button>
-      <button className="tb" aria-label="Minimise" title="Minimise" onClick={() => w?.minimize()}><svg width="10" height="10"><path d="M0 5.5h10" /></svg></button>
+      {/* A Mac has its own, at the other side. */}
+      {!mac && <><button className="tb" aria-label="Minimise" title="Minimise" onClick={() => w?.minimize()}><svg width="10" height="10"><path d="M0 5.5h10" /></svg></button>
       <button className="tb" aria-label={max ? "Restore" : "Maximise"} title={max ? "Restore" : "Maximise"} onClick={() => w?.toggleMaximize()}><svg width="10" height="10"><path d={max ? "M2.5 2.5V.5h7v7h-2M.5 2.5h7v7h-7z" : "M.5.5h9v9h-9z"} /></svg></button>
-      <button className="tb close" aria-label="Close" title="Close" onClick={() => w?.close()}><svg width="10" height="10"><path d="M.5.5l9 9M9.5.5l-9 9" /></svg></button>
+      <button className="tb close" aria-label="Close" title="Close" onClick={() => w?.close()}><svg width="10" height="10"><path d="M.5.5l9 9M9.5.5l-9 9" /></svg></button></>}
     </div>
   );
 }
@@ -218,7 +220,7 @@ function Welcome() {
         <>
           <h1>Let hum in<Dot /></h1>
           <p>Found <b>{s.core?.name}</b>. Roon asks you to approve each new player once:</p>
-          <ol className="guide"><li>Open Roon's own app, on this PC, a phone or a tablet.</li><li>Go to <b>Settings</b>, then <b>Extensions</b>.</li><li>Press <b>Enable</b> next to <b>Hum</b>.</li></ol>
+          <ol className="guide"><li>Open Roon's own app, on this {PC}, a phone or a tablet.</li><li>Go to <b>Settings</b>, then <b>Extensions</b>.</li><li>Press <b>Enable</b> next to <b>Hum</b>.</li></ol>
           <p>This screen moves on by itself.</p>
         </>
       ) : (
@@ -227,7 +229,7 @@ function Welcome() {
           <p>{s.note ?? "Searching your network for a Roon Server…"}</p>
           {s.note && (
             <>
-              <p>Check that the server is on and on the same network as this PC. If Windows asked about network access, choose Allow. You can also type the server's address:</p>
+              <p>Check that the server is on and on the same network as this {PC}. If {mac ? "macOS asked whether hum may find devices on your network, choose Allow. You can change it in System Settings, under Privacy & Security, Local Network" : "Windows asked about network access, choose Allow"}. You can also type the server's address:</p>
               <form className="acts" onSubmit={(e) => (e.preventDefault(), save("host", host.trim()))}><span className="field"><input aria-label="Server address" value={host} placeholder="192.168.1.20" onChange={(e) => setHost(e.target.value)} /></span><button className="btn main">Connect</button></form>
             </>
           )}
@@ -267,6 +269,7 @@ function useAlone() {
     const look = async () => {
       const s = get(), long = guard && s.now && alone() >= 60 && !s.drift && !s.popup && !s.menu;
       root.dataset.alone = long ? "yes" : "";
+      lights(!long);
       // Every 20 seconds, as this looks every 5.
       if (long && !asleep() && ++waited % 4 === 0) {
         const [x, y] = place(++steps);
@@ -297,7 +300,7 @@ function useKeys() {
       const s = get(), el = e.target as HTMLElement;
       // Down the side, a panel leaves the page as it is.
       const covered = s.popup && !(isOurs(s.popup) && setting<Raised>("raised", "tint") === "side");
-      if (["Tab", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(e.key) && !e.ctrlKey && !e.altKey && !e.shiftKey || e.key === "Tab") document.documentElement.dataset.keys = "";
+      if (["Tab", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(e.key) && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey || e.key === "Tab") document.documentElement.dataset.keys = "";
       const focus = (id: string) => (e.preventDefault(), setTimeout(() => (document.getElementById(id) as HTMLInputElement | null)?.select()));
       if (s.drift && (s.drift === "itself" || ["Escape", "F11", "n", "d"].includes(e.key))) return e.preventDefault(), closeDrift();
       if (e.key === "Escape") {
@@ -309,20 +312,22 @@ function useKeys() {
       }
       if (e.key === "F11") return e.preventDefault(), void (inApp && win().then((w) => across(async () => w.setFullscreen(!(await w.isFullscreen())))));
       // Only the keys for the music work in Drift.
-      if (s.drift && !(e.key === " " || ((e.ctrlKey || e.shiftKey) && e.key.startsWith("Arrow")))) return;
-      if (e.ctrlKey && e.key.toLowerCase() === "k") return go({ at: "search", q: "" }), focus("search");
-      if (e.ctrlKey && e.key.toLowerCase() === "f") return focus("filter");
+      if (s.drift && !(e.key === " " || ((held(e) || e.shiftKey) && e.key.startsWith("Arrow")))) return;
+      if (held(e) && e.key.toLowerCase() === "k") return go({ at: "search", q: "" }), focus("search");
+      if (held(e) && e.key.toLowerCase() === "f") return focus("filter");
+      // As in every browser on a Mac.
+      if (mac && held(e) && (e.key === "[" || e.key === "]")) return e.preventDefault(), e.key === "[" ? back() : ahead();
       if (e.altKey && e.key === "ArrowLeft") return e.preventDefault(), back();
       if (e.altKey && e.key === "ArrowRight") return e.preventDefault(), ahead();
       const typing = el.matches?.("input:not([type=range]):not([type=checkbox]),select,textarea");
       if (typing) return;
-      if (e.ctrlKey && !e.altKey && e.key.toLowerCase() === "a") return void (!s.menu && !covered && !s.now && pickAll() && e.preventDefault());
-      if (e.ctrlKey) {
+      if (held(e) && !e.altKey && e.key.toLowerCase() === "a") return void (!s.menu && !covered && !s.now && pickAll() && e.preventDefault());
+      if (held(e)) {
         const f = { ArrowRight: () => control("next"), ArrowLeft: () => control("previous"), ArrowUp: () => nudge(1), ArrowDown: () => nudge(-1) }[e.key];
         if (f) e.preventDefault(), f();
         return;
       }
-      if (e.altKey || e.metaKey || s.menu || covered) return;
+      if (e.altKey || e.metaKey || e.ctrlKey || s.menu || covered) return;
       if (e.shiftKey && (e.key === "ArrowLeft" || e.key === "ArrowRight")) return e.preventDefault(), void seek(Number(setting("skip", "10")) * (e.key === "ArrowLeft" ? -1 : 1), "relative");
       // A button that has the focus keeps its own use of the space bar only when reached by Tab.
       if (e.key === " " && !el.matches?.(":focus-visible:is(button,input)")) return e.preventDefault(), control("playpause");

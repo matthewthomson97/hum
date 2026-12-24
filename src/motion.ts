@@ -1,3 +1,4 @@
+import { mac } from "./platform";
 // Movement, in Kal's manner: short, soft, and always saying where something came from or went.
 import { flushSync } from "react-dom";
 
@@ -80,7 +81,8 @@ export function turn(how: "on" | "back" | "to" | "open" | "close", change: () =>
 /** Windows jumps straight to full screen, so fade across the jump. */
 export async function across(change: () => Promise<unknown>) {
   const app = document.querySelector(".app");
-  if (still() || !app) return void (await change());
+  // A Mac moves the window there itself.
+  if (mac || still() || !app) return void (await change());
   const out = app.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 110, easing: "ease-in", fill: "forwards" });
   try {
     await out.finished;

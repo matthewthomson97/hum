@@ -7,6 +7,7 @@ import { Icon } from "./Icon";
 import { filter } from "./logic";
 import { sayArtists, set, use } from "./store";
 import { menuFor, openItem, step } from "./things";
+import { PC } from "./platform";
 import type { Item } from "./types";
 
 const none: Item[] = [];
@@ -69,7 +70,7 @@ export function SamePeople() {
       <Field value={q} onChange={setQ} label="Find this artist under another name" />
       {found.length > 0 && <div className="pick">{found.map((x) => <Line key={x.i} a={x} act="Same artist" run={() => join(x)} />)}</div>}
       {q.trim() && !found.length && <p className="note">Nobody in your library by that name.</p>}
-      <p className="note">This only changes how hum shows them, on this PC.</p>
+      <p className="note">This only changes how hum shows them, on this {PC}.</p>
     </Popup>
   );
 }

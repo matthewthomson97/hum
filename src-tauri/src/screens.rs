@@ -14,7 +14,7 @@ pub struct Screen {
     pub here: bool,
 }
 
-/// The number Windows has for a monitor right now, its path, and the name its maker gave it.
+/// The number Windows or macOS has for a monitor right now, its path, and the name its maker gave it.
 type Found = (String, String, String);
 
 /// Names people can tell apart, also when two are the same model or say nothing about themselves.
@@ -70,15 +70,30 @@ fn find() -> Vec<Found> {
             .collect()
     }
 }
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
+fn find() -> Vec<Found> {
+    crate::mac::screens()
+}
+#[cfg(not(any(windows, target_os = "macos")))]
 fn find() -> Vec<Found> {
     vec![]
 }
 
-/// Every monitor in use. Empty when Windows doesn't say, and then one choice goes for all of them.
+/// The number of the monitor under a window.
+macro_rules! under {
+    ($w:expr) => {{
+        #[cfg(target_os = "macos")]
+        let on = $w.ns_window().ok().and_then(crate::mac::screen_of);
+        #[cfg(not(target_os = "macos"))]
+        let on = $w.current_monitor().ok().flatten().and_then(|m| m.name().cloned());
+        on
+    }};
+}
+
+/// Every monitor in use. Not async, because macOS only answers on the main thread. Empty when nobody says, and then one choice goes for all of them.
 #[tauri::command]
 pub fn screens(app: AppHandle) -> Vec<Screen> {
-    let on = app.get_webview_window("main").and_then(|w| w.current_monitor().ok().flatten()).and_then(|m| m.name().cloned());
+    let on = app.get_webview_window("main").and_then(|w| under!(w));
     named(find(), on.as_deref())
 }
 
@@ -89,7 +104,7 @@ pub fn window_event(w: &Window, e: &WindowEvent) {
     if w.label() != "main" || !matches!(e, WindowEvent::Moved(_) | WindowEvent::Resized(_) | WindowEvent::Focused(true)) {
         return;
     }
-    let on = w.current_monitor().ok().flatten().and_then(|m| m.name().cloned());
+    let on = under!(w);
     let same = std::mem::replace(&mut *LAST.lock().unwrap(), on.clone()) == on;
     // One may have been plugged in or out while something else was in front.
     if !same || matches!(e, WindowEvent::Focused(true)) {

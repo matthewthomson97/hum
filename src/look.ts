@@ -2,6 +2,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { art, inApp } from "./api";
 import type { Backdrop } from "./logic";
+import { mac } from "./platform";
 import { COARSE, COVER, washed, type Grid } from "./wash";
 import type { Ask } from "./wash.worker";
 
@@ -66,6 +67,14 @@ export function pixels(key: string) {
 
 let touched = performance.now();
 for (const e of ["pointermove", "pointerdown", "keydown", "wheel"]) addEventListener(e, () => (touched = performance.now()), { capture: true, passive: true });
+let lit = true;
+/** The Mac's three round buttons, which the page can't fade itself. */
+export function lights(on: boolean) {
+  if (!mac || !inApp || on === lit) return;
+  lit = on;
+  void invoke("lights", { on });
+}
+
 /** Seconds since anyone touched Hum, and since anyone touched the PC at all. */
 export const alone = () => (performance.now() - touched) / 1000;
 export const idle = async () => (inApp ? Math.min(alone(), await invoke<number>("idle")) : alone());

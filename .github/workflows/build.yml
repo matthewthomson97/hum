@@ -1,4 +1,6 @@
-name: Build Windows installer
+name: Build hum
+
+# One run makes both versions, for Windows and the Mac, from the same code. A release needs both.
 
 # Security notes:
 # - Every action is pinned to an exact commit, so a moved tag can't swap in new code.
@@ -9,11 +11,17 @@ name: Build Windows installer
 
 on:
   # Releases are made by hand, once there's a collection of changes worth one: Actions, Build
-  # Windows installer, Run workflow. A push builds nothing.
+  # hum, Run workflow. A push builds nothing.
   # Drafts aren't built. Marking one ready for review builds it.
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
+    inputs:
+      only:
+        description: To try one of them out. Nothing is published then
+        type: choice
+        options: [both, windows, mac]
+        default: both
 
 permissions:
   contents: read
@@ -25,7 +33,7 @@ concurrency:
 
 jobs:
   build:
-    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    if: (github.event_name != 'pull_request' || !github.event.pull_request.draft) && inputs.only != 'mac'
     runs-on: windows-latest
     outputs:
       version: ${{ steps.version.outputs.version }}
@@ -101,9 +109,78 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
+  # For Macs with Apple's own processors. It isn't signed with an Apple developer account, so macOS
+  # asks about it the first time it's opened. After that hum updates itself like on Windows.
+  mac:
+    if: (github.event_name != 'pull_request' || !github.event.pull_request.draft) && inputs.only != 'windows'
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+
+      - uses: swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          workspaces: src-tauri -> target
+          cache-on-failure: true
+
+      - run: npm ci --ignore-scripts
+
+      - name: Rust tests
+        run: cargo test --manifest-path src-tauri/Cargo.toml
+
+      - name: Mood playlists' program
+        run: cargo test --manifest-path src-tauri/Cargo.toml --lib the_real_engine -- --ignored
+
+      # The same number as the Windows version.
+      - name: Set version
+        run: |
+          base=$(node -p "require('./package.json').version.split('.').slice(0,2).join('.')")
+          if [ "$GITHUB_REF" = "refs/heads/main" ]; then
+            npm version "$base.${{ github.run_number }}" --no-git-tag-version --allow-same-version
+          fi
+
+      # One to look into, which stays here, and the one to release.
+      - name: Build the app
+        run: |
+          node -e "const f='src-tauri/tauri.conf.json';const c=require('./'+f);c.bundle.createUpdaterArtifacts=false;require('fs').writeFileSync(f,JSON.stringify(c,null,2))"
+          npx tauri build --debug --bundles app --features look
+          npx tauri build --bundles app,dmg
+          mkdir out
+          cp src-tauri/target/release/bundle/dmg/*.dmg out/
+          # What an installed copy updates itself with.
+          dmg=$(basename out/*.dmg .dmg)
+          COPYFILE_DISABLE=1 tar -czf "out/$dmg.app.tar.gz" -C src-tauri/target/release/bundle/macos Hum.app
+
+      - name: Keep the app
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: mac
+          path: out/*
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Try it on a Mac
+        timeout-minutes: 8
+        run: tools/test-app.sh src-tauri/target/debug/bundle/macos/Hum.app src-tauri/target/release/bundle/macos/Hum.app pictures
+
+      - name: Keep the pictures
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: mac-pictures
+          path: pictures/*
+          if-no-files-found: ignore
+          retention-days: 7
+
   publish:
-    needs: build
-    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'
+    needs: [build, mac]
+    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.only == 'both'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -111,6 +188,10 @@ jobs:
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: installer
+          path: out
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: mac
           path: out
 
       # Only the Tauri CLI, at the exact version the app uses, with no install scripts.
@@ -125,9 +206,10 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ""
         run: |
-          exe=$(ls out/*-setup.exe)
-          signer/node_modules/.bin/tauri signer sign "$exe"
-          test -s "$exe.sig"
+          for f in out/*-setup.exe out/*.app.tar.gz; do
+            signer/node_modules/.bin/tauri signer sign "$f"
+            test -s "$f.sig"
+          done
 
       # Installed copies only accept updates signed with the key they know.
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -136,34 +218,35 @@ jobs:
       - name: Check the signature against the app's key
         run: |
           sudo apt-get install -y -qq minisign >/dev/null
-          exe=$(ls out/*-setup.exe)
-          base64 -d "$exe.sig" > check.minisig
           key=$(jq -r .plugins.updater.pubkey code/src-tauri/tauri.conf.json | base64 -d | tail -1)
-          minisign -Vm "$exe" -x check.minisig -P "$key"
+          for f in out/*-setup.exe out/*.app.tar.gz; do
+            base64 -d "$f.sig" > check.minisig
+            minisign -Vm "$f" -x check.minisig -P "$key"
+          done
 
-      # Publish the installer, its signature and latest.json as a release here. The app's auto-updater reads latest.json
+      # Publish the installers, their signatures and latest.json as a release here. The app's auto-updater reads latest.json
       # from the newest one.
       - name: Publish update
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.build.outputs.version }}
         run: |
-          exe=$(ls out/*-setup.exe)
-          name=$(basename "$exe")
+          exe=$(ls out/*-setup.exe) app=$(ls out/*.app.tar.gz) dmg=$(ls out/*.dmg)
           repo=$GITHUB_REPOSITORY
-          url="https://github.com/$repo/releases/download/v$VERSION/$name"
+          url="https://github.com/$repo/releases/download/v$VERSION"
           node -e '
             const fs = require("fs");
-            const sig = fs.readFileSync(process.argv[1] + ".sig", "utf8").trim();
-            const p = { signature: sig, url: process.argv[2] };
+            const [, exe, app, url] = process.argv;
+            const of = (f) => ({ signature: fs.readFileSync(f + ".sig", "utf8").trim(), url: url + "/" + require("path").basename(f) });
+            const p = of(exe), m = of(app);
             fs.writeFileSync("out/latest.json", JSON.stringify({
               version: process.env.VERSION,
-              notes: "Installs or updates Hum. The app updates itself, so you only need this for a first install.",
+              notes: "Installs or updates Hum: the .exe on Windows, the .dmg on a Mac. The app updates itself, so you only need this for a first install.",
               pub_date: new Date().toISOString(),
-              platforms: { "windows-x86_64": p, "windows-x86_64-nsis": p },
+              platforms: { "windows-x86_64": p, "windows-x86_64-nsis": p, "darwin-aarch64": m, "darwin-aarch64-app": m },
             }, null, 2));
-          ' "$exe" "$url"
+          ' "$exe" "$app" "$url"
           gh release create "v$VERSION" --repo "$repo" --target "$GITHUB_SHA" \
             --title "Hum $VERSION" \
-            --notes "Installs or updates Hum. The app updates itself, so you only need this for a first install." \
-            "$exe" "$exe.sig" out/latest.json
+            --notes "Installs or updates Hum: the .exe on Windows, the .dmg on a Mac. The app updates itself, so you only need this for a first install." \
+            "$exe" "$exe.sig" "$dmg" "$app" "$app.sig" out/latest.json

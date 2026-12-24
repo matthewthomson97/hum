@@ -25,12 +25,22 @@ struct File {
     size: u64,
     sha256: &'static str,
 }
+#[cfg(not(target_os = "macos"))]
 const ENGINE: File = File {
     url: "https://github.com/ggml-org/llama.cpp/releases/download/b13636/llama-b13636-bin-win-vulkan-x64.zip",
     token: None,
     size: 31_155_240,
     sha256: "53b2798a10f5a336992037d8801986596dfb0050c068c7cfff16e9ee789596eb",
 };
+/// The same version for Apple's processors. It works on the graphics part of the chip.
+#[cfg(target_os = "macos")]
+const ENGINE: File = File {
+    url: "https://github.com/ggml-org/llama.cpp/releases/download/b13636/llama-b13636-bin-macos-arm64.tar.gz",
+    token: None,
+    size: 17_904_741,
+    sha256: "a594ef242938f86ce41a4bab8c958d1a3256e3db94d207e63050c40370c064b4",
+};
+const SERVER: &str = if cfg!(target_os = "macos") { "llama-server" } else { "llama-server.exe" };
 /// Gemma 4 26B, by Google, in the 4-bit form it was trained for. Only a part of it works on each
 /// word, so it's quick even where some of it doesn't fit on the graphics card.
 const MODEL: File = File {
@@ -43,7 +53,7 @@ const MODEL: File = File {
 /// that one keeps using it until they fetch this one.
 const FILE: &str = "gemma-4-26b.gguf";
 const OLD: &str = "model.gguf";
-/// The model takes up most of the graphics card's memory, so it doesn't stay when it isn't used:
+/// The model takes up most of the graphics card's memory, or over half of a Mac's, so it doesn't stay when it isn't used:
 /// only for as long as somebody is likely to ask for another list.
 const IDLE: Duration = Duration::from_secs(30);
 
@@ -65,6 +75,8 @@ struct Server {
     _pid: Pid,
     #[cfg(windows)]
     _job: job::Job,
+    #[cfg(unix)]
+    _guard: guard::Guard,
 }
 
 /// Its number for as long as it runs.
@@ -124,9 +136,9 @@ impl Mood {
     fn at_rest(&self) -> Stage {
         if self.exe().is_file() && self.model().is_file() { Stage::Ready } else { Stage::Missing }
     }
-    /// Development and tests bring their own, since the one that's fetched is for Windows.
+    /// Development and tests bring their own, since the one that's fetched isn't for Linux.
     fn exe(&self) -> PathBuf {
-        std::env::var_os("HUM_LLAMA").map_or_else(|| self.dir.join("engine").join("llama-server.exe"), PathBuf::from)
+        std::env::var_os("HUM_LLAMA").map_or_else(|| self.dir.join("engine").join(SERVER), PathBuf::from)
     }
 
     pub fn stage(&self) -> Stage {
@@ -319,11 +331,24 @@ impl Mood {
         // Behind everything else, above all the Roon Server that may be on this PC: BELOW_NORMAL_PRIORITY_CLASS, CREATE_NO_WINDOW.
         #[cfg(windows)]
         c.creation_flags(0x4000 | 0x0800_0000);
+        // The same on a Mac, by the number `nice` uses.
+        #[cfg(unix)]
+        unsafe {
+            c.pre_exec(|| {
+                unsafe extern "C" {
+                    fn nice(by: i32) -> i32;
+                }
+                nice(10);
+                Ok(())
+            });
+        }
         let child = c.spawn().map_err(|e| format!("The model couldn't start: {e}"))?;
         self.pid.store(child.id().unwrap_or(0), Ordering::SeqCst);
         let mut s = Server {
             #[cfg(windows)]
             _job: job::Job::around(&child),
+            #[cfg(unix)]
+            _guard: guard::Guard::over(&child),
             child,
             url: format!("http://127.0.0.1:{port}"),
             key,
@@ -334,7 +359,7 @@ impl Mood {
         loop {
             tokio::time::sleep(Duration::from_millis(250)).await;
             if let Ok(Some(_)) = s.child.try_wait() {
-                return Err("The model couldn't start. Close other programs that use the graphics card, then try again.".into());
+                return Err(if cfg!(target_os = "macos") { "The model couldn't start. Close other programs that take a lot of memory, then try again." } else { "The model couldn't start. Close other programs that use the graphics card, then try again." }.into());
             }
             if self.here.get(format!("{}/health", s.url)).timeout(Duration::from_secs(2)).send().await.is_ok_and(|r| r.status().is_success()) {
                 return Ok(s);
@@ -432,6 +457,20 @@ fn digest(p: &Path) -> Result<String, String> {
 }
 
 /// Unpacks beside where it goes and moves it there whole.
+#[cfg(target_os = "macos")]
+fn unpack(from: &Path, dir: &Path) -> Result<(), String> {
+    let (part, to) = (dir.join("engine.part"), dir.join("engine"));
+    let _ = std::fs::remove_dir_all(&part);
+    std::fs::create_dir_all(&part).map_err(disk)?;
+    // Everything in it is in one folder, named after the version.
+    let o = std::process::Command::new("/usr/bin/tar").arg("-xzf").arg(from).arg("-C").arg(&part).args(["--strip-components", "1"]).output().map_err(disk)?;
+    if !o.status.success() {
+        return Err(format!("Couldn't unpack the download: {}", String::from_utf8_lossy(&o.stderr).trim()));
+    }
+    let _ = std::fs::remove_dir_all(&to);
+    std::fs::rename(&part, &to).map_err(disk)
+}
+#[cfg(not(target_os = "macos"))]
 fn unpack(from: &Path, dir: &Path) -> Result<(), String> {
     let (part, to) = (dir.join("engine.part"), dir.join("engine"));
     let _ = std::fs::remove_dir_all(&part);
@@ -470,6 +509,39 @@ mod job {
     impl Drop for Job {
         fn drop(&mut self) {
             unsafe { CloseHandle(self.0) };
+        }
+    }
+}
+
+/// The same elsewhere: a small shell waits for its input to end, which happens when hum does, however
+/// that comes about, and then ends the model.
+#[cfg(unix)]
+mod guard {
+    use std::io::Write;
+    use std::process::{Child, ChildStdin, Command, Stdio};
+
+    pub struct Guard(Option<(Child, ChildStdin)>);
+    impl Guard {
+        pub fn over(child: &tokio::process::Child) -> Guard {
+            let Some(pid) = child.id() else { return Guard(None) };
+            let c = Command::new("/bin/sh").args(["-c", "read -r _ || kill -9 \"$0\"", &pid.to_string()]).stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::null()).spawn();
+            Guard(c.ok().and_then(|mut c| c.stdin.take().map(|i| (c, i))))
+        }
+    }
+    #[cfg(test)]
+    impl Guard {
+        pub fn take(mut self) -> (Child, ChildStdin) {
+            self.0.take().unwrap()
+        }
+    }
+    impl Drop for Guard {
+        /// hum ends the model itself, so its number may belong to something else by now.
+        fn drop(&mut self) {
+            if let Some((mut c, mut i)) = self.0.take() {
+                let _ = i.write_all(b"\n");
+                drop(i);
+                let _ = c.wait();
+            }
         }
     }
 }
@@ -657,7 +729,25 @@ mod tests {
         let _ = std::fs::remove_file(f);
     }
 
-    /// The real downloads, on Windows: `cargo test --lib the_real_engine -- --ignored`.
+    /// If hum is gone, so is the model. If hum ended the model itself, nothing else is touched.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn the_model_goes_with_hum() {
+        let start = || Command::new("sleep").arg("30").kill_on_drop(true).spawn().unwrap();
+        let mut c = start();
+        let g = guard::Guard::over(&c);
+        // As when hum is killed: the pipe closes without a word.
+        let (mut shell, pipe) = g.take();
+        drop(pipe);
+        tokio::time::timeout(Duration::from_secs(5), c.wait()).await.expect("it was left running").unwrap();
+        let _ = shell.wait();
+        let mut c = start();
+        drop(guard::Guard::over(&c));
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        assert!(matches!(c.try_wait(), Ok(None)));
+    }
+
+    /// The real download, on Windows and a Mac: `cargo test --lib the_real_engine -- --ignored`.
     #[tokio::test]
     #[ignore = "fetches 31 MB"]
     async fn the_real_engine() {
@@ -667,9 +757,9 @@ mod tests {
         let zip = m.dir.join("engine.zip");
         m.fetch(&ENGINE, &zip, 0, 0, &|| {}).await.unwrap();
         unpack(&zip, &m.dir).unwrap();
-        let exe = m.dir.join("engine").join("llama-server.exe");
+        let exe = m.dir.join("engine").join(SERVER);
         assert!(exe.is_file());
-        if cfg!(windows) {
+        if cfg!(any(windows, target_os = "macos")) {
             let o = std::process::Command::new(exe).arg("--version").output().unwrap();
             assert!(o.status.success(), "{o:?}");
         }

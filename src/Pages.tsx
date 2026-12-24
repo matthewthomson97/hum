@@ -31,6 +31,7 @@ import { Popular, useTop } from "./Popular";
 import { serviceOf } from "./offer";
 import { once } from "./versions";
 import { Grid, Strip } from "./ways";
+import { PC } from "./platform";
 import { useVisit } from "./visit";
 
 const none: Item[] = [];
@@ -330,7 +331,7 @@ export function History() {
           <Segments label="Show" value={look} onChange={setLook} options={[["recent", "Recent"], ["songs", "Top songs"], ["albums", "Top albums"], ["artists", "Top artists"]]} />
           <span className="grow" />
           <Field id="filter" value={q} onChange={setQ} label="Filter history" />
-          <IconButton icon="more" label="More" onClick={(e) => menuAt(e, [{ label: "Clear history on this PC", run: () => clearHistory().then(() => say("History cleared")) }])} />
+          <IconButton icon="more" label="More" onClick={(e) => menuAt(e, [{ label: `Clear history on this ${PC}`, run: () => clearHistory().then(() => say("History cleared")) }])} />
         </header>
       }
       empty={<div className="empty"><p>{history.length ? "Nothing matches." : "What you play from now on shows up here, in every room, while hum is running."}</p></div>}>

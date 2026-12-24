@@ -30,6 +30,7 @@ import type { Kind } from "./types";
 import { useRooms } from "./Speaker";
 import { ask, clearHistory, pick, refresh, save, say, set, use, useSetting, useTiles } from "./store";
 import { checkForUpdates, clearAnswer, installUpdate, useUpdates, type UpdateState } from "./updates";
+import { ALT, CTRL, PC, SYSTEM, TRAY, fit, mac } from "./platform";
 import { visit as thisVisit } from "./visit";
 
 export const visit = (url: string) => (inApp ? openUrl(url).catch((e) => say(String(e), true)) : void window.open(url));
@@ -43,9 +44,9 @@ const TABS: [Tab, string, string][] = [
   ["sound", "Stream quality", "What Roon sends, from the file to the speaker."],
   ["library", "Library", "What hum knows about your music."],
   ["mood", "Mood playlists", "Playlists from your own library, made for the moment."],
-  ["pc", "Sound on this PC", "Hear Roon through this PC, at full quality."],
+  ["pc", `Sound on this ${PC}`, `Hear Roon through this ${PC}, at full quality.`],
   ["server", "Roon Server", "The server hum talks to."],
-  ["usage", "Usage", "What hum is doing now, and what it takes from this PC."],
+  ["usage", "Usage", `What hum is doing now, and what it takes from this ${PC}.`],
   ["keys", "Shortcuts", "Quicker ways to get around."],
   ["notes", "What's new", "What each version brought."],
 ];
@@ -146,8 +147,8 @@ function General() {
         </Line>
       </Part>
       <Part title="Starting and closing">
-        {auto !== undefined && <Toggle on={auto} label="Start with Windows" note="Waits by the clock until you open it" onChange={(v) => (v ? enable() : disable()).then(() => setAuto(v), (e) => say(String(e), true))} />}
-        <Toggle on={tray} label="Keep running when closed" note="hum stays by the clock, so history, the sleep timer and a list that keeps playing carry on" onChange={(v) => save("tray", v)} />
+        {auto !== undefined && <Toggle on={auto} label={mac ? "Open when you log in" : "Start with Windows"} note={`Waits ${TRAY} until you open it`} onChange={(v) => (v ? enable() : disable()).then(() => setAuto(v), (e) => say(String(e), true))} />}
+        <Toggle on={tray} label="Keep running when closed" note={`hum stays ${TRAY}, so history, the sleep timer and a list that keeps playing carry on`} onChange={(v) => save("tray", v)} />
       </Part>
       <Part title="Mini player">
         <Toggle on={top} label="Stays on top" note="Above other windows, from the next time it opens" onChange={(v) => save("mini.top", v)} />
@@ -224,7 +225,7 @@ function LookPage() {
         <Pictured label="Background" value={glass} options={[["cover", "From the cover"], ...Object.entries(GROUNDS).map(([k, g]): [string, string] => [k, g.name])]} onChange={(v) => save("glass", v)} picture={(v) => <Ground id={v} />} />
       </Part>
       <Part title="Movement">
-        <Toggle on={moves} label="Move smoothly" note="Pages, covers and buttons ease from one place to the next. Always off when Windows' animation effects are off" onChange={(v) => save("moves", v)} />
+        <Toggle on={moves} label="Move smoothly" note={"Pages, covers and buttons ease from one place to the next. Always off when " + (mac ? "Reduce motion is on in the Mac's own settings" : "Windows' animation effects are off")} onChange={(v) => save("moves", v)} />
         <Toggle on={pull} label="The wave follows the mouse" note="It bends a little where the mouse rests on it. Clicking and dragging to move through the song work either way" onChange={(v) => save("pull", v)} />
       </Part>
       <Resting />
@@ -238,12 +239,12 @@ function Resting() {
   const guard = useGuard(), after = useSetting("drift.after", "0"), awake = useSetting("drift.awake", true);
   return (
     <Part title="Drift, and looking after the screen" note="Drift is a dark, full screen view to leave running, with the cover and title on the move as long as burn-in protection is on. Pick it in now playing, or press D. Esc leaves it.">
-      <Line title="Open Drift by itself" note="When music plays, hum is in front and nobody has touched the PC for a while. Moving the mouse brings hum back">
+      <Line title="Open Drift by itself" note={`When music plays, hum is in front and nobody has touched the ${PC} for a while. Moving the mouse brings hum back`}>
         <select aria-label="Open Drift by itself" value={after} onChange={(e) => save("drift.after", e.target.value)}>
           {[["0", "Never"], ["2", "After 2 minutes"], ["5", "After 5 minutes"], ["10", "After 10 minutes"], ["20", "After 20 minutes"]].map(([v, t]) => <option key={v} value={v}>{t}</option>)}
         </select>
       </Line>
-      <Toggle on={awake} label="Keep the screen on in Drift" note="Only while music plays. Off, Windows turns the screen off when it always does" onChange={(v) => save("drift.awake", v)} />
+      <Toggle on={awake} label="Keep the screen on in Drift" note={`Only while music plays. Off, ${SYSTEM} turns the screen off when it always does`} onChange={(v) => save("drift.awake", v)} />
       {guard.screens.length ? <Line title="Burn-in protection" note={`${PROTECTS}. Each monitor keeps its own choice`}>{null}</Line> : <Toggle on={guard.on} label="Burn-in protection" note={PROTECTS} onChange={(v) => guard.turn(v)} />}
       {guard.screens.map((s) => <Toggle key={s.id} on={guard.at(s)} label={s.name} note={s.here ? "hum is on this one" : undefined} onChange={(v) => guard.turn(v, s)} />)}
     </Part>
@@ -318,14 +319,14 @@ function ThisPc() {
   const names = useRooms(), pc = zones.find((z) => z.outputs.some((o) => o.display_name === name));
   return (
     <section className="part">
-      <p>Roon sends sound to this PC through its own free helper, Roon Bridge. It plays the original file bit for bit, up to what your sound card can take, and then this PC shows up under Rooms like any other speaker.</p>
+      <p>Roon sends sound to this {PC} through its own free helper, Roon Bridge. It plays the original file bit for bit, up to what your sound card can take, and then this {PC} shows up under Rooms like any other speaker.</p>
       <ol className="guide">
         <li className={has ? "done" : ""}>
           <b>{has ? `${has} is installed` : "Install Roon Bridge"}</b>
-          {!has && <p><button className="btn main" onClick={() => visit("https://roonlabs.com/downloads")}>Open Roon's download page</button> Choose Roon Bridge for Windows.</p>}
+          {!has && <p><button className="btn main" onClick={() => visit("https://roonlabs.com/downloads")}>Open Roon's download page</button> Choose Roon Bridge for {SYSTEM}.</p>}
         </li>
-        <li><b>Turn this PC on in Roon</b><p>In Roon's own app, open Settings, then Audio. Find this PC in the list, press Enable next to the WASAPI line for your headphones or speakers, and give it a name such as “This PC”. If there's an ASIO line for your sound card, that one works too.</p></li>
-        <li><b>For full quality, turn on Exclusive Mode</b><p>On the same line, open Device setup and switch Exclusive Mode on. Without it, Windows mixes everything down to one sample rate. With it, other sounds on the PC stay quiet while music plays. <button className="link" onClick={() => visit("https://help.roonlabs.com/portal/en/kb/articles/exclusive-mode")}>Roon's page about it</button></p></li>
+        <li><b>Turn this {PC} on in Roon</b><p>In Roon's own app, open Settings, then Audio. Find this {PC} in the list, press Enable next to {mac ? "your headphones or speakers" : "the WASAPI line for your headphones or speakers"}, and give it a name such as “This {PC}”.{mac ? "" : " If there's an ASIO line for your sound card, that one works too."}</p></li>
+        <li><b>For full quality, turn on Exclusive Mode</b><p>On the same line, open Device setup and switch Exclusive Mode on. Without it, {SYSTEM} mixes everything down to one sample rate. With it, other sounds on the {PC} stay quiet while music plays. <button className="link" onClick={() => visit("https://help.roonlabs.com/portal/en/kb/articles/exclusive-mode")}>Roon's page about it</button></p></li>
         <li><b>Pick it as the room</b>
           <p className="acts wrap">{zones.length ? zones.map((z) => <button key={z.zone_id} className={`btn small ${z.zone_id === zone?.zone_id ? "on" : ""}`} onClick={() => (setName(z.outputs[0].display_name), pick(z))}>{names.room(z)}</button>) : "No rooms yet."}</p>
           {pc && <p>hum now plays in {names.room(pc)}, and remembers it.</p>}
@@ -355,7 +356,7 @@ function LibraryPage() {
         <Toggle on={outside} label="Look for artists you don't have" note="Sends the names of some of your artists to MusicBrainz and ListenBrainz, two open music databases. When and how often you play them isn't sent" onChange={(v) => save("newmusic", v)} />
         {hidden.length > 0 && <Line title={`${hidden.length} artist${hidden.length === 1 ? "" : "s"} marked not for me`}><button className="btn" onClick={() => save("notforme", [])}>Suggest them again</button></Line>}
       </Part>
-      <Part title="History" note="Roon doesn't share what was played before, so hum keeps its own record on this PC. Stats, Discover and sorting by plays use it.">
+      <Part title="History" note={`Roon doesn't share what was played before, so hum keeps its own record on this ${PC}. Stats, Discover and sorting by plays use it.`}>
         <Line title={`${n.toLocaleString()} play${n === 1 ? "" : "s"} remembered`} note={sure ? "This can't be undone." : undefined}>
           {sure ? <><button className="btn" onClick={() => setSure(false)}>Keep it</button><button className="btn main" onClick={() => clearHistory().then(() => setSure(false))}>Clear it</button></> : <button className="btn" disabled={!n} onClick={() => setSure(true)}>Clear history</button>}
         </Line>
@@ -377,7 +378,7 @@ function TidalDates() {
   const lacks = t?.on && [!t.adds && "add songs from hum", !t.recommends && "see TIDAL's mixes"].filter(Boolean).join(" and to ");
   const hold = useHold(), read = t && (hold ? `TIDAL asked for a break. hum goes on by itself in ${span(hold)}` : t.reading ? `Reading ${t.reading.kind}${t.reading.done ? `, ${t.reading.done.toLocaleString()} so far` : ""}…` : `Has dates for ${t.albums.toLocaleString()} albums${t.albums > t.saved ? ` (${t.saved.toLocaleString()} you saved, the rest from songs you saved)` : ""}, ${t.tracks.toLocaleString()} songs and ${t.playlists.toLocaleString()} playlists`);
   return (
-    <Part title="TIDAL" note={<>Lets you sort albums, songs, playlists and what's in them by when you added them on <button className="link" onClick={() => visit("https://tidal.com")}>TIDAL</button>, and adds TIDAL's own mixes to the TIDAL page and what's popular to the pages of artists. It also lets hum add songs and albums to your library and playlists. hum never removes anything, and keeps the dates on this PC until you disconnect.</>}>
+    <Part title="TIDAL" note={<>Lets you sort albums, songs, playlists and what's in them by when you added them on <button className="link" onClick={() => visit("https://tidal.com")}>TIDAL</button>, and adds TIDAL's own mixes to the TIDAL page and what's popular to the pages of artists. It also lets hum add songs and albums to your library and playlists. hum never removes anything, and keeps the dates on this {PC} until you disconnect.</>}>
       {t?.on ? (
         <Line title="Connected to TIDAL" note={<>{t.error ?? read}{lacks && !t.reading && !t.error && `. Sign in again to ${lacks}`}</>}>
           {lacks && <SignInAgain />}
@@ -422,7 +423,7 @@ function Server() {
 
 function Keys() {
   const skip = useSetting("skip", "10");
-  const KEYS = [["Space", "Play or pause"], ["Ctrl + ← →", "Previous, next"], ["Shift + ← →", `Back or on ${skip} seconds`], ["Ctrl + ↑ ↓", "Louder, quieter"], ["Ctrl + K", "Search all of Roon"], ["Ctrl + F or /", "Filter this list"], ["N", "Now playing"], ["D", "Drift"], ["Q", "Queue"], ["L", "Lyrics"], ["Alt + ←", "Back"], ["1 to 6", "Albums, Artists, Playlists, Tracks, Genres, Radio"], ["F11", "Full screen"]];
+  const KEYS = [["Space", "Play or pause"], [`${CTRL} + ← →`, "Previous, next"], ["Shift + ← →", `Back or on ${skip} seconds`], [`${CTRL} + ↑ ↓`, "Louder, quieter"], [`${CTRL} + K`, "Search all of Roon"], [`${CTRL} + F or /`, "Filter this list"], ["N", "Now playing"], ["D", "Drift"], ["Q", "Queue"], ["L", "Lyrics"], [`${ALT} + ←`, "Back"], ["1 to 6", "Albums, Artists, Playlists, Tracks, Genres, Radio"], [mac ? "Ctrl + Cmd + F" : "F11", "Full screen"]];
   return <section className="part"><dl className="keys">{KEYS.map(([k, t]) => <div key={k}><dt>{k}</dt><dd>{t}</dd></div>)}</dl></section>;
 }
 
@@ -437,13 +438,13 @@ function Notes() {
 }
 function ReleaseNotes({ r, latest, mine }: { r: Release; latest: boolean; mine: boolean }) {
   const [open, setOpen] = useState(latest), [shown, setShown] = useState("");
-  const list = (notes: string[]) => <ul className="notes">{notes.map((n) => <li key={n}>{n}</li>)}</ul>;
+  const list = (notes: string[]) => <ul className="notes">{notes.map((n) => <li key={n}>{fit(n)}</li>)}</ul>;
   const head = <><b className="v">{r.version}</b><span><b>{r.headline}</b><small>{r.date}{mine && ", this version"}</small></span></>;
   const body = r.groups ? (
     <ul className="subjects">
       {r.groups.map((g) => (
         <li key={g.title}>
-          <button className="opens" aria-expanded={shown === g.title} onClick={() => setShown(shown === g.title ? "" : g.title)}><span><b>{g.title}</b><small>{g.gist}</small></span><Icon name="collapse" size={14} /></button>
+          <button className="opens" aria-expanded={shown === g.title} onClick={() => setShown(shown === g.title ? "" : g.title)}><span><b>{g.title}</b><small>{fit(g.gist)}</small></span><Icon name="collapse" size={14} /></button>
           <Fold open={shown === g.title}>{list(g.notes)}</Fold>
         </li>
       ))}

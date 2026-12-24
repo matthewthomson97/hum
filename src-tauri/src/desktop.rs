@@ -1,4 +1,4 @@
-//! The Windows side: tray icon, mini player window, media keys.
+//! The desktop side: tray icon (in the menu bar on a Mac), mini player window, media keys.
 
 use std::sync::Arc;
 
@@ -34,6 +34,13 @@ fn rest(app: &AppHandle) {
 }
 
 pub fn show(app: &AppHandle) {
+    // The Dock only knows one hum: while the mini player is up, that's the one it means.
+    #[cfg(target_os = "macos")]
+    if let Some(w) = app.get_webview_window("mini").filter(|w| w.is_minimized().unwrap_or(false)) {
+        let _ = w.unminimize();
+        let _ = w.set_focus();
+        return;
+    }
     if let Some(w) = app.get_webview_window("main") {
         let _ = w.show();
         let _ = w.unminimize();
@@ -94,6 +101,12 @@ pub fn setup(app: &App) -> tauri::Result<()> {
     // Only in the menu while there are albums to rate.
     app.manage(Rating { menu: menu.clone(), item: item("rating", "")?, says: Default::default() });
     let mut tray = TrayIconBuilder::with_id("tray").tooltip("hum").menu(&menu).show_menu_on_left_click(false);
+    // The menu bar has icons in one colour, which macOS picks to go with what's behind it.
+    #[cfg(target_os = "macos")]
+    {
+        tray = tray.icon_templated(tauri::include_image!("icons/menubar.png"));
+    }
+    #[cfg(not(target_os = "macos"))]
     if let Some(i) = app.default_window_icon() {
         tray = tray.icon(i.clone());
     }
@@ -127,7 +140,7 @@ pub fn setup(app: &App) -> tauri::Result<()> {
     })
     .build(app)?;
 
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "macos"))]
     media::setup(app.handle());
 
     if !std::env::args().any(|a| a == "--minimized") {
@@ -171,7 +184,10 @@ mod popout {
             .always_on_top(true)
             .visible(false)
             .background_color(tauri::window::Color(21, 23, 28, 255))
+            // Over whichever desktop is in use, instead of going to the one it was made on.
+            .visible_on_all_workspaces(cfg!(target_os = "macos"))
             .build()
+            .inspect(super::rounded)
     }
 
     /// Never on the main thread: making a window there hangs on Windows.
@@ -290,6 +306,26 @@ mod popout {
     }
 }
 
+/// Windows rounds the corners of the small windows by itself. macOS has to be asked.
+#[allow(unused_variables)]
+fn rounded(w: &tauri::WebviewWindow) {
+    #[cfg(target_os = "macos")]
+    {
+        let win = w.clone();
+        let _ = w.run_on_main_thread(move || drop(win.ns_window().map(crate::mac::round)));
+    }
+}
+
+/// Shows or hides the round buttons a Mac has at the top left. Windows' are drawn by the page.
+#[allow(unused_variables)]
+#[tauri::command]
+pub fn lights(app: AppHandle, on: bool) {
+    #[cfg(target_os = "macos")]
+    if let Some(Ok(w)) = app.get_webview_window("main").map(|w| w.ns_window()) {
+        crate::mac::lights(w, on);
+    }
+}
+
 /// Opens or closes the popout. Async for the same reason as `mini`.
 #[tauri::command]
 pub async fn popout(app: AppHandle, on: bool) -> Result<(), String> {
@@ -353,6 +389,7 @@ pub async fn mini(app: AppHandle, on: bool) -> Result<(), String> {
             .maximizable(false)
             .background_color(tauri::window::Color(21, 23, 28, 255))
             .build()
+            .inspect(rounded)
             .map_err(|e| e.to_string())?;
     }
     if let Some(w) = app.get_webview_window("main") {
@@ -362,9 +399,20 @@ pub async fn mini(app: AppHandle, on: bool) -> Result<(), String> {
     Ok(())
 }
 
-/// Whether Roon Bridge, or Roon itself, is installed here: either makes this PC a room to play in.
+/// Whether Roon Bridge, or Roon itself, is installed here: either makes this computer a room to play in.
 #[tauri::command]
 pub fn bridge_installed() -> Option<&'static str> {
+    #[cfg(target_os = "macos")]
+    return ["Roon Bridge", "Roon Server", "Roon"].into_iter().find(|name| {
+        let files = [format!("{name}.app"), format!("{}.app", name.replace(' ', ""))];
+        let dirs = [Some("/Applications".into()), std::env::var_os("HOME").map(|h| std::path::Path::new(&h).join("Applications"))];
+        dirs.into_iter().flatten().any(|d: std::path::PathBuf| files.iter().any(|f| d.join(f).is_dir()))
+    });
+    #[cfg(not(target_os = "macos"))]
+    bridge_on_windows()
+}
+#[cfg(not(target_os = "macos"))]
+fn bridge_on_windows() -> Option<&'static str> {
     let base = std::path::PathBuf::from(std::env::var_os("LOCALAPPDATA")?);
     [("RoonBridge", "Roon Bridge"), ("RoonServer", "Roon Server"), ("Roon", "Roon")]
         .into_iter()
@@ -393,12 +441,13 @@ pub fn heard(app: &AppHandle, name: &str, v: &Value) {
             let _ = t.set_tooltip(Some(tip.unwrap_or("hum".into())));
         }
     }
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "macos"))]
     media::update(app);
 }
 
-/// Windows' own media controls: the keys on a keyboard, and the panel by the volume slider.
-#[cfg(windows)]
+/// The system's own media controls: the keys on a keyboard, and Windows' panel by the volume slider
+/// or Now Playing in a Mac's Control Centre.
+#[cfg(any(windows, target_os = "macos"))]
 mod media {
     use std::cell::RefCell;
     use std::time::Duration;
@@ -414,8 +463,14 @@ mod media {
     }
 
     pub fn setup(app: &AppHandle) {
-        let Some(hwnd) = app.get_webview_window("main").and_then(|w| w.hwnd().ok()) else { return };
-        let config = PlatformConfig { dbus_name: "hum", display_name: "Hum", hwnd: Some(hwnd.0 as _) };
+        #[cfg(windows)]
+        let hwnd = match app.get_webview_window("main").and_then(|w| w.hwnd().ok()) {
+            Some(h) => Some(h.0 as _),
+            None => return,
+        };
+        #[cfg(target_os = "macos")]
+        let hwnd = None;
+        let config = PlatformConfig { dbus_name: "hum", display_name: "Hum", hwnd };
         let Ok(mut c) = MediaControls::new(config) else { return };
         let a = app.clone();
         let ok = c.attach(move |e| {
@@ -441,12 +496,40 @@ mod media {
         });
         if ok.is_ok() {
             CONTROLS.with(|x| *x.borrow_mut() = Some(c));
+            #[cfg(target_os = "macos")]
+            crate::mac::mind_the_seeking();
         }
+    }
+
+    /// macOS won't fetch a cover from an address on the network without encryption, so it gets a file.
+    #[cfg(target_os = "macos")]
+    fn cover_file(app: &AppHandle, what: String, key: String) {
+        let app = app.clone();
+        tauri::async_runtime::spawn(async move {
+            let hub = app.state::<Arc<Hub>>().inner().clone();
+            let Some((b, _)) = hub.cover(&key, 512).await else { return };
+            let to = std::env::temp_dir().join("hum-cover.jpg");
+            if tokio::fs::write(&to, b).await.is_err() {
+                return;
+            }
+            let a = app.clone();
+            let _ = app.run_on_main_thread(move || {
+                // Another song may have started meanwhile.
+                if LAST.with(|l| *l.borrow() == what) {
+                    tell(&a, Some(format!("file://{}", to.display())));
+                }
+            });
+        });
     }
 
     pub fn update(app: &AppHandle) {
         let a = app.clone();
-        let _ = app.run_on_main_thread(move || {
+        let _ = app.run_on_main_thread(move || tell(&a, None));
+    }
+
+    /// With `file` it's the same song again, now with its cover.
+    fn tell(a: &AppHandle, file: Option<String>) {
+        {
             let Some(hub) = a.try_state::<Arc<Hub>>() else { return };
             let zone = hub.current().unwrap_or(Value::Null);
             let n = &zone["now_playing"];
@@ -454,13 +537,16 @@ mod media {
             let line = |k: &str| crate::browse::clean(n["three_line"][k].as_str().unwrap_or(""));
             let (title, artist, album) = (line("line1"), line("line2"), line("line3"));
             let len = n["length"].as_f64().filter(|l| *l > 0.0);
+            #[cfg(target_os = "macos")]
+            let cover = file.clone();
+            #[cfg(windows)]
             let cover = n["image_key"].as_str().zip(hub.http()).map(|(k, b)| format!("{b}/api/image/{k}?scale=fit&width=512&height=512&format=image/jpeg"));
             CONTROLS.with(|c| {
                 let mut c = c.borrow_mut();
                 let Some(c) = c.as_mut() else { return };
                 let what = format!("{title}|{artist}|{album}|{len:?}");
                 let changed = LAST.with(|l| l.replace(what.clone()) != what);
-                if changed && n.is_object() {
+                if (changed || file.is_some()) && n.is_object() {
                     let _ = c.set_metadata(MediaMetadata {
                         title: Some(&title),
                         artist: Some(&artist),
@@ -468,6 +554,10 @@ mod media {
                         cover_url: cover.as_deref(),
                         duration: len.map(Duration::from_secs_f64),
                     });
+                    #[cfg(target_os = "macos")]
+                    if let (None, Some(key)) = (&file, n["image_key"].as_str()) {
+                        cover_file(a, what, key.into());
+                    }
                 }
                 let progress = Some(MediaPosition(Duration::from_secs_f64(at)));
                 let _ = c.set_playback(match zone["state"].as_str() {
@@ -476,7 +566,7 @@ mod media {
                     _ => MediaPlayback::Stopped,
                 });
             });
-        });
+        }
     }
 }
 
@@ -504,5 +594,8 @@ pub fn idle() -> u32 {
             return unsafe { GetTickCount() }.wrapping_sub(last.time) / 1000;
         }
     }
+    #[cfg(target_os = "macos")]
+    return crate::mac::idle();
+    #[cfg(not(target_os = "macos"))]
     0
 }

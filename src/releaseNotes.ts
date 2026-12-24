@@ -13,8 +13,9 @@ export const RELEASES: Release[] = [
   {
     version: "0.9",
     date: "Dec 2026",
-    headline: "Sharper names in the scroller",
+    headline: "hum on the Mac",
     notes: [
+      "hum now runs on Macs with Apple's own processors too, with everything it does on Windows",
       "The large names in the scroller at the side of long lists are sharp",
     ],
   },

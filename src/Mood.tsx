@@ -11,6 +11,7 @@ import { keep, known, leftToGame, onMood, previous, refreshed, shown, swapped, w
 import { ask, get, go, openSettings, play, save, say, set, setting, use, useSetting } from "./store";
 import { Row } from "./things";
 import { usePicks } from "./select";
+import { CARD, PC, mac } from "./platform";
 import type { MoodList, MoodSong, MoodState } from "./types";
 
 const IDEAS = ["Rainy Sunday, slow and warm", "Cooking with friends", "Late night, headphones on", "Wake me up gently", "Loud and angry", "Background for deep work", "Sunny drive, windows down"];
@@ -24,7 +25,7 @@ export const ratingText = (m: MoodState) => `${m.paused ? (m.paused === "game" ?
 export function Pause() {
   const mood = use((s) => s.mood), pause = useSetting("mood.pause", false);
   if (!mood || mood.rated >= mood.albums) return null;
-  return <button type="button" className="btn" title={pause ? undefined : "Frees the graphics card too, and stays paused until you carry on"} onClick={() => save("mood.pause", !pause)}>{pause ? "Carry on" : "Pause"}</button>;
+  return <button type="button" className="btn" title={pause ? undefined : `Frees the ${CARD} too, and stays paused until you carry on`} onClick={() => save("mood.pause", !pause)}>{pause ? "Carry on" : "Pause"}</button>;
 }
 
 /** What was typed, for coming back to it. */
@@ -122,7 +123,7 @@ export function MoodPage() {
     const busy = mood.stage !== "missing";
     return (
       <div className="empty coming">
-        <p>{busy ? <><b>{coming(mood)}</b>{mood.stage === "getting" && ` ${gb(mood.done)} of ${gb(mood.size)}`}</> : "The model that picks the songs isn't on this PC yet."}</p>
+        <p>{busy ? <><b>{coming(mood)}</b>{mood.stage === "getting" && ` ${gb(mood.done)} of ${gb(mood.size)}`}</> : `The model that picks the songs isn't on this ${PC} yet.`}</p>
         {busy && <progress aria-label="Download" value={mood.stage === "getting" ? mood.done : mood.size} max={mood.size} />}
         {busy && <p className="note">You can keep using hum. This page opens up once it's done.</p>}
         {mood.error && <p className="note bad" role="alert">{mood.error}</p>}
@@ -153,7 +154,7 @@ export function MoodPage() {
       </form>
       <div className="line"><span className="keep">Songs you don't have</span><Segments label="Songs you don't have" value={news} options={FRESH} onChange={(v) => save("mood.new", v)} />{news !== "0" && <small>By artists who aren't in your library or your history here. {list ? "Counts from the next Refresh" : ""}</small>}</div>
       <Wave on={!!making && !leftToGame(mood)} />
-      {making && (leftToGame(mood) ? <div className="acts wrap"><p className="note" role="status">Waiting for {mood.game || "what fills the screen"} to close, so it has the graphics card to itself.</p><Anyway /></div> : <p className="note" role="status">{making}…</p>)}
+      {making && (leftToGame(mood) ? <div className="acts wrap"><p className="note" role="status">Waiting for {mood.game || "what fills the screen"} to close, so it has the {CARD} to itself.</p><Anyway /></div> : <p className="note" role="status">{making}…</p>)}
       {!making && mood.rated < mood.albums && (
         <div className="acts wrap"><p className="note">{mood.enough ? "You can already make playlists, from the albums rated so far." : "hum is getting to know your albums. You can start in a few minutes."} {ratingText(mood)}.</p><Pause />{mood.paused === "game" && <Anyway />}</div>
       )}
@@ -199,7 +200,7 @@ export function MoodSettings() {
   return (
     <>
       <section className="part">
-        <Toggle on={on} label="Mood playlists" note="Type a mood and get a playlist from your own library. A language model picks the songs, on this PC. It sees the names and genres of your albums and songs, and nothing leaves the PC. Only if you mix in songs you don't have, artists' names are looked up online" onChange={(v) => save("mood", v)} />
+        <Toggle on={on} label="Mood playlists" note={`Type a mood and get a playlist from your own library. A language model picks the songs, on this ${PC}. It sees the names and genres of your albums and songs, and nothing leaves the ${PC}. Only if you mix in songs you don't have, artists' names are looked up online`} onChange={(v) => save("mood", v)} />
         {on && <p className="acts"><button className="btn" onClick={() => go({ at: "mood" })}>Open Mood</button></p>}
       </section>
       {(on || stage !== "missing") && (
@@ -207,8 +208,8 @@ export function MoodSettings() {
           <h3>The model</h3>
           <div className="line">
             <span>
-              <b>{stage === "ready" ? (old ? "A better model is out" : "On this PC") : stage === "missing" ? "Not downloaded" : coming(mood)}</b>
-              <small>{stage === "ready" && old ? `Gemma 4 26B knows songs much better than the 12B you have. It takes ${gb(size)} in place of 6.7 GB, and lists can't be made while it downloads` : stage === "ready" ? `Gemma 4 26B by Google. Takes up ${gb(size)} on the disk, and memory only while it works` : stage === "getting" ? `${gb(done)} of ${gb(size)}. You can keep using hum.` : `Gemma 4 26B by Google, ${gb(size)}. It works best with a graphics card with 16 GB of memory`}</small>
+              <b>{stage === "ready" ? (old ? "A better model is out" : `On this ${PC}`) : stage === "missing" ? "Not downloaded" : coming(mood)}</b>
+              <small>{stage === "ready" && old ? `Gemma 4 26B knows songs much better than the 12B you have. It takes ${gb(size)} in place of 6.7 GB, and lists can't be made while it downloads` : stage === "ready" ? `Gemma 4 26B by Google. Takes up ${gb(size)} on the disk, and memory only while it works` : stage === "getting" ? `${gb(done)} of ${gb(size)}. You can keep using hum.` : `Gemma 4 26B by Google, ${gb(size)}. It works best with ${mac ? "24 GB of memory or more" : "a graphics card with 16 GB of memory"}`}</small>
             </span>
             {(stage === "missing" || (stage === "ready" && old)) && <button className="btn main" onClick={() => ask("mood_get")}>Download</button>}
             {stage === "getting" && <button className="btn" onClick={() => ask("mood_stop")}>Stop</button>}
@@ -216,7 +217,7 @@ export function MoodSettings() {
           </div>
           {stage === "getting" && <progress aria-label="Download" value={done} max={size} />}
           {sure && stage === "ready" && <p className="note">{old ? "Frees 6.7 GB" : `Frees ${gb(size)}`}. Saved playlists stay, and so does what hum learned about your albums.</p>}
-          {on && stage === "ready" && <Toggle on={games} label="Pause while a game is open" note="Leaves the graphics card to the game until you close it, also for a playlist that's being made. For a film or anything else that fills the screen, until two minutes after" onChange={(v) => save("mood.games", v)} />}
+          {on && stage === "ready" && <Toggle on={games} label="Pause while a game is open" note={`Leaves the ${CARD} to the game until you close it, also for a playlist that's being made. For a film or anything else that fills the screen, until two minutes after`} onChange={(v) => save("mood.games", v)} />}
           {error && <p className="note bad" role="alert">{error} {stage === "ready" && <button className="link" onClick={() => ask("mood_try")}>Try again</button>}</p>}
         </section>
       )}

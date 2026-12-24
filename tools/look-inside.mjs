@@ -1,17 +1,24 @@
 // Looks inside the running app's window (its WebView2 must listen on port 9222) while it's
 // connected to the pretend Roon Server, plays an album, and saves pictures to the folder given.
+// A Mac's web view can't be looked into like that, so there hum itself lets this in, if it's built with
+// the `look` feature (see look.rs). The checks are the same.
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import WebSocket from "ws";
 
 const out = process.argv[2] ?? ".";
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const mac = process.platform === "darwin";
 let page;
 for (let i = 0; i < 60 && !page; i++) {
   await wait(1000);
-  page = await fetch("http://127.0.0.1:9222/json").then((r) => r.json()).then((l) => l.find((p) => p.type === "page"), () => null);
+  if (mac) page = await new Promise((ok) => {
+    const s = new WebSocket("ws://127.0.0.1:9222").on("open", () => (s.close(), ok({ webSocketDebuggerUrl: "ws://127.0.0.1:9222" }))).on("error", () => ok(null));
+  });
+  else page = await fetch("http://127.0.0.1:9222/json").then((r) => r.json()).then((l) => l.find((p) => p.type === "page"), () => null);
 }
 if (!page) throw new Error("Hum's window never opened");
-let ws, id = 0;
+let ws, id = 0, view = "main";
 const look = async (at) => {
   ws = new WebSocket(at.webSocketDebuggerUrl);
   await new Promise((r) => ws.on("open", r));
@@ -26,7 +33,27 @@ const send = (method, params = {}) =>
     });
     ws.send(JSON.stringify({ id: n, method, params }));
   });
-const js = async (expression) => (await send("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true })).result?.value;
+/** What a script comes to on a Mac. A promise can't be handed over, so it leaves its answer behind. */
+const ask = (js) => new Promise((ok) => {
+  const n = ++id;
+  ws.on("message", function hear(m) {
+    const d = JSON.parse(m);
+    if (d.id === n) (ws.off("message", hear), ok(d.value));
+  });
+  ws.send(JSON.stringify({ id: n, window: view, js }));
+});
+async function onMac(expression) {
+  let one = true;
+  try { new Function(`return (${expression}\n)`); } catch { one = false; }
+  const key = `look${++id}`;
+  await ask(`window.${key} = null; (async () => { ${one ? `return (${expression}\n)` : expression} })().then((v) => (window.${key} = { v }), (e) => (window.${key} = { e: String(e) })); 1`);
+  for (let i = 0; i < 100; i++) {
+    const r = await ask(`JSON.stringify(window.${key} ?? null)`), got = r && JSON.parse(r);
+    if (got) return got.e && console.log("      went wrong:", got.e), got.v;
+    await wait(50);
+  }
+}
+const js = async (expression) => mac ? onMac(expression) : (await send("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true })).result?.value;
 let bad = 0;
 async function check(what, expression, seconds = 20) {
   let v;
@@ -35,14 +62,15 @@ async function check(what, expression, seconds = 20) {
   console.log(v ? "ok   " : "FAIL ", what);
 }
 const shot = async (name) => {
+  if (mac) return void execFileSync("screencapture", ["-x", `${out}/${name}.png`]);
   fs.writeFileSync(`${out}/${name}.png`, Buffer.from((await send("Page.captureScreenshot")).data, "base64"));
   // Small enough to read back from the build log.
   if (process.env.PICTURES_IN_LOG) console.log(`${name}.jpg ${(await send("Page.captureScreenshot", { format: "jpeg", quality: 45 })).data}`);
 };
 
 // Build machines have Windows' animations switched off. Most people don't, so it's looked at with them.
-console.log("      Windows' own animations:", (await js(`matchMedia("(prefers-reduced-motion: reduce)").matches`)) ? "off" : "on");
-await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "no-preference" }] });
+console.log("      the system's own animations:", (await js(`matchMedia("(prefers-reduced-motion: reduce)").matches`)) ? "off" : "on");
+if (!mac) await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "no-preference" }] });
 const nav = (name) => js(`[...document.querySelectorAll(".side nav button")].find((b) => b.textContent === "${name}").click()`);
 await check("opens on Home, with something on it", `document.querySelector(".home h1")?.textContent === "Home" && [...document.querySelectorAll(".home .cover img")].some((i) => i.naturalWidth > 0)`);
 await wait(1500);
@@ -73,13 +101,16 @@ await js(`window.was = document.querySelector(".now h1").textContent; document.q
 await check("the next song comes on", `!document.querySelector(".now .ghost") && document.querySelector(".now h1").textContent !== window.was`);
 await check("on a record that turns", `document.querySelector(".vinyl .turns")?.getAnimations()[0]?.playState === "running" && document.querySelector(".vinyl .turns").getAnimations()[0].playbackRate > 0.5`);
 await js(`window.before = innerWidth * innerHeight; document.querySelector('.now [aria-label="Drift"]').click()`);
-await check("Drift, over the whole screen", `!!document.querySelector(".drift.lit") && innerWidth === screen.width && innerHeight === screen.height`);
-await check("Windows says how long nobody was here", `window.__TAURI_INTERNALS__.invoke("idle").then((n) => Number.isInteger(n) && n < 86400)`);
+// Beside a camera in the screen, a Mac leaves a strip at the top.
+await check("Drift, over the whole screen", `!!document.querySelector(".drift.lit") && innerWidth === screen.width && innerHeight ${mac ? ">= screen.height - 40" : "=== screen.height"}`);
+await check("the system says how long nobody was here", `window.__TAURI_INTERNALS__.invoke("idle").then((n) => Number.isInteger(n) && n < 86400)`);
 await check("the screen can be kept on", `navigator.wakeLock.request("screen").then((l) => l.release().then(() => true), () => false)`);
 await wait(2000);
 await shot("drift");
-// With a real click: whatever lies over the button would get it instead.
-const mouse = (type, x, y, more = {}) => send("Input.dispatchMouseEvent", { type, x, y, ...more });
+// With a real click: whatever lies over the button would get it instead. On a Mac it's the page that finds
+// out what's there.
+const EVENTS = { mouseMoved: ["pointermove"], mousePressed: ["pointerdown", "mousedown"], mouseReleased: ["pointerup", "mouseup", "click"] };
+const mouse = (type, x, y, more = {}) => mac ? js(`${JSON.stringify(EVENTS[type])}.forEach((t) => (document.elementFromPoint(${x}, ${y}) ?? document.body).dispatchEvent(new (t.startsWith("p") ? PointerEvent : MouseEvent)(t, { bubbles: true, cancelable: true, clientX: ${x}, clientY: ${y}, screenX: ${x}, screenY: ${y} })))`) : send("Input.dispatchMouseEvent", { type, x, y, ...more });
 await mouse("mouseMoved", 300, 300);
 await mouse("mouseMoved", 340, 330);
 await wait(700);
@@ -107,16 +138,17 @@ await wait(1200);
 await shot("tidal");
 await nav("Tracks");
 await check("songs", `document.querySelectorAll(".lib .sel .row").length > 5`);
-await js(`[...document.querySelectorAll(".lib .sel .row")].slice(1, 3).forEach((r) => r.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, ctrlKey: true })))`);
+await js(`[...document.querySelectorAll(".lib .sel .row")].slice(1, 3).forEach((r) => r.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, ${mac ? "metaKey" : "ctrlKey"}: true })))`);
 await check("two of them selected", `/^2 songs selected/.test(document.querySelector(".selbar.open")?.textContent ?? "")`);
 await wait(600);
 await shot("tracks");
 await js(`document.querySelector('.selbar [aria-label^="Clear selection"]').click()`);
 await check("and let go again", `!document.querySelector(".selbar.open")`);
 await check("TIDAL and mood playlists answer", `Promise.all(["tidal", "mood_state"].map((cmd) => window.__TAURI_INTERNALS__.invoke("call", { cmd, args: {} }))).then(([t, m]) => !!t && m.stage === "missing", () => false)`);
-// What only Windows can say: the monitors, and what hum takes from the PC.
+// What only the system can say: the monitors, and what hum takes from the computer.
 const invoke = (what) => js(`window.__TAURI_INTERNALS__.invoke(${what}).then((v) => JSON.stringify(v), String)`);
 console.log("      the monitors:", await invoke(`"screens"`));
+await check("it knows the monitor it's on", `window.__TAURI_INTERNALS__.invoke("screens").then((l) => ${mac ? "l.filter((s) => s.here).length === 1" : "true"})`);
 await invoke(`"call", { cmd: "usage", args: {} }`);
 await wait(1500);
 console.log("      what it uses:", await invoke(`"call", { cmd: "usage", args: { disk: true } }`));
@@ -132,14 +164,16 @@ if (opened) console.log("      the popout said:", opened);
 await wait(3000);
 const seen = `window.__TAURI_INTERNALS__.invoke("plugin:window|is_visible", { label: "popout" })`;
 await check("the popout opens and stays", seen);
-const big = ws, small = await fetch("http://127.0.0.1:9222/json").then((r) => r.json()).then((l) => l.find((p) => p.url.endsWith("?popout")));
+const big = ws, small = mac ? page : await fetch("http://127.0.0.1:9222/json").then((r) => r.json()).then((l) => l.find((p) => p.url.endsWith("?popout")));
 if (small) {
   await look(small);
+  if (mac) view = "popout";
   await check("with the song and its controls", `!!document.querySelector('.popout [aria-label="Pause"]') && !!document.querySelector(".popout .what b").textContent`);
   await shot("popout");
   await js(`document.querySelector(".popout .foot .btn:last-child").click()`);
   ws.close();
   ws = big;
+  view = "main";
 } else bad++;
 await check("and goes when hum is opened", `${seen}.then((v) => !v)`);
 if (bad) console.log((await js("document.body.innerText"))?.slice(0, 1500));

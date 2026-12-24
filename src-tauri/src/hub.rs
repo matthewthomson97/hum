@@ -2164,7 +2164,7 @@ impl Hub {
                 }
                 Ok(Value::Null)
             }
-            // What hum takes from this PC now. The disk is only looked through when asked.
+            // What hum takes from this computer now. The disk is only looked through when asked.
             "usage" => {
                 let hub = self.clone();
                 let read = move || {
@@ -2172,8 +2172,8 @@ impl Hub {
                     let l = hub.meter.read(&[usage::own(), model.into_iter().collect()]);
                     let disk = (a["disk"] == true).then(|| {
                         let at = |n: &str| usage::size(&hub.dir.join(n));
-                        let (covers, model, window, all) = (at("art"), at("mood"), at("EBWebView"), usage::size(&hub.dir));
-                        json!({ "covers": covers, "model": model, "window": window, "rest": all.saturating_sub(covers + model + window) })
+                        let (covers, model, window, all) = (at("art"), at("mood"), usage::view(&hub.dir), usage::size(&hub.dir));
+                        json!({ "covers": covers, "model": model, "window": window, "rest": all.saturating_sub(covers + model + if cfg!(target_os = "macos") { 0 } else { window }) })
                     });
                     json!({ "app": l[0], "model": model.map(|_| &l[1]), "disk": disk })
                 };

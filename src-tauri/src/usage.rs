@@ -1,5 +1,6 @@
-//! What hum takes from this PC, for its Usage page and for the graphs there (see `past.rs`).
-//! Whatever Windows doesn't say is left out rather than guessed.
+//! What hum takes from this computer, for its Usage page and for the graphs there (see `past.rs`).
+//! Whatever the system doesn't say is left out rather than guessed. A Mac doesn't say what one program
+//! takes from its graphics chip, and has no memory of its own for that.
 
 use std::collections::HashMap;
 use std::path::Path;
@@ -96,6 +97,13 @@ fn named(s: &str) -> Option<(u32, String)> {
 /// Every process of hum but the model's: itself, and the ones that draw its windows.
 pub fn own() -> Vec<u32> {
     let me = std::process::id();
+    #[cfg(target_os = "macos")]
+    return std::iter::once(me).chain(crate::mac::helpers()).collect();
+    #[cfg(not(target_os = "macos"))]
+    own_by_parents(me)
+}
+#[cfg(not(target_os = "macos"))]
+fn own_by_parents(me: u32) -> Vec<u32> {
     let all = os::processes();
     let mut l = vec![me];
     let mut i = 0;
@@ -115,6 +123,15 @@ pub fn own() -> Vec<u32> {
 pub fn size(p: &Path) -> u64 {
     let Ok(l) = std::fs::read_dir(p) else { return std::fs::metadata(p).map_or(0, |m| m.len()) };
     l.flatten().map(|e| if e.file_type().is_ok_and(|t| t.is_dir()) { size(&e.path()) } else { e.metadata().map_or(0, |m| m.len()) }).sum()
+}
+
+/// What the web view keeps to draw the windows. On a Mac that's outside hum's own folder.
+pub fn view(dir: &Path) -> u64 {
+    if !cfg!(target_os = "macos") {
+        return size(&dir.join("EBWebView"));
+    }
+    let Some((library, id)) = dir.parent().and_then(|d| d.parent()).zip(dir.file_name()) else { return 0 };
+    ["WebKit", "Caches"].iter().map(|k| library.join(k).join(id)).filter(|p| p.is_dir()).map(|p| size(&p)).sum()
 }
 
 /// Whether something fills the whole screen, other than hum: most likely a game.
@@ -142,7 +159,7 @@ impl Game {
 }
 
 /// Whether a program lies where the shops put their games. Those that only come along don't count.
-#[cfg_attr(not(windows), allow(dead_code))]
+#[cfg_attr(not(any(windows, target_os = "macos")), allow(dead_code))]
 fn in_shop(path: &str) -> bool {
     let p = path.to_lowercase().replace('/', "\\");
     const SHOPS: [&str; 9] =
@@ -376,8 +393,48 @@ mod os {
     }
 }
 
-/// For development and tests, which don't run on Windows.
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
+mod os {
+    use super::{Cards, Game, in_shop};
+    use crate::mac;
+    pub use crate::mac::process;
+
+    pub struct Card;
+    impl Card {
+        pub fn new() -> Option<Card> {
+            None
+        }
+        pub fn read(&mut self) -> Cards {
+            Cards::default()
+        }
+    }
+    pub fn full_screen() -> bool {
+        mac::front().is_some_and(|f| f.full)
+    }
+    /// Shops call themselves games too, and so does Apple's own app for them.
+    fn plays(path: &str) -> bool {
+        const NOT: [&str; 6] = ["/system/", "/steam.app/", "/steam.appbundle/", "/epic games launcher.app/", "/gog galaxy.app/", "/battle.net.app/"];
+        let p = path.to_lowercase();
+        !NOT.iter().any(|n| p.contains(n)) && (in_shop(path) || mac::says_game(path))
+    }
+    pub fn game() -> Option<Game> {
+        /// The program that was in front the last time, and whether it's a game: that takes a while to find out.
+        static LAST: std::sync::Mutex<(String, bool)> = std::sync::Mutex::new((String::new(), false));
+        let f = mac::front()?;
+        let path = mac::path(f.pid)?;
+        let mut last = LAST.lock().unwrap();
+        if last.0 != path {
+            *last = (path.clone(), plays(&path));
+        }
+        last.1.then_some(Game { pid: f.pid, name: f.name, path })
+    }
+    pub fn runs(g: &Game) -> bool {
+        mac::path(g.pid).is_some_and(|p| p == g.path)
+    }
+}
+
+/// For development and tests on Linux.
+#[cfg(not(any(windows, target_os = "macos")))]
 mod os {
     use super::{Cards, Game};
 
@@ -425,6 +482,7 @@ mod tests {
         assert!(in_shop(r"C:\Program Files\Epic Games\Fortnite\FortniteGame\Binaries\Win64\FortniteClient-Win64-Shipping.exe"));
         assert!(!in_shop(r"C:\Program Files (x86)\Epic Games\Launcher\Portal\Binaries\Win64\EpicGamesLauncher.exe"));
         assert!(!in_shop(r"C:\Program Files (x86)\Steam\steamapps\common\wallpaper_engine\wallpaper64.exe"));
+        assert!(in_shop("/Users/me/Library/Application Support/Steam/steamapps/common/Hades II/Hades2.app/Contents/MacOS/Hades2"));
         assert!(!in_shop(r"C:\Program Files\Google\Chrome\Application\chrome.exe"));
     }
 
@@ -438,7 +496,7 @@ mod tests {
         assert_eq!(busiest(&l, &[9]), 0.0);
     }
 
-    /// Runs on Windows with every release, where the counters are.
+    /// Runs on Windows and a Mac with every release, where the counters are.
     #[test]
     fn it_measures_itself() {
         let m = Meter::new(10);

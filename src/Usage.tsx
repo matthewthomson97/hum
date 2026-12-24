@@ -6,6 +6,7 @@ import { asleep } from "./awake";
 import { gb, Pause, ratingText } from "./Mood";
 import { PastGraphs } from "./PastGraphs";
 import { ask, openSettings, use, useSetting } from "./store";
+import { MONITOR, mac } from "./platform";
 import type { Usage } from "./types";
 
 const EVERY = 2000;
@@ -21,7 +22,7 @@ function Numbers({ of }: { of?: Usage["app"] | null }) {
   const l: [string, string][] = [];
   if (of?.memory != null) l.push(["Memory", memory(of.memory)]);
   if (of?.cpu != null) l.push(["Processor", share(of.cpu)]);
-  if (of?.load != null) l.push(["Graphics card", share(of.load)]);
+  if (of?.load != null) l.push([`Graphics ${mac ? "chip" : "card"}`, share(of.load)]);
   if (of?.card != null) l.push(["Graphics memory", memory(of.card)]);
   return l.length ? <dl className="usage">{l.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl> : null;
 }
@@ -55,7 +56,7 @@ export function UsagePage() {
   return (
     <>
       <section className="part">
-        <div className="line"><span><b>All of hum</b><small>The same memory as Task Manager shows for hum, give or take a little</small></span>{total != null && <b className="much">{memory(total)}</b>}</div>
+        <div className="line"><span><b>All of hum</b><small>The same memory as {MONITOR} shows for hum, give or take a little</small></span>{total != null && <b className="much">{memory(total)}</b>}</div>
       </section>
       <PastGraphs />
       <section className="part">
@@ -67,7 +68,7 @@ export function UsagePage() {
         <section className="part">
           <h3>The model for mood playlists</h3>
           <div className="line">
-            <span><b>{doing}</b><small>{mood.loaded ? `It needs about ${mood.old ? 8 : 15} GB while it's open, most of it on the graphics card` : "It only takes memory while it works"}</small></span>
+            <span><b>{doing}</b><small>{mood.loaded ? `It needs about ${mood.old ? 8 : 15} GB while it's open${mac ? "" : ", most of it on the graphics card"}` : "It only takes memory while it works"}</small></span>
             {mood.stage === "getting" && <button className="btn" onClick={() => ask("mood_stop")}>Stop</button>}
             {!off && <Pause />}
             {mood.loaded && !mood.rating && !mood.making && <button className="btn" onClick={() => ask("mood_free")}>Free its memory</button>}
@@ -83,7 +84,7 @@ export function UsagePage() {
           <>
             {disk.model > 0 && <Kept name="The model" note="Remove it in Mood playlists" n={disk.model} />}
             <Kept name="Covers" note="So they show at once. The oldest go when there's more than 500 MB, each time hum starts" n={disk.covers} />
-            {disk.window > 0 && <Kept name="The window" note="What Windows' web view keeps to draw it" n={disk.window} />}
+            {disk.window > 0 && <Kept name="The window" note={mac ? "What Safari's engine keeps to draw it" : "What Windows' web view keeps to draw it"} n={disk.window} />}
             <Kept name="Everything else" note="Your library's list, history, settings, ratings and mood playlists" n={disk.rest} />
           </>
         ) : <p className="note">Adding it up…</p>}

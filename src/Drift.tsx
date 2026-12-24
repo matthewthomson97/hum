@@ -11,6 +11,7 @@ import { night, plainNight, sway, type Night } from "./night";
 import { playhead } from "./playhead";
 import { useGuard } from "./screens";
 import { control, get, set, use, useSetting } from "./store";
+import { mac } from "./platform";
 import { whoOf } from "./things";
 
 /** Steps a second for the words and cover; the colours behind them change half as often. */
@@ -72,7 +73,8 @@ export function Drift() {
       if (black.playState === "running") return black.reverse(), void black.finished.then(end, end);
       // Even if it answers too late to wait for, it's put back.
       const back = ready.then(() => full(false));
-      Promise.all([new Promise((r) => setTimeout(r, 200)), within(900, back)]).then(() => {
+      // A Mac takes its time over it, and is black meanwhile.
+      Promise.all([new Promise((r) => setTimeout(r, mac ? 800 : 200)), within(900, back)]).then(() => {
         veil.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 300, easing: "ease-out", fill: "forwards" }).finished.then(end, end);
       });
     };

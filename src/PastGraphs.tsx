@@ -5,6 +5,7 @@ import { call } from "./api";
 import { asleep } from "./awake";
 import { Segments } from "./bits";
 import { DOING, KINDS } from "./doing";
+import { PC, mac } from "./platform";
 import { above, evened, goingOn, nearest, path, tints, whileDoing, type Look, type Past, type Stretch } from "./past";
 
 type Span = "ten" | "hour" | "day";
@@ -16,7 +17,7 @@ const TALL = 84;
 const GRAPHS = [
   { name: "Processor", i: 0, least: 2, text: (n: number) => (n < 1 ? `${n.toFixed(1)}%` : `${Math.round(n)}%`) },
   { name: "Memory", i: 1, least: 0.5, text: (n: number) => (n < 1 ? `${Math.round(n * 1024)} MB` : `${n.toFixed(1)} GB`) },
-  { name: "Graphics card", i: 2, least: 2, text: (n: number) => (n < 1 ? `${n.toFixed(1)}%` : `${Math.round(n)}%`) },
+  { name: `Graphics ${mac ? "chip" : "card"}`, i: 2, least: 2, text: (n: number) => (n < 1 ? `${n.toFixed(1)}%` : `${Math.round(n)}%`) },
   { name: "Graphics memory", i: 3, least: 0.5, text: (n: number) => (n < 1 ? `${Math.round(n * 1024)} MB` : `${n.toFixed(1)} GB`) },
 ];
 const clock = (t: number, s = false) => new Date(t * 1000).toLocaleTimeString([], { hour: "numeric", minute: "2-digit", ...(s ? { second: "2-digit" } : {}) });
@@ -53,7 +54,7 @@ export function PastGraphs() {
   return (
     <section className="part past">
       <div className="line"><h3>Over time</h3><span className="grow" /><Segments label="How far back" value={span} options={SPANS} onChange={(v) => setSpan((last = v))} /></div>
-      {past ? <><Highest past={past} /><Graphs past={past} span={span} /><p className="note">hum looks every 5 seconds, or every 30 while it's out of sight, and keeps one day, on this PC only. Each look takes {costText(past.cost)}.</p></> : <p className="note">Reading…</p>}
+      {past ? <><Highest past={past} /><Graphs past={past} span={span} /><p className="note">hum looks every 5 seconds, or every 30 while it's out of sight, and keeps one day, on this {PC} only. Each look takes {costText(past.cost)}.</p></> : <p className="note">Reading…</p>}
     </section>
   );
 }

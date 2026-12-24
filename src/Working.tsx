@@ -4,6 +4,7 @@ import { Popup } from "./bits";
 import { Icon } from "./Icon";
 import { leftToGame, onMood, signOf } from "./moods";
 import { ask, go, openSettings, set, use } from "./store";
+import { CARD } from "./platform";
 import { gb, Pause, ratingText, stop } from "./Mood";
 
 export function Working() {
@@ -23,7 +24,7 @@ export function Working() {
 export function Anyway() {
   const mood = use((s) => s.mood);
   if (!mood || mood.game === null) return null;
-  return <button type="button" className="btn" title={mood.anyway ? "Leaves the graphics card to the game again" : "Until it's closed. The next game pauses it again"} onClick={() => ask("mood_anyway", { on: !mood.anyway })}>{mood.anyway ? "Wait for it" : "Carry on anyway"}</button>;
+  return <button type="button" className="btn" title={mood.anyway ? `Leaves the ${CARD} to the game again` : "Until it's closed. The next game pauses it again"} onClick={() => ask("mood_anyway", { on: !mood.anyway })}>{mood.anyway ? "Wait for it" : "Carry on anyway"}</button>;
 }
 
 export function WorkingPanel() {
@@ -56,7 +57,7 @@ export function WorkingPanel() {
       )}
       {mood.game !== null && (step || rates) && (
         <div className="line">
-          <span><b>{waits ? "The graphics card is left to" : "Carrying on next to"} {mood.game || "what fills the screen"}</b><small>{waits ? (mood.game ? "Until you close it" : "Until two minutes after") : "It may take speed from the game"}</small></span>
+          <span><b>{waits ? `The ${CARD} is left to` : "Carrying on next to"} {mood.game || "what fills the screen"}</b><small>{waits ? (mood.game ? "Until you close it" : "Until two minutes after") : "It may take speed from the game"}</small></span>
           <Anyway />
         </div>
       )}

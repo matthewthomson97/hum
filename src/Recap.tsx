@@ -5,7 +5,7 @@ import { createPortal } from "react-dom";
 import { Cover, IconButton, useSize } from "./bits";
 import { Icon } from "./Icon";
 import { colours, colourful } from "./logic";
-import { pixels } from "./look";
+import { lights, pixels } from "./look";
 import { EASE, still } from "./motion";
 import { replay } from "./replay";
 import { Disc, plural, swell } from "./Stats";
@@ -80,6 +80,7 @@ export function Recap({ span, told: { tones, called }, now: { l, before, a, now 
   hands.current = { turn, leave, at };
   useEffect(() => {
     const was = document.activeElement as HTMLElement | null;
+    lights(false);
     box.current?.focus();
     const key = (e: KeyboardEvent) => {
       if (e.ctrlKey || e.altKey || e.metaKey || e.key === "Tab") return;
@@ -89,7 +90,7 @@ export function Recap({ span, told: { tones, called }, now: { l, before, a, now 
       if (f || e.key.length === 1 && e.key !== " ") e.stopPropagation();
     };
     addEventListener("keydown", key, true);
-    return () => (removeEventListener("keydown", key, true), was?.focus({ preventScroll: true }));
+    return () => (removeEventListener("keydown", key, true), lights(true), was?.focus({ preventScroll: true }));
   }, []);
   return createPortal(
     <div className="recap" role="dialog" aria-modal="true" aria-label={YOURS[span]} tabIndex={-1} ref={box} style={{ "--hue": /^var/.test(hues[at]) ? hues[at] : `rgb(${hues[at]})` } as CSSProperties}>

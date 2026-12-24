@@ -143,6 +143,8 @@ button, .btn, select, .field, .row, .tile, .navb, .lately li, .quick, .ib, .link
 
 /* ---- The window ---- */
 .titlebar { height: 44px; flex: none; display: flex; align-items: center; }
+/* Room for the three round buttons of a Mac. */
+.titlebar.lights { padding-left: 74px; }
 .brand { font: 800 30px/1 var(--display); letter-spacing: -0.05em; padding: 0 14px 5px 18px; }
 /* The full stop takes its colour from the cover that's playing. */
 .brand i { display: inline-block; width: 0.19em; height: 0.19em; margin-left: 0.06em; border-radius: 50%; background: var(--glow); pointer-events: none; }

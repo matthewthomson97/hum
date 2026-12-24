@@ -5,7 +5,11 @@ mod desktop;
 pub mod hub;
 pub mod lineup;
 pub mod log;
+#[cfg(feature = "look")]
+mod look;
 mod lyrics;
+#[cfg(target_os = "macos")]
+mod mac;
 pub mod moo;
 mod mood;
 pub mod outside;
@@ -69,7 +73,7 @@ pub fn run() {
                 }
             });
         })
-        .invoke_handler(tauri::generate_handler![call, desktop::mini, desktop::asleep, desktop::popout, desktop::bridge_installed, desktop::idle, screens::screens])
+        .invoke_handler(tauri::generate_handler![call, desktop::mini, desktop::asleep, desktop::popout, desktop::bridge_installed, desktop::idle, desktop::lights, screens::screens])
         .setup(|app| {
             let dir = app.path().app_local_data_dir()?;
             let h = app.handle().clone();
@@ -81,7 +85,12 @@ pub fn run() {
                 }),
             );
             app.manage(hub.clone());
-            hub.log.note(&format!("hum {}", app.package_info().version));
+            hub.log.note(&format!("hum {} on {}", app.package_info().version, std::env::consts::OS));
+            #[cfg(target_os = "macos")]
+            {
+                hub.log.note(&format!("the chip is {}", mac::chip()));
+                mac::stay_awake();
+            }
             let (log, usual) = (hub.log.clone(), std::panic::take_hook());
             std::panic::set_hook(Box::new(move |p| {
                 log.note(&format!("hum itself went wrong: {p}"));
@@ -92,6 +101,8 @@ pub fn run() {
                 tauri::WebviewWindowBuilder::from_config(app.handle(), main)?.build()?;
             }
             desktop::setup(app)?;
+            #[cfg(feature = "look")]
+            look::open(app.handle());
             tauri::async_runtime::spawn(hub.run());
             Ok(())
         })
@@ -101,9 +112,15 @@ pub fn run() {
         })
         .build(tauri::generate_context!())
         .expect("Hum couldn't start")
-        .run(|app, e| {
-            if let (tauri::RunEvent::Exit, Some(hub)) = (e, app.try_state::<Arc<Hub>>()) {
-                hub.past.save();
+        .run(|app, e| match e {
+            tauri::RunEvent::Exit => {
+                if let Some(hub) = app.try_state::<Arc<Hub>>() {
+                    hub.past.save();
+                }
             }
+            // A click on the icon in the Dock, with none of the windows showing.
+            #[cfg(target_os = "macos")]
+            tauri::RunEvent::Reopen { has_visible_windows: false, .. } => desktop::show(app),
+            _ => {}
         });
 }

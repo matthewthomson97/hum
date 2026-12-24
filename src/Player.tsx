@@ -14,6 +14,7 @@ import { Ring } from "./Ring";
 import { ask, control, get, pick, save, say, seek, set, showNow, transport, use, useSetting, useStarting } from "./store";
 import { Melting } from "./melt";
 import { idOf, useShown } from "./scene";
+import { PC } from "./platform";
 import type { Output, SignalPath, Zone } from "./types";
 
 const LOOPS = { disabled: "loop", loop: "loop_one", loop_one: "disabled" } as const;
@@ -232,7 +233,7 @@ export function Rooms() {
   };
   return (
     <Popup title={picked ? `Play together with ${main && rooms.out(main)}` : "Rooms"} own={!picked} raised className="rooms" onClose={() => set({ popup: null })}>
-      {!zones.length && <p className="note">Roon has no rooms to play in right now. Turn on a speaker, or set up this PC in Settings, Sound on this PC.</p>}
+      {!zones.length && <p className="note">Roon has no rooms to play in right now. Turn on a speaker, or set up this {PC} in Settings, Sound on this {PC}.</p>}
       {picked ? (
         <>
           {outs.map((o) => (

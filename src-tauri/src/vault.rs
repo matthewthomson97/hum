@@ -1,6 +1,9 @@
 //! Keeps a secret on this PC, locked by Windows to the account that's signed in (DPAPI, which is
 //! also what guards Windows' own saved passwords). Copied to another PC or account it's useless.
-//! Where there's no Windows, nothing is written at all, and the secret is gone when the app closes.
+//! On a Mac it's locked with a key that lies in the login keychain. Apple's own `security` program puts
+//! it there and fetches it: the keychain only knows an app that isn't signed with a developer account by
+//! its exact build, and would ask for the Mac's password again after every update.
+//! Anywhere else nothing is written at all, and the secret is gone when the app closes.
 
 use std::path::Path;
 
@@ -36,7 +39,66 @@ mod lock {
         }
     }
 }
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
+mod lock {
+    use std::io::Write;
+    use std::process::{Command, Stdio};
+    use std::sync::Mutex;
+
+    use aes_gcm::aead::{Aead, AeadCore, KeyInit, OsRng};
+    use aes_gcm::{Aes256Gcm, Key, Nonce};
+    use base64::{Engine, engine::general_purpose::STANDARD};
+
+    const NAME: &str = if cfg!(test) { "hum test" } else { "hum" };
+    const NONCE: usize = 12;
+    /// What `security` ends with when there's no such thing in the keychain.
+    const NOT_THERE: i32 = 44;
+
+    fn security() -> Command {
+        Command::new("/usr/bin/security")
+    }
+    /// Ok(None) if there isn't one yet. Any other trouble mustn't lead to a new one in its place.
+    fn fetch() -> Result<Option<Vec<u8>>, ()> {
+        let o = security().args(["find-generic-password", "-s", NAME, "-a", "key", "-w"]).stdin(Stdio::null()).output().map_err(|_| ())?;
+        if o.status.code() == Some(NOT_THERE) {
+            return Ok(None);
+        }
+        let k = o.status.success().then(|| STANDARD.decode(o.stdout.trim_ascii()).ok()).flatten();
+        k.filter(|k| k.len() == 32).map(Some).ok_or(())
+    }
+    /// By way of its input: every program can read a command line.
+    fn keep(k: &[u8]) -> Option<()> {
+        let mut c = security().arg("-i").stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().ok()?;
+        let line = format!("add-generic-password -s \"{NAME}\" -a key -D \"key for hum's TIDAL sign-in\" -w {}\n", STANDARD.encode(k));
+        let sent = c.stdin.take()?.write_all(line.as_bytes());
+        c.wait().ok()?;
+        sent.ok()
+    }
+    fn key(make: bool) -> Option<Aes256Gcm> {
+        static KEY: Mutex<Option<Vec<u8>>> = Mutex::new(None);
+        let mut held = KEY.lock().unwrap();
+        if held.is_none() {
+            *held = fetch().ok()?;
+        }
+        if held.is_none() && make {
+            keep(&Aes256Gcm::generate_key(OsRng))?;
+            // Only what can be fetched again is of any use.
+            *held = fetch().ok()?;
+        }
+        held.as_ref().map(|k| Aes256Gcm::new(Key::<Aes256Gcm>::from_slice(k)))
+    }
+
+    pub fn shut(data: &[u8]) -> Option<Vec<u8>> {
+        let nonce = Aes256Gcm::generate_nonce(&mut OsRng);
+        let locked = key(true)?.encrypt(&nonce, data).ok()?;
+        Some([nonce.as_slice(), &locked].concat())
+    }
+    pub fn open(data: &[u8]) -> Option<Vec<u8>> {
+        let (nonce, locked) = data.split_at_checked(NONCE)?;
+        key(false)?.decrypt(Nonce::from_slice(nonce), locked).ok()
+    }
+}
+#[cfg(not(any(windows, target_os = "macos")))]
 mod lock {
     pub fn shut(_: &[u8]) -> Option<Vec<u8>> {
         None
@@ -56,7 +118,7 @@ pub fn write(path: &Path, secret: &str) -> bool {
     lock::shut(secret.as_bytes()).is_some_and(|b| std::fs::write(&part, b).is_ok() && std::fs::rename(&part, path).is_ok())
 }
 
-#[cfg(all(test, windows))]
+#[cfg(all(test, any(windows, target_os = "macos")))]
 mod tests {
     #[test]
     fn comes_back_and_is_not_readable() {

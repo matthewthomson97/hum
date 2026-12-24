@@ -67,7 +67,7 @@ export function Grid({ id, n, extra = 0, fill, more, children }: GridProps) {
 const under = (e: MouseEvent) => (e.target as Element).closest(".why") && e.currentTarget.querySelector<HTMLElement>(".tile");
 const WHOLE = {
   className: "whole-tile",
-  onClick: (e: MouseEvent) => !e.ctrlKey && !e.shiftKey && under(e) && under(e)!.querySelector<HTMLElement>(".open")?.click(),
+  onClick: (e: MouseEvent) => !e.ctrlKey && !e.metaKey && !e.shiftKey && under(e) && under(e)!.querySelector<HTMLElement>(".open")?.click(),
   onContextMenu: (e: MouseEvent) => under(e) && under(e)!.dispatchEvent(new window.MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: e.clientX, clientY: e.clientY })),
 };
 /** Calls `read` whenever what's around `el` on its page changes size, or something comes in between. */

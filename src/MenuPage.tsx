@@ -32,7 +32,7 @@ export function MenuPage() {
   };
   const keys = (e: KeyboardEvent, id: string, n: number) => {
     const at = { ArrowUp: n - 1, ArrowDown: n + 2, Home: 0, End: ids.length }[e.key];
-    if (at === undefined || e.ctrlKey || e.shiftKey) return;
+    if (at === undefined || e.ctrlKey || e.metaKey || e.shiftKey) return;
     e.preventDefault(), e.stopPropagation();
     if (at >= 0 && move(id, at)) keep.current = id;
   };

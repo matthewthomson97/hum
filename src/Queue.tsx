@@ -16,6 +16,7 @@ import { showSettings } from "./Settings";
 import { Named } from "./Sounds";
 import { ask, change, control, get, go, playFrom, save, say, set, setting, use, useSetting, type MenuItem } from "./store";
 import { Best, songLines, whoOf } from "./things";
+import { CTRL, TRAY } from "./platform";
 import type { Play, QueueItem } from "./types";
 
 const LIST = "queue";
@@ -171,7 +172,7 @@ export function Queue() {
         <IconButton icon="close" label="Close the queue" size={16} onClick={() => set({ queueOpen: false })} />
       </header>
       {q.length || past.length ? <QueueList above={{ past, room: z?.zone_id ?? "", up: above, onUp: setUp, seat }} /> : <p className="note">{NONE}</p>}
-      {on && q.length > 0 && !n && <p className="note follows" title="One is added each time a song is over, for as long as hum runs, in its window or by the clock"><span>{on.left.toLocaleString()} more from {on.from} {on.left === 1 ? "follows" : "follow"} after these</span><button className="btn small" onClick={() => void ask("onward_stop", { zone: z!.zone_id })}>Stop there</button></p>}
+      {on && q.length > 0 && !n && <p className="note follows" title={`One is added each time a song is over, for as long as hum runs, in its window or ${TRAY}`}><span>{on.left.toLocaleString()} more from {on.from} {on.left === 1 ? "follows" : "follow"} after these</span><button className="btn small" onClick={() => void ask("onward_stop", { zone: z!.zone_id })}>Stop there</button></p>}
       <div className={`fold selbar ${n ? "open" : ""}`} inert={!n}>
         <div>
           <p>
@@ -185,7 +186,7 @@ export function Queue() {
       </div>
       {q.length > 0 && z && hint && !n && (
         <p className="note hint">
-          {edit ? "Click a song to jump to it, or drag it to another place. Ctrl+click selects several. " : "Click a song to jump to it. hum can also move songs and take them out, once that's switched on. "}
+          {edit ? `Click a song to jump to it, or drag it to another place. ${CTRL}+click selects several. ` : "Click a song to jump to it. hum can also move songs and take them out, once that's switched on. "}
           {!edit && <><button className="link" onClick={() => (showSettings("play"), set({ now: false }), go({ at: "settings" }))}>Open Settings</button>{" "}</>}
           <button className="link" onClick={() => save("queuehint2", false)}>Got it</button>
         </p>
