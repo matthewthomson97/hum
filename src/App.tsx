@@ -26,12 +26,13 @@ import { Icon } from "./Icon";
 import { Home } from "./Home";
 import { Library } from "./Library";
 import { backdrop, PLAIN } from "./logic";
-import { asleep } from "./awake";
+import { gone } from "./awake";
 import { alone, eachDot, idle, paint, pixels, wash, win } from "./look";
 import { groundOf, laid } from "./grounds";
 import { nothing, type Grid } from "./wash";
 import { across } from "./motion";
 import { useScene } from "./scene";
+import { closeWhole, openWhole, Whole } from "./Whole";
 import { Working, WorkingPanel } from "./Working";
 import { MoodPage } from "./Mood";
 import { LyricsPanel } from "./Lyrics";
@@ -53,7 +54,7 @@ export function App() {
   const route = useRoute();
   const popup = use((s) => s.popup), now = use((s) => s.now), lyricsOpen = use((s) => s.lyricsOpen), { panel, queue } = useColumns(), status = use((s) => s.status.status), some = use((s) => !!s.lists.albums?.items.length);
   const moves = useSetting("moves", true), looks = useSetting("updates", true), ready = use((s) => s.ready);
-  const drift = use((s) => !!s.drift), big = use((s) => s.now || !!s.drift);
+  const drift = use((s) => !!s.drift), whole = use((s) => s.whole), big = use((s) => s.now || !!s.drift);
   // For the graphs in Settings, Usage.
   useEffect(() => (big ? doing("full") : undefined), [big]);
   // What's selected is for as long as the page is open.
@@ -111,6 +112,7 @@ export function App() {
       <Leaving>{panel && isOurs(popup) ? null : popup === "rooms" ? <Rooms /> : popup === "quality" ? <Quality /> : popup === "sleep" ? <Sleep /> : popup === "sources" ? <PlaylistPicker /> : popup === "eras" ? <EraPicker /> : popup === "records" ? <Records /> : popup === "people" ? <SamePeople /> : popup === "category" ? <Maker /> : popup === "about" ? <AboutArtist /> : popup === "adding" ? <AddPanel /> : popup === "working" ? <WorkingPanel /> : null}</Leaving>
       <Menu />
       <Notices />
+      {whole && now && <Whole />}
       {drift && <Drift />}
     </>
   );
@@ -268,7 +270,7 @@ function useAlone() {
       const s = get(), long = guard && s.now && alone() >= 60 && !s.drift && !s.popup && !s.menu;
       root.dataset.alone = long ? "yes" : "";
       // Every 20 seconds, as this looks every 5.
-      if (long && !asleep() && ++waited % 4 === 0) {
+      if (long && !gone() && ++waited % 4 === 0) {
         const [x, y] = place(++steps);
         root.style.setProperty("--shift", `${x}px ${y}px`);
       }
@@ -300,6 +302,7 @@ function useKeys() {
       if (["Tab", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(e.key) && !e.ctrlKey && !e.altKey && !e.shiftKey || e.key === "Tab") document.documentElement.dataset.keys = "";
       const focus = (id: string) => (e.preventDefault(), setTimeout(() => (document.getElementById(id) as HTMLInputElement | null)?.select()));
       if (s.drift && (s.drift === "itself" || ["Escape", "F11", "n", "d"].includes(e.key))) return e.preventDefault(), closeDrift();
+      if (s.whole && !s.drift && ["Escape", "F11", "n", "c"].includes(e.key) && !e.ctrlKey && !e.metaKey) return e.preventDefault(), closeWhole();
       if (e.key === "Escape") {
         if (s.menu) set({ menu: null });
         else if (s.popup) set({ popup: null });
@@ -308,8 +311,8 @@ function useKeys() {
         return;
       }
       if (e.key === "F11") return e.preventDefault(), void (inApp && win().then((w) => across(async () => w.setFullscreen(!(await w.isFullscreen())))));
-      // Only the keys for the music work in Drift.
-      if (s.drift && !(e.key === " " || ((e.ctrlKey || e.shiftKey) && e.key.startsWith("Arrow")))) return;
+      // Only the keys for the music work in Drift, and with the cover on the whole screen.
+      if ((s.drift || s.whole) && !(e.key === " " || ((e.ctrlKey || e.shiftKey) && e.key.startsWith("Arrow")))) return;
       if (e.ctrlKey && e.key.toLowerCase() === "k") return go({ at: "search", q: "" }), focus("search");
       if (e.ctrlKey && e.key.toLowerCase() === "f") return focus("filter");
       if (e.altKey && e.key === "ArrowLeft") return e.preventDefault(), back();
@@ -329,12 +332,14 @@ function useKeys() {
       if (e.key === "/") return focus("filter");
       if (e.key === "n") return showNow(!s.now);
       if (e.key === "d") return openDrift();
+      if (e.key === "c" && s.now) return openWhole();
       if (e.key === "q") return toggleQueue();
       if (e.key === "l") return s.now ? void save("look", "lyrics") : toggleLyrics();
       const k = NAV[Number(e.key) - 1]?.[0];
       if (k) go({ at: "list", kind: k });
     };
     const mouse = (e: MouseEvent) => {
+      if (get().whole && (e.button === 3 || e.button === 4)) return e.preventDefault(), closeWhole();
       if (e.button === 3 || e.button === 4) e.preventDefault(), e.button === 3 ? back() : ahead();
     };
     const press = () => delete document.documentElement.dataset.keys;

@@ -42,7 +42,10 @@ export function Cover({ k: want, or, size, className = "", now, children }: { k?
 }
 
 /** Asked for in a few fixed sizes, so resizing the window doesn't fetch everything again. */
-const sized = (k: string, size: number) => art(k, [120, 300, 600, 1200].find((s) => s >= size * Math.min(2, devicePixelRatio) * 0.8) ?? 1200);
+const sized = (k: string, size: number) => art(k, size > 1200 ? (size > 1600 ? 2400 : 1600) : ([120, 300, 600, 1200].find((s) => s >= size * Math.min(2, devicePixelRatio) * 0.8) ?? 1200));
+/** How many dots a cover has across on the whole screen. Over 1200 that's the size asked for as it is. */
+export const dots = () => Math.round(Math.min(screen.width, screen.height) * devicePixelRatio);
+export const largest = (k: string) => sized(k, dots());
 
 /** The sizes the playing cover is shown in right now. */
 const sizes: number[] = [];

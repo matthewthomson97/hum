@@ -30,7 +30,7 @@ impl Art {
         if key.is_empty() || key.len() > 128 || !key.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_') {
             return None;
         }
-        let size = size.clamp(16, 1600);
+        let size = size.clamp(16, 2400);
         let file = self.dir.join(format!("{key}_{size}"));
         // One that isn't a picture was kept by an earlier version, and is asked for again.
         if let Ok(b) = tokio::fs::read(&file).await
