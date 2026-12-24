@@ -9,6 +9,8 @@ import { useGenres } from "./Genres";
 import { Icon } from "./Icon";
 import { useLike } from "./Inside";
 import { useFound } from "./Outside";
+import { Lined } from "./Lined";
+import { FOOT } from "./lineup";
 import { usePlaces, type Feature } from "./places";
 import { behind, bubbles, fan, scattered, sleeves, tiled, type Placed } from "./pictures";
 import { useLost } from "./Rediscover";
@@ -16,7 +18,7 @@ import type { Lost } from "./eras";
 import { go, openArtist, play, save, setting, use } from "./store";
 import { Append, menuFor, openItem, SongTile, Tile } from "./things";
 import type { Item } from "./types";
-import { albumRef, Strip, useScroll, useSorted } from "./ways";
+import { albumRef, Strip, useRoom, useScroll, useSorted } from "./ways";
 
 export function Front() {
   const { albums } = useSorted(), scroll = useScroll("discover");
@@ -27,23 +29,27 @@ export function Front() {
         <h1>Discover<Dot /></h1>
       </header>
       <Wall />
+      <Lined />
     </div>
   );
 }
 
 function Wall() {
-  const box = useRef<HTMLDivElement>(null), { w, h } = useSize(box), l = usePlaces(), pictures = usePictures();
-  // Everything fits at once, unless the window is too small for that.
+  const box = useRef<HTMLDivElement>(null), { w } = useSize(box), free = useRoom(box), h = free + FOOT - 20, l = usePlaces(), pictures = usePictures();
+  // Without the arrow for more there's only the page's own edge below. Everything fits at once, unless the window is too small for that.
   const whole = w >= 820 && h >= 480, wide = whole && w >= 1500, cols = wide ? 4 : whole ? 3 : w >= 560 ? 3 : 2;
   const rows = Math.ceil(l.length / cols), first = wide ? Math.round(Math.max(380, Math.min(w * 0.25, h - 490))) : Math.round(Math.max(290, Math.min(w * 0.34, h - 210)));
   // On a wide window there's a row of music under the tiles, so that they needn't be taller than what's in them.
   const side = w - first - GAP, n = Math.max(4, Math.floor((side + 8) / 190)), under = wide && h >= 640 ? (side - 8 * (n - 1)) / n + 88 : 0;
-  const tile = { w: whole ? (side - GAP * (cols - 1)) / cols : (w - GAP * (cols - 1)) / cols, h: whole ? (h - (under && under + GAP) - GAP * (rows - 1)) / rows : LOW };
+  // In a small window the album is on top, with as many whole rows under it as there's room for. With
+  // room for none, the album has it to itself.
+  const some = Math.max(0, Math.floor((free - TOP) / (150 + GAP))), low = some ? Math.min(230, Math.floor((free - TOP) / some) - GAP) : LOW, top = Math.min(380, Math.max(198, free - some * (low + GAP)));
+  const tile = { w: whole ? (side - GAP * (cols - 1)) / cols : (w - GAP * (cols - 1)) / cols, h: whole ? (h - (under && under + GAP) - GAP * (rows - 1)) / rows : low };
   return (
     <div className={`mosaic ${whole ? "whole" : ""}`} ref={box}>
-      {w > 0 && (
-        <div style={whole ? { gridTemplateColumns: `${first}px repeat(${cols}, minmax(0, 1fr))`, gridTemplateRows: `repeat(${rows}, minmax(0, 1fr))${under ? ` ${under}px` : ""}` } : { gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`, gridAutoRows: LOW }}>
-          <Now tall={whole} rows={rows + (under ? 1 : 0)} more={whole && h >= first + 390} />
+      {w > 0 && free > 0 && (
+        <div style={whole ? { gridTemplateColumns: `${first}px repeat(${cols}, minmax(0, 1fr))`, gridTemplateRows: `repeat(${rows}, minmax(0, 1fr))${under ? ` ${under}px` : ""}` } : { gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`, gridTemplateRows: `${top}px`, gridAutoRows: low }}>
+          <Now tall={whole} top={top} wide={w} rows={rows + (under ? 1 : 0)} more={whole && h >= first + 390} />
           <Doors l={l} cols={cols} tile={tile} pictures={pictures} />
           {under > 0 && <Few n={n} />}
         </div>
@@ -77,7 +83,7 @@ function Few({ n }: { n: number }) {
 }
 
 /** Between the tiles, and how tall they are where they don't fill the window. */
-const GAP = 12, LOW = 180;
+const GAP = 12, LOW = 180, TOP = 215;
 
 /** The tiles. When they don't fill the last row, the first and the last get wider. */
 function Doors({ l, cols, tile, pictures }: { l: Feature[]; cols: number; tile: { w: number; h: number }; pictures: Pictures }) {
@@ -104,7 +110,7 @@ const part = (h: number) => (h < 5 ? "tonight" : h < 12 ? "this morning" : h < 1
 let shown: Offer | undefined;
 const NONE: Record<string, number> = {}, nameOf = (a: Item) => `${a.t}\u0001${a.s ?? ""}`;
 
-function Now({ tall, rows, more }: { tall?: boolean; rows?: number; /** Whether there's room for a few others too. */ more?: boolean }) {
+function Now({ tall, top, wide, rows, more }: { tall?: boolean; /** How high and wide it is, in a small window. */ top: number; wide: number; rows?: number; /** Whether there's room for a few others too. */ more?: boolean }) {
   const { albums } = useSorted(), history = use((s) => s.history), list = use((s) => s.lists.albums), found = useLost(albums), [{ n, of }, setTurn] = useState<{ n: number; of?: Offer[] }>({ n: 0 });
   // TIDAL's dates are only for sorting by them, so what's new here goes by hum's own record.
   const seen = list?.added ? undefined : list?.seen, hour = new Date().getHours(), eras = useDiary();
@@ -122,11 +128,11 @@ function Now({ tall, rows, more }: { tall?: boolean; rows?: number; /** Whether 
     if (cur) (shown = cur), save("offered", remember(setting("offered", NONE), nameOf(cur.album)));
   }, [cur && nameOf(cur.album)]);
   if (!cur) return null;
-  const { album: a, why } = cur, others = [1, 2, 3].map((k) => l[(i + k) % l.length]);
+  const { album: a, why } = cur, pad = top < TOP ? 14 : wide < 480 ? 16 : 24, others = [1, 2, 3].map((k) => l[(i + k) % l.length]);
   return (
-    <section className={`now-pick ${tall ? "tall" : ""}`} style={tall ? { gridRow: `1 / span ${rows}` } : undefined} aria-label={`For ${part(hour)}`} onContextMenu={(e) => menuFor(e, albumRef(a), a)}>
+    <section className={`now-pick ${tall ? "tall" : ""}`} style={tall ? { gridRow: `1 / span ${rows}` } : { padding: pad }} aria-label={`For ${part(hour)}`} onContextMenu={(e) => menuFor(e, albumRef(a), a)}>
       <Cover k={a.k} size={60} className="blurred" />
-      <div className="front-of"><button key={a.i} aria-label={`Open ${a.t}`} title="Open the album" onClick={() => openItem(albumRef(a), a)}><Cover k={a.k} size={tall ? 560 : 200} /></button></div>
+      <div className="front-of" style={tall ? undefined : { width: Math.min(top - 2 * pad, wide * (wide < 480 ? 0.25 : 0.36)) }}><button key={a.i} aria-label={`Open ${a.t}`} title="Open the album" onClick={() => openItem(albumRef(a), a)}><Cover k={a.k} size={tall ? 560 : 200} /></button></div>
       <div className="what">
         <p className="forwhen">For {part(hour)}</p>
         <h2 title={a.t}>{a.t}</h2>
