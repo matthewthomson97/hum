@@ -27,6 +27,9 @@ fi
 kill -0 $hum || { echo "hum stopped by itself"; exit 1; }
 kill $hum; wait $hum 2>/dev/null || true; hum=
 
+lipo -archs "$app/Contents/MacOS/hum"
+if [ "$(uname -m)" != arm64 ]; then echo "This Mac can't open the one to release, which is for Apple's processors"; exit 0; fi
+
 # As somebody would open it. The buttons at the top left, the Dock and the menu bar are in the picture.
 open -n "$app"
 sleep 12

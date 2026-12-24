@@ -23,9 +23,9 @@ on:
         options: [both, windows, mac]
         default: both
       mac_on:
-        description: GitHub's Mac to build on. When there's no free one of a kind, try the other, or run the failed job again
+        description: GitHub's Mac to build on, for when there's no free one of a kind. An Intel one can't open what it makes, so it doesn't publish
         type: choice
-        options: [macos-26, macos-15]
+        options: [macos-26, macos-15, macos-26-intel]
         default: macos-26
 
 permissions:
@@ -150,17 +150,18 @@ jobs:
             npm version "$base.${{ github.run_number }}" --no-git-tag-version --allow-same-version
           fi
 
-      # One to look into, which stays here, and the one to release.
+      # One to look into, which stays here, and the one to release, always for Apple's processors.
       - name: Build the app
         run: |
           node -e "const f='src-tauri/tauri.conf.json';const c=require('./'+f);c.bundle.createUpdaterArtifacts=false;require('fs').writeFileSync(f,JSON.stringify(c,null,2))"
           npx tauri build --debug --bundles app --features look
-          npx tauri build --bundles app,dmg
+          rustup target add aarch64-apple-darwin
+          npx tauri build --bundles app,dmg --target aarch64-apple-darwin
           mkdir out
-          cp src-tauri/target/release/bundle/dmg/*.dmg out/
+          cp src-tauri/target/aarch64-apple-darwin/release/bundle/dmg/*.dmg out/
           # What an installed copy updates itself with.
           dmg=$(basename out/*.dmg .dmg)
-          COPYFILE_DISABLE=1 tar -czf "out/$dmg.app.tar.gz" -C src-tauri/target/release/bundle/macos Hum.app
+          COPYFILE_DISABLE=1 tar -czf "out/$dmg.app.tar.gz" -C src-tauri/target/aarch64-apple-darwin/release/bundle/macos Hum.app
 
       - name: Keep the app
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -172,7 +173,7 @@ jobs:
 
       - name: Try it on a Mac
         timeout-minutes: 8
-        run: tools/test-app.sh src-tauri/target/debug/bundle/macos/Hum.app src-tauri/target/release/bundle/macos/Hum.app pictures
+        run: tools/test-app.sh src-tauri/target/debug/bundle/macos/Hum.app src-tauri/target/aarch64-apple-darwin/release/bundle/macos/Hum.app pictures
 
       - name: Keep the pictures
         if: always()
@@ -185,7 +186,7 @@ jobs:
 
   publish:
     needs: [build, mac]
-    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.only == 'both'
+    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.only == 'both' && inputs.mac_on != 'macos-26-intel'
     runs-on: ubuntu-latest
     permissions:
       contents: write

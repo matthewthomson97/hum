@@ -759,7 +759,7 @@ mod tests {
         unpack(&zip, &m.dir).unwrap();
         let exe = m.dir.join("engine").join(SERVER);
         assert!(exe.is_file());
-        if cfg!(any(windows, target_os = "macos")) {
+        if cfg!(any(windows, all(target_os = "macos", target_arch = "aarch64"))) {
             let o = std::process::Command::new(exe).arg("--version").output().unwrap();
             assert!(o.status.success(), "{o:?}");
         }
