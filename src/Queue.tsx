@@ -9,7 +9,7 @@ import { queueLength, roughly, time } from "./logic";
 import { Gliding } from "./melt";
 import { clearPicked, usePick, usePicked } from "./select";
 import { showSettings } from "./Settings";
-import { Sounds } from "./Sounds";
+import { Named } from "./Sounds";
 import { change, control, get, go, playFrom, save, say, set, setting, use, useSetting, type MenuItem } from "./store";
 import { Best, songLines, whoOf } from "./things";
 import type { QueueItem } from "./types";
@@ -144,7 +144,7 @@ export function QueueList({ limit }: { limit?: number }) {
       {some.map((i, n) => (
         <Row key={i.queue_item_id} i={i} edit={edit} className={`${n === 0 && playing ? "playing" : ""} ${drag?.ids.includes(i.queue_item_id) ? "held" : ""} ${drag?.at === n ? "above" : drag?.at === some.length && n === some.length - 1 ? "below" : ""}`}
           onDown={(e) => down(e, i, n)} onKey={(e) => keys(e, i, n)} menu={() => menu(i, n)}>
-          <Cover k={i.image_key} size={36}><Sounds on={n === 0 && playing} /></Cover>
+          <Cover k={i.image_key} size={36} />
         </Row>
       ))}
       {drag && createPortal(<p className="carried" aria-hidden="true" style={{ left: drag.x + 14, top: drag.y + 10 }}>{drag.title}</p>, document.body)}
@@ -158,7 +158,7 @@ function Row({ i, edit, className, children, onDown, onKey, menu }: { i: QueueIt
     <li data-id={id} className={`${className} ${pick.on ? "on" : ""}`} onPointerDown={onDown} onKeyDown={onKey} onClickCapture={pick.click} onDragStart={(e) => e.preventDefault()}>
       <button onClick={() => playFrom(id)} title={`Play from ${i.two_line.line1}`} aria-keyshortcuts={edit ? "Alt+ArrowUp Alt+ArrowDown Delete" : undefined} onContextMenu={(e) => (menuAt(e, menu()), (spot = get().menu ?? spot))}>
         {children}
-        <span><b>{i.two_line.line1}</b><small title={i.two_line.line2}>{whoOf({ t: l.line1, a: l.line2 ?? "", al: l.line3, k: i.image_key })}</small></span>
+        <span><b>{i.two_line.line1}</b><Named on={/\bplaying\b/.test(className)}><small title={i.two_line.line2}>{whoOf({ t: l.line1, a: l.line2 ?? "", al: l.line3, k: i.image_key })}</small></Named></span>
         <Best t={l.line1} a={l.line2} al={l.line3} />
         <time>{time(i.length || undefined)}</time>
       </button>
