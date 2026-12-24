@@ -17,6 +17,8 @@ export const RELEASES: Release[] = [
     notes: [
       "A sign in the title bar shows when a mood playlist is being made, albums are being rated or the model downloads, and when a playlist is ready",
       "The model waits while a game is open, also in the middle of a playlist. Carry on anyway makes it go on. Stop now really stops it",
+      "Scroll bars stay hidden until you scroll, or point at where they are",
+      "The queue sits on the window like the menu on the left, without a box around it",
     ],
   },
   {

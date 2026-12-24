@@ -373,7 +373,7 @@ export function Queue() {
   let body: ReactNode = <QueueList />;
   if (!q.length) body = <p className="note">Nothing's queued. Right-click anything to add it.</p>;
   return (
-    <aside className="panel queuebox" aria-label="Queue">
+    <aside className="queuebox" aria-label="Queue">
       <header><h2>Queue</h2><small>{q.length ? `${q.length} song${q.length === 1 ? "" : "s"}, ${roughly(queueLength(q))}` : ""}</small><IconButton icon="close" label="Close the queue" size={16} onClick={() => set({ queueOpen: false })} /></header>
       {body}
       {q.length > 0 && z && setting("queuehint", true) && !wait && <p className="note hint">Click a song to jump to it. Roon only lets its own app reorder the queue. <button className="link" onClick={() => (setWait(true), save("queuehint", false))}>Got it</button></p>}
