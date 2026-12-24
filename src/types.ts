@@ -63,6 +63,7 @@ export type Route =
   | { at: "copies" }
   | { at: "namesakes" }
   | { at: "stats"; /** Narrowed down to these. */ cuts?: Cut[]; /** The list behind a number. */ list?: What }
+  | { at: "home" }
   | { at: "history" }
   | { at: "settings" };
 /** What Roon's search found, by group. */

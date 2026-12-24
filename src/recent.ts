@@ -3,7 +3,7 @@ import { inLine, peopleIn } from "./artists";
 import { finder } from "./finding";
 import type { Item, Kind, List, Play, Ref, Step } from "./types";
 
-export type Named = { t: string; s?: string };
+export type Named = { t: string; s?: string; /** When, in seconds since 1970. Not known for what was played before 0.7. */ at?: number };
 /** What was played by name, latest first. Songs are in the history, but not the playlist, genre or
  *  station they were started from. */
 export type Recent = Partial<Record<Kind, Named[]>>;
@@ -20,7 +20,7 @@ function headOf(r: Ref): [Kind, Step] | undefined {
 }
 
 /** The same with these added in front, or itself when there's nothing to remember. */
-export function remember(was: Recent, refs: Ref[]): Recent {
+export function remember(was: Recent, refs: Ref[], at?: number): Recent {
   let now = was;
   const done = new Set<string>();
   for (const r of refs) {
@@ -29,7 +29,7 @@ export function remember(was: Recent, refs: Ref[]): Recent {
     const [kind, { t, s }] = head, key = `${kind}|${t}|${s ?? ""}`;
     if (done.has(key)) continue;
     done.add(key);
-    now = { ...now, [kind]: [{ t, s }, ...(now[kind] ?? []).filter((x) => x.t !== t || (x.s ?? "") !== (s ?? ""))].slice(0, KEPT) };
+    now = { ...now, [kind]: [{ t, s, ...(at && { at }) }, ...(now[kind] ?? []).filter((x) => x.t !== t || (x.s ?? "") !== (s ?? ""))].slice(0, KEPT) };
   }
   return now;
 }

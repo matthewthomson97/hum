@@ -5,7 +5,6 @@ import { invoke } from "@tauri-apps/api/core";
 import { disable, enable, isEnabled } from "@tauri-apps/plugin-autostart";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { call, inApp } from "./api";
-import { LAYOUTS, type Layout } from "./Front";
 import { Icon } from "./Icon";
 import { span, useHold } from "./listed";
 import { useGuard } from "./screens";
@@ -150,7 +149,7 @@ function Ground({ id }: { id: string }) {
 
 function LookPage() {
   const look = useSetting<Look>("look", "record"), albums = useSetting("view.albums", "grid"), tiles = useTiles();
-  const records = useSetting("records", "mixed"), glass = useSetting("glass", "cover"), moves = useSetting("moves", true), pull = useSetting("pull", true), discover = useSetting<Layout>("discover", "wall");
+  const records = useSetting("records", "mixed"), glass = useSetting("glass", "cover"), moves = useSetting("moves", true), pull = useSetting("pull", true);
   return (
     <>
       <Part title="Albums"><Pictured label="Albums" value={albums} options={[["grid", "Covers"], ["shelf", "Shelf"], ["list", "List"]]} onChange={(v) => save("view.albums", v)} /></Part>
@@ -159,7 +158,6 @@ function LookPage() {
         <Pictured label="Background" value={glass} options={[["cover", "From the cover"], ...Object.entries(GROUNDS).map(([k, g]): [string, string] => [k, g.name])]} onChange={(v) => save("glass", v)} picture={(v) => <Ground id={v} />} />
       </Part>
       <Part title="Details">
-        <Line title="Discover" note="A wall of tiles shows everything at once. The front page is one to scroll, with your newest albums on it too"><Segments label="Discover" value={discover} options={LAYOUTS} onChange={(v) => save("discover", v)} /></Line>
         <Line title="Cover size"><Slider label="Cover size" value={tiles} min={120} max={340} step={10} text={(v) => `${v} pixels`} onChange={(v) => save("tiles", v)} onDone={(v) => save("tiles", v)} /></Line>
         <Line title="Records" note="Coloured, marbled and see-through vinyl in the colours of the cover, always the same for an album. Click the label of a record to pick another"><Segments label="Records" value={records} options={[["mixed", "All kinds"], ["black", "Always black"]]} onChange={(v) => save("records", v)} /></Line>
         <Toggle on={moves} label="Movement" note="Pages, covers and buttons ease from one place to the next. Always off when Windows' animation effects are off" onChange={(v) => save("moves", v)} />
@@ -191,7 +189,7 @@ function Resting() {
 // ---- Playing ----
 
 function Playing() {
-  const tap = useSetting("tap", "now"), skip = useSetting("skip", "10"), first = useSetting("room.first", ""), page = useSetting("page.first", "albums");
+  const tap = useSetting("tap", "now"), skip = useSetting("skip", "10"), first = useSetting("room.first", ""), page = useSetting("page.first", "home");
   const rooms = use((s) => s.zones).flatMap((z) => z.outputs), names = useRooms();
   return (
     <>
@@ -209,7 +207,7 @@ function Playing() {
         </Line>
         <Line title="Page">
           <select aria-label="Page to open on" value={page} onChange={(e) => save("page.first", e.target.value)}>
-            {["discover", "albums", "artists", "playlists", "tracks", "genres", "radio", "history", "stats"].map((k) => <option key={k} value={k}>{TITLES[k as Kind] ?? k[0].toUpperCase() + k.slice(1)}</option>)}
+            {["home", "discover", "albums", "artists", "playlists", "tracks", "genres", "radio", "history", "stats"].map((k) => <option key={k} value={k}>{TITLES[k as Kind] ?? k[0].toUpperCase() + k.slice(1)}</option>)}
           </select>
         </Line>
       </Part>

@@ -5,6 +5,7 @@ const PATHS = {
   prev: "M19 5v14L9 12zM5 5h2.5v14H5z",
 };
 const LINES = {
+  home: "M4 11 12 4l8 7v9h-5.500v-5.500h-5V20H4z",
   search: "M10.5 4a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13M15.5 15.5 20.5 20.5",
   back: "M14.5 5 7.5 12l7 7",
   ahead: "M9.5 5l7 7-7 7",

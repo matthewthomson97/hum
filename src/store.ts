@@ -181,7 +181,7 @@ export async function play(refs: Ref[], act: Act = "now", quiet = false): Promis
   if (!r) set({ starting: null });
   if (r?.stopped && called && r.played) say(`Stopped. ${r.played} of ${Math.min(MOST, all.length)} were added`);
   if (!r || r.stopped) return false;
-  const was = setting<Recent>("recent", {}), now = remember(was, refs);
+  const was = setting<Recent>("recent", {}), now = remember(was, refs, Math.floor(Date.now() / 1000));
   if (now !== was) save("recent", now);
   if (r.missed) say(`${r.missed} couldn't be added.`, true);
   else if (quiet) return !r.missed;
@@ -522,11 +522,11 @@ export async function start() {
   const s = await ask<{ status: Status; sleep: State["sleep"]; settings: State["settings"]; zones: Zone[]; queue: { items: QueueItem[] }; quality: State["quality"]; waves: State["waves"] }>("state");
   if (!s) return;
   set({ status: s.status, sleep: s.sleep, settings: s.settings, queue: s.queue.items, quality: s.quality, waves: s.waves });
-  // Settings can name a room and a page to open with; otherwise it's the room used last, and albums.
+  // Settings can name a room and a page to open with; otherwise it's the room used last, and Home.
   const room = setting("room.first", "");
   if (s.zones.some((z) => z.outputs.some((o) => o.output_id === room))) set({ settings: { ...s.settings, output: room } });
-  const page = setting<Kind | "history" | "discover" | "stats">("page.first", "albums");
-  set({ routes: [page === "history" || page === "discover" || page === "stats" ? { at: page } : { at: "list", kind: page }] });
+  const page = setting<Kind | "home" | "history" | "discover" | "stats">("page.first", "home");
+  set({ routes: [page === "home" || page === "history" || page === "discover" || page === "stats" ? { at: page } : { at: "list", kind: page }] });
   zones(s.zones);
   // Follow the room even if it's the one followed already: another window may have been in charge.
   if (state.zone) call("follow", { zone: state.zone.zone_id }).catch(() => {});
