@@ -25,8 +25,8 @@ on:
       mac_on:
         description: GitHub's Mac to build on, for when there's no free one of a kind. An Intel one can't open what it makes, so it doesn't publish
         type: choice
-        options: [macos-26, macos-15, macos-26-intel]
-        default: macos-26
+        options: [xcode-27, macos-26, macos-15, macos-26-intel]
+        default: xcode-27
 
 permissions:
   contents: read
@@ -118,7 +118,7 @@ jobs:
   # asks about it the first time it's opened. After that hum updates itself like on Windows.
   mac:
     if: (github.event_name != 'pull_request' || !github.event.pull_request.draft) && inputs.only != 'windows'
-    runs-on: ${{ inputs.mac_on || 'macos-26' }}
+    runs-on: ${{ inputs.mac_on || 'xcode-27' }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
