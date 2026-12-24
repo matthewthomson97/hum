@@ -301,7 +301,10 @@ function begin(z) {
 // Songs TIDAL says can't be streamed: FAKE_OFF="Title,Another title".
 const OFF = (process.env.FAKE_OFF ?? "").split(",").filter(Boolean);
 const DROP = (process.env.FAKE_DROP ?? "").split(",").filter(Boolean);
+// FAKE_DEAF=1: until the song that was put on plays, Roon says yes to what's queued and adds nothing.
+const DEAF = !!process.env.FAKE_DEAF;
 function act(z, what, tracks) {
+  if (DEAF && z.state === "loading" && (what === "Add Next" || what === "Queue")) return;
   if (what === "Add Next" || what === "Queue") tracks = tracks.filter((t) => !DROP.includes(t.title));
   if (!tracks.length) return;
   // Put on by itself, such a song only buffers.

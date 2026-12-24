@@ -1223,7 +1223,11 @@ impl Hub {
                 a => a,
             };
             match self.act(&conn, r, a, zone, &|| drop(was.set(self.queued(zone)))).await {
-                Ok(_) => {}
+                Ok(answer) => {
+                    if n == 0 && !adds && total > 1 {
+                        self.begun(zone, unplayable::song_of(&answer).map(|s| s.t).as_deref(), || self.job.load(Ordering::SeqCst) == me).await;
+                    }
+                }
                 // Without the first one there's nothing to queue behind.
                 Err(e) if (n == 0 && !adds) || conn.is_closed() => {
                     self.tell("job", Value::Null);

@@ -25,6 +25,7 @@ fn core(port: u16, speed: &str) -> Core {
         Command::new("node")
             .arg(script)
             .env("FAKE_OFF_AT", "tr4")
+            .envs(if port == 19386 { vec![("FAKE_DEAF", "1"), ("FAKE_WAKE", "2000")] } else { vec![] })
             .env("FAKE_DROP", if port == 19395 { DROPPED } else { "" })
             .envs([("FAKE_PORT", port.to_string()), ("FAKE_ALBUMS", "250".into()), ("FAKE_SPEED", speed.into()), ("FAKE_APPROVE", "50".into()), ("FAKE_LONG", if port == 19360 { "6475" } else { "0" }.into()), ("FAKE_BARE", if port == 19360 { "1" } else { "" }.into()), ("FAKE_NO_EDIT", if port > 19400 { (port - 19400).to_string() } else { String::new() })])
             .stdout(Stdio::null())
@@ -751,6 +752,33 @@ async fn when(hub: &Arc<Hub>, what: &str, ok: impl Fn(&Value) -> bool) -> Value 
     }
     let s = hub.call("state", json!({})).await.unwrap();
     panic!("waited too long for: {what}, with {} queued and {}", s["queue"]["items"].as_array().map_or(0, Vec::len), s["onward"])
+}
+
+/// While a song is still loading, Roon says yes to what's queued behind it and adds nothing.
+#[tokio::test(flavor = "multi_thread")]
+async fn queued_behind_a_song_that_loads() {
+    let (_core, hub, mut rx, _) = start_at(19386, "1").await;
+    until(&mut rx, "playlists", |n, v| n == "library" && v["kind"] == "playlists").await;
+    let lists = hub.call("list", json!({ "kind": "playlists" })).await.unwrap();
+    let p = lists["items"].as_array().unwrap().iter().find(|p| p["t"] == "Late").unwrap();
+    let page = hub.call("open", json!({ "ref": { "h": "playlists", "path": [step(p)] } })).await.unwrap();
+    let songs: Vec<Value> = page["items"].as_array().unwrap()[1..].to_vec();
+    let refs: Vec<Value> = songs.iter().map(|s| json!({ "h": "playlists", "path": [step(p), step(s)] })).collect();
+    let queue = |v: &Value| v["queue"]["items"].as_array().unwrap().iter().map(|i| i["two_line"]["line1"].clone()).collect::<Vec<_>>();
+    let titles = |n: usize| songs[..n].iter().map(|s| s["t"].clone()).collect::<Vec<_>>();
+    let left = songs.len() - 51;
+
+    hub.call("follow", json!({ "zone": "z1" })).await.unwrap();
+    hub.call("play", json!({ "zone": "z1", "act": "now", "refs": refs, "onward": "Late" })).await.unwrap();
+    let q = when(&hub, "the next fifty", |v| queue(v).len() == 51 && v["onward"][0]["left"] == left).await;
+    assert_eq!(queue(&q), titles(51));
+
+    // The same for a few that were selected.
+    hub.call("transport", json!({ "method": "control", "body": { "zone_or_output_id": "z1", "control": "stop" } })).await.unwrap();
+    let r = hub.call("play", json!({ "zone": "z1", "act": "now", "refs": refs[..5] })).await.unwrap();
+    assert_eq!(r["missed"], 0);
+    let q = when(&hub, "all five", |v| queue(v).len() == 5).await;
+    assert_eq!(queue(&q), titles(5));
 }
 
 /// Clicking a song plays the ones below it too: fifty ahead, and one more whenever one is over.
