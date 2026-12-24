@@ -3,7 +3,7 @@
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { call } from "./api";
 import { peopleIn } from "./artists";
-import { useSize } from "./bits";
+import { lineAfter, useSize } from "./bits";
 import { discs, lasting, released } from "./discs";
 import { alike, credits, mixed, today } from "./finding";
 import { wayTo } from "./GenrePage";
@@ -36,7 +36,7 @@ export function Tracks({ n, high = 48, children }: { n: number; /** Of each. */ 
   return (
     <div ref={ref} className="columns tracks" style={{ gridTemplate: `repeat(${rows}, ${high}px) / repeat(${cols}, minmax(0, 1fr))` }}>
       {w > 0 && Array.from({ length: n }, (_, i) => children(i))}
-      {Array.from({ length: Math.ceil(n / rows) - 1 }, (_, c) => <i key={`l${c}`} className="between" style={{ left: `${((c + 1) * 100) / cols}%` }} />)}
+      {Array.from({ length: Math.ceil(n / rows) - 1 }, (_, c) => <i key={`l${c}`} className="between" style={lineAfter(c + 1, cols)} />)}
     </div>
   );
 }
