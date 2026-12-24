@@ -13,10 +13,13 @@ export const RELEASES: Release[] = [
   {
     version: "0.9",
     date: "Dec 2026",
-    headline: "hum on the Mac",
+    headline: "hum on the Mac, and lyrics that glide",
     notes: [
       "hum now runs on Macs with Apple's own processors too, with everything it does on Windows",
       "The large names in the scroller at the side of long lists are sharp",
+      "Lyrics glide up to the next line, full screen and in the panel. They used to jump",
+      "Songs without lyrics say so. Some showed \"Roon wouldn't do that (NotFound)\" instead",
+      "Songs in columns: a lit song stays clear of the line between the columns, with even space on both sides",
     ],
   },
   {
