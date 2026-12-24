@@ -539,7 +539,7 @@ button.dup:hover { background: rgba(255, 255, 255, 0.3); }
 .mark.none { stroke-dasharray: 0.1 4.3; }
 @media (max-width: 1280px) { .player { gap: 16px; padding-inline: 18px; } .where { gap: 2px; } .vol { width: 150px; } .player .level { display: none; } }
 @media (max-width: 1160px) { .player .vol .slider { display: none; } .player .level { display: block; text-align: center; } .vol { width: auto; } .room { max-width: 118px; padding: 0 10px; } .middle { gap: 2px; } .where > .ib { width: 32px; } .middle time { min-width: 36px; } }
-@media (max-width: 1000px) { .where .room span, .player .badge small { display: none; } }
+@media (max-width: 1060px) { .where .room span, .player .badge small { display: none; } .where > .ib { width: 27px; } .where > .room { padding: 0 6px; } }
 
 /* On the window itself, like the menu on the other side. */
 .queuebox { grid-area: queue; min-width: 0; min-height: 0; margin-top: 6px; width: var(--queue); display: flex; flex-direction: column; overflow: hidden; }
@@ -727,6 +727,17 @@ button.dup:hover { background: rgba(255, 255, 255, 0.3); }
   .lyrics .about .cover { grid-row: 1 / 5; }
   .lyrics h1 { margin-top: 0; -webkit-line-clamp: 2; }
 }
+
+/* The same in small, above the bar and beside the queue. The page behind it can still be used. */
+.lyricspanel { position: fixed; z-index: 5; right: calc(var(--q) + 24px); bottom: calc(var(--foot) - 8px); width: min(380px, calc(100vw - 48px)); height: min(440px, calc(100vh - var(--foot) - 64px)); display: flex; flex-direction: column; transform-origin: bottom right; animation: pop 0.22s var(--ease); transition: right 0.34s var(--ease); }
+.lyricspanel header { flex: none; display: flex; align-items: center; gap: 2px; padding: 12px 10px 4px 18px; }
+.lyricspanel h2 { flex: 1; }
+.lyricspanel .small { flex: 1; min-height: 0; position: relative; container-type: size; padding: 0 18px; overflow: hidden; }
+.small .lines { font-size: 21px; line-height: 1.2; letter-spacing: -0.02em; }
+.small .lines.plain { font-size: 16px; line-height: 1.5; letter-spacing: -0.005em; padding-top: 8cqh; }
+.small .lines .by, .small .lines .hint { font-size: 13px; }
+.small .nowords { font-size: 15px; padding-bottom: 28px; }
+.small .follow { bottom: 16px; }
 
 .recordbox { flex: 1; min-height: 0; display: flex; gap: 48px; padding: 0 40px 36px; container-type: size; }
 .deck { position: relative; align-self: center; flex: none; width: min(62cqw, 157cqh); aspect-ratio: 1.575; }

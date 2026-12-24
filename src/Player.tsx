@@ -90,7 +90,7 @@ export const putCover = (at: CoverAt) => regrow(() => void save("cover", at));
 export function Footer() {
   const ref = useRef<HTMLElement>(null), top = useRef(0);
   const rooms = useRooms();
-  const z = use((s) => s.zone), popup = use((s) => s.popup), queueOpen = use((s) => s.queueOpen), sleep = use((s) => s.sleep), now = use((s) => s.now);
+  const z = use((s) => s.zone), popup = use((s) => s.popup), queueOpen = use((s) => s.queueOpen), lyricsOpen = use((s) => s.lyricsOpen), sleep = use((s) => s.sleep), now = use((s) => s.now);
   const s = z?.settings, one = z?.outputs[0], n = useShown(), at = useCoverAt(), low = useLow();
   // Another height moves its upper edge, so it slides there from where it was. That starts once the
   // cover's flight has been measured, which needs the place it ends up in.
@@ -120,6 +120,7 @@ export function Footer() {
         <button className={`btn room ${popup === "rooms" ? "on" : ""}`} aria-expanded={popup === "rooms"} title="Rooms" onClick={() => toggle("rooms")}><Speaker look={rooms.look(z?.outputs[0])} size={26} /><span>{rooms.room(z) ?? "No room"}</span></button>
         {one?.volume && <span className="vol"><Volume o={one} z={z!} /></span>}
         <IconButton icon="moon" label={sleep ? "Sleep timer is on" : "Sleep timer"} on={!!sleep} onClick={() => toggle("sleep")} />
+        {!now && <IconButton icon="lyrics" label="Lyrics" on={lyricsOpen} onClick={() => set({ lyricsOpen: !lyricsOpen })} />}
         <IconButton icon="queue" label="Queue" on={queueOpen} onClick={() => set({ queueOpen: !queueOpen })} />
       </div>
     </footer>

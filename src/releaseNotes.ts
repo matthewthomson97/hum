@@ -16,6 +16,7 @@ export const RELEASES: Release[] = [
     headline: "Lyrics that move along with the song",
     notes: [
       "Lyrics is a new full screen view, next to Record, Giant title and Cover. The line being sung lights up, a click on any line plays from there, and you can scroll ahead. Roon doesn't time every song's words, and has none for some",
+      "The Lyrics button in the bar opens them in a small panel, which stays there while you look around. The L key does too",
       "Double-click a song and the ones right below it follow. Before, hum could skip the first fifty when the song took a moment to start",
     ],
   },

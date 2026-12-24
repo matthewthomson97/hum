@@ -30,6 +30,7 @@ import { across } from "./motion";
 import { useScene } from "./scene";
 import { Working, WorkingPanel } from "./Working";
 import { MoodPage } from "./Mood";
+import { LyricsPanel } from "./Lyrics";
 import { Now } from "./Now";
 import { History, Page, Search } from "./Pages";
 import { Queue } from "./Queue";
@@ -46,7 +47,7 @@ import { checkIfDue, installUpdate, useUpdates } from "./updates";
 
 export function App() {
   const route = useRoute();
-  const popup = use((s) => s.popup), now = use((s) => s.now), queueOpen = use((s) => s.queueOpen), status = use((s) => s.status.status), some = use((s) => !!s.lists.albums?.items.length);
+  const popup = use((s) => s.popup), now = use((s) => s.now), queueOpen = use((s) => s.queueOpen), lyricsOpen = use((s) => s.lyricsOpen), status = use((s) => s.status.status), some = use((s) => !!s.lists.albums?.items.length);
   const moves = useSetting("moves", true), looks = useSetting("updates", true), ready = use((s) => s.ready);
   const drift = use((s) => !!s.drift), big = use((s) => s.now || !!s.drift);
   // For the graphs in Settings, Usage.
@@ -99,6 +100,7 @@ export function App() {
           </main>
         )}
         <Leaving>{queueOpen && <Queue />}</Leaving>
+        <Leaving>{lyricsOpen && !now && <LyricsPanel />}</Leaving>
         <Footer />
       </div>
       <Leaving>{popup === "rooms" ? <Rooms /> : popup === "quality" ? <Quality /> : popup === "sleep" ? <Sleep /> : popup === "sources" ? <PlaylistPicker /> : popup === "eras" ? <EraPicker /> : popup === "records" ? <Records /> : popup === "people" ? <SamePeople /> : popup === "category" ? <Maker /> : popup === "about" ? <AboutArtist /> : popup === "working" ? <WorkingPanel /> : null}</Leaving>
@@ -320,6 +322,7 @@ function useKeys() {
       if (e.key === "n") return showNow(!s.now);
       if (e.key === "d") return openDrift();
       if (e.key === "q") return set({ queueOpen: !s.queueOpen });
+      if (e.key === "l") return s.now ? void save("look", "lyrics") : set({ lyricsOpen: !s.lyricsOpen });
       const k = NAV[Number(e.key) - 1]?.[0];
       if (k) go({ at: "list", kind: k });
     };

@@ -1,12 +1,12 @@
-// The words of the song, full screen, moving along with it.
+// The words of the song, moving along with it: full screen, or in a small panel above the bar.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { call } from "./api";
-import { Cover } from "./bits";
+import { Cover, IconButton } from "./bits";
 import { Melting } from "./melt";
 import { still } from "./motion";
 import { playhead } from "./playhead";
 import { idOf, settled, useShown } from "./scene";
-import { seek, use } from "./store";
+import { save, seek, set, showNow, use } from "./store";
 import { Credits } from "./things";
 import { usePlayhead } from "./usePlayhead";
 import { lineAt, timed, type Words } from "./words";
@@ -43,27 +43,58 @@ function useWords(): Got & { again: () => void } {
   return { ...(known.has(id) ? { id, words: known.get(id) } : got.id === id ? got : { id }), again };
 }
 
+/** Full screen, with the cover beside them. */
 export function Lyrics() {
-  const box = useRef<HTMLDivElement>(null), n = useShown()!, { id, words, wrong, again } = useWords();
-  const lines = useMemo(() => timed(words?.lrc), [words]), plain = !lines.length && words?.text?.trim();
-  const kind = lines.length ? "timed" : plain ? "plain" : wrong ? "wrong" : words === undefined ? "" : "none";
+  const box = useRef<HTMLDivElement>(null), n = useShown()!, got = useSung();
   return (
     <div className="lyricsbox" ref={box}><div className="lyrics">
-      <Melting k={`${id} ${kind}`} box={() => box.current} />
+      <Melting k={got.k} box={() => box.current} />
       <div className="about">
         <Cover k={n.image_key} size={700} now />
         <h1 data-melt={n.three_line.line1}>{n.three_line.line1}</h1>
         <Credits melts t={n.three_line.line1} artist={n.three_line.line2} album={n.three_line.line3} />
       </div>
-      <div className="sung" data-melt={`${id} ${kind}`} key={`${id} ${kind}`}>
+      {got.view}
+    </div></div>
+  );
+}
+
+/** Small, beside whatever else is on screen. It stays open until it's closed. */
+export function LyricsPanel() {
+  const box = useRef<HTMLDivElement>(null), n = useShown(), got = useSung();
+  return (
+    <section className="lyricspanel solid" aria-label="Lyrics">
+      <header>
+        <h2>Lyrics</h2>
+        <IconButton icon="expand" label="Lyrics full screen" size={16} onClick={() => (void save("look", "lyrics"), showNow(true))} />
+        <IconButton icon="close" label="Close the lyrics" size={16} onClick={() => set({ lyricsOpen: false })} />
+      </header>
+      <div className="small" ref={box}>
+        <Melting k={got.k} box={() => box.current} />
+        {n ? got.view : <p className="nowords">Nothing is playing.</p>}
+      </div>
+    </section>
+  );
+}
+
+/** The words, or why there are none. `k` changes along with what's shown. */
+function useSung() {
+  const { id, words, wrong, again } = useWords();
+  const lines = useMemo(() => timed(words?.lrc), [words]), plain = !lines.length && words?.text?.trim();
+  const kind = lines.length ? "timed" : plain ? "plain" : wrong ? "wrong" : words === undefined ? "" : "none";
+  const k = `${id} ${kind}`;
+  return {
+    k,
+    view: (
+      <div className="sung" data-melt={k} key={k}>
         {kind === "timed" ? <Sung lines={lines} by={words!} />
           : kind === "plain" ? <div className="lines plain" tabIndex={0} aria-label="Lyrics"><p className="hint">Roon has these words without their timing, so they don’t move along.</p><p>{plain}</p><By {...words!} /></div>
           : kind === "none" ? <p className="nowords">Roon has no lyrics for this song.</p>
           : kind === "wrong" ? <div className="nowords"><p>{wrong}</p><button className="btn" onClick={again}>Try again</button></div>
           : <Finding />}
       </div>
-    </div></div>
-  );
+    ),
+  };
 }
 
 /** Only said when it takes a while. */
