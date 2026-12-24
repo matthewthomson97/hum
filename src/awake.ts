@@ -5,14 +5,23 @@ import { invoke } from "@tauri-apps/api/core";
 import { inApp, on } from "./api";
 import { win } from "./look";
 
-let away = false;
+let away = false, under = false;
 const heard = new Set<() => void>();
 const tell = (now: boolean) => {
   if (now === away) return;
   away = now;
   heard.forEach((h) => h());
 };
-export const asleep = () => away || document.hidden;
+/** Minimised, put away, or behind another tab. */
+export const gone = () => away || document.hidden;
+/** That, or something of hum's own is over all of it. */
+export const asleep = () => gone() || under;
+/** Said by what covers the whole window, so that nothing goes on moving underneath. */
+export function covered(now: boolean) {
+  if (now === under) return;
+  under = now;
+  heard.forEach((h) => h());
+}
 export function onWake(h: () => void) {
   heard.add(h);
   return () => void heard.delete(h);
@@ -24,4 +33,5 @@ if (inApp)
     on<string[]>("asleep", look);
     invoke<string[]>("asleep").then(look, () => {});
   });
+export const useGone = () => useSyncExternalStore(onWake, gone);
 export const useAsleep = () => useSyncExternalStore(onWake, asleep);

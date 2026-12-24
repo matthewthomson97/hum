@@ -27,6 +27,10 @@ on:
         type: choice
         options: [xcode-27, macos-26, macos-15, macos-26-intel]
         default: xcode-27
+      tries:
+        description: With only the Mac, how often to ask again when GitHub has no free one. It gives up on each after 15 minutes
+        type: number
+        default: 0
 
 permissions:
   contents: read
@@ -183,6 +187,28 @@ jobs:
           path: pictures/*
           if-no-files-found: ignore
           retention-days: 7
+
+  # GitHub drops a job that no Mac took, so ask for one again, until any run of this commit has got one.
+  again:
+    needs: mac
+    if: always() && github.event_name == 'workflow_dispatch' && inputs.only == 'mac' && inputs.tries > 0 && needs.mac.result != 'success'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - name: Ask for a Mac again
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MAC_ON: ${{ inputs.mac_on }}
+          TRIES: ${{ inputs.tries }}
+        run: |
+          runs="repos/$GITHUB_REPOSITORY/actions/runs"
+          for run in $(gh api "$runs?head_sha=$GITHUB_SHA&event=workflow_dispatch&per_page=100" --jq '.workflow_runs[].id'); do
+            got=$(gh api "$runs/$run/jobs" --jq '[.jobs[] | select(.name == "mac" and (.runner_name // "") != "")] | length')
+            if [ "$got" != 0 ]; then echo "Run $run got a Mac"; exit 0; fi
+          done
+          gh api -X POST "repos/$GITHUB_REPOSITORY/actions/workflows/build.yml/dispatches" \
+            -f ref="$GITHUB_REF_NAME" -f "inputs[only]=mac" -f "inputs[mac_on]=$MAC_ON" -f "inputs[tries]=$((TRIES - 1))"
 
   publish:
     needs: [build, mac]

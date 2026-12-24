@@ -100,9 +100,18 @@ await wait(1000);
 await js(`window.was = document.querySelector(".now h1").textContent; document.querySelector('.player [aria-label="Next"]').click()`);
 await check("the next song comes on", `!document.querySelector(".now .ghost") && document.querySelector(".now h1").textContent !== window.was`);
 await check("on a record that turns", `document.querySelector(".vinyl .turns")?.getAnimations()[0]?.playState === "running" && document.querySelector(".vinyl .turns").getAnimations()[0].playbackRate > 0.5`);
-await js(`window.before = innerWidth * innerHeight; document.querySelector('.now [aria-label="Drift"]').click()`);
 // Beside a camera in the screen, a Mac leaves a strip at the top.
-await check("Drift, over the whole screen", `!!document.querySelector(".drift.lit") && innerWidth === screen.width && innerHeight ${mac ? ">= screen.height - 40" : "=== screen.height"}`);
+const tall = mac ? ">= screen.height - 40" : "=== screen.height";
+await js(`window.before = innerWidth * innerHeight; document.querySelector(".now .enlarge").click()`);
+await check("the cover on the whole screen", `document.documentElement.dataset.whole === "on" && innerWidth === screen.width && innerHeight ${tall} && Math.round(document.querySelector(".wholecover .cover").getBoundingClientRect().height) === Math.min(innerWidth, innerHeight)`);
+await wait(500);
+await shot("whole");
+await js(`document.querySelector(".wholescreen").click()`);
+await check("and back in its place", `!document.querySelector(".wholescreen") && innerWidth * innerHeight === window.before`);
+// A click right after it is taken for one on the way out.
+await wait(1000);
+await js(`window.before = innerWidth * innerHeight; document.querySelector('.now [aria-label="Drift"]').click()`);
+await check("Drift, over the whole screen", `!!document.querySelector(".drift.lit") && innerWidth === screen.width && innerHeight ${tall}`);
 await check("the system says how long nobody was here", `window.__TAURI_INTERNALS__.invoke("idle").then((n) => Number.isInteger(n) && n < 86400)`);
 await check("the screen can be kept on", `navigator.wakeLock.request("screen").then((l) => l.release().then(() => true), () => false)`);
 await wait(2000);

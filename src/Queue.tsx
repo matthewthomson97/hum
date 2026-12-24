@@ -1,10 +1,11 @@
 // The queue: what's in it, and moving songs or taking them out where that's switched on.
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode, type RefObject } from "react";
+import { useOnRoot } from "./onroot";
+import { memo, startTransition, useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { before } from "./before";
 import { Cover, IconButton, menuAt } from "./bits";
 import { carry, type Spot } from "./carry";
-import { Past, restOf, Sitting, type Seat } from "./Earlier";
+import { isReading, Past, restOf, Sitting, useReading, type Seat } from "./Earlier";
 import { Icon } from "./Icon";
 import { moveTo } from "./moving";
 import { Lined } from "./Lined";
@@ -22,6 +23,8 @@ import type { Play, QueueItem } from "./types";
 const LIST = "queue";
 /** Roon tells of no more than this many, so what's last here needn't be the end. */
 const SHOWN = 500;
+/** How many it opens with. */
+const FIRST = 32;
 const songs = (n: number) => `${n.toLocaleString()} song${n === 1 ? "" : "s"}`;
 
 const NONE = "Nothing's queued. Right-click anything to add it.";
@@ -61,10 +64,17 @@ const clearLine = (n: number): MenuItem => ({ label: "Clear queue", run: () => {
 type Drag = Spot & { ids: number[]; title: string };
 
 /** What was played before, with where it belongs: `room` tells when it's about another one. */
-type Above = { past: Play[]; room: string; up: boolean; onUp: (up: boolean) => void; seat: RefObject<Seat | null> };
+type Above = { past: Play[]; room: string; seat: RefObject<Seat | null> };
 
-export function QueueList({ limit, above }: { limit?: number; above?: Above }) {
-  const q = use((s) => s.line), playing = use((s) => !!s.shown), edit = useSetting("queueedit", false), ref = useRef<HTMLOListElement>(null), some = q.slice(0, limit ?? SHOWN);
+/** Only drawn again for the songs in it: the room says every second how far the song is. */
+export const QueueList = memo(function QueueList({ limit, above }: { limit?: number; above?: Above }) {
+  const q = use((s) => s.line), playing = use((s) => !!s.shown), edit = useSetting("queueedit", false), ref = useRef<HTMLOListElement>(null), [all, setAll] = useState(!above), some = q.slice(0, all ? limit ?? SHOWN : FIRST);
+  // It opens with what can be seen, and the rest follows once it's in place.
+  useEffect(() => {
+    if (all) return;
+    const t = setTimeout(() => startTransition(() => setAll(true)), 500);
+    return () => clearTimeout(t);
+  }, [all]);
   const [drag, setDrag] = useState<Drag | null>(null), stop = useRef<() => void>(undefined);
   const picked = usePicked(LIST, useMemo(() => (edit ? q.slice(1).map((i) => ({ k: i.queue_item_id, at: { h: "named", path: [{ t: i.three_line.line1, s: i.three_line.line2 }] } })) : []), [q, edit]));
   /** The songs meant by one of them: all that are selected if it's one of those. */
@@ -109,9 +119,9 @@ export function QueueList({ limit, above }: { limit?: number; above?: Above }) {
   return (
     <ol className={`queue ${edit ? "edits" : ""} ${above?.past.length ? "haspast" : ""} ${drag ? "dragging" : ""}`} ref={ref}>
       <Lined quiet rest={above && restOf} />
-      {above && <Sitting room={above.room} seat={above.seat} onUp={above.onUp} />}
-      <Gliding k={some.map((i) => i.queue_item_id).join()} box={() => ref.current} top={above && (() => (above.up ? undefined : restOf(ref.current!)))} />
-      {above?.past.map((p) => <Past key={`${p.at}|${p.t}`} p={p} reach={above.up} onPlayed={() => above.seat.current?.home()} />)}
+      {above && <Sitting room={above.room} seat={above.seat} />}
+      <Gliding k={q.slice(0, limit ?? SHOWN).map((i) => i.queue_item_id).join()} box={() => ref.current} top={above && (() => (isReading() ? undefined : restOf(ref.current!)))} />
+      {above && (all ? above.past : above.past.slice(-FIRST)).map((p) => <Past key={`${p.at}|${p.t}`} p={p} onPlayed={() => above.seat.current?.home()} />)}
       {above && !some.length && <li className="note">{NONE}</li>}
       {some.map((i, n) => (
         <Row key={i.queue_item_id} i={i} edit={edit} className={`${n === 0 && playing ? "playing" : ""} ${drag?.ids.includes(i.queue_item_id) ? "held" : ""} ${drag?.at === n ? "dropabove" : drag?.at === some.length && n === some.length - 1 ? "dropbelow" : ""}`}
@@ -123,7 +133,7 @@ export function QueueList({ limit, above }: { limit?: number; above?: Above }) {
       {drag && createPortal(<p className="carried" aria-hidden="true" style={{ left: drag.x + 14, top: drag.y + 10 }}>{drag.title}</p>, document.body)}
     </ol>
   );
-}
+});
 
 function Row({ i, edit, className, children, onDown, onKey, menu }: { i: QueueItem; edit: boolean; className: string; children: ReactNode; onDown: (e: PointerEvent) => void; onKey: (e: KeyboardEvent) => void; menu: () => MenuItem[] }) {
   const id = i.queue_item_id, pick = usePick(LIST, id), l = i.three_line;
@@ -152,27 +162,36 @@ function Clear({ n }: { n: number }) {
   return <button className={`btn small ${sure ? "main" : ""}`} title={n ? "Take out everything after the song that's playing" : "Stop the music and empty the queue"} onClick={() => (sure ? (setSure(false), clear(n)) : ready() && setSure(true))}>{sure ? sureText(n) : "Clear"}</button>;
 }
 
+/** On its own, so that it can change its words while the list below is scrolled, and that isn't drawn again. */
+function Head({ past, seat }: { past: boolean; seat: RefObject<Seat | null> }) {
+  const q = use((s) => s.queue), name = use((s) => s.zone?.display_name) ?? "", above = useReading() && past;
+  return (
+    <header>
+      <div key={String(above)}><h2>{above ? "Recently played" : "Queue"}</h2><small>{above ? `On ${name}` : q.length ? `${songs(q.length)}, ${roughly(queueLength(q))}` : ""}</small></div>
+      {past && <IconButton icon={above ? "collapse" : "clock"} label={above ? "Back to the queue" : "Recently played"} size={17} onClick={() => (above ? seat.current?.home() : seat.current?.up())} />}
+      {above && <button className="btn small" title="Everything played, in every room" onClick={() => (set({ now: false }), go({ at: "history" }))}>History</button>}
+      {q.length > 0 && !above && <Clear n={q.length - 1} />}
+      <IconButton icon="close" label="Close the queue" size={16} onClick={() => set({ queueOpen: false })} />
+    </header>
+  );
+}
+
 export function Queue() {
-  const q = use((s) => s.queue), z = use((s) => s.zone), edit = useSetting("queueedit", false), hint = useSetting("queuehint2", true);
+  const q = use((s) => s.queue), room = use((s) => s.zone?.zone_id) ?? "", name = use((s) => s.zone?.display_name) ?? "", edit = useSetting("queueedit", false), hint = useSetting("queuehint2", true);
   const on = use((s) => s.onward.find((o) => s.zone?.outputs.some((x) => x.output_id === o.output)));
   const picked = usePicked(LIST), ids = q.slice(1).map((i) => i.queue_item_id).filter((i) => picked.has(i)), n = ids.length;
-  const history = use((s) => s.history), first = q[0]?.three_line, name = z?.display_name ?? "";
+  const history = use((s) => s.history), first = q[0]?.three_line;
   const past = useMemo(() => before(history, name, first), [history, name, first?.line1, first?.line2, first?.line3]);
-  const seat = useRef<Seat>(null), [up, setUp] = useState(false), above = up && past.length > 0;
+  const seat = useRef<Seat>(null), above = useMemo(() => ({ past, room, seat }), [past, room]);
   // Keeps what it said while it closes.
   const [last, keep] = useState(n);
   useEffect(() => void (n && keep(n)), [n]);
+  useOnRoot("selecting", n > 0);
   return (
     <aside className="queuebox" aria-label="Queue">
-      <header>
-        <div key={String(above)}><h2>{above ? "Recently played" : "Queue"}</h2><small>{above ? `On ${name}` : q.length ? `${songs(q.length)}, ${roughly(queueLength(q))}` : ""}</small></div>
-        {past.length > 0 && <IconButton icon={above ? "collapse" : "clock"} label={above ? "Back to the queue" : "Recently played"} size={17} onClick={() => (above ? seat.current?.home() : seat.current?.up())} />}
-        {above && <button className="btn small" title="Everything played, in every room" onClick={() => (set({ now: false }), go({ at: "history" }))}>History</button>}
-        {q.length > 0 && !above && <Clear n={q.length - 1} />}
-        <IconButton icon="close" label="Close the queue" size={16} onClick={() => set({ queueOpen: false })} />
-      </header>
-      {q.length || past.length ? <QueueList above={{ past, room: z?.zone_id ?? "", up: above, onUp: setUp, seat }} /> : <p className="note">{NONE}</p>}
-      {on && q.length > 0 && !n && <p className="note follows" title={`One is added each time a song is over, for as long as hum runs, in its window or ${TRAY}`}><span>{on.left.toLocaleString()} more from {on.from} {on.left === 1 ? "follows" : "follow"} after these</span><button className="btn small" onClick={() => void ask("onward_stop", { zone: z!.zone_id })}>Stop there</button></p>}
+      <Head past={past.length > 0} seat={seat} />
+      {q.length || past.length ? <QueueList above={above} /> : <p className="note">{NONE}</p>}
+      {on && q.length > 0 && !n && <p className="note follows" title={`One is added each time a song is over, for as long as hum runs, in its window or ${TRAY}`}><span>{on.left.toLocaleString()} more from {on.from} {on.left === 1 ? "follows" : "follow"} after these</span><button className="btn small" onClick={() => void ask("onward_stop", { zone: room })}>Stop there</button></p>}
       <div className={`fold selbar ${n ? "open" : ""}`} inert={!n}>
         <div>
           <p>
@@ -184,7 +203,7 @@ export function Queue() {
           </p>
         </div>
       </div>
-      {q.length > 0 && z && hint && !n && (
+      {q.length > 0 && room && hint && !n && (
         <p className="note hint">
           {edit ? `Click a song to jump to it, or drag it to another place. ${CTRL}+click selects several. ` : "Click a song to jump to it. hum can also move songs and take them out, once that's switched on. "}
           {!edit && <><button className="link" onClick={() => (showSettings("play"), set({ now: false }), go({ at: "settings" }))}>Open Settings</button>{" "}</>}

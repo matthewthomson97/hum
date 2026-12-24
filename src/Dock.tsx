@@ -19,7 +19,7 @@ const SMALL = 16;
 export type Skips = { /** Works out the order only once it's needed. */ sign?: () => ((i: number) => Sign) | undefined; /** What there is, such as "songs". */ unit?: string };
 type Leaf = Mark & { g: number; k: number };
 
-export function Dock({ list, n, sign, usual, unit = "", y, h, spot, onGo }: Skips & { list: RefObject<HTMLDivElement | null>; n: number; /** What the headings go by. */ usual?: (i: number) => Sign; y: number; h: number; /** How far down the list a part starts. */ spot: (i: number) => number; /** Went to the part that starts there. */ onGo: (i: number) => void }) {
+export function Dock({ list, n, sign, usual, unit = "", h, spot, onGo }: Skips & { list: RefObject<HTMLDivElement | null>; n: number; /** What the headings go by. */ usual?: (i: number) => Sign; h: number; /** How far down the list a part starts. */ spot: (i: number) => number; /** Went to the part that starts there. */ onGo: (i: number) => void }) {
   const box = useRef<HTMLDivElement>(null), pill = useRef<HTMLElement>(null), tally = useRef<HTMLElement>(null);
   const [open, setOpen] = useState(false), [place, setPlace] = useState({ top: 0, h: 0 });
   const wait = useRef(0), holding = useRef(0), frame = useRef(0);
@@ -36,10 +36,11 @@ export function Dock({ list, n, sign, usual, unit = "", y, h, spot, onGo }: Skip
   const d = useMemo(() => dock(inside, place.h, big), [inside, place.h, big]);
 
   // It lies over the list, next to it in the page: inside, it would scroll and fade along.
+  // Measured only with another size: asking makes the browser lay out the page right then.
   useLayoutEffect(() => {
     const el = list.current;
     if (el && (el.offsetTop !== place.top || el.offsetHeight !== place.h)) setPlace({ top: el.offsetTop, h: el.offsetHeight });
-  });
+  }, [h]);
   useEffect(() => () => (clearTimeout(wait.current), clearTimeout(holding.current), cancelAnimationFrame(frame.current)), []);
   useEffect(() => {
     const el = list.current;
@@ -141,7 +142,17 @@ export function Dock({ list, n, sign, usual, unit = "", y, h, spot, onGo }: Skip
     s.last = performance.now();
     latest.current();
   }, [open, l]);
-  useLayoutEffect(() => void (open && run()), [open, y, d]);
+  useLayoutEffect(() => void (open && run()), [open, d]);
+  // However the list is moved, the pill goes along.
+  const latestRun = useRef(run);
+  latestRun.current = run;
+  useEffect(() => {
+    const el = list.current;
+    if (!el || !open) return;
+    const on = () => latestRun.current();
+    el.addEventListener("scroll", on, { passive: true });
+    return () => el.removeEventListener("scroll", on);
+  }, [open]);
 
   const stay = () => (clearTimeout(wait.current), (wait.current = 0));
   const later = (ms: number, f: () => void) => (stay(), (wait.current = window.setTimeout(() => ((wait.current = 0), f()), ms)));

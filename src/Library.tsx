@@ -12,6 +12,7 @@ import { able } from "./unplayable";
 import { oncePerAlbum } from "./versions";
 import { isOn, itemMenu, KeepPlaying, openItem, playable, playOn, Row, step, Tile } from "./things";
 import { usePicks } from "./select";
+import { sideways, span, type Span } from "./span";
 import { useTheirs } from "./theirs";
 import type { Item, Kind, Page, Ref } from "./types";
 import { useVisit } from "./visit";
@@ -256,7 +257,9 @@ function Spine({ k, tall }: { k?: string; tall: number }) {
 function Shelf({ items, kind }: { items: Item[]; kind: Kind }) {
   const box = useRef<HTMLDivElement>(null);
   const { w, h } = useSize(box);
-  const [x, setX] = useState(0);
+  // Kept out of React, as in Rows: it only draws again when other spines come into sight.
+  const along = useRef(0), pulled = useRef<HTMLDivElement>(null), [, redraw] = useState(0), [turned] = useState(sideways);
+  useEffect(() => () => void turned.stop(), [turned]);
   const playing = use((s) => s.zone?.now_playing?.image_key);
   const [out, setOut] = useState(() => Math.max(0, items.findIndex((i) => isOn(i, playing))));
   // The text under the shelf needs about 170 pixels, and less in a low window, where it's smaller.
@@ -266,23 +269,33 @@ function Shelf({ items, kind }: { items: Item[]; kind: Kind }) {
     const el = box.current?.firstElementChild;
     if (el && h) el.scrollLeft = out * SPINE - (w - tall) / 2;
   }, [h > 0]);
-  const from = Math.max(0, Math.floor((x - tall) / SPINE) - 3), to = Math.min(items.length, Math.ceil((x + w) / SPINE) + 3);
+  const drawn = useRef<Span>(null), where = () => span(along.current - tall, w + tall, SPINE, items.length, drawn.current), { from, to } = where();
+  useLayoutEffect(() => void (drawn.current = { from, to }));
+  const under = () => `${Math.max(24, out * SPINE - along.current)}px`;
+  const scrolled = (x: number) => {
+    along.current = x;
+    pulled.current?.style.setProperty("--at", under());
+    const s = where();
+    if (s.from !== drawn.current?.from || s.to !== drawn.current.to) redraw((n) => n + 1);
+  };
   const left = (i: number) => i * SPINE + (i > out ? tall - SPINE : 0);
   const move = (by: number) => {
     const n = Math.min(items.length - 1, Math.max(0, out + by));
+    turned.stop();
     setOut(n);
-    box.current?.firstElementChild?.scrollTo({ left: n * SPINE - (w - tall) / 2, behavior: "smooth" });
+    box.current?.firstElementChild?.scrollTo({ left: n * SPINE - (w - tall) / 2, behavior: still() ? "auto" : "smooth" });
   };
   /** Takes one out, and moves the shelf along if it wouldn't all be in sight. */
   const pull = (n: number) => {
+    turned.stop();
     setOut(n);
-    const seen = n * SPINE - x, off = seen < 24 ? seen - 24 : Math.max(0, seen + tall + 24 - w);
+    const x = along.current, seen = n * SPINE - x, off = seen < 24 ? seen - 24 : Math.max(0, seen + tall + 24 - w);
     if (off) box.current?.firstElementChild?.scrollTo({ left: x + off, behavior: still() ? "auto" : "smooth" });
   };
   return (
     <div className="shelfbox" ref={box}>
-      <div className="shelf" tabIndex={0} role="listbox" aria-label="Album shelf" style={{ height: tall + 34 }} onScroll={(e) => setX(e.currentTarget.scrollLeft)}
-        onWheel={(e) => !e.shiftKey && Math.abs(e.deltaY) > Math.abs(e.deltaX) && (e.currentTarget.scrollLeft += e.deltaY)}
+      <div className="shelf" tabIndex={0} role="listbox" aria-label="Album shelf" style={{ height: tall + 34 }} onScroll={(e) => scrolled(e.currentTarget.scrollLeft)}
+        onWheel={(e) => !e.shiftKey && Math.abs(e.deltaY) > Math.abs(e.deltaX) && turned.wheel(e.currentTarget, e, still())}
         onKeyDown={(e) => {
           if (e.key === "ArrowRight") move(1);
           else if (e.key === "ArrowLeft") move(-1);
@@ -311,7 +324,7 @@ function Shelf({ items, kind }: { items: Item[]; kind: Kind }) {
         </div>
       </div>
       {it && (
-        <div className="pulled" key={it.i} style={{ "--at": `${Math.max(24, out * SPINE - x)}px` } as React.CSSProperties}>
+        <div className="pulled" ref={pulled} key={it.i} style={{ "--at": under() } as React.CSSProperties}>
           <div><h2>{song(it.t).t}</h2><p>{it.s}</p></div>
           <button className="btn main" onClick={() => play([at(kind, it)])}><Icon name="play" size={18} />Play</button>
           <button className="btn" onClick={() => play([at(kind, it)], "queue")}>Add to end of queue</button>

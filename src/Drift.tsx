@@ -4,7 +4,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { inApp } from "./api";
 import { Cover, IconButton } from "./bits";
 import { colours } from "./logic";
-import { useAsleep } from "./awake";
+import { useGone } from "./awake";
 import { groundOf } from "./grounds";
 import { eachDot, pattern, pixels, win } from "./look";
 import { night, plainNight, sway, type Night } from "./night";
@@ -170,7 +170,7 @@ export function Drift() {
   goal.current = rest ? 0.35 : 1;
 
   // One slow clock moves everything, and stops when there's nothing to see.
-  const away = useAsleep(), dark = rest === "dark" || away;
+  const away = useGone(), dark = rest === "dark" || away;
   useLayoutEffect(() => {
     if (dark) return;
     const now = tints.current.map((c) => [...c]);
