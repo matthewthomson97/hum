@@ -9,8 +9,8 @@ import { alike, begun, credits, lastOn, mixed, today, together } from "./finding
 import { useGenres } from "./Genres";
 import { Icon } from "./Icon";
 import { plain } from "./logic";
-import { go, openArtist, play, use, useSetting } from "./store";
-import { Append, menuFor, openItem, Tile } from "./things";
+import { go, play, use, useSetting } from "./store";
+import { AlbumArtists, Append, menuFor, openItem, Tile } from "./things";
 import type { Item, Near, Ref } from "./types";
 import { AlbumGrid, albumRef, Grid, none, SongGrid } from "./ways";
 
@@ -112,7 +112,7 @@ export function Unfinished({ albums }: { albums: Item[] }) {
         <div className="what">
           <p className="forwhen">You stopped here {lastOn(first.at)}</p>
           <h2 title={a.t}>{a.t}</h2>
-          {a.s && <button className="link big" onClick={() => openArtist(a.s!, a.t)}>{a.s}</button>}
+          {a.s && <AlbumArtists className="big" line={a.s} album={a.t} />}
           <Heard x={first} />
           <p className="acts wrap"><button className="btn main" onClick={() => play(first.left)}><Icon name="play" size={18} />Carry on, {n} {n === 1 ? "song" : "songs"} left</button><Append what={`the rest of ${a.t}`} add={() => play(first.left, "queue")} /></p>
         </div>

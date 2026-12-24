@@ -197,6 +197,13 @@ option { background: #272727; color: #fff; }
 .one .ib::before { content: "1"; position: absolute; right: 4px; top: 1px; font-size: 11px; font-weight: 700; }
 .link { max-width: 100%; flex: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--soft); border-radius: 3px; text-decoration: underline transparent; }
 .link:hover { color: #fff; text-decoration-color: currentColor; }
+/* Several artists, where each name is a link of its own. A long line shortens every name a bit, so all stay in reach. */
+.link.several.several { display: inline-flex; text-decoration: none; }
+.several > i { flex: none; font-style: normal; white-space: pre; }
+.several > button { flex: 0 1 auto; min-width: 0; padding: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: inherit; letter-spacing: inherit; border-radius: 3px; text-decoration: underline transparent; }
+.several > button:hover { text-decoration-color: currentColor; }
+.hero .several { flex-wrap: wrap; }
+.byline .several.artist { max-width: 78%; }
 /* In the middle of a text it has to show that it can be pressed. */
 .hint .link { margin-right: 10px; color: #fff; text-decoration-color: currentColor; }
 
