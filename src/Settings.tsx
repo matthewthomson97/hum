@@ -167,7 +167,7 @@ function Resting() {
 // ---- Playing ----
 
 function Playing() {
-  const tap = useSetting("tap", "now"), skip = useSetting("skip", "10"), first = useSetting("room.first", ""), page = useSetting("page.first", "albums");
+  const tap = useSetting("tap", "now"), skip = useSetting("skip", "10"), first = useSetting("room.first", ""), page = useSetting("page.first", "home");
   const rooms = use((s) => s.zones).flatMap((z) => z.outputs), names = useRooms();
   return (
     <>
@@ -185,7 +185,7 @@ function Playing() {
         </Line>
         <Line title="Page">
           <select aria-label="Page to open on" value={page} onChange={(e) => save("page.first", e.target.value)}>
-            {["discover", "albums", "artists", "playlists", "tracks", "genres", "radio", "history", "stats"].map((k) => <option key={k} value={k}>{TITLES[k as Kind] ?? k[0].toUpperCase() + k.slice(1)}</option>)}
+            {["home", "discover", "albums", "artists", "playlists", "tracks", "genres", "radio", "history", "stats"].map((k) => <option key={k} value={k}>{TITLES[k as Kind] ?? k[0].toUpperCase() + k.slice(1)}</option>)}
           </select>
         </Line>
       </Part>

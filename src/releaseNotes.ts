@@ -15,6 +15,7 @@ export const RELEASES: Release[] = [
     date: "Dec 2026",
     headline: "Mood playlists that stay out of the way",
     notes: [
+      "hum opens on Home: albums and playlists to carry on with, the songs you play most, your current half-year playlist, one forgotten album a day and what you added last. Under an album you didn't finish, a wave shows how far you got, and Play goes on from there. If you chose another page to open on in Settings, that stays",
       "A sign in the title bar shows when a mood playlist is being made, albums are being rated or the model downloads, and when a playlist is ready",
       "The model waits while a game is open, also in the middle of a playlist. Carry on anyway makes it go on. Stop now really stops it",
       "Scroll bars stay hidden until you scroll, or point at where they are",
