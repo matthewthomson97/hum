@@ -137,7 +137,7 @@ impl Hub {
             let line = first.path.last().map(|s| title(&s.t)).into_iter().collect();
             self.onward.lock().unwrap().push(Onward { id, output, from, rest: refs, line, wake: Arc::default() });
         }
-        if let Err(e) = self.act(&conn, &first, Act::Now, zone).await {
+        if let Err(e) = self.act(&conn, &first, Act::Now, zone, &|| {}).await {
             self.onward_drop(|o| o.id == id);
             return Err(e);
         }
@@ -164,8 +164,8 @@ impl Hub {
             let _one = self.adding.lock().await;
             let Some((next, output)) = self.onward_get(id, |o| (o.rest.pop_front(), o.output.clone())) else { return false };
             let Some(r) = next else { break };
-            match self.act(conn, &r, Act::Queue, &output).await {
-                Ok(()) => {
+            match self.act(conn, &r, Act::Queue, &output, &|| {}).await {
+                Ok(_) => {
                     (added, missed) = (added + 1, 0);
                     self.onward_get(id, |o| o.line.extend(r.path.last().map(|s| title(&s.t))));
                 }

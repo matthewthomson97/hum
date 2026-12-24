@@ -285,8 +285,9 @@ impl Browser {
         })
     }
 
-    /// Plays, queues… whatever `at` points at.
-    pub async fn act(&self, conn: &Conn, at: &Ref, act: Act, zone: &str) -> Result<(), String> {
+    /// Plays, queues… whatever `at` points at. Gives back what Roon offered and answered: it can
+    /// say yes and still do nothing. `ready` is called right before Roon is asked to do it.
+    pub async fn act(&self, conn: &Conn, at: &Ref, act: Act, zone: &str, ready: &(dyn Fn() + Sync)) -> Result<Value, String> {
         let _one = self.lock("hum-act").await;
         let s = Session { conn, key: "hum-act", hierarchy: at.h.clone() };
         let Some((last, before)) = at.path.split_last() else { return Err("Nothing to play.".into()) };
@@ -296,7 +297,7 @@ impl Browser {
         for _ in 0..5 {
             // A radio station starts as soon as it's picked, with no list of actions.
             if r["action"] != "list" {
-                return Ok(());
+                return Ok(json!({ "said": r }));
             }
             let l = &r["list"];
             let items = s.all(l["count"].as_u64().unwrap_or(0), 200).await?;
@@ -317,9 +318,13 @@ impl Browser {
                 .into());
             };
             let done = actions && pick["hint"] == "action";
+            if done {
+                ready();
+            }
             r = s.enter(pick, Some(zone)).await?;
             if done {
-                return Ok(());
+                let offered: Vec<&Value> = items.iter().map(|v| &v["title"]).collect();
+                return Ok(json!({ "chose": pick["title"], "of": offered, "said": r }));
             }
         }
         Err("Roon has no way to play this.".into())
