@@ -33,6 +33,21 @@ const GENRES = REAL ? [...new Set(REAL.map((a) => a.genre))] : ["Jazz", "Electro
 const INSIDE = { Jazz: ["Hard Bop", "Fusion", "Vocal Jazz", "Free Jazz"], Electronic: ["House", "Techno", "Downtempo", "IDM"], "Pop/Rock": ["Alternative/Indie Rock", "Art Rock", "Singer/Songwriter", "Punk", "Dream Pop"], Classical: ["Chamber Music", "Piano", "Orchestral"], Folk: ["Traditional Folk", "Contemporary Folk"], "R&B": ["Soul", "Funk"], International: ["Afrobeat", "Brazilian"] };
 // Bigger libraries have more of them: FAKE_GENRES=40.
 for (let i = 0; GENRES.length < Number(process.env.FAKE_GENRES ?? 8); i++) GENRES.push(["Blues", "Country", "Reggae", "Rap", "Stage & Screen", "New Age", "Religious", "Latin", "Easy Listening", "Avant-Garde", "Children's", "Comedy/Spoken", "Holiday"][i] ?? `Genre ${i}`);
+// As many genres, as deep, and as uneven as a real library has them: FAKE_DEEP=1.
+const DEEP = !!process.env.FAKE_DEEP, BIG = { "Pop/Rock": 2631, Electronic: 732, Rap: 502, "R&B": 454, "Stage & Screen": 34, Country: 27, Latin: 11, Folk: 10, International: 9, Jazz: 5, Reggae: 3, "New Age": 3, Religious: 2, Holiday: 2, Vocal: 2, Classical: 1, Blues: 1, "Children's": 0, "Easy Listening": 0, "Avant-Garde": 0, "Comedy/Spoken": 0 };
+if (DEEP) {
+  const put = (g, l) => (INSIDE[g] = l.split(","));
+  for (const g of Object.keys(INSIDE)) delete INSIDE[g];
+  GENRES.splice(0, GENRES.length, ...Object.keys(BIG));
+  put("Pop/Rock", "Alternative/Indie Rock,Pop,Dance-Pop,Contemporary Pop/Rock,Contemporary Singer/Songwriter,Teen Pop,Adult Contemporary,Social Media Pop,Dance-Rock,Synth Pop,Album Rock,Soft Rock,Hard Rock,Heavy Metal,Post-Grunge,Pop Idol,Punk/New Wave,AM Pop,Blues-Rock,Euro-Pop,Singer/Songwriter,Psychedelic/Garage,American Trad Rock,Aussie Rock,Prog-Rock,Asian Pop,Rock & Roll,Arena Rock,Neo-Prog,British Trad Rock,Country-Rock,Early Pop/Rock,Art Rock,Roots Rock,Jazz-Rock,Rap-Rock,Baroque Pop,Heartland Rock,Detroit Rock,Folk-Rock,Instrumental Rock,Brill Building Pop,Jam Bands,Southern Rock,Sunshine Pop,Glam Rock,Proto-Punk,Latin Rock,Teen Idols,Retro-Rock,Pub Rock,Euro-Disco,Indipop,International Pop,Experimental,British Folk-Rock");
+  put("Alternative/Indie Rock", "Indie Pop,Alternative Pop/Rock,Indie Electronic,Indie Rock,Alternative Singer/Songwriter,Britpop,Dream Pop,Grunge,Shoegaze,Lo-Fi,Emo,Chamber Pop,Indie Folk,Post-Rock,Punk Revival");
+  put("Electronic", "House,Club/Dance,Electronica,Downtempo,Ambient,Techno,Left-Field House,EDM,Trip-Hop,Deep House,Trance,IDM,Progressive House,Dubstep,Drum'n'Bass,Garage,Tropical House,Tech-House,Electro,Big Beat,Microhouse,Experimental Electronic");
+  put("Rap", "Contemporary Rap,Pop-Rap,Alternative Rap,Southern Rap,Trap,West Coast Rap,East Coast Rap,Hardcore Rap,Underground Rap,Gangsta Rap,Midwest Rap,Jazz-Rap,Golden Age,British Rap,Cloud Rap,Old-School Rap");
+  put("R&B", "Contemporary R&B,Alternative R&B,Neo-Soul,Soul,Urban,Funk,Disco,Quiet Storm,Motown,New Jack Swing,Adult Contemporary R&B,Retro-Soul");
+  put("Stage & Screen", "Soundtracks,Film Score,Original Score,Musicals,Video Game Music");
+  put("Country", "Contemporary Country,Country-Pop,Americana,Traditional Country,Alternative Country");
+  put("International", "Afrobeats,African,Scandinavian"), put("Latin", "Latin Pop,Reggaeton,Latin Urban"), put("Folk", "Contemporary Folk,Indie Folk Revival"), put("Jazz", "Contemporary Jazz,Vocal Jazz");
+}
 const artists = [...BAND, ...FIRST.flatMap((f, i) => [0, 7].map((k) => `${f} ${LAST[(i + k) % LAST.length]}`))];
 // Mostly single saved songs, by several hundred people, some with very long names and credits: FAKE_ONE=1.
 const ONE = !!process.env.FAKE_ONE;
@@ -58,6 +73,13 @@ while (albums.length < ALBUMS) {
   const n1 = albums.length, second = n1 % 3 ? [] : [GENRES[(GENRES.indexOf(album.genre) + 1 + (n1 % 4)) % GENRES.length]];
   album.genres = [album.genre, ...second];
   for (const g of [...album.genres]) if (INSIDE[g] && n1 % 5) album.genres.push(INSIDE[g][Math.floor((n1 % INSIDE[g].length) * ((n1 % 7) / 6))]);
+  // By artist, so that somebody's albums are mostly in the same ones.
+  if (DEEP) {
+    const by = artists.indexOf(a.split(", ")[0]), own = (n) => createHash("md5").update(`${by} ${n}`).digest().readUInt32LE() / 2 ** 32, few = (l, x) => l[Math.floor(l.length * x ** 2.2)];
+    album.genres = GENRES.filter((g, i) => own(i + 1) * 0.8 + rnd() * 0.2 < BIG[g] / 4169 || (!i && by % 9 === 0)), album.genre = album.genres[0];
+    for (let i = 0; i < album.genres.length; i++) if (INSIDE[album.genres[i]]) for (let n = 0; n < 2; n++) album.genres.push(few(INSIDE[album.genres[i]], own(50 + i + n) * 0.7 + rnd() * 0.3));
+    album.genres = [...new Set(album.genres)];
+  }
   albums.push(album);
 }
 // Some are there twice or three times, as Roon does with versions, and two only share a name: FAKE_TWICE=1.
@@ -149,7 +171,7 @@ const list = (title, items) => ({ title, items });
 const listItem = (title, items, subtitle) => ({ title, subtitle, hint: "list", open: () => list(title, items) });
 const allArtists = () => [...new Set(albums.flatMap((a) => a.artist.split(", ").map((n) => `${n}|${a.entry ?? ""}`)))].sort().map((x) => artistItem(x.split("|")[0], Number(x.split("|")[1]) || undefined));
 const inGenre = (g) => albums.filter((a) => a.genres.includes(g));
-const genreItem = (g) => ({ title: g, subtitle: `${new Set(inGenre(g).map((a) => a.artist)).size} Artists, ${inGenre(g).length} Albums`, hint: "list", open: () => list(g, () => [{ title: "Play Genre", hint: "action_list", open: () => actions(inGenre(g)[0].tracks) }, listItem("Artists", () => allArtists().slice(0, 9)), listItem("Albums", () => inGenre(g).map((a) => albumItem(a))), ...(INSIDE[g] ?? []).map(genreItem)]) });
+const genreItem = (g) => ({ title: g, subtitle: `${new Set(inGenre(g).map((a) => a.artist)).size} Artists, ${inGenre(g).length} Albums`, hint: "list", open: () => list(g, () => [{ title: "Play Genre", hint: "action_list", open: () => actions(inGenre(g)[0]?.tracks ?? []) }, listItem("Artists", () => allArtists().slice(0, 9)), listItem("Albums", () => inGenre(g).map((a) => albumItem(a))), ...(INSIDE[g] ?? []).map(genreItem)]) });
 const stationItem = (s) => ({ title: s, subtitle: "Live radio", hint: "action", run: (zone) => { zone.queue = [{ title: s, artist: "Live radio", album: "", key: null, len: 0, format: ["AAC 320kbps", 44100, 16], id: qid++ }]; zone.pos = 0; zone.state = "playing"; changed(zone, true); } });
 // What Roon might have under TIDAL. Its real lists aren't documented, so there's one of every kind.
 const tidalOffer = () => {
@@ -272,7 +294,11 @@ function begin(z) {
   z.state = "loading";
   setTimeout(() => z.state === "loading" && ((z.state = "playing"), changed(z)), WAKE);
 }
+// Songs Roon says yes to and then doesn't add: FAKE_DROP="Title,Another title".
+const DROP = (process.env.FAKE_DROP ?? "").split(",").filter(Boolean);
 function act(z, what, tracks) {
+  if (what === "Add Next" || what === "Queue") tracks = tracks.filter((t) => !DROP.includes(t.title));
+  if (!tracks.length) return;
   const add = tracks.map((t) => ({ ...t, id: qid++ }));
   if (what === "Shuffle") add.sort(() => Math.random() - 0.5);
   if (what === "Queue") z.queue.push(...add);

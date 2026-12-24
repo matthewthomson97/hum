@@ -229,3 +229,37 @@ export function together(pages: { items: Item[] }[]): Item[] {
     return !had.has(k) && !!had.add(k);
   }).map((i, n) => ({ ...i, i: n }));
 }
+
+/** Everybody named in a line such as "A/B (with C)". A name the library knows stays whole. */
+export function named(line: string, known: Names): string[] {
+  const l = line.split(/, | \/ /).map((x) => x.trim()).filter(Boolean), out: string[] = [];
+  for (let i = 0; i < l.length; ) {
+    let n = Math.min(4, l.length - i);
+    while (n > 1 && !known.has(plain(l.slice(i, i + n).join(", ")))) n--;
+    const one = l.slice(i, (i += n)).join(", ");
+    if (known.has(plain(one))) out.push(one);
+    else out.push(...one.split(/\/|\s[&x]\s|[()[\]]|\b(?:feat\.?|ft\.?|featuring|with)\s/i).map((x) => x.trim()).filter(Boolean));
+  }
+  return out;
+}
+/** What a title says about guests: "(with A)", "feat. B". */
+const guests = (title: string) => /(?:[([]with|[([\s](?:feat|ft|featuring))\b\.?\s*([^)\]]*)/i.exec(title)?.[1] ?? "";
+
+/** The songs somebody is on, out of all there are, and `also` the ones where Roon only names them
+ *  among the credits: those can be writers and producers, and it doesn't say. */
+export function songsBy(a: Item, tracks: Item[], p: People, albumOf: (i: Item) => Item | undefined): { songs: Item[]; also: Item[] } {
+  const mine = [...new Set(entries(a).map((x) => plain(x.t)))], songs: Item[] = [], also: Item[] = [];
+  for (const i of tracks) {
+    const t = song(i.t).t, line = plain(i.s ?? ""), hay = `${plain(t)}\u0001${line}`;
+    if (i.s && !mine.some((n) => hay.includes(n))) continue;
+    const album = albumOf(i), lead = album?.s ?? "", among = (l: string) => named(l, p.names).some((n) => mine.includes(plain(n)) && p.who(n, album?.t) === a);
+    if (among(guests(t))) songs.push(i);
+    else if (!i.s) among(lead) && songs.push(i);
+    else if (among(i.s)) {
+      // Whose album it is says who's playing. Without that, or on a compilation, the line has to do.
+      const remix = (plain(t).match(/[([][^)\]]*[)\]]/g) ?? []).some((x) => mine.some((n) => x.includes(n)));
+      (!lead || various(lead) || among(lead) || remix || named(i.s, p.names).length === 1 ? songs : also).push(i);
+    }
+  }
+  return { songs, also };
+}

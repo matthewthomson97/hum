@@ -183,10 +183,10 @@ export function Segments<T extends string>({ value, options, label, onChange }: 
   );
 }
 
-export function Field(p: { value: string; onChange: (v: string) => void; label: string; id?: string; autoFocus?: boolean; onEnter?: () => void }) {
+export function Field(p: { value: string; onChange: (v: string) => void; label: string; id?: string; autoFocus?: boolean; onEnter?: () => void; icon?: IconName }) {
   return (
     <span className="field">
-      <Icon name="search" size={17} />
+      <Icon name={p.icon ?? "search"} size={17} />
       <input id={p.id} value={p.value} placeholder={p.label} aria-label={p.label} spellCheck={false} autoFocus={p.autoFocus} onChange={(e) => p.onChange(e.target.value)}
         onKeyDown={(e) => {
           if (e.key === "Enter") p.onEnter?.();

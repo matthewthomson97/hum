@@ -6,7 +6,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::{Map, Value, json};
@@ -37,6 +37,8 @@ const HISTORY_MAX: usize = 100_000;
 const SKIPS_MAX: usize = 20_000;
 /// Playing a sorted or filtered list means adding its songs one by one; past this it takes too long.
 const MANY_MAX: usize = 500;
+/// How long songs may take to show up in Roon's queue after it said yes.
+const SHOWS_UP: Duration = Duration::from_secs(6);
 
 #[derive(Default, Serialize, Deserialize)]
 struct Saved {
@@ -179,6 +181,18 @@ struct Genres {
     #[serde(default)]
     up: Vec<Option<u16>>,
     of: HashMap<String, Vec<u16>>,
+    /// Has the tiny ones too, which hum left out up to 0.6.
+    #[serde(default)]
+    whole: bool,
+}
+
+impl Genres {
+    /// Smaller genres with an album or two. They're no use for finding things, and there are a lot of those.
+    fn tiny(&self) -> HashSet<u16> {
+        let mut n = vec![0; self.names.len()];
+        self.of.values().flatten().for_each(|g| n[*g as usize] += 1);
+        (0..n.len()).filter(|i| n[*i] < 3 && self.up.get(*i).is_some_and(Option::is_some)).map(|i| i as u16).collect()
+    }
 }
 
 /// One kind of thing in the library, as last read from the server.
@@ -257,6 +271,8 @@ pub struct Hub {
     job: AtomicU64,
     /// Held by whoever is adding songs, so that a second lot waits for the first.
     adding: tokio::sync::Mutex<()>,
+    /// The same for one thing at a time, which needn't wait for a long lot.
+    adding_one: tokio::sync::Mutex<()>,
     /// The lists that play on from a song, one a room at most.
     onward: Mutex<Vec<onward::Onward>>,
     watching: AtomicU64,
@@ -356,6 +372,7 @@ impl Hub {
             lineup: Mutex::default(),
             job: AtomicU64::new(0),
             adding: Default::default(),
+            adding_one: Default::default(),
             onward: Mutex::new(Hub::onward_read(&dir)),
             watching: AtomicU64::new(0),
             sleeping: AtomicU64::new(0),
@@ -557,7 +574,7 @@ impl Hub {
             me.collages().await;
             let old = {
                 let g = me.genres.lock().unwrap();
-                g.at + 24 * 60 * 60 < now() || g.up.len() != g.names.len()
+                g.at + 24 * 60 * 60 < now() || g.up.len() != g.names.len() || !g.whole
             };
             if old {
                 let _ = me.read_genres().await;
@@ -961,7 +978,7 @@ impl Hub {
         }
         let r = async {
             let conn = self.conn()?;
-            let mut g = Genres { at: now(), ..Genres::default() };
+            let mut g = Genres { at: now(), whole: true, ..Genres::default() };
             let mut of: Vec<Vec<String>> = vec![];
             // Smaller genres sit on the page of the larger one, as deep as it goes.
             let mut todo: Vec<(Ref, Option<u16>)> = vec![];
@@ -1035,9 +1052,8 @@ impl Hub {
             return Ok((page.items.iter().filter(|x| x.h.as_deref() == Some("list") && x.k.is_some()).map(key).collect(), vec![]));
         };
         let albums = self.browser.open(conn, "hum-genres", below(a), (0, ALL), |_, _| {}).await?.items.iter().map(key).collect();
-        // One with an album or two is no use for finding things, and there are a lot of those.
-        let tiny = |x: &Item| albums_in(x.s.as_deref()).is_some_and(|n| n < 3);
-        let inside = page.items.iter().filter(|x| depth < 4 && x.h.as_deref() == Some("list") && !is(x, "albums") && !is(x, "artists") && !tiny(x));
+        let bare = |x: &Item| albums_in(x.s.as_deref()) == Some(0);
+        let inside = page.items.iter().filter(|x| depth < 4 && x.h.as_deref() == Some("list") && !is(x, "albums") && !is(x, "artists") && !bare(x));
         Ok((albums, inside.map(below).collect()))
     }
 
@@ -1051,19 +1067,71 @@ impl Hub {
     }
 
     /// Plays, queues… one thing. What's only known by its name ("named", from the history) is looked up first.
-    async fn act(&self, conn: &Conn, r: &Ref, act: Act, zone: &str) -> Result<(), String> {
+    async fn act(&self, conn: &Conn, r: &Ref, act: Act, zone: &str, ready: &(dyn Fn() + Sync)) -> Result<Value, String> {
         if r.h != "named" {
-            return self.browser.act(conn, r, act, zone).await;
+            return self.browser.act(conn, r, act, zone, ready).await;
         }
         let Some(p) = r.path.first() else { return Err("Nothing to play.".into()) };
         let (t, s) = (p.t.as_str(), p.s.as_deref().unwrap_or_default());
         // Some only turn up by the title alone.
         for q in [&crate::tidal::words(t, s), t] {
             if let Some((_, at)) = self.find_song(conn, q, t, s).await? {
-                return self.browser.act(conn, &at, act, zone).await;
+                return self.browser.act(conn, &at, act, zone, ready).await;
             }
         }
         Err(format!("Couldn't find \u{201c}{t}\u{201d} in Roon."))
+    }
+
+    /// What's in a room's queue: how many songs, and which, where that's the queue on screen.
+    fn queued(&self, zone: &str) -> Queued {
+        let st = self.state.lock().unwrap();
+        let ids = (st.queue_zone.as_deref() == Some(zone)).then(|| st.queue.iter().filter_map(|i| i["queue_item_id"].as_i64()).collect());
+        let left = st.zones.iter().find(|z| z["zone_id"] == zone).and_then(|z| z["queue_items_remaining"].as_u64());
+        Queued { left, ids }
+    }
+
+    /// Waits until that many more songs are in the queue than there were. Gives back how many are,
+    /// or nothing if Roon doesn't tell.
+    async fn joined(&self, zone: &str, was: &Queued, want: usize) -> Option<usize> {
+        let since = Instant::now();
+        loop {
+            let got = was.gained(&self.queued(zone))?;
+            if got >= want || since.elapsed() > SHOWS_UP {
+                return Some(got);
+            }
+            tokio::time::sleep(Duration::from_millis(40)).await;
+        }
+    }
+
+    /// Keeps the last few times Roon said yes and added nothing, for "Copy details" in Settings.
+    fn not_added(&self, what: Value) {
+        let l = {
+            let mut s = self.saved.lock().unwrap();
+            let mut l = s.settings.get("queue.missed").and_then(|v| v.as_array().cloned()).unwrap_or_default();
+            l.insert(0, what);
+            l.truncate(5);
+            s.settings.insert("queue.missed".into(), json!(l));
+            json!(l)
+        };
+        self.save();
+        self.tell("setting", json!({ "key": "queue.missed", "value": l }));
+    }
+
+    /// Adds one thing to the queue, and makes sure that it's there.
+    async fn add(&self, conn: &Conn, r: &Ref, act: Act, zone: &str) -> Result<(), String> {
+        let _one = self.adding_one.lock().await;
+        // Looked at as late as can be: the song before may only just have been put on.
+        let was = Mutex::new(self.queued(zone));
+        let answer = self.act(conn, r, act, zone, &|| *was.lock().unwrap() = self.queued(zone)).await?;
+        let was = was.into_inner().unwrap();
+        if self.joined(zone, &was, 1).await != Some(0) {
+            return Ok(());
+        }
+        // "Play Album" stands for the album it's on.
+        let name = r.path.iter().rev().map(|p| p.t.as_str()).find(|t| !t.starts_with("Play ")).unwrap_or("that");
+        let z = self.zone(zone).unwrap_or_default();
+        self.not_added(json!({ "at": now(), "what": r, "queued": was.left, "state": z["state"], "settings": z["settings"], "roon": answer }));
+        Err(format!("Roon didn't add \u{201c}{name}\u{201d} to the queue. It may not be available right now."))
     }
 
     /// Plays several things in the order given: the first starts, the rest join the queue. Playing
@@ -1079,6 +1147,7 @@ impl Hub {
             refs.reverse();
         }
         let mut missed = 0;
+        let was = std::sync::OnceLock::new();
         for (n, r) in refs.iter().enumerate() {
             if self.job.load(Ordering::SeqCst) != me {
                 return Ok(json!({ "stopped": true, "played": n - missed }));
@@ -1089,8 +1158,8 @@ impl Hub {
                 Act::Shuffle | Act::Radio => Act::Now,
                 a => a,
             };
-            match self.act(&conn, r, a, zone).await {
-                Ok(()) => {}
+            match self.act(&conn, r, a, zone, &|| drop(was.set(self.queued(zone)))).await {
+                Ok(_) => {}
                 // Without the first one there's nothing to queue behind.
                 Err(e) if (n == 0 && !adds) || conn.is_closed() => {
                     self.tell("job", Value::Null);
@@ -1102,6 +1171,12 @@ impl Hub {
             if total > 1 && self.job.load(Ordering::SeqCst) == me {
                 self.tell("job", if n + 1 < total { json!({ "done": n + 1, "total": total }) } else { Value::Null });
             }
+        }
+        // Each is at least one song, so with fewer than that Roon left some out.
+        let want = total - missed;
+        if adds && let Some(was) = was.get() && let Some(got) = self.joined(zone, was, want).await && got < want {
+            self.not_added(json!({ "at": now(), "asked": want, "added": got, "queued": was.left }));
+            missed += want - got;
         }
         Ok(json!({ "played": total - missed, "missed": missed }))
     }
@@ -1660,6 +1735,9 @@ impl Hub {
                 if kind == "playlists" {
                     self.collages().await;
                 }
+                if kind == "genres" {
+                    self.read_genres().await?;
+                }
                 Ok(Value::Null)
             }
             "tidal" => Ok(self.tidal_value()),
@@ -1764,7 +1842,12 @@ impl Hub {
                         self.job.fetch_add(1, Ordering::SeqCst);
                         self.tell("job", Value::Null);
                     }
-                    self.act(&*self.conn()?, &refs[0], act, &zone).await?;
+                    let conn = self.conn()?;
+                    if matches!(act, Act::Next | Act::Queue) {
+                        self.add(&conn, &refs[0], act, &zone).await?;
+                    } else {
+                        self.act(&conn, &refs[0], act, &zone, &|| {}).await?;
+                    }
                     return Ok(json!({ "played": 1, "missed": 0 }));
                 }
                 self.many(refs, act, &zone).await
@@ -1780,11 +1863,12 @@ impl Hub {
             }
             "history" => Ok(json!(*self.history.lock().unwrap())),
             "skips" => Ok(json!(*self.skips.lock().unwrap())),
-            // The genres of every album, in the order of the album list.
+            // The genres of every album, in the order of the album list. `all` has the tiny ones too.
             "genremap" => {
                 let g = self.genres.lock().unwrap();
+                let tiny = if a["all"] == true { HashSet::new() } else { g.tiny() };
                 let ix = self.index.lock().unwrap();
-                let of: Vec<&[u16]> = ix.get("albums").map_or(vec![], |l| l.items.iter().map(|x| g.of.get(&album_key(&x.t, x.s.as_deref())).map_or(&[][..], |v| v)).collect());
+                let of: Vec<Vec<u16>> = ix.get("albums").map_or(vec![], |l| l.items.iter().map(|x| g.of.get(&album_key(&x.t, x.s.as_deref())).into_iter().flatten().filter(|n| !tiny.contains(n)).copied().collect()).collect());
                 Ok(json!({ "names": g.names, "up": g.up, "of": of }))
             }
             // Outside help, unless it's been switched off.
@@ -1846,6 +1930,28 @@ impl Hub {
             _ if cmd.starts_with("mood_") => self.mood_call(cmd, &a).await,
             _ => Err(format!("unknown command: {cmd}")),
         }
+    }
+}
+
+struct Queued {
+    left: Option<u64>,
+    ids: Option<HashSet<i64>>,
+}
+
+impl Queued {
+    /// How many songs have joined since, though others may have finished meanwhile.
+    fn gained(&self, now: &Queued) -> Option<usize> {
+        // Of a long queue, only the start is known.
+        let seen = |q: &Queued| q.ids.as_ref().is_some_and(|l| (l.len() as u64) < QUEUE_MAX);
+        let (new, gone) = match (&self.ids, &now.ids) {
+            (Some(a), Some(b)) => (Some(b.difference(a).count()), a.difference(b).count()),
+            _ => (None, 0),
+        };
+        if seen(self) && seen(now) {
+            return new;
+        }
+        let more = self.left.zip(now.left).map(|(a, b)| (b as usize + gone).saturating_sub(a as usize));
+        more.max(new)
     }
 }
 
@@ -1970,6 +2076,19 @@ mod tests {
         assert_eq!(albums_in(Some("1 Album")), Some(1));
         assert_eq!(albums_in(Some("12 Artists")), None);
         assert_eq!(albums_in(None), None);
+    }
+
+    #[test]
+    fn songs_that_joined() {
+        let q = |left, ids: Option<std::ops::Range<i64>>| Queued { left, ids: ids.map(|r| r.collect()) };
+        // Nothing did; one did as another finished; Roon doesn't say.
+        assert_eq!(q(Some(1), Some(0..1)).gained(&q(Some(1), Some(0..1))), Some(0));
+        assert_eq!(q(Some(3), Some(0..3)).gained(&q(Some(3), Some(1..4))), Some(1));
+        assert_eq!(q(None, None).gained(&q(None, None)), None);
+        // Another room's queue is only known by its length, and so is the end of a long one.
+        assert_eq!(q(Some(3), None).gained(&q(Some(5), None)), Some(2));
+        assert_eq!(q(Some(900), Some(0..500)).gained(&q(Some(901), Some(0..500))), Some(1));
+        assert_eq!(q(Some(900), Some(0..500)).gained(&q(Some(900), Some(0..500))), Some(0));
     }
 
     #[test]
