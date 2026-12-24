@@ -319,8 +319,8 @@ option { background: #272727; color: #fff; }
 .notch.here, .notch.at { color: #fff; }
 .dock > small { opacity: var(--shown); font-size: 13px; color: var(--soft); font-variant-numeric: tabular-nums; will-change: transform; text-shadow: 0 1px 6px rgba(0, 0, 0, 0.6); }
 .dock > .pill { right: 8px; opacity: var(--shown); width: 4px; height: 18px; margin-top: -9px; border-radius: 2px; background: var(--accent); }
-.lit > * { animation: lit 1.6s ease-out; }
-@keyframes lit { 0%, 45% { background-color: rgba(255, 255, 255, 0.24); } }
+.cell.landed > * { animation: landed 1.6s ease-out; }
+@keyframes landed { 0%, 45% { background-color: rgba(255, 255, 255, 0.24); } }
 .cell { position: absolute; left: 0; top: 0; }
 /* Songs in several columns: what each part has, and a line between the columns it reads down. */
 .filed { display: flex; align-items: flex-end; padding: 0 8px 9px; font-size: 17px; }
