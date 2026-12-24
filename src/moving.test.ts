@@ -33,4 +33,5 @@ test("nothing to do is nothing sent", () => {
 test("taking out and clearing", () => {
   expect(after(q, { remove: { ids: [2, 5] } }).map((i) => i.queue_item_id)).toEqual([1, 3, 4]);
   expect(after(q, "clear")).toEqual([q[0]]);
+  expect(after(q, "empty")).toEqual([]);
 });

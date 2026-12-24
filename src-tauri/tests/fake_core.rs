@@ -654,6 +654,9 @@ async fn changing_the_queue() {
 
     edit(json!("clear")).await.unwrap();
     until(&mut rx, "cleared", |n, v| n == "queue" && ids(v) == q[..1]).await;
+    // With only that one left, the queue can be emptied too. The music stops.
+    edit(json!("empty")).await.unwrap();
+    until(&mut rx, "emptied", |n, v| n == "queue" && ids(v).is_empty()).await;
     let _ = std::fs::remove_dir_all(dir);
 }
 
@@ -729,7 +732,9 @@ async fn playing_on_from_a_song() {
         let at = if n == 0 { dir.clone() } else { dir.with_extension(n.to_string()) };
         (Hub::new(at, Box::new(move |n, v| drop(tx.send((n.to_string(), v))))), rx)
     };
+    let old = hub;
     let (hub, mut rx) = again(0);
+    old.call("onward_stop", json!({ "zone": "z1" })).await.unwrap();
     let run = tokio::spawn(hub.clone().run());
     until(&mut rx, "albums", |n, v| n == "library" && v["kind"] == "albums").await;
     assert_eq!(hub.call("state", json!({})).await.unwrap()["onward"], json!([{ "output": "o1", "from": "Late", "left": 88 }]));

@@ -346,7 +346,8 @@ async function shuffled(a: Item): Promise<Ref[]> {
   }
   return songs.length ? mix(songs).slice(0, 100) : a.same!.map(artistRef);
 }
-const mix = <T,>(l: T[]) => l.map((x) => [Math.random(), x] as const).sort((a, b) => a[0] - b[0]).map((x) => x[1]);
+/** The same in a random order. */
+export const mix = <T,>(l: T[]) => l.map((x) => [Math.random(), x] as const).sort((a, b) => a[0] - b[0]).map((x) => x[1]);
 
 /** Reads all of a page. A long one goes to `first` as soon as its beginning is there. */
 export async function open(ref: Ref, quiet = false, first?: (p: Page) => void): Promise<Page> {

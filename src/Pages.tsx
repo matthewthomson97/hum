@@ -14,7 +14,7 @@ import { day, plays as played, signs } from "./groups";
 import { Icon } from "./Icon";
 import { span, useHold, useListed } from "./listed";
 import { ago, filter, four, heard, heardKey, isPlayAll, plain, song, sort, SORTS, type Sort } from "./logic";
-import { clearHistory, artistOf, go, cached, cachedAlbum, cachedArtist, open, openAlbumPage, openArtist, openArtistPage, play, severalOf, save, say, swap, use, useSetting, useTiles } from "./store";
+import { clearHistory, artistOf, go, cached, cachedAlbum, cachedArtist, mix, open, openAlbumPage, openArtist, openArtistPage, play, severalOf, save, say, swap, use, useSetting, useTiles } from "./store";
 import { openAlbum, useFull } from "./record";
 import { Append, Best, KeepPlaying, openItem, playable, playFromHere, playOn, playSong, Row, songMenu, SongTile, Tile, under, whoOf } from "./things";
 import { usePicks } from "./select";
@@ -80,7 +80,13 @@ export function Page({ route }: { route: Extract<Route, { at: "page" }> }) {
   const counted = isList && songs && !more && /^[\d,.]+ tracks?$/i.test(sub ?? "") ? `${items.length.toLocaleString()} ${items.length === 1 ? "Track" : "Tracks"}` : undefined;
   const full = useFull(at.h === "albums" && at.path.length === 1 && songs && page ? { t: song(items.find(playable)!.t).t, a: sub ?? "", al: title } : undefined);
   const whole = everything && !several && !joined ? under(page!.ref, everything) : at;
-  const start = (act: "now" | "shuffle" | "next" | "queue") => play(own && songs ? (act === "shuffle" ? refs().sort(() => Math.random() - 0.5) : refs()) : [whole], act);
+  const start = (act: "now" | "shuffle" | "next" | "queue") => {
+    if (!own || !songs) return play([whole], act);
+    if (act === "next" || act === "queue") return play(refs(), act);
+    // All of them, however many. While dates are still being read, only the newest are in their order.
+    const l = act === "shuffle" ? mix(mine) : reading ? mine.slice(0, 500) : mine;
+    return play(l.map((i) => under(page!.ref, i)), "now", false, title);
+  };
   const genres = useGenres(at.h === "genres" ? albums : none), last = at.path[at.path.length - 1]?.t;
   const within = useMemo(() => (at.h === "genres" && !songs && !items.some((i) => i.k) ? mixed(albums.filter((a) => genres.of.get(a.i)?.includes(last)), today()) : none), [albums, genres, last, songs, items]);
   // Of a streaming service, what has no cover of its own gets some from inside.
@@ -110,7 +116,7 @@ export function Page({ route }: { route: Extract<Route, { at: "page" }> }) {
             </p>
           )}
           {wait && <p className="note">You can play in this order once hum knows when {top ? "the newest 500 songs" : "all the songs"} were added.</p>}
-          {own && songs && mine.length > 500 && <p className="note">Roon takes these one at a time, so the first 500 are played.</p>}
+          {own && songs && mine.length > 500 && <p className="note">Roon takes these one at a time, so Play next and Add to end of queue take the first 500.</p>}
         </div>
       </div>
       {(items.length > 8 || own) && (

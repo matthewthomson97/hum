@@ -588,6 +588,10 @@ function called(s, on, method, num) {
     s.write(Buffer.concat(l.map(songOf)));
     return [flex(0), flex(b.length), b];
   }
+  if (is("RemoveAll")) {
+    if (!NO_EDIT) [z.queue, z.past, z.pos, z.state] = [[], [], 0, "stopped"], changed(z, true);
+    return [flex(0)];
+  }
   const ids = some(), at = z.past?.length ?? 0, all = lineup(z), those = ids.map((i) => all.find((t) => oid(t) === i));
   if (NO_EDIT) return [flex(0)];
   if (those.some((t) => !t)) return [str("InvalidItem")];

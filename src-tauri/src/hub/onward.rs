@@ -233,7 +233,8 @@ impl Hub {
                         Err(_) => None,
                     };
                 }
-                if ended {
+                // The music has gone to another room, which is why this one is empty.
+                if ended || self.onward_get(id, |o| o.output == output) != Some(true) {
                     break;
                 }
                 let (now, line) = (ids(&q), titles(&q));
