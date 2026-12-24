@@ -416,6 +416,13 @@ impl Hub {
         tokio::spawn(self.clone().quality_loop());
         tokio::spawn(self.clone().mood_loop());
         tokio::spawn(self.clone().tidal_loop());
+        let me = self.clone();
+        tokio::spawn(async move {
+            let mut hold = me.tidal.hold.subscribe();
+            while hold.changed().await.is_ok() {
+                me.tell("tidal", me.tidal_value());
+            }
+        });
         tokio::spawn(self.clone().past_loop());
         let mut fails = 0u32;
         loop {
@@ -1609,7 +1616,7 @@ impl Hub {
                 let items: Vec<Item> = arg(&a, "items")?;
                 let names: Vec<_> = items.iter().map(|x| (x.t.as_str(), x.s.as_deref())).collect();
                 let got = self.tidal.on().then(|| self.tidal.inside(a["t"].as_str().unwrap_or(""), a["s"].as_str(), &names)).flatten();
-                Ok(got.map_or(Value::Null, |(dates, best, far)| json!({ "dates": dates, "best": best, "far": far })))
+                Ok(json!(got))
             }
             // Reads the rest of it, and says so with every page.
             "tidal_read" => {

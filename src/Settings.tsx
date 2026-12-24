@@ -7,6 +7,7 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 import { call, inApp } from "./api";
 import { LAYOUTS, type Layout } from "./Front";
 import { Icon } from "./Icon";
+import { span, useHold } from "./listed";
 import { useGuard } from "./screens";
 import { Dot, Fold, Segments, Slider, Toggle, useGlide } from "./bits";
 import { QualityMark } from "./Mark";
@@ -276,7 +277,7 @@ function TidalDates() {
   const t = use((s) => s.tidal), saved = useSetting("tidal.id", "");
   const [id, setId] = useState(saved), [mixes, setMixes] = useState(true);
   const connect = () => call<string>("tidal_connect", { id, mixes }).then(visit, (e) => say(String(e), true));
-  const read = t && (t.reading ? `Reading ${t.reading.kind}${t.reading.done ? `, ${t.reading.done.toLocaleString()} so far` : ""}…` : `Has dates for ${t.albums.toLocaleString()} albums${t.albums > t.saved ? ` (${t.saved.toLocaleString()} you saved, the rest from songs you saved)` : ""}, ${t.tracks.toLocaleString()} songs and ${t.playlists.toLocaleString()} playlists`);
+  const hold = useHold(), read = t && (hold ? `TIDAL asked for a break. hum goes on by itself in ${span(hold)}` : t.reading ? `Reading ${t.reading.kind}${t.reading.done ? `, ${t.reading.done.toLocaleString()} so far` : ""}…` : `Has dates for ${t.albums.toLocaleString()} albums${t.albums > t.saved ? ` (${t.saved.toLocaleString()} you saved, the rest from songs you saved)` : ""}, ${t.tracks.toLocaleString()} songs and ${t.playlists.toLocaleString()} playlists`);
   return (
     <Part title="TIDAL" note={<>Lets you sort albums, songs, playlists and what's in them by when you added them on <button className="link" onClick={() => visit("https://tidal.com")}>TIDAL</button>, and adds TIDAL's own mixes to the TIDAL page. hum can only look, not change anything, and keeps the dates on this PC until you disconnect.</>}>
       {t?.on ? (
@@ -392,9 +393,9 @@ function answer(u: UpdateState) {
   }
 }
 function copyDetails(version: string) {
-  const { status, zones, quality, settings, lists } = get();
+  const { status, zones, quality, settings, lists, tidal } = get();
   // The server's address and the names of songs stay out of it.
-  const details = { hum: version, roon: status.core?.version, status: status.status, albums: lists.albums?.total, rooms: zones.map((z) => ({ state: z.state, outputs: z.outputs.length })), quality: { note: quality.note, paths: Object.values(quality.paths) }, settings: { ...settings, host: settings.host ? "set" : "", "tidal.id": settings["tidal.id"] ? "set" : "" } };
+  const details = { hum: version, roon: status.core?.version, status: status.status, albums: lists.albums?.total, rooms: zones.map((z) => ({ state: z.state, outputs: z.outputs.length })), quality: { note: quality.note, paths: Object.values(quality.paths) }, tidal: tidal?.on ? { reading: tidal.reading, error: tidal.error, hold: tidal.hold, tracks: tidal.tracks } : null, settings: { ...settings, host: settings.host ? "set" : "", "tidal.id": settings["tidal.id"] ? "set" : "" } };
   navigator.clipboard.writeText(JSON.stringify(details, null, 2)).then(() => say("Copied"), () => say("Couldn't copy that.", true));
 }
 function Updates({ version }: { version: string }) {

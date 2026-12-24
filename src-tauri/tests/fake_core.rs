@@ -384,6 +384,22 @@ async fn dates_from_tidal() {
     assert_eq!(reading.await.unwrap().unwrap(), json!({ "done": 6475, "total": 6475, "whole": true }));
     let got = hub.call("tidal_inside", json!({ "t": long["t"], "s": long["s"], "items": all })).await.unwrap();
     assert!(got["dates"].as_array().unwrap().iter().all(Value::is_u64));
+    // Told to wait, hum says until when, asks nothing meanwhile, and goes on by itself, also when it's
+    // told so more often than it would try again after an error.
+    let short = &lists["items"][0];
+    let busy = |n: u32| reqwest::Client::new().post(format!("http://127.0.0.1:19360/fake/busy?n={n}&s=1")).send();
+    while rx.try_recv().is_ok() {}
+    busy(8).await.unwrap();
+    let from = std::time::Instant::now();
+    let items = hub.call("open", json!({ "ref": { "h": "albums", "path": [step(&l["items"][4])] } })).await.unwrap()["items"].as_array().unwrap()[1..].to_vec();
+    let (me, ask) = (hub.clone(), json!({ "t": l["items"][4]["t"], "s": l["items"][4]["s"], "items": items }));
+    let asking = tokio::spawn(async move { me.call("tidal_best", ask).await });
+    until(&mut rx, "a break", |n, v| n == "tidal" && v["hold"].as_u64().unwrap() > 0).await;
+    until(&mut rx, "the end of it", |n, v| n == "tidal" && v["hold"] == 0).await;
+    assert!(from.elapsed() >= Duration::from_secs(8));
+    assert!(asking.await.unwrap().is_ok());
+    assert_eq!(hub.call("tidal_read", json!({ "t": short["t"], "s": short["s"] })).await.unwrap()["whole"], true);
+
     // Once it's changed, only what's new is read, a page of it.
     reqwest::Client::new().post("http://127.0.0.1:19360/fake/add").send().await.unwrap();
     while rx.try_recv().is_ok() {}

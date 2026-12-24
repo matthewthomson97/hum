@@ -36,6 +36,11 @@ const HOUR: Duration = Duration::from_secs(60 * 60);
 const WEEK: u64 = 7 * 24 * 60 * 60;
 /// TIDAL doesn't say how much it allows, so this is gentle, and slower when told so.
 const APART: Duration = Duration::from_millis(400);
+/// The slowest that being told so makes it.
+const FAR_APART: Duration = Duration::from_secs(5);
+/// The longest it waits before asking again, and in all before it gives up for now.
+const HOLD: u64 = 15 * 60;
+const PATIENCE: u64 = 45 * 60;
 const SIGN_IN: Duration = Duration::from_secs(5 * 60);
 /// Goes up when what's kept of each album or song changes, so that everything is read once more.
 const FORM: u32 = 2;
@@ -126,6 +131,14 @@ pub struct Far {
     pub total: u64,
     pub whole: bool,
 }
+/// What TIDAL knows of the songs in a playlist, in the order they were asked for.
+#[derive(Serialize)]
+pub struct Inside {
+    dates: Vec<Option<u64>>,
+    about: Vec<Option<u64>>,
+    best: Vec<Option<String>>,
+    far: Far,
+}
 /// One of the mixes TIDAL makes for its listener.
 #[derive(Clone, Serialize, PartialEq, Debug)]
 pub struct Mix {
@@ -200,6 +213,14 @@ impl Kept {
     }
 }
 
+/// How fast questions may go out: when the last one went, how long to leave after it, and until when
+/// TIDAL wants none at all.
+struct Pace {
+    last: Option<Instant>,
+    apart: Duration,
+    until: Option<Instant>,
+}
+
 #[derive(Default)]
 struct Grant {
     refresh: Option<String>,
@@ -215,8 +236,10 @@ pub struct Tidal {
     mixes: Mutex<Mixes>,
     /// The songs of albums that were opened, by album.
     songs: Mutex<HashMap<String, Vec<One>>>,
-    /// When the last question went out. Holding it keeps them one at a time.
-    last: tokio::sync::Mutex<Option<Instant>>,
+    /// Holding it keeps the questions one at a time.
+    pace: tokio::sync::Mutex<Pace>,
+    /// Until when TIDAL has asked hum to wait, in seconds since 1970, or 0.
+    pub hold: tokio::sync::watch::Sender<u64>,
     /// Held while asking for a new access token, so two askers don't both use the refresh token.
     renewing: tokio::sync::Mutex<()>,
     /// Held while reading a playlist. `wanted` is how many are being waited for by someone, and
@@ -247,6 +270,7 @@ impl Tidal {
     pub fn new(dir: &Path) -> Tidal {
         let base = |k: &str, or: &str| std::env::var(k).unwrap_or(or.into());
         let (file, token_file) = (dir.join("tidal.json"), dir.join("tidal.key"));
+        let apart = std::env::var("HUM_TIDAL_APART").ok().and_then(|n| n.parse().ok()).map_or(APART, Duration::from_millis);
         Tidal {
             grant: Mutex::new(Grant { refresh: vault::read(&token_file), access: None }),
             kept: Mutex::new(store::read(&file)),
@@ -261,7 +285,8 @@ impl Tidal {
                 .redirect(reqwest::redirect::Policy::none())
                 .build()
                 .unwrap_or_default(),
-            last: Default::default(),
+            pace: tokio::sync::Mutex::new(Pace { last: None, apart, until: None }),
+            hold: tokio::sync::watch::Sender::new(0),
             renewing: Default::default(),
             reading: Default::default(),
             wanted: Default::default(),
@@ -272,7 +297,7 @@ impl Tidal {
             login: base("HUM_TIDAL_LOGIN", "https://login.tidal.com"),
             auth: base("HUM_TIDAL_AUTH", "https://auth.tidal.com"),
             api: base("HUM_TIDAL_API", "https://openapi.tidal.com"),
-            apart: std::env::var("HUM_TIDAL_APART").ok().and_then(|n| n.parse().ok()).map_or(APART, Duration::from_millis),
+            apart,
         }
     }
 
@@ -305,7 +330,7 @@ impl Tidal {
     /// those of them that were saved as an album.
     pub fn summary(&self) -> Value {
         let k = self.kept.lock().unwrap();
-        json!({ "albums": k.all_albums().len(), "saved": k.albums.len(), "tracks": k.tracks.len(), "playlists": k.playlists.len(), "at": k.checked, "recommends": k.scope.split(' ').any(|s| s == MIXES) })
+        json!({ "albums": k.all_albums().len(), "saved": k.albums.len(), "tracks": k.tracks.len(), "playlists": k.playlists.len(), "at": k.checked, "hold": *self.hold.borrow(), "recommends": k.scope.split(' ').any(|s| s == MIXES) })
     }
 
     // ---- Signing in ----
@@ -427,17 +452,32 @@ impl Tidal {
     async fn get(&self, id: &str, path: &str, query: &[(&str, &str)]) -> Result<Value, String> {
         let mut url = reqwest::Url::parse(&format!("{}/v2{path}", self.api)).map_err(|e| e.to_string())?;
         url.query_pairs_mut().extend_pairs(query);
-        let mut renewed = false;
-        for tries in 0u32..6 {
+        let (mut renewed, mut tries, mut told, mut waited) = (false, 0u32, 0u32, 0u64);
+        while tries < 6 && waited < PATIENCE {
             let token = self.access(id).await?;
             let r = {
-                let mut last = self.last.lock().await;
-                if let Some(t) = *last {
-                    tokio::time::sleep_until(t + self.apart).await;
+                // Told to wait, everything that has a question waits in line here.
+                let mut pace = self.pace.lock().await;
+                if let Some(t) = pace.last.map(|t| t + pace.apart).max(pace.until) {
+                    tokio::time::sleep_until(t).await;
                 }
                 let r = self.http.get(url.clone()).bearer_auth(&token).header("Accept", "application/vnd.api+json").send().await;
-                *last = Some(Instant::now());
-                r.map_err(|_| "Couldn't reach TIDAL. Check the internet connection.".to_string())?
+                pace.last = Some(Instant::now());
+                pace.until = None;
+                let r = r.map_err(|_| "Couldn't reach TIDAL. Check the internet connection.".to_string())?;
+                if r.status().as_u16() == 429 {
+                    let said = r.headers().get("Retry-After").and_then(|v| v.to_str().ok()).and_then(|v| v.parse().ok());
+                    let wait = said.unwrap_or(2u64.pow(told.min(7))).clamp(1, HOLD);
+                    (told, waited) = (told + 1, waited + wait);
+                    pace.apart = (pace.apart * 2).min(FAR_APART);
+                    pace.until = Some(Instant::now() + Duration::from_secs(wait));
+                    self.hold.send_replace(now_secs() + wait);
+                    continue;
+                }
+                // Back to the usual speed bit by bit.
+                pace.apart = pace.apart.mul_f32(0.95).max(self.apart);
+                self.hold.send_if_modified(|h| std::mem::take(h) > 0);
+                r
             };
             match r.status().as_u16() {
                 200 => {
@@ -449,9 +489,9 @@ impl Tidal {
                     self.grant.lock().unwrap().access = None;
                 }
                 401 | 403 => return Err("TIDAL won't show your library. Check that collection.read and playlists.read are switched on for your app, then connect again.".into()),
-                429 | 500..=599 => {
-                    let said = r.headers().get("Retry-After").and_then(|v| v.to_str().ok()).and_then(|v| v.parse().ok());
-                    tokio::time::sleep(Duration::from_secs(said.unwrap_or(2u64.pow(tries)).min(120))).await;
+                500..=599 => {
+                    tokio::time::sleep(Duration::from_secs(2u64.pow(tries))).await;
+                    tries += 1;
                 }
                 c => return Err(format!("TIDAL said no ({c}).")),
             }
@@ -459,13 +499,26 @@ impl Tidal {
         Err("TIDAL is busy. hum will try again later.".into())
     }
 
+    /// What nobody is waiting for lets a playlist somebody is looking at go first.
+    async fn give_way(&self) {
+        while self.wanted.load(Ordering::SeqCst) > 0 {
+            tokio::time::sleep(Duration::from_millis(500)).await;
+        }
+    }
+
     /// Goes through a list page by page, until it ends or `each` has had enough.
-    async fn pages(&self, id: &str, path: &str, query: &[(&str, &str)], mut each: impl FnMut(&Value) -> bool) -> Result<(), String> {
+    async fn pages(&self, id: &str, path: &str, query: &[(&str, &str)], each: impl FnMut(&Value) -> bool) -> Result<(), String> {
+        self.pages_of(id, path, query, false, each).await
+    }
+    async fn pages_of(&self, id: &str, path: &str, query: &[(&str, &str)], quiet: bool, mut each: impl FnMut(&Value) -> bool) -> Result<(), String> {
         let mut cursor: Option<String> = None;
         loop {
             let mut q = query.to_vec();
             if let Some(c) = &cursor {
                 q.push(("page[cursor]", c));
+            }
+            if quiet {
+                self.give_way().await;
             }
             let page = self.get(id, path, &q).await?;
             let next = next(&page);
@@ -492,7 +545,7 @@ impl Tidal {
         };
         for include in wanted {
             r = self
-                .pages(id, &format!("/userCollection{kind}/me/relationships/items"), &[("include", include), ("sort", "-addedAt")], |p| {
+                .pages_of(id, &format!("/userCollection{kind}/me/relationships/items"), &[("include", include), ("sort", "-addedAt")], true, |p| {
                     let some = ones(p);
                     let nothing_new = !full && !some.is_empty() && some.iter().all(|o| had.contains(&(o.id.as_str(), o.at)));
                     if kind == "Tracks" {
@@ -521,10 +574,8 @@ impl Tidal {
     pub async fn sync(&self, id: &str, now: u64, step: impl Fn(&str, usize)) -> Result<(), String> {
         self.expire(now);
         let full = {
-            let mut k = self.kept.lock().unwrap();
-            if k.form != FORM {
-                k.lists.clear();
-            }
+            // What's been read of playlists stays, also when this has to begin again.
+            let k = self.kept.lock().unwrap();
             k.form != FORM || now > k.full + WEEK
         };
         let mut people = HashMap::new();
@@ -563,9 +614,9 @@ impl Tidal {
                 }
                 true
             };
-            match self.pages(id, path, &query, &mut add).await {
+            match self.pages_of(id, path, &query, true, &mut add).await {
                 // Better without covers than without playlists.
-                Err(e) if e == REFUSED => self.pages(id, path, &plainer, &mut add).await?,
+                Err(e) if e == REFUSED => self.pages_of(id, path, &plainer, true, &mut add).await?,
                 r => r?,
             }
         }
@@ -667,17 +718,19 @@ impl Tidal {
     }
 
     /// When each song of a playlist was added to it and the best it comes in, from what's been read
-    /// so far, and how far that is.
-    pub fn inside(&self, t: &str, s: Option<&str>, items: &[(&str, Option<&str>)]) -> Option<(Vec<Option<u64>>, Vec<Option<String>>, Far)> {
-        let (ones, far) = {
+    /// so far, and how far that is. Until all of it is, `about` has when the others were saved in the
+    /// library, which is quick and often close.
+    pub fn inside(&self, t: &str, s: Option<&str>, items: &[(&str, Option<&str>)]) -> Option<Inside> {
+        let (ones, far, about) = {
             let k = self.kept.lock().unwrap();
             let l = find(&k.playlists, t, s)?;
             // Oldest first, as in most playlists: a song that's in it twice gets the right date each time.
-            (k.lists.get(&l.id).map(|x| x.known().iter().rev().cloned().collect::<Vec<_>>()).unwrap_or_default(), far(&k, l))
+            (k.lists.get(&l.id).map(|x| x.known().iter().rev().cloned().collect::<Vec<_>>()).unwrap_or_default(), far(&k, l), if far(&k, l).whole { vec![] } else { dates(&k.tracks, items) })
         };
         let n = matched(&ones, items);
         let dates = n.iter().map(|n| n.map(|n| ones[n].at).filter(|d| *d > 0)).collect();
-        Some((dates, n.iter().map(|n| n.map(|n| ones[n].q.join(" ")).filter(|q| !q.is_empty())).collect(), far))
+        let best = n.iter().map(|n| n.map(|n| ones[n].q.join(" ")).filter(|q| !q.is_empty())).collect();
+        Some(Inside { dates, about, best, far })
     }
 
     /// Reads all of a playlist someone is looking at. `step` hears about each page.
@@ -707,9 +760,7 @@ impl Tidal {
                 *s = Songs::default();
             }
             loop {
-                while self.wanted.load(Ordering::SeqCst) > 0 {
-                    tokio::time::sleep(Duration::from_secs(2)).await;
-                }
+                self.give_way().await;
                 if self.songs_of(id, &list, now, |_| {}, || self.wanted.load(Ordering::SeqCst) == 0).await?.whole {
                     break;
                 }
@@ -724,7 +775,7 @@ impl Tidal {
     async fn songs_of(&self, id: &str, list: &str, now: u64, step: impl Fn(Far), go_on: impl Fn() -> bool) -> Result<Far, String> {
         let _one = self.reading.lock().await;
         let path = format!("/playlists/{list}/relationships/items");
-        let (mut pages, mut again) = (0, false);
+        let (mut pages, mut unsaved, mut again) = (0, 0, false);
         let r = loop {
             let (l, had, cursor, began) = {
                 let k = self.kept.lock().unwrap();
@@ -739,15 +790,20 @@ impl Tidal {
             };
             if let Some(known) = had {
                 let is_new = |o: &One| !known.contains(&(o.id.clone(), o.at));
-                let mut new = Vec::new();
+                let (mut new, mut stopped) = (Vec::new(), false);
                 let r = self
                     .pages(id, &path, &[("include", "items.artists"), ("sort", "-addedAt")], |p| {
                         let some = ones(p);
                         let more = some.is_empty() || some.iter().any(is_new);
                         new.extend(some.into_iter().filter(is_new));
-                        more
+                        stopped = more && !go_on();
+                        more && !stopped
                     })
                     .await;
+                // Without the page where the known ones begin, there could be a gap.
+                if stopped {
+                    continue;
+                }
                 if r.is_ok()
                     && self.on()
                     && let Some(s) = self.kept.lock().unwrap().lists.get_mut(list)
@@ -765,7 +821,19 @@ impl Tidal {
             if let Some(c) = &cursor {
                 q.push(("page[cursor]", c));
             }
-            let page = match self.get(id, &path, &q).await {
+            let ask = self.get(id, &path, &q);
+            tokio::pin!(ask);
+            // A long wait is no time to have something that isn't saved: hum may be closed.
+            let got = tokio::select! {
+                biased;
+                r = &mut ask => r,
+                _ = tokio::time::sleep(Duration::from_secs(2)), if unsaved > 0 => {
+                    unsaved = 0;
+                    store::write(&self.file, &*self.kept.lock().unwrap());
+                    ask.await
+                }
+            };
+            let page = match got {
                 Ok(p) => p,
                 // The place it stopped at isn't good for ever.
                 Err(e) if e == REFUSED && cursor.is_some() && !again => {
@@ -780,7 +848,7 @@ impl Tidal {
             if !self.on() {
                 break Err(OFF.into());
             }
-            pages += 1;
+            (pages, unsaved) = (pages + 1, unsaved + 1);
             let next = next(&page).filter(|n| Some(n) != cursor.as_ref());
             let far = {
                 let mut k = self.kept.lock().unwrap();
@@ -796,7 +864,8 @@ impl Tidal {
                     (s.all, s.n, s.read) = (std::mem::take(&mut s.part), l.n, now);
                 }
                 // Not after every page: with everything in it, the file is some megabytes.
-                if pages % 25 == 0 {
+                if unsaved >= 25 {
+                    unsaved = 0;
                     store::write(&self.file, &*k);
                 }
                 far(&k, &l)
@@ -1045,6 +1114,10 @@ fn people_of(page: &Value) -> HashMap<String, Person> {
 fn albums_of(page: &Value) -> HashMap<String, One> {
     let about = about(page);
     about.iter().filter(|((kind, _), _)| *kind == "albums").filter_map(|((_, id), x)| Some((id.to_string(), one(&about, x, 0)?))).collect()
+}
+
+fn now_secs() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs())
 }
 
 fn far(k: &Kept, l: &Playlist) -> Far {
@@ -1331,6 +1404,24 @@ mod tests {
         t.kept.lock().unwrap().people = HashMap::from([("1".into(), p("Björk", "aa")), ("2".into(), p("Abby", "bb")), ("3".into(), p("Abby", "")), ("4".into(), p("Aeble", ""))]);
         // Two called Abby: neither, even though only one has a picture.
         assert_eq!(t.faces(&["Bjork", "Abby", "Aeble", "Nobody"]), [Some("tidal_artist_aa".into()), None, None, None]);
+    }
+
+    #[test]
+    fn the_library_helps_until_a_playlist_is_read() {
+        let dir = std::env::temp_dir().join(format!("hum-inside-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let tidal = Tidal::new(&dir);
+        let list: Playlist = serde_json::from_value(json!({ "id": "x", "t": "Long", "at": 1, "n": 3, "changed": "c" })).unwrap();
+        {
+            let mut k = tidal.kept.lock().unwrap();
+            k.tracks = vec![one("New", "A", 90), one("Old", "A", 10)];
+            k.playlists = vec![list];
+            k.lists.insert("x".into(), Songs { part: vec![one("New", "A", 95)], cursor: Some("on".into()), ..Default::default() });
+        }
+        let items = [("Old", Some("A")), ("New", Some("A")), ("Other", Some("A"))];
+        let got = tidal.inside("Long", None, &items).unwrap();
+        assert_eq!((got.dates, got.about, got.far.whole), (vec![None, Some(95), None], vec![Some(10), Some(90), None], false));
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]

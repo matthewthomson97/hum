@@ -107,7 +107,7 @@ export function scatter(i: number, seed: number) {
   return (x ^ (x >>> 15)) >>> 0;
 }
 
-export function sort(items: Item[], by: Sort, back: boolean, more: { kind: Kind | "songs"; seen?: number[]; /** Without a date means unknown, so those go last either way. */ dated?: boolean; heard?: Heard; seed?: number }): Item[] {
+export function sort(items: Item[], by: Sort, back: boolean, more: { kind: Kind | "songs"; seen?: number[]; /** Without a date means unknown, so those go last either way. */ dated?: boolean; /** About when, for those without a date: they go after the ones with one. */ about?: number[]; heard?: Heard; seed?: number }): Item[] {
   const { kind, seen, seed = 0 } = more;
   const h = (i: Item) => more.heard?.get(heardKey(i, kind));
   const cmp: Record<Sort, (a: Item, b: Item) => number> = {
@@ -123,7 +123,9 @@ export function sort(items: Item[], by: Sort, back: boolean, more: { kind: Kind 
   const out = [...items].sort((a, b) => cmp[by](a, b) || a.i - b.i);
   if (back) out.reverse();
   if (by !== "added" || !more.dated) return out;
-  return [...out.filter((i) => seen?.[i.i]), ...out.filter((i) => !seen?.[i.i])];
+  const { about } = more, rest = out.filter((i) => !seen?.[i.i]), side = back ? -1 : 1;
+  if (about) rest.sort((a, b) => (about[a.i] && about[b.i] ? side * (about[b.i] - about[a.i]) : +!!about[b.i] - +!!about[a.i]));
+  return [...out.filter((i) => seen?.[i.i]), ...rest];
 }
 
 /** The songs of a page, without "Play Album" and the like. */

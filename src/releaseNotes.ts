@@ -19,6 +19,7 @@ export const RELEASES: Release[] = [
       "The model waits while a game is open, also in the middle of a playlist. Carry on anyway makes it go on. Stop now really stops it",
       "Scroll bars stay hidden until you scroll, or point at where they are",
       "The queue sits on the window like the menu on the left, without a box around it",
+      "Reading when songs were added to a long playlist no longer seems to get stuck. When TIDAL asks for a break, the page says so and for how long, and hum goes on by itself. The playlist you're looking at is read before the rest of your library, and until its dates are in, its songs go by when you saved them on TIDAL",
     ],
   },
   {

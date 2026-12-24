@@ -9,7 +9,7 @@ export type Copy = Item & { n: number; spare: boolean };
 export type Page = { ref: Ref; title: string; subtitle?: string; image?: string; total: number; items: Item[] };
 export type Act = "now" | "next" | "queue" | "shuffle" | "radio";
 export type Kind = "albums" | "artists" | "playlists" | "tracks" | "genres" | "composers" | "radio";
-export type Tidal = { on: boolean; waiting: boolean; reading: { kind: string; done: number } | null; error: string | null; /** With a date: those saved as an album, and those with a saved song. */ albums: number; saved: number; tracks: number; playlists: number; at: number; /** Whether the sign-in covers TIDAL's own mixes. */ recommends: boolean };
+export type Tidal = { on: boolean; waiting: boolean; reading: { kind: string; done: number } | null; error: string | null; /** Until when TIDAL wants hum to wait, in seconds since 1970, or 0. */ hold: number; /** With a date: those saved as an album, and those with a saved song. */ albums: number; saved: number; tracks: number; playlists: number; at: number; /** Whether the sign-in covers TIDAL's own mixes. */ recommends: boolean };
 /** How much of a playlist's songs has been read from TIDAL. */
 export type Far = { done: number; total: number; whole: boolean };
 export type List = { items: Item[]; seen?: number[]; /** When TIDAL says each was added, once connected to it. */ added?: number[]; /** When each playlist was last edited, also from TIDAL. */ edited?: number[]; /** What each comes in on TIDAL, such as "HIRES_LOSSLESS DOLBY_ATMOS". */ best?: (string | null)[]; /** Of the artists, the `i` of those with an album cover in place of a picture. */ lent?: number[]; at: number; total: number };
