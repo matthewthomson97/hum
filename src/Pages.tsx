@@ -4,11 +4,13 @@ import { Sounds } from "./Sounds";
 import { useEffect, useMemo, useState } from "react";
 import { call } from "./api";
 import { once as oneEach, peopleIn } from "./artists";
-import { Cover, Dot, Field, IconButton, menuAt, Rows, Segments, SONGS } from "./bits";
+import { Columns, Cover, Dot, Field, IconButton, menuAt, Rows, Segments, SONGS } from "./bits";
 import { Copies } from "./Copies";
 import { mixed, today } from "./finding";
 import { useGenres } from "./Genres";
 import { Namesakes } from "./People";
+import { Lined } from "./Lined";
+import { day, plays as played, signs } from "./groups";
 import { Icon } from "./Icon";
 import { span, useHold, useListed } from "./listed";
 import { ago, filter, four, heard, heardKey, isPlayAll, plain, song, sort, SORTS, type Sort } from "./logic";
@@ -66,6 +68,7 @@ export function Page({ route }: { route: Extract<Route, { at: "page" }> }) {
   // A playlist opens by date again if that's how it was left.
   const by = picked ?? (kept === "added" && has ? "added" : "roon");
   const shown = useMemo(() => sort(filter(items, q), by, back, { kind: "songs", seen: dates, dated: true, about, heard: plays, seed }), [items, q, by, back, plays, seed, dates, about]);
+  const sign = useMemo(() => signs(shown, by, { kind: "songs", seen: dates, heard: plays }), [shown, by, dates, plays]);
   const own = by !== "roon" || back || q.trim() !== "";
   const mine = shown.filter(playable);
   // The newest come first, so playing from the top needn't wait for the oldest.
@@ -145,7 +148,7 @@ export function Page({ route }: { route: Extract<Route, { at: "page" }> }) {
       {(n, w) => pick(shown[n].i, service ? <Offered item={shown[n]} at={under(page!.ref, shown[n])} w={w} /> : <Tile item={shown[n]} at={under(page!.ref, shown[n])} w={w} />)}
     </Rows>
   ) : (
-    <Rows key={id} id={id} n={shown.length} {...SONGS} down={numbered && by === "roon"} height={() => (isPlaylist || !numbered ? 56 : 48)} top={head} empty={empty}>
+    <Rows key={id} id={id} n={shown.length} {...SONGS} sign={sign} height={() => (isPlaylist || !numbered ? 56 : 48)} top={head} empty={empty}>
       {(n) => {
         const i = shown[n], h = plays.get(heardKey(i, "songs"));
         if (!i.h || i.h === "header") return <h3 className="divider">{i.t}</h3>;
@@ -221,6 +224,7 @@ export function Search({ q }: { q: string }) {
   ], [got, groups, only, fits]));
   return (
     <div className="rows">
+      <Lined />
       <header className="tools">
         <h1>Search<Dot /></h1>
         <Field id="search" value={text} onChange={setText} label="Albums, artists, tracks, anything in Roon" autoFocus />
@@ -237,9 +241,9 @@ export function Search({ q }: { q: string }) {
         const tracks = g.items.some(playable), here = { ...root, path: [g.step] };
         const alone = some.length === 1, round = /artist|composer/i.test(g.title);
         return (
-          <section key={g.title} className={`group ${tracks && alone ? "songlist" : ""}`}>
+          <section key={g.title} className="group">
             <h3>{g.title}{g.total > (alone ? g.items.length : 4) && <button className="link" onClick={() => openItem(here, { i: g.step.i ?? 0, t: g.title, s: g.step.s, h: "list" })}>See all {g.total.toLocaleString()}</button>}</h3>
-            {tracks && alone ? g.items.map((i) => pick(`${g.title}|${i.i}`, <Row item={i} at={under(here, i)} cover />)) : ((draw) => (alone ? <Grid id={`${g.title} ${got!.q}`} n={g.items.length}>{draw}</Grid> : <Strip n={g.items.length} min={tiles - 20} most={24} fits={tracks ? setFits : undefined}>{draw}</Strip>))(
+            {tracks && alone ? <Columns n={g.items.length}>{(n) => ((i) => pick(`${g.title}|${i.i}`, <Row item={i} at={under(here, i)} cover />))(g.items[n])}</Columns> : ((draw) => (alone ? <Grid id={`${g.title} ${got!.q}`} n={g.items.length}>{draw}</Grid> : <Strip n={g.items.length} min={tiles - 20} most={24} fits={tracks ? setFits : undefined}>{draw}</Strip>))(
               (n: number, w: number) => ((i) => (tracks ? pick(`${g.title}|${i.i}`, <SongTile item={i} at={under(here, i)} w={w} />) : <Tile key={i.i} item={i} at={under(here, i)} w={w} round={round} />))(g.items[n]),
             )}
           </section>
@@ -269,8 +273,9 @@ export function History() {
   const line = use((s) => s.shown?.three_line), on = useMemo(() => (line && (look === "recent" || look === "songs") ? rows.findIndex((p) => p.t === line.line1 && p.a === (line.line2 ?? "") && (look === "songs" || p.al === (line.line3 ?? ""))) : -1), [rows, line, look]);
   const named = look === "recent" || look === "songs", keyOf = (p: (typeof rows)[0]) => (look === "recent" ? `${p.at}|${p.t}` : p.t + p.a);
   const pick = usePicks(`history|${look}`, useMemo(() => (named ? rows.map((p) => ({ k: keyOf(p), at: { h: "named", path: [{ t: p.t, s: p.a }] } })) : []), [rows, look]));
+  const sign = useMemo(() => (look === "recent" ? (i: number) => day(rows[i].at) : (i: number) => played(rows[i].n)), [rows, look]);
   return (
-    <Rows id={`history|${look}|${q}`} key={look} n={rows.length} {...(look === "albums" || look === "artists" ? { min: tiles, gap: 8, height: (w: number) => w + 66 } : { ...SONGS, height: () => 56 })}
+    <Rows id={`history|${look}|${q}`} key={look} n={rows.length} {...(look === "albums" || look === "artists" ? { min: tiles, gap: 8, height: (w: number) => w + 66 } : { ...SONGS, sign, height: () => 56 })}
       top={
         <header className="tools">
           <h1>History<Dot /></h1>
