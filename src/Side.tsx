@@ -103,7 +103,7 @@ export function Side() {
         <Folding {...folds("discover")} name="Discover" icon="compass" on={["discover", "dig", "mix"].includes(route.at)} to={() => go({ at: "discover" })} />
         {mood && <Nav icon="mood" on={route.at === "mood"} to={() => go({ at: "mood" })}>Mood</Nav>}
         {NAV.map(([k, icon]) => {
-          const on = (route.at === "list" && route.kind === k) || inPage === (k === "radio" ? "internet_radio" : k);
+          const on = (route.at === "list" && route.kind === k) || (route.at === "own" && k === "genres") || inPage === (k === "radio" ? "internet_radio" : k);
           if (!FOLDS.includes(k)) return <Nav key={k} icon={icon} on={on} to={() => go({ at: "list", kind: k })}>{TITLES[k]}</Nav>;
           return <Folding key={k} {...folds(k)} name={TITLES[k]} icon={icon} on={on} to={() => go({ at: "list", kind: k })} />;
         })}

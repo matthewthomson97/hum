@@ -220,12 +220,12 @@ fn arranged(mut l: Vec<Song>, n: usize, had: &[Vec<String>], free: &HashSet<Stri
 impl Hub {
     fn mood_albums(&self) -> Vec<Album> {
         let (ix, g) = (self.index.lock().unwrap(), self.genres.lock().unwrap());
-        let items = ix.get("albums").map(|l| l.items.as_slice()).unwrap_or_default();
+        let (items, tiny) = (ix.get("albums").map(|l| l.items.as_slice()).unwrap_or_default(), g.tiny());
         items
             .iter()
             .map(|i| {
                 let key = album_key(&i.t, i.s.as_deref());
-                let genres = g.of.get(&key).into_iter().flatten().rev().filter_map(|n| g.names.get(*n as usize).cloned()).collect();
+                let genres = g.of.get(&key).into_iter().flatten().rev().filter(|n| !tiny.contains(n)).filter_map(|n| g.names.get(*n as usize).cloned()).collect();
                 Album { item: i.clone(), key, genres }
             })
             .collect()

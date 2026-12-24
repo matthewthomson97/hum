@@ -181,6 +181,15 @@ struct Genres {
     of: HashMap<String, Vec<u16>>,
 }
 
+impl Genres {
+    /// Smaller genres with an album or two. They're no use for finding things, and there are a lot of those.
+    fn tiny(&self) -> HashSet<u16> {
+        let mut n = vec![0; self.names.len()];
+        self.of.values().flatten().for_each(|g| n[*g as usize] += 1);
+        (0..n.len()).filter(|i| n[*i] < 3 && self.up.get(*i).is_some_and(Option::is_some)).map(|i| i as u16).collect()
+    }
+}
+
 /// One kind of thing in the library, as last read from the server.
 #[derive(Default, Clone, Serialize, Deserialize)]
 struct Index {
@@ -1035,9 +1044,8 @@ impl Hub {
             return Ok((page.items.iter().filter(|x| x.h.as_deref() == Some("list") && x.k.is_some()).map(key).collect(), vec![]));
         };
         let albums = self.browser.open(conn, "hum-genres", below(a), (0, ALL), |_, _| {}).await?.items.iter().map(key).collect();
-        // One with an album or two is no use for finding things, and there are a lot of those.
-        let tiny = |x: &Item| albums_in(x.s.as_deref()).is_some_and(|n| n < 3);
-        let inside = page.items.iter().filter(|x| depth < 4 && x.h.as_deref() == Some("list") && !is(x, "albums") && !is(x, "artists") && !tiny(x));
+        let bare = |x: &Item| albums_in(x.s.as_deref()) == Some(0);
+        let inside = page.items.iter().filter(|x| depth < 4 && x.h.as_deref() == Some("list") && !is(x, "albums") && !is(x, "artists") && !bare(x));
         Ok((albums, inside.map(below).collect()))
     }
 
@@ -1660,6 +1668,9 @@ impl Hub {
                 if kind == "playlists" {
                     self.collages().await;
                 }
+                if kind == "genres" {
+                    self.read_genres().await?;
+                }
                 Ok(Value::Null)
             }
             "tidal" => Ok(self.tidal_value()),
@@ -1780,11 +1791,12 @@ impl Hub {
             }
             "history" => Ok(json!(*self.history.lock().unwrap())),
             "skips" => Ok(json!(*self.skips.lock().unwrap())),
-            // The genres of every album, in the order of the album list.
+            // The genres of every album, in the order of the album list. `all` has the tiny ones too.
             "genremap" => {
                 let g = self.genres.lock().unwrap();
+                let tiny = if a["all"] == true { HashSet::new() } else { g.tiny() };
                 let ix = self.index.lock().unwrap();
-                let of: Vec<&[u16]> = ix.get("albums").map_or(vec![], |l| l.items.iter().map(|x| g.of.get(&album_key(&x.t, x.s.as_deref())).map_or(&[][..], |v| v)).collect());
+                let of: Vec<Vec<u16>> = ix.get("albums").map_or(vec![], |l| l.items.iter().map(|x| g.of.get(&album_key(&x.t, x.s.as_deref())).into_iter().flatten().filter(|n| !tiny.contains(n)).copied().collect()).collect());
                 Ok(json!({ "names": g.names, "up": g.up, "of": of }))
             }
             // Outside help, unless it's been switched off.

@@ -2,7 +2,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { art } from "./api";
 import { Cover, Dot, Field, IconButton, Leaving, Rows, Segments, SONGS, menuAt, useSize } from "./bits";
-import { useGenreCovers, useGenres } from "./Genres";
 import { heardBy } from "./artists";
 import { signs, skips } from "./groups";
 import { Icon } from "./Icon";
@@ -45,14 +44,11 @@ export function Library({ kind }: { kind: Kind }) {
   useEffect(() => void ((kind === "tracks" || kind === "composers") && need(kind)), [kind]);
 
   const plays = useMemo(() => (kind === "artists" ? heardBy(history, list?.items ?? []) : heard(history, kind)), [history, kind, kind === "artists" && list]);
-  // Roon has no covers for genres.
-  const covers = useGenreCovers(kind === "genres" ? albums : none, useGenres(kind === "genres" ? albums : none));
   const shown = useMemo(() => {
     let l = list?.items ?? [];
-    if (kind === "genres") l = l.map((i) => ({ ...i, k: i.k ?? covers.get(i.t) }));
     if (genre?.keep) l = l.filter((i) => genre.keep!.has(`${i.t}\u0001${i.s ?? ""}`));
     return sort(filter(l, q), by, back, { kind, seen: when, dated: !!list?.added, released: dates, heard: plays, seed: round });
-  }, [list, q, by, back, plays, round, genre, kind, covers]);
+  }, [list, q, by, back, plays, round, genre, kind]);
 
   const sign = useMemo(() => signs(shown, by, { kind, seen: when, released: dates, heard: plays }), [shown, by, kind, when, dates, plays]);
   const skip = useMemo(() => ({ sign: () => skips(shown, by, { kind, seen: when, released: dates, heard: plays }), unit: kind === "tracks" ? "songs" : kind === "radio" ? "stations" : kind }), [shown, by, kind, when, dates, plays]);
@@ -94,7 +90,7 @@ export function Library({ kind }: { kind: Kind }) {
         {kind === "tracks" && shown.length > 0 && <><button className="btn" title="From the top to the end of the list" onClick={() => void play(shown.map((i) => at(kind, i)), "now", false, TITLES.tracks)}><Icon name="play" size={16} />{by === "roon" && !back && shown.length === total ? "Play" : <span>Play<span className="roomy"> in this order</span></span>}</button><button className="btn" title="All of these in a random order. Songs you heard or skipped in the last four weeks are less likely to come soon" onClick={() => void shuffle(shown, (i) => at(kind, i), TITLES.tracks)}>Shuffle</button></>}
         <Segments label="Layout" value={look} onChange={(v) => save(`view.${kind}`, v)} options={[["grid", "Covers", "grid"], ...(kind === "albums" ? [["shelf", "Shelf", "shelf"] as ["shelf", string, "shelf"]] : []), ["list", "List", "list"]]} />
         <IconButton icon="more" label="More" onClick={(e) => menuAt(e, [
-          ...(kind === "genres" ? [] : [{ label: kind === "albums" ? "Play a random album" : "Play something random", run: () => shown.length && play([at(kind, shown[Math.floor(Math.random() * shown.length)])]) }]),
+          { label: kind === "albums" ? "Play a random album" : "Play something random", run: () => shown.length && play([at(kind, shown[Math.floor(Math.random() * shown.length)])]) },
           ...(kind === "albums" && list?.items.some((i) => i.v) ? [{ label: "Albums you have more than once", run: () => go({ at: "copies" }) }] : []),
           ...(kind === "artists" && list?.items.some((i) => i.al) ? [{ label: "Artists with the same name", run: () => go({ at: "namesakes" }) }] : []),
           { label: "Look for changes in Roon", run: () => refresh(kind).then(() => say("Up to date")) },
@@ -120,7 +116,7 @@ export function Library({ kind }: { kind: Kind }) {
       )}
       {look === "list" ? (
         <Rows key={id} id={id} n={shown.length} {...SONGS} sign={sign} skip={skip} height={() => 56} empty={empty}>
-          {(n) => pick(shown[n].i, <Row item={shown[n]} at={at(kind, shown[n])} cover={kind !== "genres"} meta={meta(shown[n], kind, by, when, dates, plays)} best={list?.best?.[shown[n].i]} onPlay={onPlay(shown[n])} />)}
+          {(n) => pick(shown[n].i, <Row item={shown[n]} at={at(kind, shown[n])} cover meta={meta(shown[n], kind, by, when, dates, plays)} best={list?.best?.[shown[n].i]} onPlay={onPlay(shown[n])} />)}
         </Rows>
       ) : (
         <Rows key={id} id={id} n={shown.length} min={tiles} gap={8} height={(w) => w + 46} skip={skip} empty={empty}>

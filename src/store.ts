@@ -14,9 +14,9 @@ import { remember, type Recent } from "./recent";
 import { combine, complete, doubles, fold, holds, judge, nameOf, type Verdicts } from "./versions";
 import { adopt } from "./moods";
 import type { Roon } from "./offer";
-import type { Act, Far, Item, Kind, List, MoodList, MoodState, Page, Play, QueueItem, Ref, Route, Screen, SignalPath, Start, Status, Tidal, Zone } from "./types";
+import type { Act, Far, Item, Kind, List, MoodList, MoodState, Own, Page, Play, QueueItem, Ref, Route, Screen, SignalPath, Start, Status, Tidal, Zone } from "./types";
 
-export type Popup = "rooms" | "quality" | "sleep" | "sources" | "eras" | "records" | "people" | "working" | null;
+export type Popup = "rooms" | "quality" | "sleep" | "sources" | "eras" | "records" | "people" | "category" | "working" | null;
 export type MenuItem = { label: string; /** Said quietly after it. */ more?: string; run: () => void } | null;
 type State = {
   ready: boolean;
@@ -73,6 +73,8 @@ type State = {
   popup: Popup;
   /** The artist the popup "people" is about. */
   person?: Item;
+  /** The one the popup "category" is about. */
+  category?: Own;
   menu: { x: number; y: number; items: MenuItem[] } | null;
 };
 

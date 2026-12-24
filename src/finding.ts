@@ -215,6 +215,41 @@ export function mixName(m: Mix, up: Up): string {
   return (line(wanted(m, up), m.all ? "and" : "or") || "Everything") + (m.not.length ? ` without ${line(m.not, "or")}` : "");
 }
 
+/** Titles that stand for no genre, whatever they're filed under. */
+const STAND_IN = /\b(karaoke|tribute|backing (track|business)|made famous|in the style of|cover version|instrumental versions?|sound effects|workout|ringtones?)\b/i;
+/** A cover for each genre that's typical of it: from an album that's in little else, by somebody who
+ *  has more there. None is used twice, nor anybody's, as long as there are others. Others every day. */
+export function faces(albums: Item[], of: Map<number, string[]>, up: Up, seed: number): Map<string, string> {
+  const by = new Map<string, { a: Item; fit: number }[]>(), n = new Map<string, number>(), at = (g: string, a: Item) => `${g}\u0001${a.s ?? ""}`;
+  for (const a of albums) for (const g of of.get(a.i) ?? []) n.set(at(g, a), (n.get(at(g, a)) ?? 0) + 1);
+  for (const a of albums) {
+    const l = of.get(a.i) ?? [];
+    if (a.k) for (const g of l) {
+      const kin = l.filter((x) => x === g || inside(x, g, up) || inside(g, x, up)).length;
+      const fit = STAND_IN.test(`${a.t} ${a.s ?? ""}`) ? -1 : kin / l.length + Math.min(3, n.get(at(g, a))!) * 0.15 + (scatter(a.i, seed) / 2 ** 32) * 0.35;
+      by.has(g) ? by.get(g)!.push({ a, fit }) : by.set(g, [{ a, fit }]);
+    }
+  }
+  const out = new Map<string, string>(), had = new Set<string>(), who = new Set<string>();
+  // Those with the least to choose from go first.
+  for (const [g, l] of [...by].sort((a, b) => a[1].length - b[1].length)) {
+    l.sort((a, b) => b.fit - a.fit);
+    const { a } = l.find((x) => x.fit > 0 && !had.has(x.a.k!) && !who.has(plain(x.a.s ?? ""))) ?? l.find((x) => x.fit > 0 && !had.has(x.a.k!)) ?? l[0];
+    out.set(g, a.k!), had.add(a.k!), who.add(plain(a.s ?? ""));
+  }
+  return out;
+}
+
+export type Section = { name: string; n: number; /** The genres inside, however deep, the largest first. */ l: string[] };
+/** The genres under the large ones they're part of. Large ones with little inside go together. */
+export function sections(g: { names: string[]; n: Map<string, number>; up: Up }, least = 4): { large: Section[]; rest: string[] } {
+  const top = (x: string) => { for (let i = 0; g.up.has(x) && i < 9; i++) x = g.up.get(x)!; return x; };
+  const in_ = new Map<string, string[]>();
+  for (const x of g.names) if (g.up.has(x)) in_.set(top(x), [...(in_.get(top(x)) ?? []), x]);
+  const tops = g.names.filter((x) => !g.up.has(x)), big = tops.filter((x) => (in_.get(x)?.length ?? 0) >= least);
+  return { large: big.map((name) => ({ name, n: g.n.get(name) ?? 0, l: in_.get(name)! })), rest: tops.filter((x) => !big.includes(x)).flatMap((x) => [x, ...(in_.get(x) ?? [])]) };
+}
+
 export type Bubble = { name: string; n: number; x: number; y: number; r: number; font: number };
 const FONT = 12, WIDE = 0.54, HALVE = 11;
 /** Words that would make a small bubble large get a place to break. */

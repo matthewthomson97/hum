@@ -8,6 +8,8 @@ export type Item = { i: number; t: string; s?: string; k?: string; h?: string; p
 export type Copy = Item & { n: number; spare: boolean };
 export type Page = { ref: Ref; title: string; subtitle?: string; image?: string; total: number; items: Item[] };
 export type Act = "now" | "next" | "queue" | "shuffle" | "radio";
+/** A category made of genres. */
+export type Own = { id: string; name: string; of: string[] };
 export type Kind = "albums" | "artists" | "playlists" | "tracks" | "genres" | "composers" | "radio";
 export type Tidal = { on: boolean; waiting: boolean; reading: { kind: string; done: number } | null; error: string | null; /** Until when TIDAL wants hum to wait, in seconds since 1970, or 0. */ hold: number; /** With a date: those saved as an album, and those with a saved song. */ albums: number; saved: number; tracks: number; playlists: number; at: number; /** Whether the sign-in covers TIDAL's own mixes. */ recommends: boolean };
 /** How much of a playlist's songs has been read from TIDAL. */
@@ -62,6 +64,8 @@ export type Route =
   | { at: "mood" }
   | { at: "copies" }
   | { at: "namesakes" }
+  /** One of the categories made in hum. */
+  | { at: "own"; id: string }
   | { at: "stats"; /** Narrowed down to these. */ cuts?: Cut[]; /** The list behind a number. */ list?: What }
   | { at: "home" }
   | { at: "history" }
