@@ -1,8 +1,8 @@
 // What opens from the bar (rooms, stream quality, the sleep timer and the lyrics), and where it goes.
 
-/** In the cover's colours, with no box at all, or down the side where the queue is. */
-export type Raised = "tint" | "fade" | "side";
-export const RAISED: [Raised, string][] = [["tint", "Tinted panel"], ["fade", "No box"], ["side", "At the side"]];
+/** In the cover's colours, or down the side where the queue is. */
+export type Raised = "tint" | "side";
+export const RAISED: [Raised, string][] = [["tint", "Tinted panel"], ["side", "At the side"]];
 
 const OURS = ["rooms", "quality", "sleep"] as const;
 type Ours = (typeof OURS)[number];
