@@ -17,7 +17,7 @@ import { adopt } from "./moods";
 import type { Roon } from "./offer";
 import type { Act, Far, Item, Kind, List, MoodList, MoodState, Own, Page, Play, QueueItem, Ref, Route, Screen, SignalPath, Start, Status, Tidal, Zone } from "./types";
 
-export type Popup = "rooms" | "quality" | "sleep" | "sources" | "eras" | "records" | "people" | "category" | "working" | null;
+export type Popup = "rooms" | "quality" | "sleep" | "sources" | "eras" | "records" | "people" | "category" | "working" | "about" | null;
 export type MenuItem = { label: string; /** Said quietly after it. */ more?: string; run: () => void } | null;
 type State = {
   ready: boolean;
@@ -76,7 +76,7 @@ type State = {
   now: boolean;
   queueOpen: boolean;
   popup: Popup;
-  /** The artist the popup "people" is about. */
+  /** The artist the popups "people" and "about" are about. */
   person?: Item;
   /** The one the popup "category" is about. */
   category?: Own;

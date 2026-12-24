@@ -7,6 +7,8 @@ import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { call } from "./api";
 import { once as oneEach, peopleIn, told } from "./artists";
 import { Columns, Cover, Dot, Field, IconButton, menuAt, Rows, Segments, SONGS } from "./bits";
+import { AlbumPage, Facts, FewAlbums } from "./AlbumPage";
+import { AboutButton } from "./Artist";
 import { Copies } from "./Copies";
 import { mixed, today } from "./finding";
 import { useGenres } from "./Genres";
@@ -16,7 +18,7 @@ import { day, plays as played, signs, skips } from "./groups";
 import { Icon } from "./Icon";
 import { span, useHold, useListed } from "./listed";
 import { ago, filter, four, heard, heardKey, isPlayAll, plain, song, sort, SORTS, type Sort } from "./logic";
-import { get, clearHistory, artistOf, go, cached, cachedAlbum, cachedArtist, open, openAlbumPage, openArtist, openArtistPage, play, severalOf, save, say, shuffle, swap, use, useSetting, useTiles } from "./store";
+import { get, clearHistory, artistOf, cached, cachedAlbum, cachedArtist, open, openAlbumPage, openArtist, openArtistPage, play, severalOf, save, say, shuffle, swap, use, useSetting, useTiles } from "./store";
 import { able } from "./unplayable";
 import { openAlbum, useFull } from "./record";
 import { Append, Best, KeepPlaying, openItem, playable, playFromHere, playOn, playSong, Row, songMenu, SongTile, Tile, under, whoOf } from "./things";
@@ -86,7 +88,8 @@ export function Page({ route }: { route: Extract<Route, { at: "page" }> }) {
   const numbered = items.some((i) => song(i.t).n);
   // The number Roon gives a playlist can be behind on what's in it.
   const counted = isList && songs && !more && /^[\d,.]+ tracks?$/i.test(sub ?? "") ? `${items.length.toLocaleString()} ${items.length === 1 ? "Track" : "Tracks"}` : undefined;
-  const full = useFull(at.h === "albums" && at.path.length === 1 && songs && page ? { t: song(items.find(playable)!.t).t, a: sub ?? "", al: title } : undefined);
+  const self = several ?? (at.h === "albums" && at.path.length === 1 ? albums.find((a) => a.i === at.path[0].i && a.t === at.path[0].t) : undefined) ?? (songs && numbered && !isPlaylist ? albums.find((a) => a.t === title && a.s === sub) : undefined);
+  const full = useFull(self && at.h !== "search" && songs && page ? { t: song(items.find(playable)!.t).t, a: sub ?? "", al: title } : undefined);
   const whole = everything && !several && !joined ? under(page!.ref, everything) : at;
   const start = (act: "now" | "shuffle" | "next" | "queue") => {
     const put = (i: Item) => under(page!.ref, i);
@@ -103,10 +106,16 @@ export function Page({ route }: { route: Extract<Route, { at: "page" }> }) {
   const service = at.path.length > 1 ? serviceOf(route) : undefined, covers = !songs && (items.some((i) => i.k) || (!!service && items.length > 0));
   // Albums can be selected too: an artist's, and those of a genre.
   const albumsHere = covers && ((at.h === "artists" && at.path.length === 1) || /^albums$/i.test(at.path[at.path.length - 1]?.t ?? ""));
-  const pick = usePicks(JSON.stringify(route.ref), useMemo(() => (page && !asSongs && (songs || albumsHere) ? shown.filter((i) => (songs ? playable(i) : i.h === "list")).map((i) => ({ k: i.i, at: under(page.ref, i) })) : []), [shown, page, songs, albumsHere, asSongs]), { one: songs ? "song" : "album", whole: songs && !own && !more ? whole : undefined });
+  // An album's songs and the albums of an artist without that many have a page of their own.
+  const album = !!page && songs && numbered && !isPlaylist && !more && items.length <= 300 && items.every(playable), few = !!page && !!theirs && at.h === "artists" && covers && items.length <= 24;
+  const pick = usePicks(JSON.stringify(route.ref), useMemo(() => (page && !asSongs && !album && !few && (songs || albumsHere) ? shown.filter((i) => (songs ? playable(i) : i.h === "list")).map((i) => ({ k: i.i, at: under(page.ref, i) })) : []), [shown, page, songs, albumsHere, asSongs, album, few]), { one: songs ? "song" : "album", whole: songs && !own && !more ? whole : undefined });
 
+  const here = useMemo(() => (page && few ? shown.filter((i) => i.h === "list").map((a) => ({ a, at: under(page.ref, a) })) : []), [page, few, shown]);
   const between = theirs && <Segments label="Show" value={look} onChange={(v) => setLook(v)} options={[["albums", "Albums"], ["songs", "Songs"]]} />;
-  const header = (acts: ReactNode) => (
+  // One that's not in the library has a page too, from search.
+  const who = theirs ?? (at.h === "search" && page?.items.some((i) => /^play artist$/i.test(i.t)) ? { i: -1, t: title } : undefined);
+  const theirAlbums = useMemo(() => (theirs ? ((names) => albums.filter((a) => names.has(plain(a.s ?? ""))))(new Set([theirs, ...(theirs.same ?? [])].map((x) => plain(x.t)))) : none), [theirs, albums]);
+  const header = (acts: ReactNode, facts?: ReactNode) => (
     <>
       {service && <Up to={above(route)}>{at.path[at.path.length - 2].t}</Up>}
       <div className="hero">
@@ -114,6 +123,7 @@ export function Page({ route }: { route: Extract<Route, { at: "page" }> }) {
         <div>
           <h1 title={title}>{title}</h1>
           {sub && (at.h === "albums" || numbered ? <button className="link big" onClick={() => openArtist(sub, title)}>{sub}</button> : <p>{theirs ? told(theirs, every?.get(theirs.i)?.songs.length) : (counted ?? sub)}</p>)}
+          {facts ?? (theirs && <Facts of={theirAlbums} />)}
           {several && <Copies a={several} />}
           {person && <Namesakes a={person} />}
           {acts}
@@ -122,7 +132,7 @@ export function Page({ route }: { route: Extract<Route, { at: "page" }> }) {
     </>
   );
   if (asSongs) return <Songs a={theirs} header={header} between={between} />;
-  const head = (
+  const headed = (facts?: ReactNode) => (
     <>
       {header(<>
           {(everything || songs) && (
@@ -132,14 +142,15 @@ export function Page({ route }: { route: Extract<Route, { at: "page" }> }) {
               <button className="btn" onClick={() => start("next")}>Play next</button>
               <button className="btn" onClick={() => start("queue")}>Add to end of queue</button>
               {!own && <button className="btn" onClick={() => play([whole], "radio")}>Start radio</button>}
-              {full && <button className="btn" title={`You have ${full.less!.tracks.length} of its ${full.tracks.length} songs`} onClick={() => go(full.full!)}>Full album</button>}
+              {full && <button className="btn" title={`You have ${full.less!.tracks.length} of its ${full.tracks.length} songs`} onClick={() => play(full.whole, "now", false, title)}>Play all {full.tracks.length} songs</button>}
+              {who && <AboutButton a={who} />}
             </p>
           )}
           {wait && <p className="note">You can play in this order once hum knows when {top ? "the newest 500 songs" : "all the songs"} were added.</p>}
           {own && songs && mine.length > 500 && <p className="note">Roon takes these one at a time, so Play next and Add to end of queue take the first 500.</p>}
-      </>)}
+      </>, facts)}
       {between && items.length <= 8 && !own && <div className="tools sub">{between}</div>}
-      {(items.length > 8 || own) && (
+      {(items.length > 8 || own) && !album && (
         <div className="tools sub">
           {between}
           <Field id="filter" value={q} onChange={setQ} label={isPlaylist ? "Filter this playlist" : "Filter this page"} />
@@ -157,12 +168,15 @@ export function Page({ route }: { route: Extract<Route, { at: "page" }> }) {
       )}
     </>
   );
+  const id = JSON.stringify([route.ref, q, by, back]);
+  if (album) return <AlbumPage key={id} id={id} page={page} full={full} header={headed} best={best} self={self} />;
+  if (few) return <FewAlbums key={JSON.stringify(route.ref)} id={JSON.stringify(route.ref)} a={theirs} l={here} all={!own} of={theirAlbums} top={headed()} />;
+  const head = headed();
   const empty = error ? (
     <div className="empty"><p>{error}</p><button className="btn" onClick={load}>Try again</button></div>
   ) : (
     <div className="empty"><p>{!page ? "Opening…" : q ? "Nothing matches." : "There's nothing in here."}</p></div>
   );
-  const id = JSON.stringify([route.ref, q, by, back]);
   // Roon only says what's in a genre, so its albums are shown right away.
   if (within.length)
     return (

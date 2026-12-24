@@ -16,13 +16,13 @@ export const albumRef = (i: Item): Ref => ({ h: "albums", path: [step(i)] });
 export const none: Item[] = [];
 
 /** As many tiles as fit side by side, in one row. */
-export function Strip({ n, min = 150, most = 12, extra = 0, fits, children }: { n: number; min?: number; most?: number; extra?: number; /** Hears how many that is. */ fits?: (n: number) => void; children: (i: number, w: number) => ReactNode }) {
+export function Strip({ n, min = 150, most = 12, extra = 0, whole, fits, children }: { n: number; min?: number; most?: number; /** All of them, in as many rows as that takes. */ whole?: boolean; extra?: number; /** Hears how many that is. */ fits?: (n: number) => void; children: (i: number, w: number) => ReactNode }) {
   const ref = useRef<HTMLDivElement>(null), { w } = useSize(ref), gap = 8, high = useStacked(ref, min * 1.1, 46 + extra);
   const usual = Math.floor((w + gap) / (min + gap)), cols = Math.min(most, Math.max(2, high ? Math.ceil((w + gap) / (high + gap)) : usual)), cw = (w - gap * (cols - 1)) / cols;
   useEffect(() => void (w > 0 && fits?.(cols)), [w > 0, cols, fits]);
   return (
     <div className="strip" ref={ref} style={{ "--cols": cols, "--tile": `${cw + 46}px` } as CSSProperties}>
-      {w > 0 && Array.from({ length: Math.min(n, cols) }, (_, i) => <div key={i} style={{ height: cw + 46 + extra }}>{children(i, cw)}</div>)}
+      {w > 0 && Array.from({ length: whole ? n : Math.min(n, cols) }, (_, i) => <div key={i} style={{ height: cw + 46 + extra }}>{children(i, cw)}</div>)}
     </div>
   );
 }
