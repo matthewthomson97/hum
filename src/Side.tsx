@@ -5,12 +5,13 @@ import { entries } from "./artists";
 import { Icon, type IconName } from "./Icon";
 import { rootOf, TITLES } from "./Library";
 import { same } from "./logic";
-import { Melting } from "./melt";
+import { Gliding, Melting } from "./melt";
+import { arranged, STAYS, type Entry } from "./menu";
 import { still } from "./motion";
 import { usePlaces } from "./places";
 import { putCover, useCoverAt } from "./Player";
 import { FOLDS, lately, type Recent } from "./recent";
-import { go, play, save, setting, showNow, use, useRoute, useSetting, type MenuItem } from "./store";
+import { go, openSettings, play, save, say, setting, showNow, use, useRoute, useSetting, type MenuItem } from "./store";
 import { idOf, useShown } from "./scene";
 import { inService, linesOf, NO_NAMES, serviceOf } from "./offer";
 import { itemMenu, lineMenu, openItem, under } from "./things";
@@ -19,12 +20,48 @@ import type { Kind, Route } from "./types";
 export const NAV: [Kind, IconName][] = [["albums", "disc"], ["artists", "person"], ["playlists", "list"], ["tracks", "note"], ["genres", "tag"], ["radio", "radio"]];
 const NONE: string[] = [], NOTHING: Recent = {};
 
+// ---- What's in it ----
+
+const ends = (id: "home" | "discover" | "mood" | "history" | "stats" | "settings", icon: IconName): Entry => ({ id, name: id[0].toUpperCase() + id.slice(1), icon, route: { at: id } });
+/** Everything that can be in the menu now, in your order, and what of it is hidden. */
+export function useMenu() {
+  const mood = useSetting("mood", false), roon = use((s) => s.roon), known = useSetting("services", NO_NAMES);
+  const yours = useSetting("menu.order", NONE), hidden = useSetting("menu.hidden", NONE);
+  return useMemo(() => {
+    const own: Entry[] = [
+      ends("home", "home"),
+      ends("discover", "compass"),
+      ...(mood ? [ends("mood", "mood")] : []),
+      ...NAV.map(([kind, icon]): Entry => ({ id: kind, name: TITLES[kind], icon, route: { at: "list", kind }, kind })),
+      ...(roon?.more.map((r): Entry => ({ id: `more ${r.title}`, name: r.title, icon: "folder", route: r })) ?? []),
+      // Until Roon has said, those it had the last time.
+      ...(roon?.services.map((x) => x.t) ?? known).map((t): Entry => ({ id: `service ${t}`, name: t, icon: "cloud", route: { at: "service", t }, service: t })),
+      ends("history", "clock"),
+      ends("stats", "bars"),
+      ends("settings", "settings"),
+    ];
+    const order = arranged(own.map((e) => e.id), yours);
+    return { entries: order.flatMap((id) => own.find((e) => e.id === id) ?? []), order, hidden, changed: yours.length > 0 || hidden.length > 0 };
+  }, [mood, roon, known, yours, hidden]);
+}
+export function hide(id: string, away: boolean) {
+  const rest = setting("menu.hidden", NONE).filter((x) => x !== id);
+  save("menu.hidden", away ? [...rest, id] : rest);
+}
+export const resetMenu = () => (save("menu.order", NONE), void save("menu.hidden", NONE));
+const entryMenu = (id: string, name: string): MenuItem[] => [
+  ...(id === STAYS ? [] : [{ label: `Hide ${name}`, run: () => (hide(id, true), say(`${name} is hidden. Bring it back in Settings, under Left menu`)) }]),
+  { label: "Arrange this menu", run: () => openSettings("menu") },
+];
+
+// ---- How it looks ----
+
 /** A word with hum's wave under it once it's the chosen one. */
 const Under = ({ children }: { children: ReactNode }) => <span className="under"><span>{children}</span><svg viewBox="0 0 80 10" preserveAspectRatio="none" aria-hidden="true"><path d={SQUIGGLE} /></svg></span>;
 const SQUIGGLE = Array.from({ length: 61 }, (_, i) => `${i ? "L" : "M"}${(1 + (i / 60) * 78).toFixed(1)} ${(5 - 3 * Math.sin((i / 60) * 8 * Math.PI)).toFixed(1)}`).join("");
 
-function Nav({ on, icon, children, to }: { on: boolean; icon: IconName; children: ReactNode; to: () => void }) {
-  return <button className={`navb ${on ? "on" : ""}`} aria-current={on ? "page" : undefined} onClick={to}><Icon name={icon} size={18} /><Under>{children}</Under></button>;
+function Nav({ id, on, icon, children, to }: { id: string; on: boolean; icon: IconName; children: ReactNode; to: () => void }) {
+  return <button data-id={id} className={`navb ${on ? "on" : ""}`} aria-current={on ? "page" : undefined} onClick={to} onContextMenu={(e) => menuAt(e, entryMenu(id, String(children)))}><Icon name={icon} size={18} /><Under>{children}</Under></button>;
 }
 
 /** A line of what an entry unfolds to: something from the library, or a page of hum's own. */
@@ -46,11 +83,11 @@ function Folding({ id, name, icon, on, open, part, to }: { id: string; name: str
   };
   return (
     <>
-      <div className={`navb folds-out ${on ? "on" : ""} ${inside ? "inside" : ""}`}>
+      <div data-id={id} className={`navb folds-out ${on ? "on" : ""} ${inside ? "inside" : ""}`} onContextMenu={(e) => menuAt(e, entryMenu(id, name))}>
         <button className="to" aria-current={on && !inside ? "page" : undefined} onClick={to}><Icon name={icon} size={18} /><Under>{name}</Under></button>
         {lines.length > 0 && <button className={`chev ${open ? "open" : ""}`} aria-expanded={open} aria-label={label} title={what ?? label} onClick={toggle}><Icon name="collapse" size={14} /></button>}
       </div>
-      <div ref={box} className="lately">
+      <div ref={box} data-id={`in ${id}`} className="lately">
         <Fold open={open && lines.length > 0}>
           {what && <small>{what}</small>}
           <ul>
@@ -84,9 +121,8 @@ export function Side() {
   const cover = useRef<HTMLDivElement>(null), route = useRoute(), n = useShown(), lists = use((s) => s.lists), history = use((s) => s.history), discover = usePlaces(), at = useCoverAt();
   const [q, setQ] = useState("");
   const open = useSetting<string[]>("side.open", NONE), recent = useSetting<Recent>("recent", NOTHING);
-  const mood = useSetting("mood", false), roon = use((s) => s.roon), known = useSetting("services", NO_NAMES), mixes = use((s) => !!s.tidal?.on);
-  // Until Roon has said, those it had the last time.
-  const services = useMemo(() => roon?.services.map((x) => x.t) ?? known, [roon, known]);
+  const roon = use((s) => s.roon), mixes = use((s) => !!s.tidal?.on), menu = useMenu(), nav = useRef<HTMLElement>(null);
+  const shown = useMemo(() => menu.entries.filter((e) => e.id === STAYS || !menu.hidden.includes(e.id)), [menu]);
   const inPage = route.at === "page" ? route.ref.h : "";
   const parts = useMemo(() => {
     const m = new Map<string, Part>([["discover", places(discover, route)]]);
@@ -94,24 +130,21 @@ export function Side() {
     for (const s of roon?.services ?? []) m.set(`service ${s.t}`, places(linesOf(s, mixes), route));
     return m;
   }, [lists, history, recent, route, discover, roon, mixes]);
+  const isOn = ({ id, kind, service, route: to }: Entry) =>
+    kind ? (route.at === "list" && route.kind === kind) || (route.at === "own" && kind === "genres") || inPage === (kind === "radio" ? "internet_radio" : kind)
+    : service ? serviceOf(route) === service
+    : to.at === "page" ? route.at === "page" && route.ref.h === "browse" && route.ref.path[1]?.t === to.title
+    : route.at === id || (id === "discover" && ["dig", "mix"].includes(route.at));
   const folds = (id: string) => ({ id, open: open.includes(id), part: parts.get(id) ?? { lines: [] } });
   return (
-    <aside className="side" style={{ "--n": 5 + NAV.length + +mood + services.length + (roon?.more.length ?? 0) } as CSSProperties}>
+    <aside className="side" style={{ "--n": shown.length } as CSSProperties}>
       <Field value={route.at === "search" ? "" : q} onChange={setQ} label="Search Roon" onEnter={() => q.trim() && (go({ at: "search", q: q.trim() }), setQ(""))} id="find" />
-      <nav aria-label="Library">
-        <Nav icon="home" on={route.at === "home"} to={() => go({ at: "home" })}>Home</Nav>
-        <Folding {...folds("discover")} name="Discover" icon="compass" on={["discover", "dig", "mix"].includes(route.at)} to={() => go({ at: "discover" })} />
-        {mood && <Nav icon="mood" on={route.at === "mood"} to={() => go({ at: "mood" })}>Mood</Nav>}
-        {NAV.map(([k, icon]) => {
-          const on = (route.at === "list" && route.kind === k) || (route.at === "own" && k === "genres") || inPage === (k === "radio" ? "internet_radio" : k);
-          if (!FOLDS.includes(k)) return <Nav key={k} icon={icon} on={on} to={() => go({ at: "list", kind: k })}>{TITLES[k]}</Nav>;
-          return <Folding key={k} {...folds(k)} name={TITLES[k]} icon={icon} on={on} to={() => go({ at: "list", kind: k })} />;
+      <nav aria-label="Library" ref={nav}>
+        <Gliding k={shown.map((e) => e.id).join("\n")} box={() => nav.current} />
+        {shown.map((e) => {
+          const { id, name, icon, kind, service } = e, to = () => go(e.route);
+          return id === "discover" || service || (kind && FOLDS.includes(kind)) ? <Folding key={id} {...folds(id)} name={name} icon={icon} on={isOn(e)} to={to} /> : <Nav key={id} id={id} icon={icon} on={isOn(e)} to={to}>{name}</Nav>;
         })}
-        {roon?.more.map((r) => <Nav key={r.title} icon="folder" on={route.at === "page" && route.ref.h === "browse" && route.ref.path[1]?.t === r.title} to={() => go(r)}>{r.title}</Nav>)}
-        {services.map((t) => <Folding key={t} {...folds(`service ${t}`)} name={t} icon="cloud" on={serviceOf(route) === t} to={() => go({ at: "service", t })} />)}
-        <Nav icon="clock" on={route.at === "history"} to={() => go({ at: "history" })}>History</Nav>
-        <Nav icon="bars" on={route.at === "stats"} to={() => go({ at: "stats" })}>Stats</Nav>
-        <Nav icon="settings" on={route.at === "settings"} to={() => go({ at: "settings" })}>Settings</Nav>
       </nav>
       {n && at === "side" && (
         <div className="playingnow" ref={cover} onContextMenu={(e) => lineMenu(e, n.three_line, n.image_key)}>

@@ -558,9 +558,9 @@ button.dup:hover { background: rgba(255, 255, 255, 0.3); }
 .queue.dragging .ib.out { display: none; }
 .queue.dragging li:hover time { visibility: visible; }
 .queue li.held > button { opacity: 0.35; }
-.queue li:is(.above, .below)::after { content: ""; position: absolute; z-index: 1; left: 8px; right: 8px; height: 2px; border-radius: 1px; background: var(--accent); pointer-events: none; }
-.queue li.above::after { top: -1px; }
-.queue li.below::after { bottom: -1px; }
+:is(.queue, .arrange) li:is(.dropabove, .dropbelow)::after { content: ""; position: absolute; z-index: 1; left: 8px; right: 8px; height: 2px; border-radius: 1px; background: var(--accent); pointer-events: none; }
+:is(.queue, .arrange) li.dropabove::after { top: -1px; }
+:is(.queue, .arrange) li.dropbelow::after { bottom: -1px; }
 .carried { position: fixed; z-index: 20; max-width: 240px; padding: 7px 12px; border-radius: 5px; background: var(--accent); color: var(--ink); font-size: 14px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; pointer-events: none; }
 .queuebox .selbar { flex: none; }
 .queuebox .selbar p { padding: 10px 8px 12px 16px; gap: 6px; }
@@ -795,6 +795,18 @@ div.side > .listed { flex: 0 1 auto; align-self: stretch; min-height: 158px; dis
 .part h3 + .note { margin-top: -10px; }
 .line { display: flex; align-items: center; gap: 12px; }
 .keep { white-space: nowrap; }
+/* The left menu's entries, to put in order. */
+.arrange { list-style: none; margin: 0 0 0 -8px; padding: 0; max-width: 480px; user-select: none; position: relative; }
+.arrange li { position: relative; display: flex; align-items: center; border-radius: 5px; cursor: grab; }
+.arrange li:hover { background: rgba(255, 255, 255, 0.1); }
+.arrange .grip { flex: none; width: 34px; height: 40px; display: grid; place-items: center; border-radius: 5px; color: var(--soft); cursor: inherit; }
+.arrange .toggle { flex: 1; height: 40px; padding-right: 12px; cursor: inherit; }
+.arrange .toggle > span { display: flex; align-items: center; gap: 12px; transition: opacity 0.18s ease-out; }
+.arrange .off .toggle > span { opacity: 0.45; }
+.arrange input { cursor: pointer; }
+.arrange.dragging, .arrange.dragging * { cursor: grabbing; }
+.arrange.dragging li:hover { background: none; }
+.arrange li.held { opacity: 0.35; }
 .settings .line { flex-wrap: wrap; min-height: 40px; }
 .settings .line > span:first-child { flex: 1 1 220px; }
 .settings .line .slider { width: 220px; }

@@ -34,6 +34,8 @@ type State = {
   /** How loud the song on each output is along its length, where Roon has said. */
   waves: Record<string, number[]>;
   settings: Record<string, unknown>;
+  /** The page Settings is on, or opens with. */
+  settingsTab: string;
   lists: Partial<Record<Kind, List>>;
   indexing: Partial<Record<Kind, { done: number; total: number }>>;
   listError: Partial<Record<Kind, string>>;
@@ -82,7 +84,7 @@ type State = {
 };
 
 let state: State = {
-  ready: false, status: { status: "searching" }, zones: [], queue: [], quality: { paths: {} }, line: [], back: false, waves: {}, settings: {}, lists: {}, indexing: {}, listError: {},
+  ready: false, status: { status: "searching" }, zones: [], queue: [], quality: { paths: {} }, line: [], back: false, waves: {}, settings: {}, settingsTab: "general", lists: {}, indexing: {}, listError: {},
   history: [], tidal: null, roon: null, reading: null, mood: null, moodStep: "", moods: [], moodOpen: "", moodReady: "", genresRead: 0, job: null, onward: [], marks: [], sleep: null, toast: null, routes: [{ at: "list", kind: "albums" }], forward: [], starting: null, glow: "#dfe6f2", drift: "", screens: [], now: false, queueOpen: false, popup: null, menu: null,
 };
 const listeners = new Set<() => void>();
@@ -279,10 +281,8 @@ export function go(to: Route) {
   // Deeper into something comes from the side; the places in the menu are all just there.
   turn((to.at === "page" && to.ref.path.length) || (to.at === "stats" && (to.cuts?.length || to.list)) ? "on" : "to", () => set(same(here, to) ? rest : { ...rest, routes: [...state.routes.slice(-60), to], forward: [] }));
 }
-/** The page Settings is on, or opens with. */
-export const settingsAt = { tab: "general" };
 export function openSettings(tab: string) {
-  settingsAt.tab = tab;
+  set({ settingsTab: tab });
   go({ at: "settings" });
 }
 /** Opens or closes the full-screen now playing. */

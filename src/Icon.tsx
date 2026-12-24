@@ -5,6 +5,7 @@ const PATHS = {
   prev: "M19 5v14L9 12zM5 5h2.5v14H5z",
 };
 const LINES = {
+  grip: "M9 6h.01M9 12h.01M9 18h.01M15 6h.01M15 12h.01M15 18h.01",
   home: "M4 11 12 4l8 7v9h-5.500v-5.500h-5V20H4z",
   search: "M10.5 4a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13M15.5 15.5 20.5 20.5",
   back: "M14.5 5 7.5 12l7 7",
@@ -63,7 +64,7 @@ export function Icon({ name, size = 20 }: { name: IconName; size?: number }) {
       {name in PATHS ? (
         <path d={PATHS[name as keyof typeof PATHS]} fill="currentColor" />
       ) : (
-        <path d={LINES[name as keyof typeof LINES]} fill="none" stroke="currentColor" strokeWidth={["more", "dice"].includes(name) ? 2.4 : 1.7} strokeLinecap="round" strokeLinejoin="round" />
+        <path d={LINES[name as keyof typeof LINES]} fill="none" stroke="currentColor" strokeWidth={["more", "dice", "grip"].includes(name) ? 2.4 : 1.7} strokeLinecap="round" strokeLinejoin="round" />
       )}
     </svg>
   );

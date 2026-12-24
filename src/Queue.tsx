@@ -2,6 +2,7 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Cover, IconButton, menuAt } from "./bits";
+import { carry, type Spot } from "./carry";
 import { Icon } from "./Icon";
 import { moveTo } from "./moving";
 import { Lined } from "./Lined";
@@ -51,7 +52,7 @@ const clearLine = (n: number): MenuItem => ({ label: "Clear queue", run: () => {
   if (ready()) setTimeout(() => set({ menu: { x: spot.x, y: spot.y, items: [{ label: sureText(n), run: () => clear(n) }, { label: "Keep it", run: () => {} }] } }));
 } });
 
-type Drag = { ids: number[]; /** In front of which it would go. */ at: number; x: number; y: number; title: string };
+type Drag = Spot & { ids: number[]; title: string };
 
 export function QueueList({ limit }: { limit?: number }) {
   const q = use((s) => s.line), playing = use((s) => !!s.shown), edit = useSetting("queueedit", false), ref = useRef<HTMLOListElement>(null), some = q.slice(0, limit ?? SHOWN);
@@ -63,54 +64,12 @@ export function QueueList({ limit }: { limit?: number }) {
 
   const down = (e: PointerEvent, i: QueueItem, n: number) => {
     if (!edit || !n || e.button || e.pointerType === "touch" || e.ctrlKey || e.metaKey || e.shiftKey) return;
-    const box = ref.current!, ids = meant(i.queue_item_id), from = { x: e.clientX, y: e.clientY };
-    let now: Drag | null = null, frame = 0, last = from;
-    const place = () => {
-      const rows = [...box.querySelectorAll<HTMLElement>(":scope > [data-id]")];
-      const at = rows.findIndex((r, n) => n > 0 && last.y < r.getBoundingClientRect().top + r.offsetHeight / 2);
-      setDrag((now = { ids, at: at < 0 ? rows.length : at, ...last, title: ids.length > 1 ? songs(ids.length) : i.two_line.line1 }));
-    };
-    // Near an end the list goes on by itself.
-    const roll = () => {
-      const b = box.getBoundingClientRect(), by = last.y < b.top + 48 ? last.y - b.top - 48 : last.y > b.bottom - 48 ? last.y - b.bottom + 48 : 0;
-      if (by) box.scrollTop += Math.max(-14, Math.min(14, by / 4)), place();
-      frame = requestAnimationFrame(roll);
-    };
-    const moved = (e: globalThis.PointerEvent) => {
-      last = { x: e.clientX, y: e.clientY };
-      if (!now && Math.hypot(last.x - from.x, last.y - from.y) < 5) return;
-      if (!now) frame = requestAnimationFrame(roll);
-      place();
-    };
-    const end = (drop: boolean) => {
-      stop.current?.();
-      if (!now) return;
-      // The click that ends a drag isn't one to play the song.
-      const eat = (e: Event) => (e.preventDefault(), e.stopPropagation());
-      addEventListener("click", eat, { capture: true, once: true });
-      setTimeout(() => removeEventListener("click", eat, true));
-      const line = latest.current;
+    const ids = meant(i.queue_item_id), title = ids.length > 1 ? songs(ids.length) : i.two_line.line1;
+    stop.current = carry(e, { box: ref.current!, fixed: 1, over: (s) => setDrag(s && { ids, title, ...s }), drop: (to) => {
       // Songs can have begun meanwhile, so it goes by which one it was in front of.
-      const before = q[now.at]?.queue_item_id, at = line.findIndex((x) => x.queue_item_id === before);
-      if (drop) move(line, ids, before === undefined ? line.length : Math.max(1, at)), clearPicked();
-    };
-    const up = () => end(true), off = () => end(false);
-    const key = (e: globalThis.KeyboardEvent) => e.key === "Escape" && now && (e.stopPropagation(), end(false));
-    stop.current = () => {
-      cancelAnimationFrame(frame);
-      removeEventListener("pointermove", moved);
-      removeEventListener("pointerup", up);
-      removeEventListener("pointercancel", off);
-      removeEventListener("blur", off);
-      removeEventListener("keydown", key, true);
-      stop.current = undefined;
-      setDrag(null);
-    };
-    addEventListener("pointermove", moved);
-    addEventListener("pointerup", up);
-    addEventListener("pointercancel", off);
-    addEventListener("blur", off);
-    addEventListener("keydown", key, true);
+      const line = latest.current, before = q[to]?.queue_item_id, at = line.findIndex((x) => x.queue_item_id === before);
+      move(line, ids, before === undefined ? line.length : Math.max(1, at)), clearPicked();
+    } });
   };
   const latest = useRef(q);
   latest.current = q;
@@ -142,7 +101,7 @@ export function QueueList({ limit }: { limit?: number }) {
       <Lined quiet />
       <Gliding k={some.map((i) => i.queue_item_id).join()} box={() => ref.current} />
       {some.map((i, n) => (
-        <Row key={i.queue_item_id} i={i} edit={edit} className={`${n === 0 && playing ? "playing" : ""} ${drag?.ids.includes(i.queue_item_id) ? "held" : ""} ${drag?.at === n ? "above" : drag?.at === some.length && n === some.length - 1 ? "below" : ""}`}
+        <Row key={i.queue_item_id} i={i} edit={edit} className={`${n === 0 && playing ? "playing" : ""} ${drag?.ids.includes(i.queue_item_id) ? "held" : ""} ${drag?.at === n ? "dropabove" : drag?.at === some.length && n === some.length - 1 ? "dropbelow" : ""}`}
           onDown={(e) => down(e, i, n)} onKey={(e) => keys(e, i, n)} menu={() => menu(i, n)}>
           <Cover k={i.image_key} size={36} />
         </Row>
