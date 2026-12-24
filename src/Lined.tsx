@@ -72,7 +72,7 @@ export function Lined({ at, marked, quiet, rest }: { at?: number; /** What comes
     size.observe(el);
     [...el.children].forEach((c) => size.observe(c));
     kids.observe(el, { childList: true });
-    const scroll = () => setMore(selbar(el) < 2 && el.scrollTop < 24 && el.scrollHeight > el.clientHeight + 2);
+    const scroll = () => setMore(el.scrollTop < 24 && selbar(el) < 2 && el.scrollHeight > el.clientHeight + 2);
     el.addEventListener("scroll", scroll, { passive: true });
     return () => (drop(), cancelAnimationFrame(id), size.disconnect(), kids.disconnect(), el.removeEventListener("scroll", scroll));
   }, [el, at, marked]);

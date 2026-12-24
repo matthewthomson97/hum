@@ -1,6 +1,7 @@
 // Selecting several songs in a list: Ctrl+click, Shift+click and Ctrl+A, and the bar that says how
 // many there are and what can be done with them. A list hands over what can be selected in it with
 // `usePicks`, and wraps its rows or covers in what it gets back. Those needn't know about any of it.
+import { useOnRoot } from "./onroot";
 import { useEffect, useLayoutEffect, useState, useSyncExternalStore, type MouseEvent, type ReactNode } from "react";
 import { AddButtons, addLines } from "./Adding";
 import { isMine, wishOf } from "./wishes";
@@ -107,6 +108,7 @@ export function PickBar() {
   const [last, keep] = useState({ text, note });
   useEffect(() => void (n && keep({ text, note })), [n, text, note]);
   const said = n ? { text, note } : last;
+  useOnRoot("selecting", n > 0);
   return (
     <div className={`fold selbar ${n ? "open" : ""}`} inert={!n}>
       <div>

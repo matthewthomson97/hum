@@ -1,5 +1,5 @@
 // Albums, songs and the rest as they appear in lists, and what a click on them does.
-import { Fragment, useEffect, useMemo, useState, type MouseEvent } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import { addLines } from "./Adding";
 import { isAlbum, isMine, wishOf } from "./wishes";
 import { Icon, type IconName } from "./Icon";
@@ -97,15 +97,15 @@ export const lineMenu = (e: MouseEvent, l: { line1: string; line2?: string; line
 
 /** Adds to the end of the queue in one click, and says so where it was clicked. */
 export function Append({ what, add }: { what: string; add: () => Promise<boolean> }) {
-  const [at, setAt] = useState<"" | "busy" | "done">("");
+  const [at, setAt] = useState<"" | "busy" | "done">(""), used = useRef(false);
   useEffect(() => {
     if (at !== "done") return;
     const t = setTimeout(() => setAt(""), 1600);
     return () => clearTimeout(t);
   }, [at]);
   return (
-    <button className={`ib append ${at}`} aria-label={`Add ${what} to end of queue`} title="Add to end of queue" disabled={at === "busy"} onDoubleClick={(e) => e.stopPropagation()}
-      onClick={async () => (setAt("busy"), setAt((await add()) ? "done" : ""))}>
+    <button className={`ib append ${at} ${used.current ? "used" : ""}`} aria-label={`Add ${what} to end of queue`} title="Add to end of queue" disabled={at === "busy"} onDoubleClick={(e) => e.stopPropagation()}
+      onClick={async () => ((used.current = true), setAt("busy"), setAt((await add()) ? "done" : ""))}>
       <Ring on={at === "busy"} playing={at === "done"} />
       <Icon key={at} name={at === "done" ? "check" : "append"} size={18} />
     </button>

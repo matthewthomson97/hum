@@ -13,8 +13,10 @@ export const RELEASES: Release[] = [
   {
     version: "0.9",
     date: "Dec 2026",
-    headline: "Sharper names in the scroller, and lyrics that glide",
+    headline: "Smoother lists, sharper names in the scroller, and lyrics that glide",
     notes: [
+      "Scrolling through long lists is smoother: songs and covers that come into view no longer hold up the rest of the window",
+      "The scroll wheel moves the album shelf along smoothly. It used to jump",
       "The large names in the scroller at the side of long lists are sharp",
       "Lyrics glide up to the next line, full screen and in the panel. They used to jump",
       "Songs without lyrics say so. Some showed \"Roon wouldn't do that (NotFound)\" instead",

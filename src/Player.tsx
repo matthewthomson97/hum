@@ -1,4 +1,5 @@
 // The bar along the bottom, and the panels that open from it.
+import { useOnRoot } from "./onroot";
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { toggleLyrics, toggleQueue, useColumns } from "./Backing";
 import { Cover, Fold, IconButton, Popup, Slider } from "./bits";
@@ -99,6 +100,8 @@ export function Footer() {
     const was = top.current, is = (top.current = ref.current!.offsetTop);
     if (was && was !== is && !still()) queueMicrotask(() => ref.current?.animate([{ transform: `translateY(${was - is}px)` }, { transform: "none" }], { duration: 380, easing: EASE }));
   }, [now, at, !n]);
+  useOnRoot("bar-tall", now);
+  useOnRoot("bar-covered", !now && at === "bar");
   const toggle = (p: typeof popup) => set({ popup: popup === p ? null : p });
   return (
     <footer ref={ref} className={`player ${now ? "tall" : at === "bar" ? "covered" : ""}`}>

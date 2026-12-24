@@ -1,4 +1,5 @@
 // The queue: what's in it, and moving songs or taking them out where that's switched on.
+import { useOnRoot } from "./onroot";
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { before } from "./before";
@@ -161,6 +162,7 @@ export function Queue() {
   // Keeps what it said while it closes.
   const [last, keep] = useState(n);
   useEffect(() => void (n && keep(n)), [n]);
+  useOnRoot("selecting", n > 0);
   return (
     <aside className="queuebox" aria-label="Queue">
       <header>

@@ -75,7 +75,7 @@ export function Settings() {
     <div className="settings">
       <div className="setside">
         <h1>Settings<Dot /></h1>
-        <div role="tablist" aria-label="Settings" aria-orientation="vertical" ref={list} className="settabs"
+        <div role="tablist" aria-label="Settings" aria-orientation="vertical" ref={list} className="settabs glides"
           onKeyDown={(e) => {
             const by = e.key === "ArrowDown" ? 1 : e.key === "ArrowUp" ? -1 : 0;
             if (!by) return;
