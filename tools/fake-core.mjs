@@ -385,12 +385,14 @@ function tidalPage(u, all, base, doc) {
 }
 // Some in high resolution, some of those in Dolby Atmos as well.
 const tagsOf = (x) => { const n = [...x.title].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 997, 7) % 6; return [n < 3 ? "HIRES_LOSSLESS" : "LOSSLESS", ...(n === 0 ? ["DOLBY_ATMOS"] : [])]; };
+// When an album came out: mostly lately, some long ago.
+const outOn = (x) => { const n = [...`${x.title}${x.artist}`].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 9973, 7); return `${2026 - Math.floor((n / 9973) ** 2.2 * 68)}-${String(1 + (n % 11)).padStart(2, "0")}-${String(1 + (n % 27)).padStart(2, "0")}`; };
 const byArtist = (x) => ({ artists: { data: [{ type: "artists", id: `ar-${x.artist}` }] } });
 // Songs with the albums they're on. The first album isn't saved, but its song is.
 const withAlbums = (some) => {
   const p = named(some);
   p.included.forEach((x, i) => some[i] && (x.relationships.albums = { data: [{ type: "albums", id: some[i].album.id }] }));
-  p.included.push(...some.map(({ album: a }) => ({ type: "albums", id: a.id, attributes: { title: a.title, mediaTags: tagsOf(a) }, relationships: byArtist(a) })));
+  p.included.push(...some.map(({ album: a }) => ({ type: "albums", id: a.id, attributes: { title: a.title, mediaTags: tagsOf(a), releaseDate: outOn(a) }, relationships: byArtist(a) })));
   return p;
 };
 const picture = (id) => ({ type: "artworks", id, attributes: { mediaType: "IMAGE", files: [160, 320, 640, 1080].map((w) => ({ href: `http://${HERE}/tidal-cover/${id}/${w}.svg`, meta: { width: w, height: w } })) } });
@@ -409,7 +411,7 @@ const illustrated = (p) => {
 };
 const named = (some) => ({
   data: some.map((x) => ({ type: x.type, id: x.id, meta: { addedAt: x.at } })),
-  included: [...some.map((x) => ({ type: x.type, id: x.id, attributes: { title: x.title, mediaTags: tagsOf(x) }, relationships: byArtist(x) })), ...[...new Set(some.map((x) => x.artist))].map((a) => ({ type: "artists", id: `ar-${a}`, attributes: { name: a } }))],
+  included: [...some.map((x) => ({ type: x.type, id: x.id, attributes: { title: x.title, mediaTags: tagsOf(x), ...(x.type === "albums" ? { releaseDate: outOn(x) } : {}) }, relationships: byArtist(x) })), ...[...new Set(some.map((x) => x.artist))].map((a) => ({ type: "artists", id: `ar-${a}`, attributes: { name: a } }))],
 });
 const listed = (l) => ({ type: "playlists", id: l.id, relationships: { coverArt: { data: [{ type: "artworks", id: `art-${l.id}` }] } }, attributes: { name: l.p.title, playlistType: l.id === "pl4" ? "EDITORIAL" : "USER", numberOfItems: l.items.length, createdAt: l.at, lastModifiedAt: l.edited } });
 const artOf = (l) => ({ type: "artworks", id: `art-${l.id}`, attributes: { mediaType: "IMAGE", files: [160, 640, 1080].map((w) => ({ href: `http://${HERE}/tidal-cover/${l.id}/${w}.svg`, meta: { width: w, height: w } })) } });

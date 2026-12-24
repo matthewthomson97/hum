@@ -230,7 +230,7 @@ export function Rooms() {
   };
   return (
     <Popup title={picked ? `Play together with ${main && rooms.out(main)}` : "Rooms"} className="rooms" onClose={() => set({ popup: null })}>
-      {!zones.length && <p className="note">Roon has no rooms to play in right now. Turn on a speaker, or set up this PC in Settings.</p>}
+      {!zones.length && <p className="note">Roon has no rooms to play in right now. Turn on a speaker, or set up this PC in Settings, Sound on this PC.</p>}
       {picked ? (
         <>
           {outs.map((o) => (

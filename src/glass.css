@@ -46,6 +46,7 @@ time, .count, .level { font-variant-numeric: tabular-nums; }
 @property --scrollbar { syntax: "<color>"; inherits: true; initial-value: transparent; }
 :is(div, ol, ul, nav, pre) { --scrollbar: transparent; }
 :where(.rows, .dig, .found, .queue, .setside, .setbody, .within, .pick, .choose, .shelf, div.side) { transition: --scrollbar 0.3s ease-out; }
+[data-docked], [data-docked][data-scrolls] { --scrollbar: transparent !important; }
 [data-scrolls] { --scrollbar: rgba(255, 255, 255, 0.34); transition-duration: 0.12s; }
 ::-webkit-scrollbar { width: 12px; height: 12px; }
 ::-webkit-scrollbar-thumb { background: var(--scrollbar); border-radius: 6px; border: 4px solid transparent; background-clip: padding-box; }
@@ -307,6 +308,24 @@ option { background: #272727; color: #fff; }
 .tools:has(#search) .field { max-width: 420px; }
 .rows { flex: 1; min-height: 0; overflow: hidden auto; }
 .run { position: relative; }
+/* The scroller at the side of a long list (Dock.tsx). Only the edge feels the mouse until it's out. */
+.dock { position: absolute; right: 0; width: 22px; z-index: 3; touch-action: none; user-select: none; }
+.dock.open { width: 84px; cursor: pointer; }
+.dock.open.wordy { width: 116px; }
+.dock::before { content: ""; position: absolute; inset: 0 0 0 auto; width: 320px; pointer-events: none; opacity: 0; transition: opacity 0.16s ease-out; background: rgba(0, 0, 0, 0.3); mask: linear-gradient(to left, #000 20%, rgb(0 0 0 / 0.6) 50%, transparent), linear-gradient(transparent, #000 22% 78%, transparent); mask-composite: intersect; }
+.dock.open::before { opacity: 1; backdrop-filter: blur(14px); }
+.dock > * { position: absolute; top: 0; pointer-events: none; animation: arrive 0.16s ease-out; }
+.mark { right: 22px; height: 0; will-change: transform; color: rgba(255, 255, 255, 0.72); }
+.mark b { position: absolute; right: 0; font: 600 15px/1 var(--display); white-space: nowrap; transform-origin: 100% 50%; text-shadow: 0 1px 6px rgba(0, 0, 0, 0.5); }
+.mark.here, .mark.at { color: #fff; }
+.mark.at b { font-weight: 800; }
+.mark.bare b { visibility: hidden; }
+.mark.bare::after { content: ""; position: absolute; right: 0; top: -1px; width: 6px; height: 2px; border-radius: 1px; background: rgba(255, 255, 255, 0.38); }
+.mark.none::after { display: none; }
+.dock > small { right: 22px; font-size: 13px; color: var(--soft); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.dock > .pill { right: 8px; width: 4px; height: 18px; margin-top: -9px; border-radius: 2px; background: var(--accent); }
+.lit > * { animation: lit 1.6s ease-out; }
+@keyframes lit { 0%, 45% { background-color: rgba(255, 255, 255, 0.24); } }
 .cell { position: absolute; left: 0; top: 0; }
 /* Songs in several columns: what each part has, and a line between the columns it reads down. */
 .filed { display: flex; align-items: flex-end; padding: 0 8px 9px; font-size: 17px; }
@@ -523,7 +542,7 @@ button.dup:hover { background: rgba(255, 255, 255, 0.3); }
 .queue button:hover { background: rgba(255, 255, 255, 0.12); }
 .queue .playing button { background: var(--chosen); }
 .queue .cover { width: 36px; border-radius: 3px; }
-.queue span:not(.cover, .best) { flex: 1; min-width: 0; }
+.queue span:not(.cover, .best, .named) { flex: 1; min-width: 0; }
 .queue b, .queue small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .queue b { font-weight: 500; }
 .queue time { font-size: 13px; color: var(--soft); }
@@ -769,6 +788,7 @@ div.side > .listed { flex: 0 1 auto; align-self: stretch; min-height: 158px; dis
 @container setbody (min-width: 1500px) {
   .setpage:has(> .part ~ .part) { display: grid; grid-template-columns: repeat(2, minmax(0, 780px)); column-gap: 72px; align-items: start; }
   .setpage:has(> .part ~ .part) > :not(.part) { grid-column: 1 / -1; }
+  .setpage:has(> .part ~ .part) { margin-top: 16px; }
   .setpage > .part { border-top: 1px solid var(--edge); }
 }
 .part h3 { font-size: 17px; }
@@ -851,24 +871,13 @@ div.side > .listed { flex: 0 1 auto; align-self: stretch; min-height: 158px; dis
 [data-still="yes"] .spin { animation: none; }
 
 /* ---- The song that's playing, in a list ---- */
-.sounds { position: absolute; inset: 0; z-index: 1; display: grid; place-items: center; border-radius: inherit; background: rgba(0, 0, 0, 0.56); animation: arrive 0.35s ease; transition: opacity 0.35s ease; }
-.lead > .sounds { background: none; }
-.sounds > i { display: block; width: 28px; height: 16px; overflow: hidden; mask-image: linear-gradient(90deg, transparent, #000 5px 23px, transparent); }
-.sounds svg { display: block; fill: none; stroke: rgba(255, 255, 255, 0.86); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; animation: along 6s var(--pace); }
-.sounds path { d: var(--up); transition: d 0.5s var(--ease); animation: swell 0.5s var(--ease); }
-.sounds:is(.flat, .gone) path { d: var(--flat); }
-.sounds:is(.flat, .gone, .held) svg { animation-play-state: paused; }
-.sounds.gone { opacity: 0; }
-@keyframes along { to { transform: translateX(var(--long)); } }
-@keyframes swell { from { d: var(--flat); } }
-.row.playing .lead > i:first-child, .row:hover .lead .sounds { opacity: 0; }
-.lead > i { transition: opacity 0.3s ease; }
-/* On what the song is on, small in a corner and without moving. */
-.sounds.calm { inset: auto auto 8px 8px; width: 36px; height: 22px; border-radius: 11px; background: #15171c; }
-.sounds.calm svg { animation: none; }
-.round .sounds.calm { left: 50%; margin-left: -18px; }
-@media (prefers-reduced-motion: reduce) { .sounds svg { animation: none; } }
-[data-still="yes"] .sounds svg { animation: none; }
+.named { display: flex; align-items: center; min-width: 0; max-width: 100%; }
+.named > :is(b, small) { min-width: 0; }
+.sounds { flex: none; width: 31px; padding-left: 10px; overflow: hidden; animation: beside 0.35s var(--ease); transition: width 0.3s var(--ease), padding 0.3s var(--ease), opacity 0.2s; }
+.sounds canvas { display: block; }
+.sounds.gone { width: 0; padding-left: 0; opacity: 0; }
+@keyframes beside { from { width: 0; padding-left: 0; opacity: 0; } }
+.tile .named > .sounds { margin-top: 7px; }
 
 /* ---- Drift ---- */
 .drift { position: fixed; inset: 0; z-index: 50; background: #000; cursor: none; overflow: hidden; }

@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState, type MouseEvent } from "react";
 import { Icon, type IconName } from "./Icon";
 import { Cover, menuAt } from "./bits";
 import { entries, peopleIn } from "./artists";
-import { Sounds } from "./Sounds";
+import { Named } from "./Sounds";
 import { isSame } from "./versions";
 import { useBest } from "./best";
 import { performers, plain, song } from "./logic";
@@ -123,8 +123,8 @@ export function Tile({ item, at, w, round, onPlay }: { item: Item; at: Ref; w: n
   return (
     <div className={`tile ${playing ? "playing" : ""} ${round ? "round" : ""}`} onContextMenu={menu}>
       <button className="open" onClick={onPlay ?? (() => openItem(at, item))} aria-label={`${item.t}${item.s ? `, ${item.s}` : ""}`}>
-        <Cover k={item.k} size={w - 20}><Sounds on={playing} calm /></Cover>
-        <b title={item.t}>{item.t}</b>
+        <Cover k={item.k} size={w - 20} />
+        <Named on={playing}><b title={item.t}>{item.t}</b></Named>
         <small title={item.s}>{item.s}</small>
       </button>
       <span className="quick" style={{ top: w - 58 }}>
@@ -147,8 +147,8 @@ export function SongTile({ item, at, w }: { item: Item; at: Ref; w: number }) {
   return (
     <div className={`tile tune ${now ? "playing" : ""}`} onContextMenu={menu}>
       <button className="open" onClick={start} aria-label={`Play ${t}${who ? `, ${who}` : ""}`}>
-        <Cover k={item.k} size={w - 20}><Sounds on={now} calm /></Cover>
-        <b title={t}>{t}</b>
+        <Cover k={item.k} size={w - 20} />
+        <Named on={now}><b title={t}>{t}</b></Named>
       </button>
       {who && <button className="link" title={item.s} onClick={() => openArtist(who, albumOf({ t, a: item.s ?? "", k: item.k })?.t)}>{who}</button>}
       <span className="quick" style={{ top: w - 58 }}>
@@ -197,11 +197,11 @@ export function Row({ item, at, n, cover, extra, onPlay, meta, best, by, al, hom
   return (
     <div className={`row ${now ? "playing" : ""}`} onContextMenu={menu} onDoubleClick={() => playable(item) && go()}>
       <button className="lead" aria-label={playable(item) ? `Play ${t}` : `Open ${t}`} onClick={go}>
-        {cover ? <Cover k={item.k} size={40}><Sounds on={now} /></Cover> : <><i>{playable(item) ? n : <Icon name={sign(item, at)} size={18} />}</i><Sounds on={now} /></>}
+        {cover ? <Cover k={item.k} size={40} /> : <i>{playable(item) ? n : <Icon name={sign(item, at)} size={18} />}</i>}
         {playable(item) && <Icon name="play" size={16} />}
       </button>
       <span className="name" onClick={() => !playable(item) && go()}>
-        <b title={t}>{t}</b>
+        <Named on={now}><b title={t}>{t}</b></Named>
         {who && (isSong ? <button className="link" title={item.s} onClick={() => openArtist(who, on)}>{who}</button> : <small>{item.s}</small>)}
       </span>
       {isSong && !home && <span className="from">{fresh ? <small className="newto"><i className="dot" />{fresh}</small> : on && <button className="link" title={on} onClick={() => void openAlbum({ t, a: item.s ?? "", al: on, k: item.k })}>{on}</button>}</span>}

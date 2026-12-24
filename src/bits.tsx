@@ -2,6 +2,7 @@
 // on screen.
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode, type RefObject } from "react";
 import { art } from "./api";
+import { Dock, type Skips } from "./Dock";
 import { Lined } from "./Lined";
 import { evenly, FOOT, lineup, selbar } from "./lineup";
 import { blocks, rowOf, rowsIn, songAt, type Block, type Sign } from "./groups";
@@ -298,7 +299,7 @@ const scrolls = new Map<string, number>();
 /** Draws only the rows on screen. `min` is the narrowest a column may get; 0 means one column.
  *  `top` scrolls along above the rows. `id` remembers how far down it was. `down` fills one column
  *  after the other, for a short list with an order, and only as many as it's long enough for. */
-export function Rows(p: { id: string; n: number; height: (w: number) => number; min?: number; gap?: number; /** What each song is filed under, for the headings in a list with several columns. */ sign?: (i: number) => Sign; top?: ReactNode; empty?: ReactNode; className?: string; children: (i: number, w: number) => ReactNode }) {
+export function Rows(p: { id: string; n: number; height: (w: number) => number; min?: number; gap?: number; /** What each song is filed under, for the headings in a list with several columns. */ sign?: (i: number) => Sign; /** For the scroller at the side, where it knows more than `sign`. */ skip?: Skips; top?: ReactNode; empty?: ReactNode; className?: string; children: (i: number, w: number) => ReactNode }) {
   const ref = useRef<HTMLDivElement>(null), head = useRef<HTMLDivElement>(null);
   const { w, h } = useSize(ref), headH = useSize(head).h;
   const [y, setY] = useState(0);
@@ -329,9 +330,19 @@ export function Rows(p: { id: string; n: number; height: (w: number) => number; 
     if (!o || down <= 0 || !p.n || (o.rh === rh && o.cols === cols)) return;
     el.scrollTop = headH + rh * (parts && o.parts ? rowOf(parts, songAt(o.parts, Math.round(down / o.rh))) : ((down / o.rh) * o.cols) / cols);
   });
+  // Where the scroller goes for a song: to the heading it's under, or to its own row, below the fade.
+  const block = (i: number) => parts?.find((b) => i < b.from + b.n), under = (b?: Block) => !!b?.title && b.rows <= most;
+  const spot = (i: number) => { const b = block(i); return Math.max(0, headH + rh * (!parts ? Math.floor(i / cols) : under(b) ? b!.row : rowOf(parts, i)) - (parseFloat(getComputedStyle(ref.current!).scrollPaddingTop) || 0)); };
+  // When that isn't the first thing in the row, it lights up for a moment.
+  const [lit, setLit] = useState(-1);
+  useEffect(() => {
+    if (lit < 0) return;
+    const t = setTimeout(() => setLit(-1), 1700);
+    return () => clearTimeout(t);
+  }, [lit]);
   const from = Math.max(0, Math.floor((y - headH) / rh) - 2), to = Math.min(rows, Math.ceil((y - headH + h) / rh) + 2);
   const cells = [];
-  const put = (i: number, c: number, r: number) => cells.push(<div key={i} className="cell" style={{ transform: `translate(${pad + c * step}px, ${r * rh}px)`, width: cw, height: tiles ? p.height(cw) : rh }}>{p.children(i, cw)}</div>);
+  const put = (i: number, c: number, r: number) => cells.push(<div key={i} className={i === lit ? "cell lit" : "cell"} style={{ transform: `translate(${pad + c * step}px, ${r * rh}px)`, width: cw, height: tiles ? p.height(cw) : rh }}>{p.children(i, cw)}</div>);
   if (w && !parts) for (let i = from * cols; i < Math.min(p.n, to * cols); i++) put(i, i % cols, Math.floor(i / cols));
   for (const b of (w && parts) || []) {
     const top = b.row + (b.title ? 1 : 0);
@@ -342,11 +353,12 @@ export function Rows(p: { id: string; n: number; height: (w: number) => number; 
       for (let r = Math.max(0, from - top); r < Math.min(b.rows, b.n - c * b.rows, to - top); r++) put(b.from + c * b.rows + r, c, top + r);
     }
   }
-  return (
+  return (<>
     <div className={`rows ${p.className ?? ""} ${p.n ? "" : "bare"}`} ref={ref} tabIndex={-1} onScroll={(e) => (setY(e.currentTarget.scrollTop), scrolls.set(p.id, e.currentTarget.scrollTop))}>
       <div ref={head}>{p.top}</div>
       {p.n ? <div className="run" style={{ height: rows * rh + pad }}>{cells}</div> : p.empty}
       <Lined at={lined || (!tiles && room > rh * 3) ? tall - FOOT : undefined} />
     </div>
-  );
+    {h > 0 && rows * rh > h * 2.5 && <Dock list={ref} n={p.n} sign={p.skip?.sign} usual={p.sign} unit={p.skip?.unit} y={y} h={h} spot={spot} onGo={(i) => setLit(parts ? (under(block(i)) && block(i)!.from !== i ? i : -1) : i % cols ? i : -1)} />}
+  </>);
 }

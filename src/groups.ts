@@ -1,12 +1,12 @@
 // Long lists of songs in columns. They read like a newspaper: down a column, then on to the next one.
 // Headings say where in the order you are, and nothing under one is higher than the window, so
 // nobody has to scroll all the way down a column and back up for the next.
-import { heardKey, plain, song, sortable, type Heard, type Sort } from "./logic";
+import { count, heardKey, inOrder, plain, song, sortable, type Heard, type Sort } from "./logic";
 import type { Item, Kind } from "./types";
 
 /** What a song is filed under. Neighbours with the same `key` go under one heading. Small groups of the
  *  same `kind` go together, called something like "A to D". */
-export type Sign = { key: string; kind: "letter" | "month" | "day" | "plays" | "alone"; text?: string; n?: number; /** For the heading over the rest of a long group. */ from?: string };
+export type Sign = { key: string; kind: "letter" | "month" | "day" | "plays" | "year" | "count" | "alone"; /** Of a "count", what is counted. */ of?: string; text?: string; n?: number; /** For the heading over the rest of a long group. */ from?: string };
 
 const DAY = 86400;
 const midnight = (at: number) => new Date(at * 1000).setHours(0, 0, 0, 0) / 1000;
@@ -29,17 +29,25 @@ export function day(at: number, now = Date.now() / 1000): Sign {
   return back <= 0 ? { key: "today", kind: "alone", text: "Today" } : back === 1 ? { key: "yesterday", kind: "alone", text: "Yesterday" } : { key: String(on), kind: "day", n: at };
 }
 
+/** Letters that sort with another one, without being it plus an accent. */
+const LIKE: Record<string, string> = { "æ": "a", "ø": "o", "œ": "o", "ł": "l", "đ": "d", "ð": "d", "ß": "s", "ı": "i" };
 export function letter(s: string): Sign {
-  const c = plain(sortable(s))[0] ?? "", from = `“${/^(?:(?:the|an?) )?\S*/i.exec(s)![0].slice(0, 20)}”`;
+  const first = plain(sortable(s))[0] ?? "", c = LIKE[first] ?? first, from = `“${/^(?:(?:the|an?) )?\S*/i.exec(s)![0].slice(0, 20)}”`;
   return /\p{L}/u.test(c) ? { key: c, kind: "letter", text: c.toUpperCase(), from } : { key: "#", kind: "alone", text: "Numbers", from };
 }
 
 export const plays = (n: number, none = "Not played in hum yet"): Sign => (n ? { key: String(n), kind: "plays", n } : { key: "0", kind: "alone", text: none });
 
+/** The year something came out, from a day like 20240531. */
+export const came = (on: number | undefined): Sign => (on ? { key: String(Math.floor(on / 10000)), kind: "year", n: Math.floor(on / 10000) } : { key: "none", kind: "alone", text: "Release date not known" });
+const counted = (n: number, of: string): Sign => ({ key: String(n), kind: "count", n, of });
+
 /** What a heading says about a group that runs from `a` to `b`. */
 export function called(a: Sign, b: Sign, now = Date.now() / 1000): string {
   const [low, high] = (a.n ?? 0) <= (b.n ?? 0) ? [a, b] : [b, a], same = a.key === b.key;
   if (a.kind === "plays") return same ? `${a.n} play${a.n === 1 ? "" : "s"}` : `${low.n} to ${high.n} plays`;
+  if (a.kind === "count") return same ? `${a.n!.toLocaleString()} ${a.of}${a.n === 1 ? "" : "s"}` : `${low.n!.toLocaleString()} to ${high.n!.toLocaleString()} ${a.of}s`;
+  if (a.kind === "year") return same ? String(a.n) : `${low.n} to ${high.n}`;
   if (a.kind === "month" || a.kind === "day") {
     const one = year(low.n!) === year(high.n!), whole: Intl.DateTimeFormatOptions = a.kind === "month" ? { month: "long" } : { day: "numeric", month: "long" };
     const dated = (at: number, y: boolean) => say(at, y ? { ...whole, year: "numeric" } : whole), always = a.kind === "month";
@@ -101,11 +109,20 @@ export function songAt(l: Block[], row: number) {
 }
 
 /** The headings for a list, by what it's sorted by. Without any, its parts are numbered. */
-export function signs(l: Item[], by: Sort, more: { kind: Kind | "songs"; seen?: number[]; heard?: Heard }): ((i: number) => Sign) | undefined {
+export function signs(l: Item[], by: Sort, more: { kind: Kind | "songs"; seen?: number[]; released?: number[]; heard?: Heard }): ((i: number) => Sign) | undefined {
   const h = (i: Item) => more.heard?.get(heardKey(i, more.kind));
   if (by === "title") return (i) => letter(song(l[i].t).t);
   if (by === "artist") return (i) => letter(l[i].s ?? "");
   if (by === "added") return (i) => month(more.seen?.[l[i].i], "Date not known");
+  if (by === "released") return (i) => came(more.released?.[l[i].i]);
+  if (by === "count") return (i) => counted(count(l[i]), more.kind === "playlists" ? "track" : "album");
   if (by === "last") return (i) => month(h(l[i])?.last, "Not played in hum yet");
   if (by === "most") return (i) => plays(h(l[i])?.n ?? 0);
+}
+
+/** The same for the scroller, which also has something to say about Roon's own order when that turns
+ *  out to be by title or by artist. */
+export function skips(l: Item[], by: Sort, more: Parameters<typeof signs>[2]) {
+  const as = by === "roon" ? inOrder(l) : by;
+  return as && signs(l, as, more);
 }

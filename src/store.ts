@@ -256,7 +256,7 @@ export function go(to: Route) {
   turn((to.at === "page" && to.ref.path.length) || (to.at === "stats" && (to.cuts?.length || to.list)) ? "on" : "to", () => set(same(here, to) ? rest : { ...rest, routes: [...state.routes.slice(-60), to], forward: [] }));
 }
 /** The page Settings is on, or opens with. */
-export const settingsAt = { tab: "look" };
+export const settingsAt = { tab: "general" };
 export function openSettings(tab: string) {
   settingsAt.tab = tab;
   go({ at: "settings" });
