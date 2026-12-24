@@ -342,7 +342,7 @@ export function Rows(p: { id: string; n: number; height: (w: number) => number; 
   }, [lit]);
   const from = Math.max(0, Math.floor((y - headH) / rh) - 2), to = Math.min(rows, Math.ceil((y - headH + h) / rh) + 2);
   const cells = [];
-  const put = (i: number, c: number, r: number) => cells.push(<div key={i} className={i === lit ? "cell lit" : "cell"} style={{ transform: `translate(${pad + c * step}px, ${r * rh}px)`, width: cw, height: tiles ? p.height(cw) : rh }}>{p.children(i, cw)}</div>);
+  const put = (i: number, c: number, r: number) => cells.push(<div key={i} className={i === lit ? "cell landed" : "cell"} style={{ transform: `translate(${pad + c * step}px, ${r * rh}px)`, width: cw, height: tiles ? p.height(cw) : rh }}>{p.children(i, cw)}</div>);
   if (w && !parts) for (let i = from * cols; i < Math.min(p.n, to * cols); i++) put(i, i % cols, Math.floor(i / cols));
   for (const b of (w && parts) || []) {
     const top = b.row + (b.title ? 1 : 0);
