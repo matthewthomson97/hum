@@ -923,7 +923,6 @@ div.side > .listed { flex: 0 1 auto; align-self: stretch; min-height: 158px; dis
 .mosaic.whole > div { position: absolute; inset: 0; }
 .mosaic:not(.whole) > div { grid-template-rows: auto; }
 .mosaic:not(.whole) .now-pick { grid-column: 1 / -1; }
-.doors { display: grid; gap: 12px; margin-top: 8px; }
 .blurred.cover { position: absolute; inset: -60px; z-index: -1; aspect-ratio: auto; border-radius: 0; filter: blur(38px) saturate(1.2) brightness(0.55); }
 .blurred.cover::after { content: none; }
 .blurred .nocover { background: linear-gradient(150deg, rgba(255, 255, 255, 0.4), transparent 75%); }
@@ -944,7 +943,7 @@ div.side > .listed { flex: 0 1 auto; align-self: stretch; min-height: 158px; dis
 .cap { position: absolute; inset: auto 0 0; padding: 40px 18px 14px; background: linear-gradient(transparent, rgba(12, 13, 17, 0.82) 58%); }
 .cap b { display: block; font: 700 21px/1.15 var(--display); letter-spacing: -0.02em; }
 .cap small { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; margin-top: 3px; }
-.doors, .mosaic { container: doors / inline-size; }
+.mosaic { container: doors / inline-size; }
 .now-pick { flex: none; display: flex; align-items: center; gap: 28px; padding: 24px; }
 /* Pale covers would leave the words without contrast. */
 .now-pick::after { content: ""; position: absolute; inset: 0; z-index: -1; background: linear-gradient(100deg, rgba(12, 13, 17, 0.5), rgba(12, 13, 17, 0.35)); }
@@ -961,13 +960,11 @@ div.side > .listed { flex: 0 1 auto; align-self: stretch; min-height: 158px; dis
 .tall .front-of { flex: 1 1 0; min-height: 0; width: auto; container-type: size; }
 .tall .front-of button { width: min(100cqw, 100cqh); }
 .now-pick.tall .what { flex: none; }
-.others { display: none; }
 .others p { grid-column: 1 / -1; color: var(--soft); }
 .others button { min-width: 0; text-align: left; border-radius: 5px; }
 .others :is(b, small) { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .others b { margin-top: 8px; font: 700 15px/1.3 var(--display); }
-@media (min-width: 1900px) { .others { flex: none; display: grid; grid-template-columns: repeat(3, 210px); gap: 10px 20px; } }
-.tall .others { flex: none; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px 14px; padding-top: 16px; border-top: 1px solid var(--edge); }
+.others { flex: none; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px 14px; padding-top: 16px; border-top: 1px solid var(--edge); }
 @container discover (max-width: 480px) { .now-pick { gap: 16px; padding: 16px; } .front-of { width: 104px; } .now-pick h2 { font-size: 22px; } }
 .door.small .cap { padding: 30px 16px 12px; }
 .door.small .cap b { font-size: 17px; }

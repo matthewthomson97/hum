@@ -1,10 +1,10 @@
-// The way into Discover, in two layouts: a wall of tiles that fills the window, or a front page to
-// scroll. Both have an album for right now, and a picture made of covers for each page behind it.
+// The way into Discover: a wall of tiles that fills the window. It has an album for right now, and a
+// picture made of covers for each page behind it.
 import { Fragment, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
-import { Cover, Dot, Segments, useSize } from "./bits";
+import { Cover, Dot, useSize } from "./bits";
 import { useCuts } from "./cuts";
 import { useDiary } from "./diary";
-import { day, latest, mixed, offers, remember, today, type Offer } from "./finding";
+import { day, mixed, offers, remember, today, type Offer } from "./finding";
 import { useGenres } from "./Genres";
 import { Icon } from "./Icon";
 import { useLike } from "./Inside";
@@ -13,24 +13,20 @@ import { usePlaces, type Feature } from "./places";
 import { behind, bubbles, fan, scattered, sleeves, tiled, type Placed } from "./pictures";
 import { useLost } from "./Rediscover";
 import type { Lost } from "./eras";
-import { go, openArtist, play, save, setting, use, useSetting } from "./store";
+import { go, openArtist, play, save, setting, use } from "./store";
 import { Append, menuFor, openItem, SongTile, Tile } from "./things";
 import type { Item } from "./types";
-import { Albums, albumRef, Shelf, Strip, useScroll, useSorted } from "./ways";
-
-export type Layout = "wall" | "front";
-export const LAYOUTS: [Layout, string][] = [["wall", "Wall of tiles"], ["front", "Front page"]];
+import { albumRef, Strip, useScroll, useSorted } from "./ways";
 
 export function Front() {
-  const { albums } = useSorted(), layout = useSetting<Layout>("discover", "wall"), scroll = useScroll(`discover ${layout}`);
+  const { albums } = useSorted(), scroll = useScroll("discover");
   if (!albums.length) return <div className="empty"><p>Your albums show up here once hum has read them from Roon.</p></div>;
   return (
-    <div className={`rows discover ${layout}`} ref={scroll}>
+    <div className="rows discover wall" ref={scroll}>
       <header className="fronthead">
         <h1>Discover<Dot /></h1>
-        <Segments label="Layout" value={layout} options={LAYOUTS} onChange={(v) => save("discover", v)} />
       </header>
-      {layout === "wall" ? <Wall /> : <Page />}
+      <Wall />
     </div>
   );
 }
@@ -47,7 +43,7 @@ function Wall() {
     <div className={`mosaic ${whole ? "whole" : ""}`} ref={box}>
       {w > 0 && (
         <div style={whole ? { gridTemplateColumns: `${first}px repeat(${cols}, minmax(0, 1fr))`, gridTemplateRows: `repeat(${rows}, minmax(0, 1fr))${under ? ` ${under}px` : ""}` } : { gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`, gridAutoRows: LOW }}>
-          <Now tall={whole} rows={rows + (under ? 1 : 0)} more={h >= first + 390} />
+          <Now tall={whole} rows={rows + (under ? 1 : 0)} more={whole && h >= first + 390} />
           <Doors l={l} cols={cols} tile={tile} pictures={pictures} />
           {under > 0 && <Few n={n} />}
         </div>
@@ -78,29 +74,6 @@ function Few({ n }: { n: number }) {
   if (row.current.length < n) row.current = [...row.current, ...found.filter((x) => !row.current.some((o) => o.key === x.key))].slice(0, n);
   const l = row.current.slice(0, n);
   return <div className="few"><Strip n={l.length} min={182} extra={20}>{(i, w) => <Fragment key={l[i].key}>{l[i].draw(w)}<small className="why">{l[i].from}</small></Fragment>}</Strip></div>;
-}
-
-function Page() {
-  const { albums } = useSorted(), list = use((s) => s.lists.albums), l = usePlaces(), pictures = usePictures();
-  const fresh = useMemo(() => latest(albums, list?.added ?? list?.seen), [albums, list]);
-  return (
-    <>
-      <Now />
-      {fresh.length > 0 && <Shelf title="Recently added" note={list?.added ? "By when you added them on TIDAL" : "Since hum first read your library"}><Albums l={fresh} /></Shelf>}
-      <Part title="Your library" l={l.filter((f) => !f.out)} pictures={pictures} />
-      <Part title="Something new" l={l.filter((f) => f.out)} pictures={pictures} />
-    </>
-  );
-}
-
-function Part({ title, l, pictures }: { title: string; l: Feature[]; pictures: Pictures }) {
-  const box = useRef<HTMLDivElement>(null), { w } = useSize(box), cols = Math.min(l.length, w >= 1700 ? 6 : w >= 560 ? 3 : 2), high = Math.max(LOW, Math.min(340, w / cols / 1.4));
-  return (
-    <section className="disc-row">
-      <header><h2>{title}</h2></header>
-      <div className="doors" ref={box} style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`, gridAutoRows: high }}>{w > 0 && <Doors l={l} cols={cols} tile={{ w: (w - GAP * (cols - 1)) / cols, h: high }} pictures={pictures} />}</div>
-    </section>
-  );
 }
 
 /** Between the tiles, and how tall they are where they don't fill the window. */
@@ -153,7 +126,7 @@ function Now({ tall, rows, more }: { tall?: boolean; rows?: number; /** Whether 
   return (
     <section className={`now-pick ${tall ? "tall" : ""}`} style={tall ? { gridRow: `1 / span ${rows}` } : undefined} aria-label={`For ${part(hour)}`} onContextMenu={(e) => menuFor(e, albumRef(a), a)}>
       <Cover k={a.k} size={60} className="blurred" />
-      <div className="front-of"><button key={a.i} aria-label={`Open ${a.t}`} title="Open the album" onClick={() => openItem(albumRef(a), a)}><Cover k={a.k} size={tall ? 560 : 320} /></button></div>
+      <div className="front-of"><button key={a.i} aria-label={`Open ${a.t}`} title="Open the album" onClick={() => openItem(albumRef(a), a)}><Cover k={a.k} size={tall ? 560 : 200} /></button></div>
       <div className="what">
         <p className="forwhen">For {part(hour)}</p>
         <h2 title={a.t}>{a.t}</h2>
@@ -165,7 +138,7 @@ function Now({ tall, rows, more }: { tall?: boolean; rows?: number; /** Whether 
           {l.length > 1 && <button className="btn" onClick={() => setTurn({ n: (i + 1) % l.length, of: l })}>Something else</button>}
         </p>
       </div>
-      {(!tall || more) && l.length > 3 && <div className="others"><p>Or one of these</p>{others.map(({ album: o }) => <button key={o.i} title={o.t} onContextMenu={(e) => (e.stopPropagation(), menuFor(e, albumRef(o), o))} onClick={() => openItem(albumRef(o), o)}><Cover k={o.k} size={220} /><b>{o.t}</b><small>{o.s}</small></button>)}</div>}
+      {more && l.length > 3 && <div className="others"><p>Or one of these</p>{others.map(({ album: o }) => <button key={o.i} title={o.t} onContextMenu={(e) => (e.stopPropagation(), menuFor(e, albumRef(o), o))} onClick={() => openItem(albumRef(o), o)}><Cover k={o.k} size={220} /><b>{o.t}</b><small>{o.s}</small></button>)}</div>}
     </section>
   );
 }
