@@ -22,6 +22,7 @@ export const RELEASES: Release[] = [
       "Songs that are MQA say so. TIDAL hides it, but Roon notices when one plays, so hum labels it from then on, and shows it with the stream quality. For songs you haven't played, make a playlist named MQA in Roon. More in Settings, under Stream quality",
       "Where a song or album is by several artists, each name opens its own page, and the menu has a line for each",
       "In a low window, the page of an artist no longer looks empty until you scroll",
+      "When something goes wrong, the message has a Copy details button, for sending along. It copies what hum did lately and how long Roon took to answer, without the names of songs or your sign-ins. hum keeps this on your PC only. It's in Settings too, at the bottom left, and much shorter than before",
     ],
   },
   {

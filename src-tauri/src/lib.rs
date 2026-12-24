@@ -4,6 +4,7 @@ pub mod browse;
 mod desktop;
 pub mod hub;
 pub mod lineup;
+pub mod log;
 mod lyrics;
 pub mod moo;
 mod mood;
@@ -80,6 +81,12 @@ pub fn run() {
                 }),
             );
             app.manage(hub.clone());
+            hub.log.note(&format!("hum {}", app.package_info().version));
+            let (log, usual) = (hub.log.clone(), std::panic::take_hook());
+            std::panic::set_hook(Box::new(move |p| {
+                log.note(&format!("hum itself went wrong: {p}"));
+                usual(p);
+            }));
             // Made here rather than by Tauri, which would open it before there's a hub to answer it.
             if let Some(main) = app.config().app.windows.first() {
                 tauri::WebviewWindowBuilder::from_config(app.handle(), main)?.build()?;

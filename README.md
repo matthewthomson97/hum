@@ -14,6 +14,7 @@ It controls a Roon Server on the same network through Roon's extension API.
 - `tidal.rs` reads when things were added on TIDAL, through its official API and read-only, and matches them to Roon's lists by name. TIDAL's developer terms don't allow using any of it with AI, or keeping it for good. `vault.rs` locks the sign-in to the Windows account.
 - `mood.rs` fetches, checks and runs the language model behind mood playlists, and `hub/moods.rs` asks it things. It's off until switched on in Settings, runs on the PC, and gets only names and genres as Roon lists them.
 - `desktop.rs` has the tray, the mini player and Windows' media controls.
+- `log.rs` notes what somebody did, what Roon was slow with and what went wrong, in `log.txt` in the data folder, for Copy details in Settings. Names in quotes, addresses and keys are taken out before anything is written, so put names in “quotes” in any error text.
 - `src/` holds the screens. `store.ts` is everything they show; `logic.ts` the sorting and sums.
 
 Sound on the PC itself comes from Roon Bridge, Roon's own program, because the extension API only controls playback.

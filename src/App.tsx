@@ -11,6 +11,7 @@ import { Mixer } from "./Genres";
 import { readDiary, useNotDated } from "./diary";
 import { watch } from "./background";
 import { dealCuts } from "./cuts";
+import { copyDetails } from "./details";
 import { doing } from "./doing";
 import { readMixes } from "./FromTidal";
 import { lookAhead, PlaylistPicker } from "./Outside";
@@ -238,7 +239,7 @@ function Notices() {
     <div className="notices" role="status">
       {lost && <p className="solid">Not connected to Roon. Trying again…</p>}
       {job && <p className="solid">Adding {job.done} of {job.total} <button className="link" onClick={stopJob}>Stop</button></p>}
-      {toast && <p key={toast.n} className={`solid ${toast.bad ? "bad" : ""}`}>{toast.text}</p>}
+      {toast && <p key={toast.n} className={`solid ${toast.bad ? "bad" : ""}`}>{toast.text}{toast.bad && <> <button className="link" title="Copies what hum did and what went wrong lately, to send along" onClick={copyDetails}>Copy details</button></>}</p>}
     </div>
   );
 }

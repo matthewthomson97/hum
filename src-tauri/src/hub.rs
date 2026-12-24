@@ -15,6 +15,7 @@ use tokio::sync::Notify;
 use crate::art::Art;
 use crate::lineup::{self, Change, Fail, Order, Song};
 use crate::browse::{Act, Browser, Item, Page, Ref, Step};
+use crate::log::{Log, SLOW, secs};
 use crate::moo::{Conn, OFFLINE};
 use crate::mood::{Mood, Stage};
 use crate::past::Past;
@@ -242,6 +243,7 @@ pub type Emit = Box<dyn Fn(&str, Value) + Send + Sync>;
 pub struct Hub {
     dir: PathBuf,
     emit: Emit,
+    pub log: Arc<Log>,
     pub art: Art,
     browser: Browser,
     state: Mutex<State>,
@@ -281,6 +283,8 @@ pub struct Hub {
     lyrics: tokio::sync::Mutex<()>,
     /// To whoever changes the queue, while it's connected.
     lineup: Mutex<Option<tokio::sync::mpsc::UnboundedSender<Order>>>,
+    /// What each room was last noted as doing.
+    rooms: Mutex<HashMap<String, (String, String)>>,
     job: AtomicU64,
     /// Held by whoever is adding songs, so that a second lot waits for the first.
     adding: tokio::sync::Mutex<()>,
@@ -357,6 +361,7 @@ impl Hub {
         let _ = std::fs::create_dir_all(&dir);
         Arc::new(Hub {
             emit,
+            log: Arc::new(Log::new(&dir)),
             art: Art::new(&dir),
             browser: Browser::default(),
             state: Mutex::new(State { status: "searching", quality: json!({}), ..State::default() }),
@@ -386,6 +391,7 @@ impl Hub {
             wants_quality: Notify::new(),
             lyrics: Default::default(),
             lineup: Mutex::default(),
+            rooms: Mutex::default(),
             job: AtomicU64::new(0),
             adding: Default::default(),
             adding_one: Default::default(),
@@ -398,6 +404,13 @@ impl Hub {
 
     fn tell(&self, name: &str, v: Value) {
         (self.emit)(name, v)
+    }
+
+    /// For the log. The server's name would be the one thing in it that says where it is.
+    fn note(&self, what: &str) {
+        let host = self.setting("host");
+        let host = host.as_str().map(|h| h.trim().split(':').next().unwrap_or("")).filter(|h| h.len() > 2);
+        self.log.note(&host.map_or(what.into(), |h| what.replace(h, "<address>")));
     }
 
     fn save(&self) {
@@ -417,6 +430,7 @@ impl Hub {
     }
 
     fn status(&self, s: &'static str, note: Option<String>) {
+        self.note(&format!("Connection: {s}{}", note.as_ref().map_or(String::new(), |n| format!(". {n}"))));
         {
             let mut st = self.state.lock().unwrap();
             st.status = s;
@@ -472,6 +486,7 @@ impl Hub {
             }
         });
         tokio::spawn(self.clone().past_loop());
+        self.note(&format!("hum started on {}", std::env::consts::OS));
         let mut fails = 0u32;
         loop {
             let started = std::time::Instant::now();
@@ -528,7 +543,7 @@ impl Hub {
 
     async fn session(self: &Arc<Self>) -> Result<(), String> {
         let (host, port) = self.target().await?;
-        let conn = Conn::open(&host, port).await.map_err(|e| format!("Couldn't connect to {host}:{port} ({e})."))?;
+        let conn = Conn::open(&host, port, self.log.clone()).await.map_err(|e| format!("Couldn't connect to {host}:{port} ({e})."))?;
         let info = conn.ask("com.roonlabs.registry:1/info", None, Some(Duration::from_secs(10))).await?.body;
         let id = info["core_id"].as_str().ok_or("That isn't a Roon Server.")?.to_string();
         let core = json!({ "id": id, "name": info["display_name"], "version": info["display_version"] });
@@ -659,6 +674,7 @@ impl Hub {
             }
         }
         if shape {
+            self.note_rooms();
             // Let go of the lock first: the tray and media keys ask for the zone as soon as they're told.
             let (zones, waves) = {
                 let mut guard = self.state.lock().unwrap();
@@ -678,6 +694,21 @@ impl Hub {
             self.tell("seek", json!(seeks));
         }
         self.log_plays();
+    }
+
+    /// Notes which rooms started, stopped or moved on, without saying what they play.
+    fn note_rooms(&self) {
+        let zones = self.state.lock().unwrap().zones.clone();
+        let mut was = self.rooms.lock().unwrap();
+        for z in &zones {
+            let id = z["zone_id"].as_str().unwrap_or("");
+            let now = (z["state"].as_str().unwrap_or("").to_string(), song_of(z));
+            let old = was.insert(id.to_string(), now.clone());
+            if old.as_ref() != Some(&now) && (old.is_some() || now.0 != "stopped") {
+                let new = if old.is_some_and(|o| o.1 != now.1) { ", another song" } else { "" };
+                self.note(&format!("Room {}: {}{new}, {} in the queue", room(id), now.0, z["queue_items_remaining"]));
+            }
+        }
     }
 
     /// A song counts as played after 30 seconds, or half of a shorter one. How much of it was
@@ -1174,6 +1205,7 @@ impl Hub {
 
     /// Keeps the last few times Roon said yes and added nothing, for "Copy details" in Settings.
     fn not_added(&self, what: Value) {
+        self.note(&format!("Roon said yes, but nothing joined the queue. It had {} songs, asked for {}, got {}", what["queued"], what["asked"].as_u64().unwrap_or(1), what["added"].as_u64().unwrap_or(0)));
         let l = {
             let mut s = self.saved.lock().unwrap();
             let mut l = s.settings.get("queue.missed").and_then(|v| v.as_array().cloned()).unwrap_or_default();
@@ -1369,6 +1401,11 @@ impl Hub {
                 let _doing = self.past.during("tidal");
                 self.tidal_is(|n| n.reading = Some(("albums".into(), 0)));
                 let r = self.tidal.sync(&self.tidal_id(), now(), |k, done| self.tidal_is(|n| n.reading = Some((k.into(), done)))).await;
+                if let Err(e) = r.as_ref()
+                    && e != crate::tidal::OFF
+                {
+                    self.note(&format!("TIDAL: {e}"));
+                }
                 // Disconnecting halfway isn't something going wrong.
                 self.tidal_is(|n| (n.reading, n.error) = (None, r.err().filter(|e| e != crate::tidal::OFF)));
                 self.redate();
@@ -1612,6 +1649,9 @@ impl Hub {
             }
             let worked = self.state.lock().unwrap().quality != json!({});
             let note = r.err();
+            if let Some(n) = &note {
+                self.note(&format!("Stream quality: {n}"));
+            }
             {
                 let mut st = self.state.lock().unwrap();
                 st.quality = json!({});
@@ -1764,8 +1804,29 @@ impl Hub {
 
     // ---- What the screens can ask ----
 
+    /// Does what the screens ask, and notes it down if somebody did it, it was slow or it went wrong.
     pub async fn call(self: &Arc<Self>, cmd: &str, a: Value) -> Result<Value, String> {
+        let (what, since) = (asked(cmd, &a), Instant::now());
+        let r = self.answer(cmd, a).await;
+        let took = since.elapsed();
+        let time = if took >= SLOW { format!(", after {}", secs(took)) } else { String::new() };
+        match (&r, what) {
+            (Err(e), w) => self.note(&format!("{}: failed{time}. {e}", w.as_deref().unwrap_or(cmd))),
+            (Ok(_), Some(w)) => self.note(&format!("{w}: done{time}")),
+            (Ok(_), None) if took >= SLOW && !LONG.contains(&cmd) => self.note(&format!("{cmd}: done{time}")),
+            _ => {}
+        }
+        r
+    }
+
+    async fn answer(self: &Arc<Self>, cmd: &str, a: Value) -> Result<Value, String> {
         match cmd {
+            // What went wrong on the page, and what "Copy details" takes along.
+            "note" => {
+                self.note(&format!("On screen: {}", arg::<String>(&a, "text")?));
+                Ok(Value::Null)
+            }
+            "log" => Ok(json!(self.log.read(LINES))),
             "state" => {
                 let status = self.status_value();
                 let sleep = self.sleep_value();
@@ -2087,6 +2148,47 @@ impl Hub {
             _ => Err(format!("unknown command: {cmd}")),
         }
     }
+}
+
+/// How much of the log goes along with "Copy details".
+const LINES: usize = 400;
+/// These take their time by nature.
+const LONG: [&str; 4] = ["tidal_read", "tidal_best", "mood_get", "mood_make"];
+
+/// A room, by the end of its number: enough to tell them apart.
+fn room(id: &str) -> &str {
+    id.get(id.len().saturating_sub(4)..).unwrap_or(id)
+}
+
+/// What somebody did, for the log. Nothing for what hum asks by itself, and for what comes in
+/// dozens, like dragging the volume.
+fn asked(cmd: &str, a: &Value) -> Option<String> {
+    let zone = |v: &Value| v.as_str().map_or(String::new(), |z| format!(" in room {}", room(z)));
+    let word = |v: &Value| v.as_str().unwrap_or("?").to_string();
+    Some(match cmd {
+        "play" => {
+            let refs = a["refs"].as_array().map_or(0, Vec::len);
+            let more = if a["onward"].is_string() { ", with the rest of the list" } else { "" };
+            format!("play {} ({refs} from {}{more}){}", word(&a["act"]), word(&a["refs"][0]["h"]), zone(&a["zone"]))
+        }
+        "transport" => match a["method"].as_str()? {
+            "seek" | "change_volume" => return None,
+            m => format!("{m}{}{}", a["body"]["control"].as_str().map_or(String::new(), |c| format!(" {c}")), zone(&a["body"]["zone_or_output_id"])),
+        },
+        "queue_edit" => {
+            let c = &a["change"];
+            let (kind, ids) = c.as_object().and_then(|o| o.iter().next()).map_or((c.as_str().unwrap_or("?"), 1), |(k, v)| (k, v["ids"].as_array().map_or(0, Vec::len)));
+            if kind == "look" {
+                return None;
+            }
+            format!("queue {kind} ({ids}){}", zone(&a["zone"]))
+        }
+        "open" => format!("open {} (level {})", word(&a["ref"]["h"]), a["ref"]["path"].as_array().map_or(0, Vec::len)),
+        "set" if a["value"].is_boolean() && !a["key"].as_str()?.starts_with("sort.in.") => format!("set {} {}", word(&a["key"]), a["value"]),
+        "refresh" => format!("refresh {}", word(&a["kind"])),
+        "search" | "reconnect" | "lyrics" | "onward_stop" | "stop_job" | "sleep" | "tidal_connect" | "tidal_disconnect" | "mood_make" => cmd.into(),
+        _ => return None,
+    })
 }
 
 struct Queued {

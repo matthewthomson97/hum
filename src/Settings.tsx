@@ -5,6 +5,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { disable, enable, isEnabled } from "@tauri-apps/plugin-autostart";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { call, inApp } from "./api";
+import { copyDetails } from "./details";
 import { Lined } from "./Lined";
 import { Icon } from "./Icon";
 import { span, useHold } from "./listed";
@@ -24,7 +25,7 @@ import { ABOUT_QUALITY } from "./Player";
 import { RELEASES, type Release } from "./releaseNotes";
 import type { Kind } from "./types";
 import { useRooms } from "./Speaker";
-import { ask, clearHistory, get, pick, refresh, save, say, set, use, useSetting, useTiles } from "./store";
+import { ask, clearHistory, pick, refresh, save, say, set, use, useSetting, useTiles } from "./store";
 import { checkForUpdates, clearAnswer, installUpdate, useUpdates, type UpdateState } from "./updates";
 import { visit as thisVisit } from "./visit";
 
@@ -457,14 +458,6 @@ function answer(u: UpdateState) {
     case "failed": return `The update didn't install: ${u.message}`;
   }
 }
-function copyDetails(version: string) {
-  const { status, zones, quality, settings, lists, tidal, marks } = get();
-  type Missed = { what?: unknown; roon?: { song?: unknown } };
-  const missed = ((settings["queue.missed"] ?? []) as Missed[]).map(({ what: _, roon, ...m }) => ({ ...m, roon: roon && { ...roon, song: undefined } }));
-  // The server's address and the names of songs stay out of it.
-  const details = { hum: version, roon: status.core?.version, status: status.status, albums: lists.albums?.total, rooms: zones.map((z) => ({ state: z.state, outputs: z.outputs.length })), quality: { note: quality.note, paths: Object.values(quality.paths) }, unplayable: { failed: marks.filter((m) => m.at).length, tidal: marks.filter((m) => !m.at).length }, tidal: tidal?.on ? { reading: tidal.reading, error: tidal.error, hold: tidal.hold, tracks: tidal.tracks, streams: tidal.streams } : null, settings: { ...settings, "queue.missed": missed, host: settings.host ? "set" : "", "tidal.id": settings["tidal.id"] ? "set" : "" } };
-  navigator.clipboard.writeText(JSON.stringify(details, null, 2)).then(() => say("Copied"), () => say("Couldn't copy that.", true));
-}
 function Updates({ version }: { version: string }) {
   const u = useUpdates();
   useEffect(() => clearAnswer, []);
@@ -476,7 +469,7 @@ function Updates({ version }: { version: string }) {
       ) : (
         <button className="btn" disabled={u.kind === "checking" || u.kind === "downloading" || !inApp} onClick={() => checkForUpdates(true)}>Check for updates</button>
       )}
-      {version && <button className="link" title="Copies your versions and what is playing, to go with a question or a problem" onClick={() => copyDetails(version)}>hum {version} · Copy details</button>}
+      {version && <button className="link" title="Copies what hum did and what went wrong lately, to go with a question or a problem. No names of songs, and no sign-ins" onClick={copyDetails}>hum {version} · Copy details</button>}
     </div>
   );
 }

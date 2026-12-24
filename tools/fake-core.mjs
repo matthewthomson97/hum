@@ -12,6 +12,8 @@ const PORT = Number(process.env.FAKE_PORT ?? 9330);
 const ALBUMS = Number(process.env.FAKE_ALBUMS ?? 640);
 const SPEED = Number(process.env.FAKE_SPEED ?? 1);
 const STUBBORN = !!process.env.FAKE_STUBBORN; // a paused room ignores seek and previous
+// Answers that take their time, in milliseconds: FAKE_SLOW="pause_all:2500,browse:300".
+const LATE = new Map((process.env.FAKE_SLOW ?? "").split(",").filter(Boolean).map((x) => x.split(":")));
 const APPROVE = Number(process.env.FAKE_APPROVE ?? 0); // ms before the extension is "enabled"
 const CORE_ID = "3f2a1b4c-5d6e-4f70-8a9b-0c1d2e3f4a5b";
 
@@ -574,7 +576,7 @@ new WebSocketServer({ server, path: "/api" }).on("connection", (ws) => {
     const [, verb, full] = /^MOO\/1 (\w+) (.*)/.exec(text), id = /Request-Id: (\d+)/.exec(text)[1];
     if (verb !== "REQUEST") return;
     const [svc, method] = full.split("/"), body = cut + 2 < text.length ? JSON.parse(text.slice(cut + 2)) : {};
-    const done = (n, b) => send("COMPLETE", id, n, b);
+    const done = (n, b) => (LATE.has(method) ? void setTimeout(() => send("COMPLETE", id, n, b), Number(LATE.get(method))) : send("COMPLETE", id, n, b));
     if (process.env.FAKE_LOG) console.log(full, JSON.stringify(body));
     if (method === "info") return done("Success", { core_id: CORE_ID, display_name: "Pretend Roon", display_version: "2.0 (build 1500)" });
     if (method === "register") return void setTimeout(() => send("CONTINUE", id, "Registered", { core_id: CORE_ID, display_name: "Pretend Roon", display_version: "2.0", token: "t0k3n", provided_services: [], http_port: PORT }), body.token ? 0 : APPROVE);
