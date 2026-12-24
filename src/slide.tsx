@@ -57,7 +57,8 @@ function leave(el: Element, o: At, main: Element) {
   copy.classList.add("ghost");
   delete copy.dataset.later;
   copy.inert = true;
-  main.append(copy);
+  // Behind what glides over its place.
+  main.prepend(copy);
   running.push(copy.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 150, easing: "ease-out", fill: "forwards" }));
   undo.push(() => copy.remove());
 }
@@ -101,7 +102,7 @@ function glide(main: HTMLElement, old: Map<Element, At>) {
   // There's no copy of these in the new layout, such as the last cover of a row that got shorter.
   const gone = [...old].filter(([el]) => !el.isConnected && el.matches(ITEM));
   for (const [el, o] of gone) if (ghosts < 24 && !gone.some(([x]) => x !== el && x.contains(el))) ghosts++, leave(el, o, main);
-  for (const x of main.children) if (!x.matches(".ghost")) go(x, 0, 0);
+  for (const x of [...main.children]) if (!x.matches(".ghost")) go(x, 0, 0);
 }
 
 type Was = { app: HTMLElement; main: HTMLElement; width: number; old: Map<Element, At>; side: Map<Element, At> };
