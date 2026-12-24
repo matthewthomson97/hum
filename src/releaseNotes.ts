@@ -41,6 +41,7 @@ export const RELEASES: Release[] = [
       "The queue sits on the window like the menu on the left, without a box around it",
       "Playlists with only the default picture of four albums get a cover drawn by hum, different for each and in the colours of the music in it. Right-click a playlist to go back to its original cover",
       "Reading when songs were added to a long playlist no longer seems to get stuck. When TIDAL asks for a break, the page says so and for how long, and hum goes on by itself. The playlist you're looking at is read before the rest of your library, and until its dates are in, its songs go by when you saved them on TIDAL",
+      "The left menu can be put in your own order, and what you don't use hidden. It's in Settings, under Left menu. Right-clicking an entry hides it too",
       "In the left menu, the entry you're on lights up under the mouse like the others, also with one of its pages open",
       "The background can stay the same whatever is playing: Violet, Midnight, Deep sea, Forest, Ember, Charcoal or Black. It's under Settings, Look, and following the cover is still how it starts",
       "Genres shows the smaller genres too, under the large ones they're part of or all together, each with a typical cover from your library. Put genres together into categories of your own, like Late night, and they come first",
