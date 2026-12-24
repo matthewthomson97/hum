@@ -99,6 +99,7 @@ export function Side() {
     <aside className="side">
       <Field value={route.at === "search" ? "" : q} onChange={setQ} label="Search Roon" onEnter={() => q.trim() && (go({ at: "search", q: q.trim() }), setQ(""))} id="find" />
       <nav aria-label="Library">
+        <Nav icon="home" on={route.at === "home"} to={() => go({ at: "home" })}>Home</Nav>
         <Folding {...folds("discover")} name="Discover" icon="compass" on={["discover", "dig", "mix"].includes(route.at)} to={() => go({ at: "discover" })} />
         {mood && <Nav icon="mood" on={route.at === "mood"} to={() => go({ at: "mood" })}>Mood</Nav>}
         {NAV.map(([k, icon]) => {
