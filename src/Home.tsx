@@ -12,7 +12,7 @@ import { song } from "./logic";
 import { useLost } from "./Rediscover";
 import type { Recent } from "./recent";
 import { Ring } from "./Ring";
-import { Sounds } from "./Sounds";
+import { Named } from "./Sounds";
 import { go, openArtist, play, save, setting, use, useSetting, useStarting, useTiles } from "./store";
 import { Append, isOn, itemMenu, lineMenu, menuFor, openItem, playSong, step, usePlaying, whoOf } from "./things";
 import type { Act, Item, Ref } from "./types";
@@ -93,9 +93,9 @@ function Sleeve({ item, at, w, by, note, title, refs, under }: { item: Item; at:
   return (
     <div className={`tile ${playing ? "playing" : ""}`} onContextMenu={menu}>
       <button className="open" onClick={() => openItem(at, item)} aria-label={[item.t, by, note].filter(Boolean).join(", ")}>
-        <Cover k={item.k} size={w - 20}><Sounds on={playing} calm /></Cover>
+        <Cover k={item.k} size={w - 20} />
         {under}
-        <b title={item.t}>{item.t}</b><small title={by}>{by}</small><small title={title}>{note}</small>
+        <Named on={playing}><b title={item.t}>{item.t}</b></Named><small title={by}>{by}</small><small title={title}>{note}</small>
       </button>
       <span className="quick" style={{ top: w - 58 }}>
         <button aria-label={`More for ${item.t}`} title="More" onClick={menu}><Icon name="more" size={18} /></button>
@@ -111,8 +111,8 @@ function Line({ t, a, al, k, end, start }: { t: string; a: string; al?: string; 
   const on = usePlaying({ t, a, al, k }), artists = use((s) => s.lists.artists?.items), who = useMemo(() => whoOf({ t, a, al, k }), [artists, t, a, al, k]);
   return (
     <li className={`homesong ${on ? "playing" : ""}`} onContextMenu={(e) => lineMenu(e, { line1: t, line2: a, line3: al }, k)} onDoubleClick={start}>
-      <button className="lead" aria-label={`Play ${t}`} onClick={start}><Cover k={k} size={48}><Sounds on={on} /></Cover><Icon name="play" size={16} /></button>
-      <span className="name"><b title={t}>{t}</b>{who && <button className="link" title={a} onClick={() => openArtist(who, al)}>{who}</button>}</span>
+      <button className="lead" aria-label={`Play ${t}`} onClick={start}><Cover k={k} size={48} /><Icon name="play" size={16} /></button>
+      <span className="name"><Named on={on}><b title={t}>{t}</b></Named>{who && <button className="link" title={a} onClick={() => openArtist(who, al)}>{who}</button>}</span>
       <small className="end">{end}</small>
     </li>
   );
