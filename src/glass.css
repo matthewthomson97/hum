@@ -1533,6 +1533,8 @@ progress::-webkit-progress-value { background: var(--accent); border-radius: 3px
 .albumpage .tracks > div { min-width: 0; }
 .albumpage .divider { padding: 0 20px 6px; }
 .albumpage .group > h3 .link { margin-left: 12px; }
+.popular .hits .tracks { margin: 4px 0 6px; }
+.popular > :is(.note, .offline) { padding: 4px 20px 18px; max-width: none; }
 .absent :is(.lead i, .name b, .name .link) { opacity: 0.56; transition: opacity 0.15s; }
 .absent:hover :is(.lead i, .name b, .name .link) { opacity: 1; }
 /* Who an artist is: in the middle of the window, in lines of a length that reads well. */

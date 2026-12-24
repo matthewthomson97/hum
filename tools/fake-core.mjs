@@ -166,7 +166,7 @@ const trackItem = (t, n) => ({ title: n ? `${n}. ${t.title}` : t.title, subtitle
 const albumPage = (a) => ({ title: a.title, subtitle: a.artist, image_key: noArt.has(a) ? null : a.key, items: () => [{ title: "Play Album", hint: "action_list", open: () => actions(a.tracks, ["Shuffle"]) }, ...a.tracks.map((t, i) => trackItem(t, t.n ?? i + 1))] });
 const albumItem = (a, nested) => ({ title: a.title, subtitle: a.artist, image_key: noArt.has(a) ? null : a.key, hint: "list", open: () => (nested ? { title: a.title, items: () => [albumItem(a), ...(a.whole ? [albumItem(a.whole)] : [])] } : albumPage(a)) });
 const artistItem = (name, entry) => {
-  const mine = () => albums.filter((a) => a.artist === name && a.entry === entry);
+  const mine = () => (OUTSIDE.includes(name) ? beyond : albums).filter((a) => a.artist === name && a.entry === entry);
   return { title: name, subtitle: `${mine().length} Albums`, image_key: noFace.has(name) ? null : mine()[0]?.key, hint: "list", open: () => ({ title: name, items: () => [{ title: "Play Artist", hint: "action_list", open: () => actions(mine().flatMap((a) => a.tracks), ["Shuffle"]) }, ...mine().map((a) => albumItem(a))] }) };
 };
 const playlistItem = (p) => ({ title: p.title, subtitle: `${p.tracks.length} Tracks`, image_key: BARE.includes(p.title) ? null : p.tracks[0].key, hint: "list", open: () => ({ title: p.title, subtitle: `${p.tracks.length} Tracks`, items: () => [{ title: "Play Playlist", hint: "action_list", open: () => actions(p.tracks, ["Shuffle"]) }, ...p.tracks.map((t) => trackItem(t))] }) });
@@ -207,7 +207,7 @@ const roots = {
   ]),
   search: (q = "") => {
     const has = (s) => s.toLowerCase().includes(q.toLowerCase());
-    const ar = allArtists().filter((a) => has(a.title)), al = [...albums, ...beyond].filter((a) => has(a.title) || has(a.artist) || has(`${a.artist} ${a.title}`) || has(`${a.title} ${a.artist}`)), tr = [...albums, ...beyond].flatMap((a) => a.tracks).filter((t) => has(t.title) || has(t.artist) || has(`${t.title} ${t.artist}`));
+    const ar = [...allArtists(), ...OUTSIDE.map((a) => artistItem(a))].filter((a) => has(a.title)), al = [...albums, ...beyond].filter((a) => has(a.title) || has(a.artist) || has(`${a.artist} ${a.title}`) || has(`${a.title} ${a.artist}`)), tr = [...albums, ...beyond].flatMap((a) => a.tracks).filter((t) => has(t.title) || has(t.artist) || has(`${t.title} ${t.artist}`));
     const cat = (t, x) => x.length ? [{ ...listItem(t, () => x), subtitle: `${x.length} Results` }] : [];
     return list("Search", () => [...(ar[0] ? [ar[0]] : al[0] ? [albumItem(al[0], true)] : []), ...cat("Artists", ar), ...cat("Albums", al.map((a) => albumItem(a, true))), ...cat("Tracks", tr.map((t) => trackItem(t)))]);
   },
@@ -405,7 +405,7 @@ function databases(u) {
   if (u.pathname === "/ws/2/artist") return { artists: [...artists, ...OUTSIDE].flatMap((a, i) => (a === name ? [{ id: `mb-${i}`, name: a, score: 100 }] : [])) };
   // Who one is, by way of Wikidata to the article at Wikipedia. The second artist has none.
   const one = /^\/ws\/2\/artist\/mb-(\d+)$/.exec(u.pathname)?.[1];
-  if (one) return { type: "Group", area: { name: "France" }, "begin-area": { name: "Paris" }, "life-span": { begin: "1993-01", end: "2021-02-22", ended: true }, relations: one === "1" ? [] : [{ type: "wikidata", url: { resource: `https://www.wikidata.org/wiki/Q${+one + 100}` } }] };
+  if (one) return { type: "Group", area: { name: "France" }, "begin-area": { name: "Paris" }, "life-span": { begin: "1993-01", end: "2021-02-22", ended: true }, relations: one === "1" ? [] : [{ type: "streaming", url: { resource: `https://tidal.com/artist/${one}` } }, { type: "wikidata", url: { resource: `https://www.wikidata.org/wiki/Q${+one + 100}` } }] };
   if (u.pathname === "/w/api.php" && u.searchParams.get("action") === "wbgetentities") return ((q) => ({ entities: { [q]: { sitelinks: { enwiki: { title: `${[...artists, ...OUTSIDE][q.slice(1) - 100]} (band)` } } } } }))(u.searchParams.get("ids"));
   if (u.pathname === "/w/api.php") return ((t) => ({ query: { pages: [{ title: t, extract: ARTICLE.replaceAll("NAME", t.replace(" (band)", "")) }] } }))(u.searchParams.get("titles"));
   if (u.pathname === "/similar-artists/json") {
@@ -520,6 +520,20 @@ function tidal(req, u, body) {
   }
   const of = [...tAlbums, ...tTracks.map((x) => x.album)].find((x) => path === `/albums/${x.id}/relationships/items`), songsOf = of && albums.find((a) => a.title === of.title && a.artist === of.artist);
   if (songsOf) return page(songsOf.tracks.map((t, n) => ({ type: "tracks", id: `${of.id}-${n}`, title: t.title, artist: songsOf.artist })), named);
+  // An artist's page: their songs in no particular order, and some of what the library doesn't have.
+  const star = /^\/artists\/([^/]+)\/relationships\/(tracks|albums|similarArtists)$/.exec(path), who = star && decodeURIComponent(star[1]).replace(/^ar-/, "");
+  if (star) {
+    const name = /^\d+$/.test(who) ? [...artists, ...OUTSIDE][who] : who, from = [...albums, ...beyond].filter((a) => a.artist.split(", ").includes(name)), have = new Set(), pop = (x) => ([...(x.title ?? "")].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 997, 7) / 997);
+    if (!name) return [404, { errors: [{ status: "404" }] }];
+    if (star[2] === "tracks") {
+      if (q.get("collapseBy") !== "FINGERPRINT") return [400, { errors: [{ status: "400" }] }];
+      const songs = from.flatMap((a) => a.tracks.map((t) => ({ type: "tracks", id: `s-${a.key}-${t.title}`, title: t.title, artist: t.artist, album: { id: `a-${a.key}`, title: a.title, artist: a.artist } }))).filter((t) => !have.has(t.title) && have.add(t.title));
+      return page(songs, (l) => { const p = illustrated(withAlbums(l)); p.included.forEach((x) => (x.attributes.popularity = pop(x.attributes))); return p; });
+    }
+    if (star[2] === "albums") return page(from.map((a) => ({ type: "albums", id: `a-${a.key}`, title: a.title, artist: a.artist })), (l) => { const p = illustrated(named(l)); p.included.forEach((x) => x.type === "albums" && Object.assign(x.attributes, { popularity: pop(x.attributes), albumType: ["ALBUM", "SINGLE", "ALBUM", "EP"][+x.id.slice(-1) % 4] })); return p; });
+    const n = [...artists, ...OUTSIDE].indexOf(name), near = [1, 2, 3, 4, 5, 6, 7, 8].map((k) => (k % 2 ? OUTSIDE[(n + k) % (OUTSIDE.length - 1)] : artists[(n + k) % artists.length]));
+    return page([...new Set(near)].map((a) => ({ type: "artists", id: `ar-${a}`, name: a })), (l) => illustrated({ data: l.map((x) => ({ type: x.type, id: x.id })), included: l.map((x) => ({ type: x.type, id: x.id, attributes: { name: x.name } })) }));
+  }
   const l = [...tMixes, ...tLists].find((x) => path === `/playlists/${x.id}/relationships/items`);
   return l ? page(q.get("sort") === "-addedAt" ? [...l.items].sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0)) : l.items, named) : [404, { errors: [{ status: "404" }] }];
 }

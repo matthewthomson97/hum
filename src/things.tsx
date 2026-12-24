@@ -113,7 +113,7 @@ export const usePlaying = (w: false | { t: string; a?: string; al?: string; k?: 
 /** Whether an album is the one playing, in any of its versions. */
 export const isOn = (i: Item, k?: string) => !!k && (i.k === k || !!i.v?.some((x) => x.k === k));
 
-export function Tile({ item, at, w, round, onPlay }: { item: Item; at: Ref; w: number; round?: boolean; onPlay?: () => void }) {
+export function Tile({ item, at, w, round, note, onPlay }: { item: Item; at: Ref; w: number; round?: boolean; /** What to say under its name, in place of who it's by. */ note?: string; onPlay?: () => void }) {
   // An artist can have the cover of an album, so it goes by name.
   const playing = use((s) => (round ? !!s.shown?.three_line.line2?.split(/, | \/ /).includes(item.t) : isOn(item, s.shown?.image_key)));
   const menu = (e: MouseEvent) => menuAt(e, itemMenu(at, item));
@@ -126,7 +126,7 @@ export function Tile({ item, at, w, round, onPlay }: { item: Item; at: Ref; w: n
       <button className="open" onClick={onPlay ?? (() => openItem(at, item))} aria-label={`${item.t}${item.s ? `, ${item.s}` : ""}`}>
         <Cover k={item.k} size={w - 20} />
         <Named on={playing}><b title={item.t}>{item.t}</b></Named>
-        <small title={item.s}>{item.s}</small>
+        <small title={note ?? item.s}>{note ?? item.s}</small>
       </button>
       <span className="quick" style={{ top: w - 58 }}>
         <button aria-label={`More for ${item.t}`} title="More" onClick={menu}><Icon name="more" size={18} /></button>

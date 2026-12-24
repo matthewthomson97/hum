@@ -13,8 +13,9 @@ export const RELEASES: Release[] = [
   {
     version: "0.8",
     date: "Dec 2026",
-    headline: "A song's list follows right behind it",
+    headline: "What everybody plays by an artist, and a song's list right behind it",
     notes: [
+      "An artist's page opens on Popular: the songs most played by them on TIDAL, their albums, EPs and singles, and who their fans also like, in your library or not. Albums and Songs are next to it, as before. This needs hum connected to TIDAL, in Settings under Library",
       "Double-click a song and the ones right below it follow. Before, hum could skip the first fifty when the song took a moment to start",
     ],
   },
