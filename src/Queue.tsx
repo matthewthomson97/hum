@@ -99,11 +99,11 @@ export function QueueList({ limit }: { limit?: number }) {
   const menu = (i: QueueItem, n: number): MenuItem[] => {
     const lines = songLines(i.three_line, i.image_key);
     if (!edit || !n) return lines;
-    const ids = meant(i.queue_item_id), more = ids.length > 1 ? songs(ids.length) : undefined;
+    const ids = meant(i.queue_item_id), more = ids.length > 1, them = more ? `${songs(ids.length)} ` : "";
     const own: MenuItem[] = [
-      { label: "Move to next", more, run: () => (move(q, ids, 1), clearPicked()) },
-      ...(q.length < SHOWN ? [{ label: "Move to the end", more, run: () => (move(q, ids, q.length), clearPicked()) }] : []),
-      { label: "Remove from queue", more, run: () => remove(ids) },
+      { label: `Move ${them}to next`, run: () => (move(q, ids, 1), clearPicked()) },
+      ...(q.length < SHOWN ? [{ label: `Move ${them}to the end`, run: () => (move(q, ids, q.length), clearPicked()) }] : []),
+      { label: `Remove ${them}from queue`, run: () => remove(ids) },
     ];
     // Those that add it once more would only look like the ones that move it.
     return more ? [...own, null, { label: "Clear selection", run: clearPicked }] : [...own, null, ...lines.filter((l) => l?.label !== "Play next" && l?.label !== "Add to end of queue")];
