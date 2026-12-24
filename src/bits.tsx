@@ -276,8 +276,12 @@ export function Popup({ title, children, className = "", raised, own, foot, onCl
 
 // ---- Long lists ----
 
+/** Between columns of songs, with a line in the middle. */
+const LANE = 17;
 /** The narrowest a column of songs gets. A wide window has several, so its lists use all of it. */
-export const SONGS = { min: 760, gap: 0 };
+export const SONGS = { min: 760 - LANE };
+/** Where the line after so many of the columns goes: in the middle of the space, clear of the rows that light up. */
+export const lineAfter = (c: number, cols: number) => ({ left: `calc((100% + ${LANE}px) * ${c / cols} - ${(LANE + 1) / 2}px)` });
 
 export function useSize(ref: RefObject<HTMLElement | null>) {
   const [size, setSize] = useState({ w: 0, h: 0 });
@@ -304,7 +308,7 @@ function useSteady(n: number) {
  *  need their own page are for `Rows`. */
 export function Columns({ n, min = SONGS.min, sign, children }: { n: number; min?: number; sign?: (i: number) => Sign; children: (i: number) => ReactNode }) {
   const ref = useRef<HTMLDivElement>(null), { w } = useSize(ref), high = Math.max(6, Math.floor(innerHeight / 56) - 5);
-  const cols = Math.max(1, Math.floor(w / min)), parts = blocks(n, cols, !sign && n <= cols * high ? high : 0, high + 1, sign);
+  const cols = Math.max(1, Math.floor((w + LANE) / (min + LANE))), parts = blocks(n, cols, !sign && n <= cols * high ? high : 0, high + 1, sign);
   return (
     <div ref={ref}>
       {w > 0 && parts.map((b) => (
@@ -312,7 +316,7 @@ export function Columns({ n, min = SONGS.min, sign, children }: { n: number; min
           {b.title && <h3 className="filed">{b.title}</h3>}
           <div className="columns" style={{ gridTemplate: `repeat(${b.rows}, 56px) / repeat(${cols}, minmax(0, 1fr))` }}>
             {Array.from({ length: b.n }, (_, i) => children(b.from + i))}
-            {Array.from({ length: Math.ceil(b.n / Math.max(1, b.rows)) - 1 }, (_, c) => <i key={`l${c}`} className="between" style={{ left: `${((c + 1) * 100) / cols}%` }} />)}
+            {Array.from({ length: Math.ceil(b.n / Math.max(1, b.rows)) - 1 }, (_, c) => <i key={`l${c}`} className="between" style={lineAfter(c + 1, cols)} />)}
           </div>
         </Fragment>
       ))}
@@ -327,15 +331,15 @@ export function Rows(p: { id: string; n: number; height: (w: number) => number; 
   const ref = useRef<HTMLDivElement>(null), head = useRef<HTMLDivElement>(null);
   const { w, h } = useSize(ref), headH = useSize(head).h;
   const [y, setY] = useState(0);
-  const { gap = 0 } = p, pad = 12;
+  const { gap = 0 } = p, pad = 12, apart = gap || LANE;
   const inner = Math.max(0, w - pad * 2);
-  const usual = p.min ? Math.max(1, Math.floor((inner + gap) / (p.min + gap))) : 1, wide = (inner - gap * (usual - 1)) / usual;
+  const usual = p.min ? Math.max(1, Math.floor((inner + apart) / (p.min + apart))) : 1, wide = (inner - apart * (usual - 1)) / usual;
   // What's above the rows can change while they're scrolled. That's no reason for another size.
   const above = useRef(headH);
   if (y <= 1) above.current = headH;
   const tall = useSteady(h && h + selbar()), room = tall - above.current - FOOT, tiles = gap > 0;
   const lined = w && h && tiles ? lineup(inner, room, wide, p.min!, p.height(0) + gap, gap) : null;
-  const cols = lined?.cols ?? usual, cw = lined?.cw ?? wide, step = lined?.step ?? cw + gap, rh = lined?.rh ?? (tiles ? p.height(cw) + gap : evenly(room, p.height(cw)));
+  const cols = lined?.cols ?? usual, cw = lined?.cw ?? wide, step = lined?.step ?? cw + apart, rh = lined?.rh ?? (tiles ? p.height(cw) + gap : evenly(room, p.height(cw)));
   // Songs read down each column, covers from left to right.
   const first = Math.floor(room / rh + 0.01), most = Math.floor(tall / rh) - 1;
   const parts = useMemo(() => (tiles ? null : blocks(p.n, cols, first, most, p.sign)), [tiles, p.n, cols, first, most, p.sign]);
@@ -373,7 +377,7 @@ export function Rows(p: { id: string; n: number; height: (w: number) => number; 
     if (b.row >= to || top + b.rows <= from) continue;
     if (b.title) cells.push(<h3 key={`h${b.from}`} className="cell filed" style={{ transform: `translate(${pad}px, ${b.row * rh}px)`, width: inner, height: rh }}>{b.title}</h3>);
     for (let c = 0; c * b.rows < b.n; c++) {
-      if (c) cells.push(<i key={`l${b.from}|${c}`} className="cell between" style={{ transform: `translate(${pad + c * step}px, ${top * rh}px)`, height: b.rows * rh }} />);
+      if (c) cells.push(<i key={`l${b.from}|${c}`} className="cell between" style={{ transform: `translate(${pad + c * step - (LANE + 1) / 2}px, ${top * rh}px)`, height: b.rows * rh }} />);
       for (let r = Math.max(0, from - top); r < Math.min(b.rows, b.n - c * b.rows, to - top); r++) put(b.from + c * b.rows + r, c, top + r);
     }
   }
