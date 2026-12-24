@@ -13,9 +13,10 @@ export const RELEASES: Release[] = [
   {
     version: "0.7",
     date: "Dec 2026",
-    headline: "Mood playlists that stay out of the way",
+    headline: "A Home page, and mood playlists that stay out of the way",
     notes: [
       "hum opens on Home: albums and playlists to carry on with, the songs you play most, your current half-year playlist, one forgotten album a day and what you added last. Under an album you didn't finish, a wave shows how far you got, and Play goes on from there. If you chose another page to open on in Settings, that stays",
+      "Discover's wall has lower tiles, and pictures that fill them whatever the size of the window. On a wide window there's a row of music from its pages underneath, to play right away. The front page layout is gone: Home takes over from it",
       "A sign in the title bar shows when a mood playlist is being made, albums are being rated or the model downloads, and when a playlist is ready",
       "The model waits while a game is open, also in the middle of a playlist. Carry on anyway makes it go on. Stop now really stops it",
       "Scroll bars stay hidden until you scroll, or point at where they are",

@@ -113,10 +113,6 @@ export function Up({ to, children }: { to: Route; children: ReactNode }) {
 /** Back to Discover, from one of its pages. */
 export const ToDiscover = () => <Up to={{ at: "discover" }}>Discover</Up>;
 
-export function Shelf({ title, note, more, children }: { title: string; note: string; more?: ReactNode; children: ReactNode }) {
-  return <section className="disc-row"><header><h2>{title}</h2><small>{note}</small>{more}</header>{children}</section>;
-}
-
 /** Whole albums at random: one after the other, or with their songs mixed. */
 export function radio(l: Item[], shuffle: boolean) {
   const z = get().zone;
