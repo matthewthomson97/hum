@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { alike, begun, counts, dealer, fits, fitting, forgotten, ideas, lastOn, latest, mixName, offers, onlyOnes, pack, PLAIN, playedAlbums, rare, rightNow, seeds, since, suited, taste, today, together, turn } from "./finding";
+import { alike, begun, counts, dealer, faces, fits, fitting, forgotten, ideas, lastOn, latest, mixName, offers, onlyOnes, pack, PLAIN, playedAlbums, rare, rightNow, sections, seeds, since, suited, taste, today, together, turn } from "./finding";
 import type { Item, Play } from "./types";
 
 const albums: Item[] = [["Greatest Hits", "Queen"], ["Greatest Hits", "ABBA"], ["Low", "Bowie"], ["Heroes", "Bowie"]].map(([t, s], i) => ({ i, t, s }));
@@ -179,4 +179,23 @@ test("when something was last played", () => {
   const at = (days: number) => p("", "", "", days, 0, 23).at;
   expect([at(0), at(1), at(3)].map((x) => lastOn(x, now))).toEqual(["today", "yesterday", "on Sunday"]);
   expect(lastOn(at(20), now)).toContain("December");
+});
+
+test("a genre's cover is typical of it, and nobody's twice", () => {
+  const album = (i: number, t: string, s: string): Item => ({ i, t, s, k: `k${i}` });
+  const l = [album(0, "Party Hits", "Pristine Karaoke"), album(1, "Sol", "Ana"), album(2, "Luna", "Ana"), album(3, "Mix", "Bo"), album(4, "Bare", "Cy")];
+  const of = new Map([[0, ["Latin"]], [1, ["Latin"]], [2, ["Latin"]], [3, ["Pop", "Latin", "Rap"]], [4, ["Pop"]]]);
+  for (let day = 0; day < 9; day++) {
+    const f = faces(l, of, new Map(), day);
+    expect(["k1", "k2"]).toContain(f.get("Latin"));
+    expect(f.get("Rap")).toBe("k3");
+    expect(f.get("Pop")).toBe("k4");
+  }
+  // A stand-in is better than nothing.
+  expect(faces([l[0]], of, new Map(), 1).get("Latin")).toBe("k0");
+});
+
+test("small genres go under the large one, however deep, and large ones with little inside together", () => {
+  const up = new Map([["Indie", "Pop"], ["Shoegaze", "Indie"], ["Synth", "Pop"], ["Teen", "Pop"], ["Bop", "Jazz"]]), names = ["Pop", "Indie", "Synth", "Jazz", "Shoegaze", "Teen", "Bop", "Folk"];
+  expect(sections({ names, n: new Map([["Pop", 9]]), up })).toEqual({ large: [{ name: "Pop", n: 9, l: ["Indie", "Synth", "Shoegaze", "Teen"] }], rest: ["Jazz", "Bop", "Folk"] });
 });

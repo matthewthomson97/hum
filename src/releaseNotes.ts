@@ -34,6 +34,7 @@ export const RELEASES: Release[] = [
       "Reading when songs were added to a long playlist no longer seems to get stuck. When TIDAL asks for a break, the page says so and for how long, and hum goes on by itself. The playlist you're looking at is read before the rest of your library, and until its dates are in, its songs go by when you saved them on TIDAL",
       "In the left menu, the entry you're on lights up under the mouse like the others, also with one of its pages open",
       "The background can stay the same whatever is playing: Violet, Midnight, Deep sea, Forest, Ember, Charcoal or Black. It's under Settings, Look, and following the cover is still how it starts",
+      "Genres shows the smaller genres too, under the large ones they're part of or all together, each with a typical cover from your library. Put genres together into categories of your own, like Late night, and they come first",
       "Small bars beside the song that's playing rise and fall with how loud it is, for as long as it plays. They take the place of the wave on its cover. With stream quality on they follow the song itself, otherwise they move gently",
     ],
   },

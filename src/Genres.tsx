@@ -15,11 +15,12 @@ export let digging: { mix: Mix; at: number } = { mix: PLAIN, at: 0 };
 export const dig = (mix: Mix, at = 0) => (digging = { mix, at });
 
 type Genres = { names: string[]; up?: (number | null)[]; of: number[][] };
-export function useGenres(albums: Item[]) {
+/** With `all`, also the smaller ones with only an album or two. */
+export function useGenres(albums: Item[], all = false) {
   const [g, set] = useState<Genres>({ names: [], of: [] }), n = use((s) => s.genresRead);
   useEffect(() => {
     let stop = false;
-    call<Genres>("genremap").then((r) => !stop && set(r), () => {});
+    call<Genres>("genremap", { all }).then((r) => !stop && set(r), () => {});
     return () => void (stop = true);
   }, [n, albums]);
   return useMemo(() => {
