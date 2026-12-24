@@ -78,7 +78,8 @@ function Pick({ list, k, children }: { list: string; k: Key; children: ReactNode
   const { on, click } = usePick(list, k);
   const menu = (e: MouseEvent) => {
     if (!on) return;
-    const items: MenuItem[] = ACTS.map(([act, label]) => ({ label, more: count(now.on.size, lists.get(list)?.one ?? "song"), run: () => void run(act) }));
+    const them = count(now.on.size, lists.get(list)?.one ?? "song"), said: Partial<Record<Act, string>> = { now: `Play ${them} now`, next: `Play ${them} next`, queue: `Add ${them} to end of queue` };
+    const items: MenuItem[] = ACTS.map(([act, label]) => ({ label: said[act] ?? label, run: () => void run(act) }));
     menuAt(e, [...items, null, { label: "Clear selection", run: clearPicked }]);
   };
   // Before the row itself hears of it, so that a click to select doesn't play or open anything.

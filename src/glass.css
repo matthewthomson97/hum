@@ -544,7 +544,7 @@ button.dup:hover { background: rgba(255, 255, 255, 0.3); }
 .scrim { position: fixed; inset: 0; z-index: 10; }
 .menu { position: fixed; min-width: 190px; max-width: 320px; padding: 5px; }
 .menu button { display: block; width: 100%; padding: 8px 12px; border-radius: 5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.menu small { margin-left: 6px; font-size: inherit; color: var(--soft); }
+.menu small { font-size: inherit; color: var(--soft); }
 .menu button:hover, .menu button:focus { background: rgba(255, 255, 255, 0.13); outline: none; }
 .popup { position: absolute; right: 24px; bottom: calc(var(--foot) - 8px); width: 400px; max-width: calc(100vw - 48px); max-height: calc(100vh - var(--foot) - 48px); overflow: hidden; padding-top: 14px; display: flex; flex-direction: column; gap: 9px; }
 .within { min-height: 0; overflow: auto; padding: 3px 16px 16px; display: flex; flex-direction: column; gap: 12px; }

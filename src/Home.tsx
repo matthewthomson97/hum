@@ -89,7 +89,7 @@ function Sleeve({ item, at, w, by, note, title, refs, under }: { item: Item; at:
   const playing = use((s) => at.h === "albums" && isOn(item, s.shown?.image_key)), [busy, setBusy] = useState(false), [mine, setMine] = useState(false), starting = useStarting();
   const start = async () => (setBusy(true), setMine(true), await play(refs ?? [at]), setBusy(false));
   useEffect(() => void (!busy && !starting && setMine(false)), [busy, starting]);
-  const menu = (e: MouseEvent) => menuAt(e, [...(refs ? [{ label: "Carry on", more: note, run: () => void start() }] : []), ...itemMenu(at, item)]);
+  const menu = (e: MouseEvent) => menuAt(e, [...(refs ? [{ label: note ? "Carry on," : "Carry on", more: note, run: () => void start() }] : []), ...itemMenu(at, item)]);
   return (
     <div className={`tile ${playing ? "playing" : ""}`} onContextMenu={menu}>
       <button className="open" onClick={() => openItem(at, item)} aria-label={[item.t, by, note].filter(Boolean).join(", ")}>
