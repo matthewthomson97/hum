@@ -295,10 +295,14 @@ function begin(z) {
   setTimeout(() => z.state === "loading" && ((z.state = "playing"), changed(z)), WAKE);
 }
 // Songs Roon says yes to and then doesn't add: FAKE_DROP="Title,Another title".
+// Songs TIDAL says can't be streamed: FAKE_OFF="Title,Another title".
+const OFF = (process.env.FAKE_OFF ?? "").split(",").filter(Boolean);
 const DROP = (process.env.FAKE_DROP ?? "").split(",").filter(Boolean);
 function act(z, what, tracks) {
   if (what === "Add Next" || what === "Queue") tracks = tracks.filter((t) => !DROP.includes(t.title));
   if (!tracks.length) return;
+  // Put on by itself, such a song only buffers.
+  if (DROP.includes(tracks[0].title) && what === "Play Now") return void (([z.queue, z.pos, z.state] = [tracks.map((t) => ({ ...t, id: qid++ })), 0, "loading"]), changed(z, true));
   const add = tracks.map((t) => ({ ...t, id: qid++ }));
   if (what === "Shuffle") add.sort(() => Math.random() - 0.5);
   if (what === "Queue") z.queue.push(...add);
@@ -437,7 +441,7 @@ const illustrated = (p) => {
 };
 const named = (some) => ({
   data: some.map((x) => ({ type: x.type, id: x.id, meta: { addedAt: x.at } })),
-  included: [...some.map((x) => ({ type: x.type, id: x.id, attributes: { title: x.title, mediaTags: tagsOf(x), ...(x.type === "albums" ? { releaseDate: outOn(x) } : {}) }, relationships: byArtist(x) })), ...[...new Set(some.map((x) => x.artist))].map((a) => ({ type: "artists", id: `ar-${a}`, attributes: { name: a } }))],
+  included: [...some.map((x) => ({ type: x.type, id: x.id, attributes: { title: x.title, mediaTags: tagsOf(x), availability: OFF.includes(x.title) || x.id === process.env.FAKE_OFF_AT ? ["DJ"] : ["STREAM", "DJ"], ...(x.type === "albums" ? { releaseDate: outOn(x) } : {}) }, relationships: byArtist(x) })), ...[...new Set(some.map((x) => x.artist))].map((a) => ({ type: "artists", id: `ar-${a}`, attributes: { name: a } }))],
 });
 const listed = (l) => ({ type: "playlists", id: l.id, relationships: { coverArt: { data: [{ type: "artworks", id: `art-${l.id}` }] } }, attributes: { name: l.p.title, playlistType: l.id === "pl4" ? "EDITORIAL" : "USER", numberOfItems: l.items.length, createdAt: l.at, lastModifiedAt: l.edited } });
 const artOf = (l) => ({ type: "artworks", id: `art-${l.id}`, attributes: { mediaType: "IMAGE", files: [160, 640, 1080].map((w) => ({ href: `http://${HERE}/tidal-cover/${l.id}/${w}.svg`, meta: { width: w, height: w } })) } });

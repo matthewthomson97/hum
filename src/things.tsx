@@ -6,6 +6,7 @@ import { entries, peopleIn } from "./artists";
 import { Named } from "./Sounds";
 import { isSame } from "./versions";
 import { useBest } from "./best";
+import { able, markOf, why } from "./unplayable";
 import { performers, plain, song } from "./logic";
 import { Ring } from "./Ring";
 import { albumOf, openAlbum } from "./record";
@@ -29,7 +30,7 @@ export function playOn(l: Item[], i: Item, at: (i: Item) => Ref, from: string) {
   if (i.h !== "action_list" || !setting("playon", true) || setting<Act>("tap", "now") !== "now") return openItem(at(i), i);
   return playFromHere(l, i, at, from);
 }
-export const playFromHere = (l: Item[], i: Item, at: (i: Item) => Ref, from: string) => void play(l.slice(l.indexOf(i)).filter((x) => x.h === "action_list").map(at), "now", false, from);
+export const playFromHere = (l: Item[], i: Item, at: (i: Item) => Ref, from: string) => void play([i, ...able(l.slice(l.indexOf(i) + 1).filter((x) => x.h === "action_list"), get().marks)].map(at), "now", false, from);
 /** Switches that on and off, above a list of songs. */
 export function KeepPlaying() {
   const on = useSetting("playon", true), tap = useSetting<Act>("tap", "now");
@@ -160,9 +161,11 @@ export function SongTile({ item, at, w }: { item: Item; at: Ref; w: number }) {
   );
 }
 
-/** The quality a song can be had in, on its row. Nothing where it isn't known. */
+/** The quality a song can be had in, on its row, or a sign that it most likely can't be played.
+ *  Nothing where it isn't known. */
 export function Best({ t, a, al, tidal }: { t: string; a?: string; al?: string; tidal?: string | null }) {
-  const l = useBest({ t, a: a ?? "", al }, tidal);
+  const l = useBest({ t, a: a ?? "", al }, tidal), mark = use((s) => markOf(s.marks, t, a ?? ""));
+  if (mark) return <span className="best"><span className="cant" role="img" aria-label={why(mark)} title={why(mark)}><Icon name="cant" size={16} /></span></span>;
   return l.length ? <span className="best">{l.map((x) => <small key={x.t} className={`tag q-${x.q}`} title={x.about}>{x.t}</small>)}</span> : null;
 }
 

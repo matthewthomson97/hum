@@ -16,7 +16,8 @@ import { day, plays as played, signs, skips } from "./groups";
 import { Icon } from "./Icon";
 import { span, useHold, useListed } from "./listed";
 import { ago, filter, four, heard, heardKey, isPlayAll, plain, song, sort, SORTS, type Sort } from "./logic";
-import { clearHistory, artistOf, go, cached, cachedAlbum, cachedArtist, open, openAlbumPage, openArtist, openArtistPage, play, severalOf, save, say, shuffle, swap, use, useSetting, useTiles } from "./store";
+import { get, clearHistory, artistOf, go, cached, cachedAlbum, cachedArtist, open, openAlbumPage, openArtist, openArtistPage, play, severalOf, save, say, shuffle, swap, use, useSetting, useTiles } from "./store";
+import { able } from "./unplayable";
 import { openAlbum, useFull } from "./record";
 import { Append, Best, KeepPlaying, openItem, playable, playFromHere, playOn, playSong, Row, songMenu, SongTile, Tile, under, whoOf } from "./things";
 import { usePicks } from "./select";
@@ -96,7 +97,7 @@ export function Page({ route }: { route: Extract<Route, { at: "page" }> }) {
     if (!own || !songs) return play([act === "shuffle" && isList ? at : whole], act);
     if (act === "next" || act === "queue") return play(refs(), act);
     // All of them, however many. While dates are still being read, only the newest are in their order.
-    return act === "shuffle" ? shuffle(mine, put, title) : play((reading ? mine.slice(0, 500) : mine).map(put), "now", false, title);
+    return act === "shuffle" ? shuffle(mine, put, title) : play(able(reading ? mine.slice(0, 500) : mine, get().marks).map(put), "now", false, title);
   };
   const genres = useGenres(at.h === "genres" ? albums : none), last = at.path[at.path.length - 1]?.t;
   const within = useMemo(() => (at.h === "genres" && !songs && !items.some((i) => i.k) ? mixed(albums.filter((a) => genres.of.get(a.i)?.includes(last)), today()) : none), [albums, genres, last, songs, items]);

@@ -519,6 +519,7 @@ button.dup:hover { background: rgba(255, 255, 255, 0.3); }
 .q-around { --q: #c3adf5; }
 /* On the rows of songs, softer. */
 .best .tag { background: color-mix(in srgb, var(--q) 17%, transparent); color: color-mix(in srgb, var(--q) 72%, #fff); }
+.best .cant { display: inline-flex; color: var(--q); --q: #ef9d92; }
 /* A wave for the whole, in a shape of its own for each quality. */
 .mark { flex: none; width: 24px; height: 16px; fill: none; stroke: var(--q); stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; overflow: visible; }
 .mark path + path { opacity: 0.5; stroke-width: 1.6; }

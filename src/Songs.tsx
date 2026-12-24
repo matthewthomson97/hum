@@ -8,7 +8,8 @@ import { Icon } from "./Icon";
 import { meta, rootOf } from "./Library";
 import { filter, heard, sort, SORTS, type Sort } from "./logic";
 import { usePicks } from "./select";
-import { MOST, play, refresh, save, shuffle, use, useSetting } from "./store";
+import { get, MOST, play, refresh, save, shuffle, use, useSetting } from "./store";
+import { able } from "./unplayable";
 import { KeepPlaying, playFromHere, playOn, Row, under } from "./things";
 import type { Act, Item } from "./types";
 import { useTheirs } from "./theirs";
@@ -33,7 +34,7 @@ export function Songs({ a, header, between }: { a: Item; /** The top of the page
 
   const put = (i: Item) => under(root, i);
   // Played, they all follow, however many. Roon takes no more than so many in its queue at once.
-  const start = (act: Act) => void (act === "shuffle" ? shuffle(shown, put, a.t) : act === "now" ? play(shown.map(put), act, false, a.t) : play(shown.slice(0, MOST).map(put), act));
+  const start = (act: Act) => void (act === "shuffle" ? shuffle(shown, put, a.t) : act === "now" ? play(able(shown, get().marks).map(put), act, false, a.t) : play(shown.slice(0, MOST).map(put), act));
   const off = !shown.length, reading = !list?.items.length && !error;
   return (
     <Rows key={`${id}|${q}|${by}|${back}|${wide}`} id={`${id}|${q}|${by}|${back}|${wide}`} n={shown.length} {...SONGS} sign={sign} skip={skip} height={() => 56}

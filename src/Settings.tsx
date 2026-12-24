@@ -445,9 +445,11 @@ function answer(u: UpdateState) {
   }
 }
 function copyDetails(version: string) {
-  const { status, zones, quality, settings, lists, tidal } = get();
+  const { status, zones, quality, settings, lists, tidal, marks } = get();
+  type Missed = { what?: unknown; roon?: { song?: unknown } };
+  const missed = ((settings["queue.missed"] ?? []) as Missed[]).map(({ what: _, roon, ...m }) => ({ ...m, roon: roon && { ...roon, song: undefined } }));
   // The server's address and the names of songs stay out of it.
-  const details = { hum: version, roon: status.core?.version, status: status.status, albums: lists.albums?.total, rooms: zones.map((z) => ({ state: z.state, outputs: z.outputs.length })), quality: { note: quality.note, paths: Object.values(quality.paths) }, tidal: tidal?.on ? { reading: tidal.reading, error: tidal.error, hold: tidal.hold, tracks: tidal.tracks } : null, settings: { ...settings, host: settings.host ? "set" : "", "tidal.id": settings["tidal.id"] ? "set" : "" } };
+  const details = { hum: version, roon: status.core?.version, status: status.status, albums: lists.albums?.total, rooms: zones.map((z) => ({ state: z.state, outputs: z.outputs.length })), quality: { note: quality.note, paths: Object.values(quality.paths) }, unplayable: { failed: marks.filter((m) => m.at).length, tidal: marks.filter((m) => !m.at).length }, tidal: tidal?.on ? { reading: tidal.reading, error: tidal.error, hold: tidal.hold, tracks: tidal.tracks, streams: tidal.streams } : null, settings: { ...settings, "queue.missed": missed, host: settings.host ? "set" : "", "tidal.id": settings["tidal.id"] ? "set" : "" } };
   navigator.clipboard.writeText(JSON.stringify(details, null, 2)).then(() => say("Copied"), () => say("Couldn't copy that.", true));
 }
 function Updates({ version }: { version: string }) {
