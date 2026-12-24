@@ -195,7 +195,7 @@ export function Queue() {
         <IconButton icon="close" label="Close the queue" size={16} onClick={() => set({ queueOpen: false })} />
       </header>
       {q.length ? <QueueList /> : <p className="note">Nothing's queued. Right-click anything to add it.</p>}
-      {on && q.length > 0 && !n && <p className="note" title="One is added each time a song is over, for as long as hum runs, in its window or by the clock">{on.left.toLocaleString()} more from {on.from} {on.left === 1 ? "follows" : "follow"} after these. <button className="link" onClick={() => void ask("onward_stop", { zone: z!.zone_id })}>Stop after these</button></p>}
+      {on && q.length > 0 && !n && <p className="note follows" title="One is added each time a song is over, for as long as hum runs, in its window or by the clock"><span>{on.left.toLocaleString()} more from {on.from} {on.left === 1 ? "follows" : "follow"} after these</span><button className="btn small" onClick={() => void ask("onward_stop", { zone: z!.zone_id })}>Stop there</button></p>}
       <div className={`fold selbar ${n ? "open" : ""}`} inert={!n}>
         <div>
           <p>

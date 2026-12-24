@@ -2,6 +2,7 @@
 // it is in here too.
 import { useSyncExternalStore } from "react";
 import { call, on } from "./api";
+import { draw, lastOn } from "./draw";
 import { dress, learn, type Sleeves } from "./dress";
 import * as people from "./artists";
 import { isPlayAll, pickZone, same, startOf, waitOn } from "./logic";
@@ -203,6 +204,14 @@ export async function play(refs: Ref[], act: Act = "now", quiet = false, from?: 
   if (!z) return say("Pick a room to play in first.", true), false;
   if (!refs.length) return false;
   if (act !== "next" && act !== "queue") (begin(z), putOn.n++);
+  // Roon's own shuffle doesn't look at what was heard lately. A playlist that can't be read is left to it.
+  if (act === "shuffle" && refs.length === 1 && refs[0].h === "playlists" && refs[0].path.length === 1) {
+    const n = putOn.n, had = cached(refs[0]), p = had && had.items.length >= had.total ? had : await open(refs[0], true).catch(() => undefined);
+    // Something else was put on while it was read.
+    if (n !== putOn.n) return false;
+    const l = p?.items.filter((i) => i.h === "action_list" && !isPlayAll(i)) ?? [];
+    if (l.length) return shuffle(l, (i) => ({ ...p!.ref, path: [...p!.ref.path, { i: i.i, t: i.t, s: i.s }] }), refs[0].path[0].t);
+  }
   // If the copies can't be read, the one that was asked for still plays.
   const all = from === undefined ? await spread(refs, act).catch(() => refs) : refs;
   called = false;
@@ -218,6 +227,12 @@ export async function play(refs: Ref[], act: Act = "now", quiet = false, from?: 
   else if (act === "queue" && state.zones.find((x) => x.zone_id === z.zone_id)?.settings?.shuffle) say("Added to the queue. Shuffle is on, so Roon picks the place");
   else if (DONE[act]) say(DONE[act]);
   return !r.missed;
+}
+
+/** Plays all of these in a random order, those heard or skipped lately less likely to come soon. */
+export async function shuffle(l: Item[], at: (i: Item) => Ref, from: string): Promise<boolean> {
+  const n = putOn.n, skips = await call<Play[]>("skips").catch(() => []), now = Date.now() / 1000;
+  return n === putOn.n && play(draw(l, lastOn(state.history, skips, now), now).map(at), "now", false, from);
 }
 
 /** Forgets what was played, and what that was started from. */
@@ -346,8 +361,7 @@ async function shuffled(a: Item): Promise<Ref[]> {
   }
   return songs.length ? mix(songs).slice(0, 100) : a.same!.map(artistRef);
 }
-/** The same in a random order. */
-export const mix = <T,>(l: T[]) => l.map((x) => [Math.random(), x] as const).sort((a, b) => a[0] - b[0]).map((x) => x[1]);
+const mix = <T,>(l: T[]) => l.map((x) => [Math.random(), x] as const).sort((a, b) => a[0] - b[0]).map((x) => x[1]);
 
 /** Reads all of a page. A long one goes to `first` as soon as its beginning is there. */
 export async function open(ref: Ref, quiet = false, first?: (p: Page) => void): Promise<Page> {
