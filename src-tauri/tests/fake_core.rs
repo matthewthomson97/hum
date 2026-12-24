@@ -24,6 +24,7 @@ fn core(port: u16, speed: &str) -> Core {
     Core(
         Command::new("node")
             .arg(script)
+            .env("FAKE_OFF_AT", "tr4")
             .env("FAKE_DROP", if port == 19395 { DROPPED } else { "" })
             .envs([("FAKE_PORT", port.to_string()), ("FAKE_ALBUMS", "250".into()), ("FAKE_SPEED", speed.into()), ("FAKE_APPROVE", "50".into()), ("FAKE_LONG", if port == 19360 { "6475" } else { "0" }.into()), ("FAKE_BARE", if port == 19360 { "1" } else { "" }.into()), ("FAKE_NO_EDIT", if port > 19400 { (port - 19400).to_string() } else { String::new() })])
             .stdout(Stdio::null())
@@ -286,6 +287,10 @@ async fn dates_from_tidal() {
     assert_eq!(added[0].as_u64().unwrap() - added[3].as_u64().unwrap(), 6 * 86400);
     assert_eq!((added[30].as_u64(), added[33].as_u64()), (Some(0), Some(0)));
     assert_eq!(done["albums"].as_u64().unwrap(), done["saved"].as_u64().unwrap() + 10);
+    // One of the saved songs can't be streamed, and is marked.
+    assert_eq!(done["streams"], json!({ "yes": 29, "no": 1, "unsaid": 0 }));
+    let off = hub.call("unplayable", json!({})).await.unwrap();
+    assert_eq!((off.as_array().unwrap().len(), &off[0]["at"]), (1, &json!(0)));
     let dated: Vec<u64> = added.iter().enumerate().filter(|(n, _)| n % 3 > 0).map(|(_, d)| d.as_u64().unwrap()).collect();
     assert!(dated.iter().all(|d| *d > 0) && dated.is_sorted(), "{dated:?}");
     assert!(seen.iter().all(|s| s == 0));
@@ -710,6 +715,16 @@ async fn songs_roon_leaves_out() {
         }
         assert_eq!(play(zone, "queue", json!([good[1], bad, good[2]])).await.unwrap(), json!({ "played": 2, "missed": 1 }));
     }
+    // That could have been the connection, so it's marked once something else is heard, and unmarked
+    // when it plays itself.
+    play("z1", "now", json!([good[2]])).await.unwrap();
+    let v = until(&mut rx, "marked", |n, v| n == "unplayable" && v != &json!([])).await;
+    assert_eq!((v.as_array().unwrap().len(), &v[0]["t"]), (1, &json!(DROPPED)));
+    // The same for one that's put on and only buffers.
+    play("z3", "now", json!([bad])).await.unwrap();
+    hub.call("not_started", json!({ "zone": "z3" })).await.unwrap();
+    play("z3", "now", json!([good[0]])).await.unwrap();
+    until(&mut rx, "marked again", |n, _| n == "unplayable").await;
     // What Roon answered is kept, for looking into it.
     let kept = hub.call("state", json!({})).await.unwrap()["settings"]["queue.missed"].clone();
     assert_eq!(kept.as_array().unwrap().len(), 5);

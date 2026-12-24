@@ -293,6 +293,13 @@ impl Browser {
         let Some((last, before)) = at.path.split_last() else { return Err("Nothing to play.".into()) };
         let (list, _) = s.walk(at, before).await?;
         let (_, v) = s.find(last, list["count"].as_u64().unwrap_or(0)).await?;
+        // Which song this is about, if it's one: also that of an album with nothing else on it.
+        let one = |v: &Value| json!({ "t": text(v, "title"), "a": text(v, "subtitle") });
+        let head = |v: &Value| v["hint"] == "action_list" && text(v, "title").is_some_and(|t| t.starts_with("Play "));
+        let mut song = if v["hint"] == "action_list" && !head(&v) { one(&v) } else { Value::Null };
+        if head(&v) && list["count"] == 2 {
+            song = s.load(0, 2).await?.iter().find(|x| x["hint"] == "action_list" && !head(x)).map_or(Value::Null, one);
+        }
         let mut r = s.enter(&v, Some(zone)).await?;
         for _ in 0..5 {
             // A radio station starts as soon as it's picked, with no list of actions.
@@ -301,6 +308,9 @@ impl Browser {
             }
             let l = &r["list"];
             let items = s.all(l["count"].as_u64().unwrap_or(0), 200).await?;
+            if song.is_null() && items.len() == 2 && head(&items[0]) && items[1]["hint"] == "action_list" {
+                song = one(&items[1]);
+            }
             let actions = l["hint"] == "action_list" || (!items.is_empty() && items.iter().all(|v| v["hint"] == "action"));
             let pick = if actions {
                 choose(&items, act)
@@ -324,7 +334,7 @@ impl Browser {
             r = s.enter(pick, Some(zone)).await?;
             if done {
                 let offered: Vec<&Value> = items.iter().map(|v| &v["title"]).collect();
-                return Ok(json!({ "chose": pick["title"], "of": offered, "said": r }));
+                return Ok(json!({ "chose": pick["title"], "of": offered, "said": r, "song": song }));
             }
         }
         Err("Roon has no way to play this.".into())

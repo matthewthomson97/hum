@@ -70,6 +70,9 @@ pub struct One {
     /// Of an album, the day it came out as a number, like 20240531, or 0.
     #[serde(default, skip_serializing_if = "nought")]
     out: u32,
+    /// Whether TIDAL says it can be streamed, where it says anything about that.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    on: Option<bool>,
 }
 fn nought(n: &u32) -> bool {
     *n == 0
@@ -340,7 +343,16 @@ impl Tidal {
     /// those of them that were saved as an album.
     pub fn summary(&self) -> Value {
         let k = self.kept.lock().unwrap();
-        json!({ "albums": k.all_albums().len(), "saved": k.albums.len(), "tracks": k.tracks.len(), "playlists": k.playlists.len(), "at": k.checked, "hold": *self.hold.borrow(), "recommends": k.scope.split(' ').any(|s| s == MIXES) })
+        let said = |x: Option<bool>| k.tracks.iter().filter(|o| o.on == x).count();
+        json!({ "streams": { "yes": said(Some(true)), "no": said(Some(false)), "unsaid": said(None) }, "albums": k.all_albums().len(), "saved": k.albums.len(), "tracks": k.tracks.len(), "playlists": k.playlists.len(), "at": k.checked, "hold": *self.hold.borrow(), "recommends": k.scope.split(' ').any(|s| s == MIXES) })
+    }
+
+    /// The saved songs TIDAL says can't be streamed, with their artists.
+    pub fn unplayable(&self) -> Vec<(String, String)> {
+        if !self.on() {
+            return vec![];
+        }
+        unplayable(&self.kept.lock().unwrap().tracks)
     }
 
     // ---- Signing in ----
@@ -1115,7 +1127,9 @@ fn one(about: &About, x: &Value, at: u64) -> Option<One> {
     let ids = |of: &str| x["relationships"][of]["data"].as_array().into_iter().flatten().filter_map(|a| a["id"].as_str()).collect::<Vec<_>>();
     let a = ids("artists").into_iter().filter_map(|a| about.get(&("artists", a))?["attributes"]["name"].as_str().map(str::to_string)).collect();
     let q = x["attributes"]["mediaTags"].as_array().into_iter().flatten().filter_map(|q| q.as_str().map(str::to_string)).collect();
-    Some(One { id: x["id"].as_str()?.into(), t, a, at, q, of: ids("albums").into_iter().map(str::to_string).collect(), art: cover_of(about, x, "coverArt"), out: x["attributes"]["releaseDate"].as_str().map_or(0, day_out) })
+    // To be replaced by its `usageRules` one day; once it's gone nothing is said, and nothing marked.
+    let on = x["attributes"]["availability"].as_array().map(|l| l.iter().any(|u| u == "STREAM"));
+    Some(One { on, id: x["id"].as_str()?.into(), t, a, at, q, of: ids("albums").into_iter().map(str::to_string).collect(), art: cover_of(about, x, "coverArt"), out: x["attributes"]["releaseDate"].as_str().map_or(0, day_out) })
 }
 
 /// "2024-05-31" as 20240531. Some only have a year.
@@ -1310,6 +1324,17 @@ fn matched(ones: &[One], items: &[(&str, Option<&str>)]) -> Vec<Option<usize>> {
 fn dates(ones: &[One], items: &[(&str, Option<&str>)]) -> Vec<Option<u64>> {
     matched(ones, items).into_iter().map(|n| n.map(|n| ones[n].at).filter(|d| *d > 0)).collect()
 }
+/// Roon gives only names, so a song that's also there in a version that plays isn't counted. If it's
+/// a lot of them, something else is the matter.
+fn unplayable(ones: &[One]) -> Vec<(String, String)> {
+    let key = |o: &One, a: &String| (plain(&o.t), plain(a));
+    let plays: HashSet<_> = ones.iter().filter(|o| o.on != Some(false)).flat_map(|o| o.a.iter().map(|a| key(o, a))).collect();
+    let off: Vec<_> = ones.iter().filter(|o| o.on == Some(false) && !o.a.is_empty() && !o.a.iter().any(|a| plays.contains(&key(o, a)))).collect();
+    if off.len() > 10.max(ones.len() / 10) {
+        return vec![];
+    }
+    off.into_iter().map(|o| (o.t.clone(), o.a.join(" / "))).collect()
+}
 fn best(ones: &[One], items: &[(&str, Option<&str>)]) -> Vec<Option<String>> {
     matched(ones, items).into_iter().map(|n| n.map(|n| ones[n].q.join(" ")).filter(|q| !q.is_empty())).collect()
 }
@@ -1359,7 +1384,7 @@ mod tests {
     use super::*;
 
     fn one(t: &str, a: &str, at: u64) -> One {
-        One { id: format!("{t}{at}"), t: t.into(), a: a.split('|').map(str::to_string).collect(), at, q: vec![], of: vec![], art: None, out: 0 }
+        One { id: format!("{t}{at}"), t: t.into(), a: a.split('|').map(str::to_string).collect(), at, q: vec![], of: vec![], art: None, out: 0, on: None }
     }
 
     #[test]
@@ -1427,6 +1452,19 @@ mod tests {
         };
         // The newest song counts, but not over the day the album itself was saved.
         assert_eq!(dates(&k.all_albums(), &[("Saved", Some("J")), ("Blue", Some("J")), ("Other", Some("J"))]), [Some(5), Some(70), None]);
+    }
+
+    #[test]
+    fn songs_that_cant_be_streamed() {
+        let song = |t: &str, on| One { on, ..one(t, "J|K", 1) };
+        let mut l = vec![song("Gone", Some(false)), song("Here", Some(true)), song("Both", Some(false)), song("Both", Some(true)), song("Unsaid", None)];
+        assert_eq!(unplayable(&l), [("Gone".to_string(), "J / K".to_string())]);
+        // Not all at once.
+        l.extend((0..20).map(|n| song(&n.to_string(), Some(false))));
+        assert!(unplayable(&l).is_empty());
+        let about = HashMap::new();
+        let on = |a: Value| super::one(&about, &json!({ "id": "1", "attributes": { "title": "T", "availability": a } }), 0).unwrap().on;
+        assert_eq!([on(json!(["DJ", "STREAM"])), on(json!([])), on(Value::Null)], [Some(true), Some(false), None]);
     }
 
     #[test]

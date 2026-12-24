@@ -29,13 +29,15 @@ pub(super) struct Onward {
     wake: Arc<Notify>,
 }
 
-fn title(s: &str) -> String {
-    // On its album's page a song has its number in front: "3. " or "1-3. ".
-    let name = match s.split_once(". ") {
+/// On its album's page a song has its number in front: "3. " or "1-3. ".
+pub(super) fn unnumbered(s: &str) -> &str {
+    match s.split_once(". ") {
         Some((n, t)) if !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit() || b == b'-') => t,
         _ => s,
-    };
-    name.trim().to_lowercase()
+    }
+}
+fn title(s: &str) -> String {
+    unnumbered(s).trim().to_lowercase()
 }
 fn titles(q: &[Value]) -> Vec<String> {
     q.iter().map(|i| title(&crate::browse::clean(i["three_line"]["line1"].as_str().unwrap_or("")))).collect()
