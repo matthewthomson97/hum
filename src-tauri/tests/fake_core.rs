@@ -652,6 +652,9 @@ async fn changing_the_queue() {
     }
     assert!(hub.call("queue_edit", json!({ "zone": "z2", "change": "clear" })).await.is_err());
 
+    // Emptying it is only for the last one: more can have come since it was asked for.
+    assert!(edit(json!("empty")).await.unwrap_err().contains("More songs"));
+    assert_eq!(state().await, want);
     edit(json!("clear")).await.unwrap();
     until(&mut rx, "cleared", |n, v| n == "queue" && ids(v) == q[..1]).await;
     // With only that one left, the queue can be emptied too. The music stops.

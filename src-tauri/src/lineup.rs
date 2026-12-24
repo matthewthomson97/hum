@@ -343,6 +343,10 @@ impl Link {
                 self.remove(q, &l).await
             }
             Change::Empty => {
+                // Roon Radio can have added one since it was asked for.
+                if ahead.len() > 1 {
+                    return Err(Fail::now("More songs have joined the queue, so nothing was cleared."));
+                }
                 self.call(q, REMOVE_ALL, &[], false).await?;
                 self.check(q, |now| !now.iter().any(|i| ahead.contains(i))).await?;
                 Ok(json!({ "removed": ahead.len() }))
