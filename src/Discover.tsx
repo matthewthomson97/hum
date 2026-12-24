@@ -14,7 +14,7 @@ import { LostAlbums, OldPlaylists } from "./Rediscover";
 import { go, openArtist, play, save, use, useSetting } from "./store";
 import { menuFor, openItem } from "./things";
 import type { Item, Step, Way } from "./types";
-import { AlbumGrid, albumRef, none, radio, ToDiscover, useScroll, useSorted } from "./ways";
+import { AlbumGrid, albumRef, none, radio, useScroll, useSorted } from "./ways";
 import { useVisit } from "./visit";
 
 /** Where Discover starts, or one of the pages behind it. */
@@ -30,7 +30,6 @@ function Feature({ way }: { way: Way }) {
   return (
     <div className="rows discover feature" ref={scroll}>
       <header>
-        <ToDiscover />
         <div><h1>{f.title}<Dot /></h1>{l.length > 1 && <Segments label={f.title} value={String(at)} options={l.map((p, i) => [String(i), p.name] as [string, string])} onChange={(v) => setTab(+v)} />}</div>
         <p>{l[at].note}</p>
       </header>
@@ -119,7 +118,6 @@ export function Dig() {
   if (!cur) return <div className="empty"><p>{albums.length ? "No albums in this mix." : "Your albums show up here once hum has read them from Roon."}</p>{some && <p className="acts"><button className="btn" onClick={() => go({ at: "mix" })}>Change the mix</button><button className="btn" onClick={() => one("")}>Every genre</button></p>}</div>;
   return (
     <div className="dig">
-      <ToDiscover />
       <header className="tools">
         <h1>Dig<Dot /></h1><small className="count">{(i + 1).toLocaleString()} of {n.toLocaleString()}</small><span className="grow" />
         {genres.names.length > 0 && (

@@ -25,9 +25,9 @@ import { Append, Best, KeepPlaying, openItem, playable, playFromHere, playOn, pl
 import { usePicks } from "./select";
 import type { Far, Found, Item, Page as PageT, Ref, Route } from "./types";
 import { Offered } from "./Service";
-import { above, serviceOf } from "./offer";
+import { serviceOf } from "./offer";
 import { once } from "./versions";
-import { Grid, Strip, Up } from "./ways";
+import { Grid, Strip } from "./ways";
 import { useVisit } from "./visit";
 
 const none: Item[] = [];
@@ -117,7 +117,6 @@ export function Page({ route }: { route: Extract<Route, { at: "page" }> }) {
   const theirAlbums = useMemo(() => (theirs ? ((names) => albums.filter((a) => names.has(plain(a.s ?? ""))))(new Set([theirs, ...(theirs.same ?? [])].map((x) => plain(x.t)))) : none), [theirs, albums]);
   const header = (acts: ReactNode, facts?: ReactNode) => (
     <>
-      {service && <Up to={above(route)}>{at.path[at.path.length - 2].t}</Up>}
       <div className="hero">
         {(image || songs) && <Cover k={image} size={220} />}
         <div>

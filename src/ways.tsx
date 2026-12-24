@@ -1,15 +1,14 @@
 // What the ways into the music have in common: rows and grids of tiles, albums at random.
-import { Icon } from "./Icon";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode, type RefObject } from "react";
 import { useSize } from "./bits";
 import { useFamiliar, useKnown } from "./diary";
 import { credits, fitting, mixed, playedAlbums, today } from "./finding";
 import { FOOT, lineup, selbar, stacked } from "./lineup";
-import { plain, same } from "./logic";
-import { back, get, go, play, transport, use, useTiles } from "./store";
+import { plain } from "./logic";
+import { get, play, transport, use, useTiles } from "./store";
 import { usePicks } from "./select";
 import { SongTile, step, Tile } from "./things";
-import type { Item, Ref, Route } from "./types";
+import type { Item, Ref } from "./types";
 import { depth, useVisit } from "./visit";
 
 export const albumRef = (i: Item): Ref => ({ h: "albums", path: [step(i)] });
@@ -164,14 +163,6 @@ export function useScroll(id: string) {
   }, [id, drawn, el]);
   return ref;
 }
-
-/** To the page this one is behind. */
-export function Up({ to, children }: { to: Route; children: ReactNode }) {
-  const from = use((s) => s.routes[s.routes.length - 2]);
-  return <button className="up" onClick={() => (from && (from.at === "page" && to.at === "page" ? JSON.stringify(from.ref) === JSON.stringify(to.ref) : same(from, to)) ? back() : go(to))}><Icon name="back" size={15} />{children}</button>;
-}
-/** Back to Discover, from one of its pages. */
-export const ToDiscover = () => <Up to={{ at: "discover" }}>Discover</Up>;
 
 /** Whole albums at random: one after the other, or with their songs mixed. */
 export function radio(l: Item[], shuffle: boolean) {

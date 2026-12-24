@@ -13,7 +13,7 @@ import { go, use, useTiles } from "./store";
 import { playable, Row, Tile, under } from "./things";
 import type { Item, Ref } from "./types";
 import { once } from "./versions";
-import { none, Strip, Up, useScroll } from "./ways";
+import { none, Strip, useScroll } from "./ways";
 
 export function Service({ t, mixes }: { t: string; mixes?: true }) {
   const scroll = useScroll(`service ${t} ${mixes ?? ""}`), tidal = use((s) => s.tidal), [turn, again] = useState(0);
@@ -21,7 +21,7 @@ export function Service({ t, mixes }: { t: string; mixes?: true }) {
   if (mixes)
     return (
       <div className="rows discover feature" ref={scroll}>
-        <header><Up to={{ at: "service", t }}>{t}</Up><div><h1>Your mixes<Dot /></h1></div><p>The mixes TIDAL makes for you</p></header>
+        <header><div><h1>Your mixes<Dot /></h1></div><p>The mixes TIDAL makes for you</p></header>
         <FromTidal />
         <Lined />
       </div>

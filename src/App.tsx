@@ -1,3 +1,4 @@
+import { Backs } from "./Backs";
 import { AboutArtist } from "./Artist";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
@@ -92,6 +93,7 @@ export function App() {
         {!now && <Side />}
         {waiting && !(route.at === "settings") ? <Welcome /> : now ? <Now /> : (
           <main className="lib">
+            <Backs />
             {route.at === "home" ? <Home /> : route.at === "list" && route.kind === "genres" ? <GenrePage /> : route.at === "list" ? <Library key={route.kind} kind={route.kind} /> : route.at === "page" ? <Page key={JSON.stringify(route.ref)} route={route} /> : route.at === "search" ? <Search q={route.q} /> : route.at === "discover" ? <Discover way={route.way} /> : route.at === "service" ? <Service key={route.t} t={route.t} mixes={route.mixes} /> : route.at === "dig" ? <Dig /> : route.at === "mix" ? <Mixer /> : route.at === "mood" ? <MoodPage /> : route.at === "copies" ? <Duplicates /> : route.at === "own" ? <OwnPage key={route.id} id={route.id} /> : route.at === "namesakes" ? <NamesakeList /> : route.at === "stats" ? <Stats key={JSON.stringify(route)} cuts={route.cuts} list={route.list} /> : route.at === "history" ? <History /> : <Settings />}
             <PickBar />
           </main>
@@ -174,7 +176,6 @@ type Win = Awaited<ReturnType<typeof win>>;
 export function TitleBar() {
   const [w, setW] = useState<Win>();
   const [max, setMax] = useState(false);
-  const canBack = use((s) => s.now || s.routes.length > 1), canGo = use((s) => s.forward.length > 0);
   const u = useUpdates();
   useEffect(() => {
     if (!inApp) return;
@@ -189,8 +190,6 @@ export function TitleBar() {
   return (
     <div className="titlebar" data-tauri-drag-region>
       <span className="brand" aria-label="Hum" data-tauri-drag-region>hum<i /></span>
-      <button className="tb nav" aria-label="Back" title="Back" disabled={!canBack} onClick={back}><Icon name="back" size={16} /></button>
-      <button className="tb nav" aria-label="Forward" title="Forward" disabled={!canGo} onClick={ahead}><Icon name="ahead" size={16} /></button>
       <span className="grow" data-tauri-drag-region />
       {(u.kind === "ready" || u.kind === "downloading") && <button className="btn small update" onClick={() => u.kind === "ready" && installUpdate(u.update)}>{u.kind === "ready" ? `Update to ${u.update.version}` : `Updating ${u.pct ?? 0}%`}</button>}
       <Working />

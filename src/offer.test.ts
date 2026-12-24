@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { above, inService, linesOf, serviceOf, sorted } from "./offer";
+import { inService, linesOf, serviceOf, sorted } from "./offer";
 import type { Item, Route } from "./types";
 
 const list = (...names: string[]): Item[] => names.map((t, i) => ({ i, t, h: "list" }));
@@ -23,6 +23,4 @@ test("a page knows its service, and the way up", () => {
   expect(serviceOf(page("Library", "Tags"))).toBeUndefined();
   expect(inService(page("TIDAL", "Genres", "Jazz"), page("TIDAL", "Genres"))).toBe(true);
   expect(inService(page("TIDAL", "New"), page("TIDAL", "Genres"))).toBe(false);
-  expect(above(page("TIDAL", "Genres"))).toEqual({ at: "service", t: "TIDAL" });
-  expect(above(page("TIDAL", "Genres", "Jazz"))).toMatchObject({ title: "Genres", ref: { path: [{ t: "TIDAL" }, { t: "Genres" }] } });
 });
