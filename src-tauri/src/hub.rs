@@ -181,6 +181,9 @@ struct Genres {
     #[serde(default)]
     up: Vec<Option<u16>>,
     of: HashMap<String, Vec<u16>>,
+    /// Has the tiny ones too, which hum left out up to 0.6.
+    #[serde(default)]
+    whole: bool,
 }
 
 impl Genres {
@@ -571,7 +574,7 @@ impl Hub {
             me.collages().await;
             let old = {
                 let g = me.genres.lock().unwrap();
-                g.at + 24 * 60 * 60 < now() || g.up.len() != g.names.len()
+                g.at + 24 * 60 * 60 < now() || g.up.len() != g.names.len() || !g.whole
             };
             if old {
                 let _ = me.read_genres().await;
@@ -975,7 +978,7 @@ impl Hub {
         }
         let r = async {
             let conn = self.conn()?;
-            let mut g = Genres { at: now(), ..Genres::default() };
+            let mut g = Genres { at: now(), whole: true, ..Genres::default() };
             let mut of: Vec<Vec<String>> = vec![];
             // Smaller genres sit on the page of the larger one, as deep as it goes.
             let mut todo: Vec<(Ref, Option<u16>)> = vec![];
