@@ -10,6 +10,7 @@ import { idOf, settled, useShown } from "./scene";
 import { save, seek, set, showNow, use } from "./store";
 import { Credits } from "./things";
 import { usePlayhead } from "./usePlayhead";
+import { Enlarge } from "./Whole";
 import { lineAt, timed, type Words } from "./words";
 
 /** A line comes on this much early, as it takes a moment to light up. */
@@ -53,7 +54,7 @@ export function Lyrics() {
     <div className="lyricsbox" ref={box}><div className="lyrics">
       <Melting k={got.k} box={() => box.current} />
       <div className="about">
-        <Cover k={n.image_key} size={700} now />
+        <Cover k={n.image_key} size={700} now><Enlarge /></Cover>
         <h1 data-melt={n.three_line.line1}>{n.three_line.line1}</h1>
         <Credits melts t={n.three_line.line1} artist={n.three_line.line2} album={n.three_line.line3} />
       </div>

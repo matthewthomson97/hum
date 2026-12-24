@@ -13,9 +13,10 @@ export const RELEASES: Release[] = [
   {
     version: "0.9",
     date: "Dec 2026",
-    headline: "Sharper names in the scroller, and lyrics that glide",
+    headline: "The cover on the whole screen, sharper names in the scroller, and lyrics that glide",
     notes: [
       "The queue opens and closes smoothly: covers and songs glide over to make room, where the whole page used to be drawn again at every step. Scrolling up in it to what was played before no longer stutters",
+      "Click the cover in now playing, or press C, and it fills the whole screen. A click or Esc puts it back",
       "The large names in the scroller at the side of long lists are sharp",
       "Lyrics glide up to the next line, full screen and in the panel. They used to jump",
       "Songs without lyrics say so. Some showed \"Roon wouldn't do that (NotFound)\" instead",
