@@ -185,7 +185,7 @@ export function MoodPage() {
     <Rows id="mood" n={songs.length} {...SONGS} height={() => 56} top={top}>
       {(i) => {
         const s = songs[i];
-        return tick(keyOf(s), <Row item={{ i, t: s.t, s: s.s, k: s.k, h: "action_list" }} at={s.ref} al={s.al || undefined} by={s.of.split("\u0001")[1]} cover fresh={s.new === undefined ? undefined : s.new ? `New to you, like ${s.new}` : "New to you, something different"} extra={[...(s.new !== undefined && list!.spare?.length ? [{ label: "Swap for another new one", run: () => put(swapped(list!, s)) }] : []), { label: "Play from here", run: () => play(refs.slice(i)) }, { label: "Take it out", run: () => drop(s) }]} />);
+        return tick(keyOf(s), <Row item={{ i, t: s.t, s: s.s, k: s.k, h: "action_list" }} at={s.ref} al={s.al || undefined} by={s.of.split("\u0001")[1]} cover onPlay={() => (setting("playon", true) && setting("tap", "now") === "now" ? play(refs.slice(i), "now", false, list!.q) : play([s.ref], setting<"now" | "next" | "queue">("tap", "now")))} fresh={s.new === undefined ? undefined : s.new ? `New to you, like ${s.new}` : "New to you, something different"} extra={[...(s.new !== undefined && list!.spare?.length ? [{ label: "Swap for another new one", run: () => put(swapped(list!, s)) }] : []), { label: "Play from here", run: () => play(refs.slice(i), "now", false, list!.q) }, { label: "Take it out", run: () => drop(s) }]} />);
       }}
     </Rows>
   );
@@ -216,6 +216,7 @@ export function MoodSettings() {
           </div>
           {stage === "getting" && <progress aria-label="Download" value={done} max={size} />}
           {sure && stage === "ready" && <p className="note">{old ? "Frees 6.7 GB" : `Frees ${gb(size)}`}. Saved playlists stay, and so does what hum learned about your albums.</p>}
+          {on && stage === "ready" && <Toggle on={games} label="Pause while a game is open" note="Leaves the graphics card to the game until you close it, also for a playlist that's being made. For a film or anything else that fills the screen, until two minutes after" onChange={(v) => save("mood.games", v)} />}
           {error && <p className="note bad" role="alert">{error} {stage === "ready" && <button className="link" onClick={() => ask("mood_try")}>Try again</button>}</p>}
         </section>
       )}
@@ -231,7 +232,6 @@ export function MoodSettings() {
             {mood.paused === "game" && <Anyway />}
           </div>
           {left > 0 && <progress aria-label="Albums rated" value={rated} max={albums} />}
-          <Toggle on={games} label="Pause while a game is open" note="Leaves the graphics card to the game until you close it, also for a playlist that's being made. For a film or anything else that fills the screen, until two minutes after" onChange={(v) => save("mood.games", v)} />
           {left > 0 && !rating && !mood.paused && !error && <p className="note">Waiting to start. hum reads your genres from Roon first.</p>}
         </section>
       )}

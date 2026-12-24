@@ -190,7 +190,7 @@ async fn grouping_and_quality() {
     assert!(p["steps"][0]["details"]["Format"].as_str().unwrap().contains("kHz"));
     assert_eq!(q["paths"]["Living Room"], *p);
     let w = until(&mut rx, "waves", |n, v| n == "waves" && v["This PC"].is_array()).await;
-    assert_eq!(w["This PC"].as_array().unwrap().len(), 500);
+    assert_eq!(w["This PC"].as_array().unwrap().len(), 1000);
     hub.call("set", json!({ "key": "quality", "value": false })).await.unwrap();
     until(&mut rx, "waves off", |n, v| n == "waves" && *v == json!({})).await;
     until(&mut rx, "quality off", |n, v| n == "quality" && v["paths"] == json!({}) && v["note"].is_null()).await;
@@ -714,5 +714,105 @@ async fn songs_roon_leaves_out() {
     let kept = hub.call("state", json!({})).await.unwrap()["settings"]["queue.missed"].clone();
     assert_eq!(kept.as_array().unwrap().len(), 5);
     assert_eq!((&kept[1]["roon"]["chose"], &kept[1]["roon"]["said"]["action"]), (&json!("Queue"), &json!("none")));
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// Waits for the state to be right. Unlike `until`, it doesn't matter which of two things came first.
+async fn when(hub: &Arc<Hub>, what: &str, ok: impl Fn(&Value) -> bool) -> Value {
+    for _ in 0..400 {
+        let s = hub.call("state", json!({})).await.unwrap();
+        if ok(&s) {
+            return s;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    let s = hub.call("state", json!({})).await.unwrap();
+    panic!("waited too long for: {what}, with {} queued and {}", s["queue"]["items"].as_array().map_or(0, Vec::len), s["onward"])
+}
+
+/// Clicking a song plays the ones below it too: fifty ahead, and one more whenever one is over.
+#[tokio::test(flavor = "multi_thread")]
+async fn playing_on_from_a_song() {
+    let (_core, hub, mut rx, dir) = start_at(19385, "1").await;
+    until(&mut rx, "playlists", |n, v| n == "library" && v["kind"] == "playlists").await;
+    let lists = hub.call("list", json!({ "kind": "playlists" })).await.unwrap();
+    let p = lists["items"].as_array().unwrap().iter().find(|p| p["t"] == "Late").unwrap();
+    let page = hub.call("open", json!({ "ref": { "h": "playlists", "path": [step(p)] } })).await.unwrap();
+    // Backwards, as a sorted list would be, from the song after the first ten.
+    let songs: Vec<Value> = page["items"].as_array().unwrap()[1..].iter().rev().skip(10).cloned().collect();
+    let refs: Vec<Value> = songs.iter().map(|s| json!({ "h": "playlists", "path": [step(p), step(s)] })).collect();
+    let want: Vec<&Value> = songs.iter().map(|s| &s["t"]).collect();
+    assert_eq!(want.len(), 141);
+    let names = |v: &Value| v["queue"]["items"].as_array().unwrap().iter().map(|i| i["two_line"]["line1"].clone()).collect::<Vec<_>>();
+    let is = |n: usize, left: usize| move |v: &Value| v["queue"]["items"].as_array().unwrap().len() == n && v["onward"][0]["left"] == left;
+    let left = |n: usize| move |v: &Value| v["onward"][0]["left"] == n;
+    let next = |hub: &Arc<Hub>, z: &'static str| { let hub = hub.clone(); async move { hub.call("transport", json!({ "method": "control", "body": { "zone_or_output_id": z, "control": "next" } })).await.unwrap() } };
+    let album = |hub: &Arc<Hub>, z: &'static str| { let hub = hub.clone(); async move {
+        let a = hub.call("list", json!({ "kind": "albums" })).await.unwrap()["items"][7].clone();
+        hub.call("play", json!({ "zone": z, "act": "now", "refs": [{ "h": "albums", "path": [step(&a)] }] })).await.unwrap()
+    } };
+    let on = json!({ "zone": "z1", "act": "now", "refs": refs, "onward": "Late" });
+
+    hub.call("follow", json!({ "zone": "z1" })).await.unwrap();
+    // Three times in a row, which is what a double click comes down to.
+    let (a, b, c) = tokio::join!(hub.call("play", on.clone()), hub.call("play", on.clone()), hub.call("play", on.clone()));
+    assert!(a.is_ok() && b.is_ok() && c.is_ok());
+    let q = when(&hub, "fifty more", is(51, 90)).await;
+    assert!(names(&q).iter().eq(want[..51].iter().copied()));
+
+    // Something added by hand is played in its place, and the list goes on after it.
+    hub.call("play", json!({ "zone": "z1", "act": "queue", "refs": [refs[0]] })).await.unwrap();
+    when(&hub, "by hand", is(52, 90)).await;
+    next(&hub, "z1").await;
+    when(&hub, "one less", is(51, 90)).await;
+    next(&hub, "z1").await;
+    let q = when(&hub, "filled up", is(51, 89)).await;
+    assert_eq!(names(&q)[48..], [want[50].clone(), want[0].clone(), want[51].clone()]);
+
+    // Another room is another matter.
+    album(&hub, "z2").await;
+    next(&hub, "z1").await;
+    when(&hub, "still going", left(88)).await;
+
+    // hum is closed for a while and goes on when it's back.
+    let again = |n: u8| {
+        let (tx, rx) = mpsc::unbounded_channel();
+        let at = if n == 0 { dir.clone() } else { dir.with_extension(n.to_string()) };
+        (Hub::new(at, Box::new(move |n, v| drop(tx.send((n.to_string(), v))))), rx)
+    };
+    let old = hub;
+    let (hub, mut rx) = again(0);
+    old.call("onward_stop", json!({ "zone": "z1" })).await.unwrap();
+    let run = tokio::spawn(hub.clone().run());
+    until(&mut rx, "albums", |n, v| n == "library" && v["kind"] == "albums").await;
+    assert_eq!(hub.call("state", json!({})).await.unwrap()["onward"], json!([{ "output": "o1", "from": "Late", "left": 88 }]));
+    next(&hub, "z1").await;
+    when(&hub, "on again", left(87)).await;
+
+    // The music moves to another room, and the rest with it.
+    hub.call("transport", json!({ "method": "transfer_zone", "body": { "from_zone_or_output_id": "z1", "to_zone_or_output_id": "z3" } })).await.unwrap();
+    when(&hub, "moved", |v| v["onward"][0]["output"] == "o3").await;
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    next(&hub, "z3").await;
+    when(&hub, "on over there", left(86)).await;
+
+    // Put on something else in another of Roon's apps, and it's over.
+    let (other, mut heard) = again(1);
+    other.call("set", json!({ "key": "host", "value": "127.0.0.1:19385" })).await.unwrap();
+    tokio::spawn(other.clone().run());
+    until(&mut heard, "albums", |n, v| n == "library" && v["kind"] == "albums").await;
+    album(&other, "z3").await;
+    when(&hub, "over", |v| v["onward"] == json!([])).await;
+
+    // The same when it's switched off, and what's queued stays.
+    hub.call("play", on).await.unwrap();
+    when(&hub, "once more", left(90)).await;
+    hub.call("set", json!({ "key": "playon", "value": false })).await.unwrap();
+    when(&hub, "off", |v| v["onward"] == json!([])).await;
+    // And a list that's shorter just ends.
+    hub.call("play", json!({ "zone": "z1", "act": "now", "refs": refs[100..], "onward": "Late" })).await.unwrap();
+    when(&hub, "all of it", |v| v["onward"] == json!([])).await;
+    run.abort();
+    let _ = std::fs::remove_dir_all(dir.with_extension("1"));
     let _ = std::fs::remove_dir_all(dir);
 }

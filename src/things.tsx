@@ -3,13 +3,13 @@ import { useEffect, useMemo, useState, type MouseEvent } from "react";
 import { Icon, type IconName } from "./Icon";
 import { Cover, menuAt } from "./bits";
 import { entries, peopleIn } from "./artists";
-import { Sounds } from "./Sounds";
+import { Named } from "./Sounds";
 import { isSame } from "./versions";
 import { useBest } from "./best";
 import { performers, plain, song } from "./logic";
 import { Ring } from "./Ring";
 import { albumOf, openAlbum } from "./record";
-import { ask, chooseSleeve, get, go, openArtist, play, say, set, setting, use, useStarting, type MenuItem } from "./store";
+import { ask, chooseSleeve, get, go, openArtist, play, save, say, set, setting, use, useSetting, useStarting, type MenuItem } from "./store";
 import type { Act, Found, Item, Ref } from "./types";
 
 /** For an artist who stands for several, the way to the one in front: Roon only knows that by its own line. */
@@ -21,6 +21,20 @@ export function openItem(ref: Ref, i: Item) {
   // A radio station can only be played. For songs, Settings says what a click does.
   if (playable(i)) play([ref], i.h === "action" ? "now" : setting<Act>("tap", "now"));
   else go({ at: "page", ref, title: i.t, sub: i.s, image: i.k });
+}
+
+/** Plays a song in a list, and what comes after it there. With that switched off, or when Settings
+ *  has a click do something else, it's only the song. */
+export function playOn(l: Item[], i: Item, at: (i: Item) => Ref, from: string) {
+  if (i.h !== "action_list" || !setting("playon", true) || setting<Act>("tap", "now") !== "now") return openItem(at(i), i);
+  return playFromHere(l, i, at, from);
+}
+export const playFromHere = (l: Item[], i: Item, at: (i: Item) => Ref, from: string) => void play(l.slice(l.indexOf(i)).filter((x) => x.h === "action_list").map(at), "now", false, from);
+/** Switches that on and off, above a list of songs. */
+export function KeepPlaying() {
+  const on = useSetting("playon", true), tap = useSetting<Act>("tap", "now");
+  if (tap !== "now") return null;
+  return <button className={`btn ${on ? "on" : ""}`} aria-pressed={on} title={on ? "Clicking a song plays it and goes on with the songs below it, in this order. Click to play only the song itself" : "Clicking a song plays only that one. Click to go on with the songs below it"} onClick={() => void save("playon", !on)}>Keep playing</button>;
 }
 
 /** One of the library's artists, and not something of theirs. */
@@ -98,19 +112,19 @@ export const usePlaying = (w: false | { t: string; a?: string; al?: string; k?: 
 /** Whether an album is the one playing, in any of its versions. */
 export const isOn = (i: Item, k?: string) => !!k && (i.k === k || !!i.v?.some((x) => x.k === k));
 
-export function Tile({ item, at, w, round }: { item: Item; at: Ref; w: number; round?: boolean }) {
+export function Tile({ item, at, w, round, onPlay }: { item: Item; at: Ref; w: number; round?: boolean; onPlay?: () => void }) {
   // An artist can have the cover of an album, so it goes by name.
   const playing = use((s) => (round ? !!s.shown?.three_line.line2?.split(/, | \/ /).includes(item.t) : isOn(item, s.shown?.image_key)));
   const menu = (e: MouseEvent) => menuAt(e, itemMenu(at, item));
   // The same ripple as the big play button, until it's heard.
   const [busy, setBusy] = useState(false), [mine, setMine] = useState(false), starting = useStarting();
-  const start = async () => (setBusy(true), setMine(true), await play([at]), setBusy(false));
+  const start = async () => (setBusy(true), setMine(true), await (onPlay ? onPlay() : play([at])), setBusy(false));
   useEffect(() => void (!busy && !starting && setMine(false)), [busy, starting]);
   return (
     <div className={`tile ${playing ? "playing" : ""} ${round ? "round" : ""}`} onContextMenu={menu}>
-      <button className="open" onClick={() => openItem(at, item)} aria-label={`${item.t}${item.s ? `, ${item.s}` : ""}`}>
-        <Cover k={item.k} size={w - 20}><Sounds on={playing} calm /></Cover>
-        <b title={item.t}>{item.t}</b>
+      <button className="open" onClick={onPlay ?? (() => openItem(at, item))} aria-label={`${item.t}${item.s ? `, ${item.s}` : ""}`}>
+        <Cover k={item.k} size={w - 20} />
+        <Named on={playing}><b title={item.t}>{item.t}</b></Named>
         <small title={item.s}>{item.s}</small>
       </button>
       <span className="quick" style={{ top: w - 58 }}>
@@ -133,8 +147,8 @@ export function SongTile({ item, at, w }: { item: Item; at: Ref; w: number }) {
   return (
     <div className={`tile tune ${now ? "playing" : ""}`} onContextMenu={menu}>
       <button className="open" onClick={start} aria-label={`Play ${t}${who ? `, ${who}` : ""}`}>
-        <Cover k={item.k} size={w - 20}><Sounds on={now} calm /></Cover>
-        <b title={t}>{t}</b>
+        <Cover k={item.k} size={w - 20} />
+        <Named on={now}><b title={t}>{t}</b></Named>
       </button>
       {who && <button className="link" title={item.s} onClick={() => openArtist(who, albumOf({ t, a: item.s ?? "", k: item.k })?.t)}>{who}</button>}
       <span className="quick" style={{ top: w - 58 }}>
@@ -183,11 +197,11 @@ export function Row({ item, at, n, cover, extra, onPlay, meta, best, by, al, hom
   return (
     <div className={`row ${now ? "playing" : ""}`} onContextMenu={menu} onDoubleClick={() => playable(item) && go()}>
       <button className="lead" aria-label={playable(item) ? `Play ${t}` : `Open ${t}`} onClick={go}>
-        {cover ? <Cover k={item.k} size={40}><Sounds on={now} /></Cover> : <><i>{playable(item) ? n : <Icon name={sign(item, at)} size={18} />}</i><Sounds on={now} /></>}
+        {cover ? <Cover k={item.k} size={40} /> : <i>{playable(item) ? n : <Icon name={sign(item, at)} size={18} />}</i>}
         {playable(item) && <Icon name="play" size={16} />}
       </button>
       <span className="name" onClick={() => !playable(item) && go()}>
-        <b title={t}>{t}</b>
+        <Named on={now}><b title={t}>{t}</b></Named>
         {who && (isSong ? <button className="link" title={item.s} onClick={() => openArtist(who, on)}>{who}</button> : <small>{item.s}</small>)}
       </span>
       {isSong && !home && <span className="from">{fresh ? <small className="newto"><i className="dot" />{fresh}</small> : on && <button className="link" title={on} onClick={() => void openAlbum({ t, a: item.s ?? "", al: on, k: item.k })}>{on}</button>}</span>}

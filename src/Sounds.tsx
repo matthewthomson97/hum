@@ -1,44 +1,78 @@
-// The mark on the song that's playing, wherever it turns up in a list: a small piece of hum's wave. It
-// moves along for a few seconds when it comes up or the music starts, then rests, and lies flat while
-// that's paused. It doesn't go on for ever: a list that fades at its edges is put together anew, all of
-// it, for whatever moves inside, however small.
-import { useEffect, useState, type CSSProperties } from "react";
-import { useAsleep } from "./awake";
-import { use } from "./store";
+// The mark on the song that's playing, wherever it turns up in a list: small bars after its name, that
+// rise and fall with how loud it is there. Paused they're a row of dots.
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { asleep, onWake } from "./awake";
+import { BARS, heights, loudness, nearer } from "./beat";
+import { still } from "./motion";
+import { playhead } from "./playhead";
+import { get, use } from "./store";
 
-/** One wave is this wide, in pixels. After three, of different heights, it's back where it began. */
-const WIDE = 14, HIGH = [5.6, 3.4, 4.8], LONG = WIDE * HIGH.length, SEEN = 28, MID = 8;
-const line = (up: number) => `path("${Array.from({ length: LONG + SEEN + 1 }, (_, x) => {
-  // The heights run into each other, so no wave has a corner.
-  const at = (x / WIDE) % HIGH.length, i = Math.floor(at), t = (1 - Math.cos((at - i) * Math.PI)) / 2;
-  const high = HIGH[i] + (HIGH[(i + 1) % HIGH.length] - HIGH[i]) * t;
-  return `${x ? "L" : "M"}${x} ${(MID - up * high * Math.sin((x / WIDE) * 2 * Math.PI)).toFixed(2)}`;
-}).join("")}")`;
-/** Ten small steps a second, at an even pace and then slower until it stands still. */
-const STEPS = 60, far = (t: number) => (t < 0.7 ? t : t - (t - 0.7) ** 2 / 0.6) / 0.85;
-const PACE = `linear(${Array.from({ length: STEPS }, (_, i) => { const v = far(i / STEPS).toFixed(4); return `${v} ${((i / STEPS) * 100).toFixed(2)}%, ${v} ${(((i + 1) / STEPS) * 100).toFixed(2)}%`; }).join(", ")}, 1 100%)`;
-const SHAPE = { "--pace": PACE, "--up": line(1), "--flat": line(0), "--long": `${-LONG}px` } as CSSProperties;
+const WIDE = 2.5, GAP = 2, HIGH = 15, W = BARS * WIDE + (BARS - 1) * GAP;
+/** Times a second, which is plenty for something this small. */
+const RATE = 30;
 
-/** Goes inside a cover, or in the place of a song's number. `calm` is for what the song is on: it doesn't move. */
-export function Sounds({ on, calm }: { on: boolean; calm?: boolean }) {
+/** All of them and whether each is on screen, in step and by one clock, which stands still when there's nothing to move. */
+const shown = new Map<HTMLCanvasElement, boolean>();
+const now = Array<number>(BARS).fill(0);
+let clock = 0, last = 0, seen: IntersectionObserver | undefined, of: number[] | undefined, loud: ReturnType<typeof loudness> | undefined;
+
+function draw(c: HTMLCanvasElement) {
+  const d = devicePixelRatio, x = c.getContext("2d")!, w = Math.round(W * d), h = Math.round(HIGH * d);
+  if (c.width !== w || c.height !== h) [c.width, c.height] = [w, h];
+  x.setTransform(d, 0, 0, d, 0, 0);
+  x.clearRect(0, 0, W, HIGH);
+  x.fillStyle = "#fff";
+  x.beginPath();
+  now.forEach((v, i) => {
+    const tall = WIDE + v * (HIGH - WIDE);
+    x.roundRect(i * (WIDE + GAP), (HIGH - tall) / 2, WIDE, tall, WIDE / 2);
+  });
+  x.fill();
+}
+function step() {
+  clock = 0;
+  const s = get(), z = s.zone, song = z?.now_playing, t = performance.now(), plays = z?.state === "playing", ms = Math.min(100, t - last);
+  last = t;
+  const those = asleep() || s.drift ? [] : [...shown].filter(([c, on]) => on && c.checkVisibility({ visibilityProperty: true })).map(([c]) => c);
+  const levels = s.waves[z?.outputs[0]?.display_name ?? ""];
+  if (levels !== of) (of = levels), (loud = levels?.some((l) => l > 0) ? loudness(levels) : undefined);
+  const calm = still(), to = !plays ? now.map(() => 0) : calm ? [0.4, 0.75, 1, 0.65, 0.35] : heights(playhead.at(t) || t / 1000, song?.length ?? 0, loud);
+  let moves = plays && !calm;
+  now.forEach((v, i) => {
+    now[i] = calm ? to[i] : nearer(v, to[i], ms);
+    if (Math.abs(now[i] - to[i]) > 0.01) moves = true;
+    else if (!plays) now[i] = to[i];
+  });
+  those.forEach(draw);
+  // Out of sight it only looks again now and then.
+  if (moves && shown.size) clock = window.setTimeout(step, those.length ? 1000 / RATE : asleep() ? 5000 : 500);
+}
+const go = () => (clearTimeout(clock), step());
+onWake(() => shown.size && go());
+
+function Mark({ on }: { on: boolean }) {
+  const ref = useRef<HTMLCanvasElement>(null), plays = use((s) => s.zone?.state === "playing"), drift = use((s) => !!s.drift);
+  useEffect(() => {
+    const c = ref.current!;
+    seen ??= new IntersectionObserver((l) => {
+      for (const e of l) if (shown.has(e.target as HTMLCanvasElement)) shown.set(e.target as HTMLCanvasElement, e.isIntersecting);
+      go();
+    });
+    shown.set(c, false);
+    seen.observe(c);
+    return () => (seen!.unobserve(c), void shown.delete(c));
+  }, []);
+  useEffect(go, [plays, drift]);
+  return <i className={`sounds ${on ? "" : "gone"}`} aria-hidden="true"><canvas ref={ref} style={{ width: W, height: HIGH }} /></i>;
+}
+/** The name of a song, or of what it's on, with the bars after it while it plays. */
+export function Named({ on, children }: { on: boolean; children: ReactNode }) {
   const [kept, setKept] = useState(on);
   if (on && !kept) setKept(true);
   useEffect(() => {
     if (on || !kept) return;
-    const t = setTimeout(() => setKept(false), 450);
+    const t = setTimeout(() => setKept(false), 350);
     return () => clearTimeout(t);
   }, [on, kept]);
-  return kept ? <Mark on={on} calm={calm} /> : null;
-}
-function Mark({ on, calm }: { on: boolean; calm?: boolean }) {
-  // Under Drift nobody sees it, nor in a window that's put away.
-  const plays = use((s) => s.zone?.state === "playing"), hidden = use((s) => !!s.drift), away = useAsleep();
-  // Each start of the music sets it off again.
-  const [was, setWas] = useState({ plays, turn: 0 });
-  if (was.plays !== plays) setWas({ plays, turn: was.turn + (plays ? 1 : 0) });
-  return (
-    <i className={`sounds ${calm ? "calm" : plays ? "" : "flat"} ${hidden || away ? "held" : ""} ${on ? "" : "gone"}`} style={SHAPE} aria-hidden="true">
-      <i><svg key={was.turn} width={LONG + SEEN} height={MID * 2}><path /></svg></i>
-    </i>
-  );
+  return <span className="named">{children}{kept && <Mark on={on} />}</span>;
 }

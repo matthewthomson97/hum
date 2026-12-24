@@ -4,13 +4,13 @@ import { art, call } from "./api";
 import { Cover, Dot, Field, IconButton, Leaving, Rows, Segments, SONGS, menuAt, useSize } from "./bits";
 import { useGenreCovers, useGenres } from "./Genres";
 import { heardBy } from "./artists";
-import { signs } from "./groups";
+import { signs, skips } from "./groups";
 import { Icon } from "./Icon";
 import { settle, still } from "./motion";
 import { ago, filter, heard, heardKey, plain, sort, song, SORTS, type Sort } from "./logic";
-import { cached, go, loadList, open, play, refresh, save, say, use, useSetting, useTiles } from "./store";
+import { cached, go, loadList, open, play, refresh, save, say, shuffle, use, useSetting, useTiles } from "./store";
 import { oncePerAlbum } from "./versions";
-import { isOn, itemMenu, openItem, playable, Row, step, Tile } from "./things";
+import { isOn, itemMenu, KeepPlaying, openItem, playable, playOn, Row, step, Tile } from "./things";
 import { usePicks } from "./select";
 import type { Item, Kind, Page, Ref } from "./types";
 
@@ -33,7 +33,8 @@ export function Library({ kind }: { kind: Kind }) {
   const look = useSetting<string>(`view.${kind}`, kind === "tracks" ? "list" : "grid");
   const want = useSetting<Sort>(`sort.${kind}`, "roon");
   // Only TIDAL knows when songs and playlists were added. For albums hum keeps a record of its own.
-  const when = list?.added ?? list?.seen, by = want === "added" && !when ? "roon" : want;
+  const when = list?.added ?? list?.seen, dates = list?.released?.some(Boolean) ? list.released : undefined;
+  const by = (want === "added" && !when) || (want === "released" && !dates) ? "roon" : want;
   const back = useSetting(`back.${kind}`, false);
   const tiles = useTiles();
   const [q, setQ] = useState(filters.get(kind) ?? "");
@@ -53,10 +54,11 @@ export function Library({ kind }: { kind: Kind }) {
     let l = list?.items ?? [];
     if (kind === "genres") l = l.map((i) => ({ ...i, k: i.k ?? covers.get(i.t) }));
     if (genre?.keep) l = l.filter((i) => genre.keep!.has(`${i.t}\u0001${i.s ?? ""}`));
-    return sort(filter(l, q), by, back, { kind, seen: when, dated: !!list?.added, heard: plays, seed: round });
+    return sort(filter(l, q), by, back, { kind, seen: when, dated: !!list?.added, released: dates, heard: plays, seed: round });
   }, [list, q, by, back, plays, round, genre, kind, covers]);
 
-  const sign = useMemo(() => signs(shown, by, { kind, seen: when, heard: plays }), [shown, by, kind, when, plays]);
+  const sign = useMemo(() => signs(shown, by, { kind, seen: when, released: dates, heard: plays }), [shown, by, kind, when, dates, plays]);
+  const skip = useMemo(() => ({ sign: () => skips(shown, by, { kind, seen: when, released: dates, heard: plays }), unit: kind === "tracks" ? "songs" : kind === "radio" ? "stations" : kind }), [shown, by, kind, when, dates, plays]);
 
   const once = useRef(false);
   useLayoutEffect(() => {
@@ -72,6 +74,7 @@ export function Library({ kind }: { kind: Kind }) {
   const id = `${kind}|${look}|${by}|${back}|${q}|${genre?.name}|${round}`;
   const total = list?.items.length ?? 0;
 
+  const onPlay = (i: Item) => (kind === "tracks" ? () => playOn(shown, i, (x) => at(kind, x), TITLES.tracks) : undefined);
   const tools = (
     <header className="tools">
       <h1>{TITLES[kind]}<Dot /></h1>
@@ -82,7 +85,7 @@ export function Library({ kind }: { kind: Kind }) {
       {kind === "albums" && <GenreFilter value={genre} onChange={setGenre} />}
       {kind === "playlists" && <button className={`btn ${inside ? "on" : ""}`} aria-pressed={inside} title="Look through the songs in every playlist too" onClick={() => setInside(!inside)}>Search inside</button>}
       <select aria-label="Sort by" title="Sort by" value={by} onChange={(e) => save(`sort.${kind}`, e.target.value)}>
-        {SORTS[kind].filter(([v]) => v !== "added" || when).map(([v, t]) => <option key={v} value={v}>{t}</option>)}
+        {SORTS[kind].filter(([v]) => (v !== "added" || when) && (v !== "released" || dates)).map(([v, t]) => <option key={v} value={v}>{t}</option>)}
       </select>
       <span className="end">
         {by === "random" ? (
@@ -90,11 +93,11 @@ export function Library({ kind }: { kind: Kind }) {
         ) : (
           <IconButton icon="up" label={back ? "Reversed: click for the usual order" : "Reverse the order"} on={back} className={back ? "down" : ""} onClick={() => save(`back.${kind}`, !back)} />
         )}
-        {kind === "tracks" && by === "added" && shown.length > 0 && <button className="btn" title={`Plays these from the top${shown.length > 500 ? ", the first 500" : ""}`} onClick={() => play(shown.slice(0, 500).map((i) => at(kind, i)))}><Icon name="play" size={16} />Play in this order</button>}
+        {kind === "tracks" && <KeepPlaying />}
+        {kind === "tracks" && shown.length > 0 && <><button className="btn" title="From the top to the end of the list" onClick={() => void play(shown.map((i) => at(kind, i)), "now", false, TITLES.tracks)}><Icon name="play" size={16} />{by === "roon" && !back && shown.length === total ? "Play" : <span>Play<span className="roomy"> in this order</span></span>}</button><button className="btn" title="All of these in a random order. Songs you heard or skipped in the last four weeks are less likely to come soon" onClick={() => void shuffle(shown, (i) => at(kind, i), TITLES.tracks)}>Shuffle</button></>}
         <Segments label="Layout" value={look} onChange={(v) => save(`view.${kind}`, v)} options={[["grid", "Covers", "grid"], ...(kind === "albums" ? [["shelf", "Shelf", "shelf"] as ["shelf", string, "shelf"]] : []), ["list", "List", "list"]]} />
         <IconButton icon="more" label="More" onClick={(e) => menuAt(e, [
           ...(kind === "genres" ? [] : [{ label: kind === "albums" ? "Play a random album" : "Play something random", run: () => shown.length && play([at(kind, shown[Math.floor(Math.random() * shown.length)])]) }]),
-          ...(kind === "tracks" ? [{ label: `Play these in this order${shown.length > 500 ? " (first 500)" : ""}`, run: () => play(shown.slice(0, 500).map((i) => at(kind, i))) }] : []),
           ...(kind === "albums" && list?.items.some((i) => i.v) ? [{ label: "Albums you have more than once", run: () => go({ at: "copies" }) }] : []),
           ...(kind === "artists" && list?.items.some((i) => i.al) ? [{ label: "Artists with the same name", run: () => go({ at: "namesakes" }) }] : []),
           { label: "Look for changes in Roon", run: () => refresh(kind).then(() => say("Up to date")) },
@@ -119,12 +122,12 @@ export function Library({ kind }: { kind: Kind }) {
         </div>
       )}
       {look === "list" ? (
-        <Rows key={id} id={id} n={shown.length} {...SONGS} sign={sign} height={() => 56} empty={empty}>
-          {(n) => pick(shown[n].i, <Row item={shown[n]} at={at(kind, shown[n])} cover={kind !== "genres"} meta={meta(shown[n], kind, by, when, plays)} best={list?.best?.[shown[n].i]} />)}
+        <Rows key={id} id={id} n={shown.length} {...SONGS} sign={sign} skip={skip} height={() => 56} empty={empty}>
+          {(n) => pick(shown[n].i, <Row item={shown[n]} at={at(kind, shown[n])} cover={kind !== "genres"} meta={meta(shown[n], kind, by, when, dates, plays)} best={list?.best?.[shown[n].i]} onPlay={onPlay(shown[n])} />)}
         </Rows>
       ) : (
-        <Rows key={id} id={id} n={shown.length} min={tiles} gap={8} height={(w) => w + 46} empty={empty}>
-          {(n, w) => pick(shown[n].i, <Tile item={shown[n]} at={at(kind, shown[n])} w={w} round={kind === "artists" || kind === "composers"} />)}
+        <Rows key={id} id={id} n={shown.length} min={tiles} gap={8} height={(w) => w + 46} skip={skip} empty={empty}>
+          {(n, w) => pick(shown[n].i, <Tile item={shown[n]} at={at(kind, shown[n])} w={w} round={kind === "artists" || kind === "composers"} onPlay={onPlay(shown[n])} />)}
         </Rows>
       )}
     </>
@@ -132,10 +135,11 @@ export function Library({ kind }: { kind: Kind }) {
 }
 
 /** What a list is sorted by, shown at the end of the row. */
-function meta(i: Item, kind: Kind, by: Sort, seen: number[] | undefined, plays: ReturnType<typeof heard>) {
+function meta(i: Item, kind: Kind, by: Sort, seen: number[] | undefined, dates: number[] | undefined, plays: ReturnType<typeof heard>) {
   const h = plays.get(heardKey(i, kind));
   if (by === "most" && h) return `${h.n} play${h.n === 1 ? "" : "s"}`;
   if (by === "last" && h) return ago(h.last);
+  if (by === "released" && dates?.[i.i]) return String(Math.floor(dates[i.i] / 10000));
   if (by === "added" && seen?.[i.i]) return ago(seen[i.i]);
 }
 

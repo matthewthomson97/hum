@@ -2,6 +2,7 @@
 // it is in here too.
 import { useSyncExternalStore } from "react";
 import { call, on } from "./api";
+import { draw, lastOn } from "./draw";
 import { dress, learn, type Sleeves } from "./dress";
 import * as people from "./artists";
 import { isPlayAll, pickZone, same, startOf, waitOn } from "./logic";
@@ -52,6 +53,8 @@ type State = {
   /** Goes up each time the genres of the albums have been read. */
   genresRead: number;
   job: { done: number; total: number } | null;
+  /** What follows by itself in a room once its queue gets shorter: how many songs, and of which list. */
+  onward: { output: string; from: string; left: number }[];
   sleep: { zone: string; /** Seconds since 1970, or nothing when it waits for the song to end. */ until: number | null } | null;
   toast: { text: string; bad: boolean; n: number } | null;
   routes: Route[];
@@ -75,7 +78,7 @@ type State = {
 
 let state: State = {
   ready: false, status: { status: "searching" }, zones: [], queue: [], quality: { paths: {} }, line: [], back: false, waves: {}, settings: {}, lists: {}, indexing: {}, listError: {},
-  history: [], tidal: null, roon: null, reading: null, mood: null, moodStep: "", moods: [], moodOpen: "", moodReady: "", genresRead: 0, job: null, sleep: null, toast: null, routes: [{ at: "list", kind: "albums" }], forward: [], starting: null, glow: "#dfe6f2", drift: "", screens: [], now: false, queueOpen: false, popup: null, menu: null,
+  history: [], tidal: null, roon: null, reading: null, mood: null, moodStep: "", moods: [], moodOpen: "", moodReady: "", genresRead: 0, job: null, onward: [], sleep: null, toast: null, routes: [{ at: "list", kind: "albums" }], forward: [], starting: null, glow: "#dfe6f2", drift: "", screens: [], now: false, queueOpen: false, popup: null, menu: null,
 };
 const listeners = new Set<() => void>();
 export const get = () => state;
@@ -202,19 +205,29 @@ export const MOST = 500;
 const DONE: Record<Act, string> = { now: "", next: "Playing next", queue: "Added to end of queue", shuffle: "", radio: "Radio started" };
 /** Goes up whenever something else is put on, so that nothing is added behind the wrong thing. */
 export const putOn = { n: 0 };
-export async function play(refs: Ref[], act: Act = "now", quiet = false): Promise<boolean> {
+/** With `from`, the name of a list, the first song plays and the others follow for as long as nothing
+ *  else is put on, however many there are. */
+export async function play(refs: Ref[], act: Act = "now", quiet = false, from?: string): Promise<boolean> {
   const z = state.zone;
   if (!z) return say("Pick a room to play in first.", true), false;
   if (!refs.length) return false;
-  if (act !== "next" && act !== "queue") (begin(z, refs.length === 1 ? titleOf(refs[0]) : undefined), putOn.n++);
+  if (act !== "next" && act !== "queue") (begin(z, refs.length === 1 || from !== undefined ? titleOf(refs[0]) : undefined), putOn.n++);
+  // Roon's own shuffle doesn't look at what was heard lately. A playlist that can't be read is left to it.
+  if (act === "shuffle" && refs.length === 1 && refs[0].h === "playlists" && refs[0].path.length === 1) {
+    const n = putOn.n, had = cached(refs[0]), p = had && had.items.length >= had.total ? had : await open(refs[0], true).catch(() => undefined);
+    // Something else was put on while it was read.
+    if (n !== putOn.n) return false;
+    const l = p?.items.filter((i) => i.h === "action_list" && !isPlayAll(i)) ?? [];
+    if (l.length) return shuffle(l, (i) => ({ ...p!.ref, path: [...p!.ref.path, { i: i.i, t: i.t, s: i.s }] }), refs[0].path[0].t);
+  }
   // If the copies can't be read, the one that was asked for still plays.
-  const all = await spread(refs, act).catch(() => refs);
+  const all = from === undefined ? await spread(refs, act).catch(() => refs) : refs;
   called = false;
-  const r = await ask<{ missed?: number; stopped?: boolean; played?: number }>("play", { refs: all, act, zone: z.zone_id });
+  const r = await ask<{ missed?: number; stopped?: boolean; played?: number }>("play", { refs: all, act, zone: z.zone_id, onward: from });
   if (!r) set({ starting: null });
   if (r?.stopped && called && r.played) say(`Stopped. ${r.played} of ${Math.min(MOST, all.length)} were added`);
   if (!r || r.stopped) return false;
-  const was = setting<Recent>("recent", {}), now = remember(was, refs, Math.floor(Date.now() / 1000));
+  const was = setting<Recent>("recent", {}), now = remember(was, from === undefined ? refs : refs.slice(0, 1), Math.floor(Date.now() / 1000));
   if (now !== was) save("recent", now);
   if (r.missed) say(`${r.missed} couldn't be added.`, true);
   else if (quiet) return !r.missed;
@@ -222,6 +235,12 @@ export async function play(refs: Ref[], act: Act = "now", quiet = false): Promis
   else if (act === "queue" && state.zones.find((x) => x.zone_id === z.zone_id)?.settings?.shuffle) say("Added to the queue. Shuffle is on, so Roon picks the place");
   else if (DONE[act]) say(DONE[act]);
   return !r.missed;
+}
+
+/** Plays all of these in a random order, those heard or skipped lately less likely to come soon. */
+export async function shuffle(l: Item[], at: (i: Item) => Ref, from: string): Promise<boolean> {
+  const n = putOn.n, skips = await call<Play[]>("skips").catch(() => []), now = Date.now() / 1000;
+  return n === putOn.n && play(draw(l, lastOn(state.history, skips, now), now).map(at), "now", false, from);
 }
 
 /** Forgets what was played, and what that was started from. */
@@ -245,7 +264,7 @@ export function go(to: Route) {
   turn((to.at === "page" && to.ref.path.length) || (to.at === "stats" && (to.cuts?.length || to.list)) ? "on" : "to", () => set(same(here, to) ? rest : { ...rest, routes: [...state.routes.slice(-60), to], forward: [] }));
 }
 /** The page Settings is on, or opens with. */
-export const settingsAt = { tab: "look" };
+export const settingsAt = { tab: "general" };
 export function openSettings(tab: string) {
   settingsAt.tab = tab;
   go({ at: "settings" });
@@ -548,6 +567,7 @@ export async function start() {
     set({ settings: { ...state.settings, [key]: value } });
     if (key === "output") zones(state.zones);
   });
+  if (!small) on<State["onward"]>("onward", (onward) => set({ onward }));
   on<State["job"]>("job", (job) => set({ job }));
   on<State["sleep"]>("sleep", (sleep) => set({ sleep }));
   if (!small) on<Tidal>("tidal", (tidal) => set({ tidal }));
@@ -557,9 +577,9 @@ export async function start() {
   if (!small) on<string>("moodstep", (moodStep) => state.moodStep && set({ moodStep }));
   on("genremap", () => (set({ genresRead: state.genresRead + 1 }), !small && compareArtists()));
   if (!small) on("history", async () => set({ history: (await ask<Play[]>("history")) ?? [] }));
-  const s = await ask<{ status: Status; sleep: State["sleep"]; settings: State["settings"]; zones: Zone[]; queue: { items: QueueItem[] }; quality: State["quality"]; waves: State["waves"] }>("state");
+  const s = await ask<{ status: Status; sleep: State["sleep"]; settings: State["settings"]; zones: Zone[]; queue: { items: QueueItem[] }; quality: State["quality"]; waves: State["waves"]; onward: State["onward"] }>("state");
   if (!s) return;
-  set({ status: s.status, sleep: s.sleep, settings: s.settings, queue: s.queue.items, quality: s.quality, waves: s.waves });
+  set({ status: s.status, sleep: s.sleep, settings: s.settings, queue: s.queue.items, quality: s.quality, waves: s.waves, onward: s.onward });
   // Settings can name a room and a page to open with; otherwise it's the room used last, and Home.
   const room = setting("room.first", "");
   if (s.zones.some((z) => z.outputs.some((o) => o.output_id === room))) set({ settings: { ...s.settings, output: room } });

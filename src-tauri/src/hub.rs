@@ -24,6 +24,7 @@ use crate::tidal::Tidal;
 use crate::{quality, sood, store};
 
 mod moods;
+mod onward;
 
 const TRANSPORT: &str = "com.roonlabs.transport:2";
 /// No list is this long; it only keeps a broken answer from going on for ever.
@@ -260,6 +261,9 @@ pub struct Hub {
     adding: tokio::sync::Mutex<()>,
     /// The same for one thing at a time, which needn't wait for a long lot.
     adding_one: tokio::sync::Mutex<()>,
+    /// The lists that play on from a song, one a room at most.
+    onward: Mutex<Vec<onward::Onward>>,
+    watching: AtomicU64,
     sleeping: AtomicU64,
 }
 
@@ -357,6 +361,8 @@ impl Hub {
             job: AtomicU64::new(0),
             adding: Default::default(),
             adding_one: Default::default(),
+            onward: Mutex::new(Hub::onward_read(&dir)),
+            watching: AtomicU64::new(0),
             sleeping: AtomicU64::new(0),
             dir,
         })
@@ -542,6 +548,7 @@ impl Hub {
         *self.conn.lock().unwrap() = Some(conn.clone());
         self.status("connected", None);
         self.wants_quality.notify_one();
+        self.onward_again(&conn);
 
         let (_, mut zones) = conn.subscribe(&format!("{TRANSPORT}/subscribe_zones"), json!({ "subscription_key": 0 }))?;
         let me = self.clone();
@@ -936,6 +943,7 @@ impl Hub {
             }
             if kind != "playlists" {
                 out["best"] = json!(self.tidal.best_of(kind, &names));
+                out["released"] = json!(self.tidal.released(kind, &names));
             }
             if kind == "playlists" {
                 out["edited"] = self.tidal.edited(&names).into_iter().map(|d| d.unwrap_or(0)).collect();
@@ -1639,7 +1647,7 @@ impl Hub {
                     "status": status, "sleep": sleep, "settings": settings, "zones": zones,
                     "queue": { "zone": st.queue_zone, "items": queue },
                     "quality": { "paths": st.quality, "note": st.quality_note },
-                    "waves": st.waves.value(),
+                    "waves": st.waves.value(), "onward": self.onward_value(),
                 }))
             }
             "set" => {
@@ -1649,6 +1657,9 @@ impl Hub {
                 self.tell("setting", json!({ "key": k, "value": a["value"] }));
                 if k == "host" {
                     self.again.notify_one();
+                }
+                if k == "playon" && a["value"] == false {
+                    self.onward_end_all();
                 }
                 if k == "quality" {
                     self.wants_quality.notify_one();
@@ -1698,7 +1709,12 @@ impl Hub {
                         return self.place(&z, from + b["seconds"].as_f64().unwrap_or(0.0)).await.map(|_| Value::Null);
                     }
                 }
-                self.conn()?.call(&format!("{TRANSPORT}/{m}"), a["body"].clone()).await
+                let r = self.conn()?.call(&format!("{TRANSPORT}/{m}"), b.clone()).await?;
+                if m == "transfer_zone" {
+                    let id = |k: &str| b[k].as_str().unwrap_or("");
+                    self.onward_move(id("from_zone_or_output_id"), id("to_zone_or_output_id"));
+                }
+                Ok(r)
             }
             "list" => Ok(self.list(&arg::<String>(&a, "kind")?)),
             "refresh" => {
@@ -1799,6 +1815,13 @@ impl Hub {
                 if refs.is_empty() {
                     return Err("There's nothing here to play.".into());
                 }
+                if !matches!(act, Act::Next | Act::Queue) {
+                    self.onward_end(&zone);
+                }
+                // From a song in a list, with the rest of the list behind it.
+                if let (Act::Now, Some(from)) = (act, a["onward"].as_str()) {
+                    return self.play_on(refs.into(), &zone, from.into()).await;
+                }
                 if refs.len() == 1 {
                     // Anything still being queued up would land behind this.
                     if act == Act::Now {
@@ -1814,6 +1837,10 @@ impl Hub {
                     return Ok(json!({ "played": 1, "missed": 0 }));
                 }
                 self.many(refs, act, &zone).await
+            }
+            "onward_stop" => {
+                self.onward_end(&arg::<String>(&a, "zone")?);
+                Ok(Value::Null)
             }
             "stop_job" => {
                 self.job.fetch_add(1, Ordering::SeqCst);
