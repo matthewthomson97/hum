@@ -70,7 +70,7 @@ async fn done_without_an_answer() {
     let pause = json!({ "zone_or_output_id": "z1", "control": "pause" });
     ask("control", pause.clone()).await.unwrap();
     assert!(ask("control", pause).await.unwrap_err().contains("slow to answer"));
-    let slow = hub.call("slow", json!({})).await.unwrap();
-    assert!(slow.as_array().unwrap().iter().any(|s| s["what"].as_str().unwrap().ends_with("play_from_here")), "{slow}");
+    let log = hub.call("log", json!({})).await.unwrap();
+    assert!(log.as_str().unwrap().contains("play_from_here had no answer in 1.5 s"), "{log}");
     let _ = std::fs::remove_dir_all(dir);
 }
