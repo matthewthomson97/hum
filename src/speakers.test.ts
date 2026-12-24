@@ -5,7 +5,7 @@ import { lookFor, outName, roomName } from "./speakers";
 const o = (display_name: string, output_id = "1") => ({ output_id, display_name });
 
 test("a room's picture follows from its name", () => {
-  const names = ["KEF LSX II", "KEF R3 Meta (FiiO R9)", "WiiM Pro", "FiiO K13 R2R", "K17 R2R Pro", "This PC", "Living Room", "Sonos Arc", "Bob's iPhone"];
+  const names = ["KEF LSX II", "KEF R3 Meta (Streamer)", "WiiM Pro", "FiiO K13 R2R", "K17 R2R Pro", "This PC", "Living Room", "Sonos Arc", "Bob's iPhone"];
   expect(names.map(lookFor)).toEqual(["lsx", "r3", "k13", "k13", "k17", "pc", "speaker", "bar", "phone"]);
 });
 test("a room goes by its own name in hum", () => {

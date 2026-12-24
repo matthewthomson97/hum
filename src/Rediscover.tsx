@@ -69,7 +69,7 @@ export function OldPlaylists() {
   const e = old.find((x) => x.name === name) ?? mixed(old.map((x, i) => ({ i, t: x.name, x })), today())[0]?.x;
   const l = useMemo(() => (e?.songs ?? []).slice(0, 30).map((s) => ({ item: s, at: s.at, note: s.added && addedIn(s.added) })), [e]), refs = l.map((s) => s.at);
   const choose = <button className="btn" onClick={() => set({ popup: "eras" })}>Which playlists count</button>;
-  if (!old.length) return <><p className="note">Nothing here yet. Everything on your playlists named after a time, like JAN-JUN 2026, is on your newest ones too, or they’re all recent.</p><p className="acts">{choose}</p></>;
+  if (!old.length) return <><p className="note">Nothing here yet. Everything on your playlists named after a time, like March 2026, is on your newest ones too, or they’re all recent.</p><p className="acts">{choose}</p></>;
   return (
     <>
       <p className="acts wrap finer">{old.map((x) => <button key={x.name} className={`btn small ${x === e ? "on" : ""}`} aria-pressed={x === e} onClick={() => setName(x.name)}><span>{x.name}</span><small>{x.songs.length}</small></button>)}</p>
@@ -90,7 +90,7 @@ export function EraPicker() {
   const lists = use((s) => s.lists.playlists), off = useNotDated(), l = useMemo(() => dated(lists), [lists]), now = new Date();
   return (
     <Popup title="Playlists that say what you played when" own className="sources" onClose={() => set({ popup: null })}>
-      <p className="note">Playlists named after a time, like JAN-JUN 2026. The ones you edited lately count as what you play now. The others are where forgotten music comes from.</p>
+      <p className="note">Playlists named after a time, like March 2026. The ones you edited lately count as what you play now. The others are where forgotten music comes from.</p>
       <div className="pick">
         {l.map(({ item, ...e }) => <label key={item.i} className="check"><input type="checkbox" checked={!off.includes(item.t)} onChange={() => save("notdated", off.includes(item.t) ? off.filter((x) => x !== item.t) : [...off, item.t])} /><span>{item.t}</span><small>{isNow(e, now) ? "Now" : "Older"}</small></label>)}
       </div>

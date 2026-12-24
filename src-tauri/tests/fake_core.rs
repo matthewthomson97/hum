@@ -320,12 +320,12 @@ async fn dates_from_tidal() {
 
     // Inside a playlist, each song has its own day.
     let lists = hub.call("list", json!({ "kind": "playlists" })).await.unwrap();
-    // When a playlist was last edited, for telling the current half-year ones from the old.
+    // When a playlist was last edited, for telling the current ones from the old.
     let edited = |t: &str| {
         let n = lists["items"].as_array().unwrap().iter().position(|x| x["t"] == t).unwrap();
         lists["edited"][n].as_u64().unwrap()
     };
-    assert_eq!(edited("JUL-DEC 2026") - edited("JAN-JUN 2026"), 398 * 86400);
+    assert_eq!(edited("H2 2026") - edited("H1 2026"), 398 * 86400);
     let p = &lists["items"][3];
     assert!(lists["added"][3].as_u64().unwrap() > 0);
     assert_eq!(hub.call("tidal_has", json!({ "t": p["t"], "s": p["s"] })).await.unwrap(), true);
@@ -390,7 +390,7 @@ async fn dates_from_tidal() {
     // Its dates come newest first. Broken off, the next reading goes on from there.
     let (me, ask) = (hub.clone(), about.clone());
     let reading = tokio::spawn(async move { me.call("tidal_read", ask).await });
-    let far = until(&mut rx, "a part of it", |n, v| n == "tidallist" && v["t"] == "Holy Moly" && v["far"]["done"].as_u64().unwrap() >= 700).await;
+    let far = until(&mut rx, "a part of it", |n, v| n == "tidallist" && v["t"] == "Everything" && v["far"]["done"].as_u64().unwrap() >= 700).await;
     reading.abort();
     assert_eq!((&far["far"]["total"], &far["far"]["whole"]), (&json!(6475), &json!(false)));
     let got = hub.call("tidal_inside", json!({ "t": long["t"], "s": long["s"], "items": all })).await.unwrap();
@@ -400,7 +400,7 @@ async fn dates_from_tidal() {
     while rx.try_recv().is_ok() {}
     let (me, ask) = (hub.clone(), about.clone());
     let reading = tokio::spawn(async move { me.call("tidal_read", ask).await });
-    let on = until(&mut rx, "going on", |n, v| n == "tidallist" && v["t"] == "Holy Moly").await;
+    let on = until(&mut rx, "going on", |n, v| n == "tidallist" && v["t"] == "Everything").await;
     assert!(on["far"]["done"].as_u64() > far["far"]["done"].as_u64(), "{on} after {far}");
     assert_eq!(reading.await.unwrap().unwrap(), json!({ "done": 6475, "total": 6475, "whole": true }));
     let got = hub.call("tidal_inside", json!({ "t": long["t"], "s": long["s"], "items": all })).await.unwrap();
