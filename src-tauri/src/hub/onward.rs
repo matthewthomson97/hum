@@ -217,7 +217,7 @@ impl Hub {
                         return Added::Over;
                     }
                     // It wasn't even asked to add it, so it still can be.
-                    Err(e) if e == SLOW => {}
+                    Err(e) if e == NO_ANSWER => {}
                     Err(_) => break,
                 }
             }

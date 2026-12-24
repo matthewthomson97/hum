@@ -125,9 +125,12 @@ export function save(key: string, value: unknown) {
 let toasts = 0;
 export function say(text: string, bad = false, ms = bad ? 7000 : 2600) {
   const n = ++toasts;
+  if (bad) note(text);
   set({ toast: { text, bad, n } });
   setTimeout(() => state.toast?.n === n && set({ toast: null }), ms);
 }
+/** Puts something in the log that "Copy details" takes along. */
+export const note = (text: string) => void call("note", { text }).catch(() => {});
 /** Like `call`, but a failure is shown at the bottom of the screen instead of thrown. */
 export async function ask<T>(cmd: string, args: object = {}): Promise<T | undefined> {
   try {

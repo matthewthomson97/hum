@@ -27,6 +27,7 @@ export const RELEASES: Release[] = [
       "When you start to scroll, the next row slides in from below. It used to appear out of nowhere, half faded. The albums on an artist's page now fill the window too",
       "Scroll up in the queue for what was played before in this room, the latest nearest to the song that's on. The clock at its top goes there too. A click plays a song again, and the queue goes on after it",
       "In a low window, the page of an artist no longer looks empty until you scroll",
+      "When something goes wrong, the message has a Copy details button, for sending along. It copies what hum did lately and how long Roon took to answer, without the names of songs or your sign-ins. hum keeps this on your PC only. It's in Settings too, at the bottom left, and much shorter than before",
     ],
   },
   {

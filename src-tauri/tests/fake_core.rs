@@ -25,6 +25,7 @@ fn core(port: u16, speed: &str) -> Core {
         Command::new("node")
             .arg(script)
             .env("FAKE_OFF_AT", "tr4")
+            .envs((port == 19399).then_some(("FAKE_SLOW", "change_settings:21000,pause_all:2200")))
             .envs(if port == 19386 { vec![("FAKE_DEAF", "1"), ("FAKE_WAKE", "2000")] } else { vec![] })
             .env("FAKE_DROP", if port == 19395 { DROPPED } else { "" })
             .envs([("FAKE_PORT", port.to_string()), ("FAKE_ALBUMS", "250".into()), ("FAKE_SPEED", speed.into()), ("FAKE_APPROVE", "50".into()), ("FAKE_LONG", if port == 19360 { "6475" } else { "0" }.into()), ("FAKE_BARE", if port == 19360 { "1" } else { "" }.into()), ("FAKE_NO_EDIT", if port > 19400 { (port - 19400).to_string() } else { String::new() })])
@@ -940,5 +941,46 @@ async fn playing_on_from_a_song() {
     when(&hub, "all of it", |v| v["onward"] == json!([])).await;
     run.abort();
     let _ = std::fs::remove_dir_all(dir.with_extension("1"));
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_log_says_what_was_slow_and_no_names() {
+    let (core, hub, mut rx, dir) = start(19399).await;
+    until(&mut rx, "connected", |n, v| n == "status" && v["status"] == "connected").await;
+    until(&mut rx, "albums", |n, v| n == "library" && v["kind"] == "albums").await;
+    let album = hub.call("list", json!({ "kind": "albums" })).await.unwrap()["items"][0].clone();
+    let name = album["t"].as_str().unwrap().to_string();
+    hub.call("play", json!({ "zone": "z1", "act": "now", "refs": [{ "h": "albums", "path": [step(&album)] }] })).await.unwrap();
+    let gone = json!({ "h": "named", "path": [{ "i": 0, "t": "Nowhere To Be Found", "s": "Nobody" }] });
+    hub.call("play", json!({ "zone": "z1", "act": "now", "refs": [gone] })).await.unwrap_err();
+    hub.call("transport", json!({ "method": "pause_all", "body": {} })).await.unwrap();
+    // Twenty seconds is all it gets; the answer comes a second after that.
+    hub.call("transport", json!({ "method": "change_settings", "body": { "zone_or_output_id": "z1", "shuffle": true } })).await.unwrap_err();
+    hub.call("note", json!({ "text": format!("Couldn't find \u{201c}{name}\u{201d} in Roon.") })).await.unwrap();
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    drop(core);
+    until(&mut rx, "lost", |n, v| n == "status" && v["status"] == "searching").await;
+
+    let log = hub.call("log", json!({})).await.unwrap().as_str().unwrap().to_string();
+    for part in [
+        " started on ",
+        "Connection: connected",
+        "play now (1 from albums) in room z1: done",
+        "Room z1: playing",
+        "play now (1 from named) in room z1: failed",
+        "transport:2/pause_all took 2.",
+        "transport:2/change_settings had no answer in 20.0 s. Last heard from Roon",
+        "transport:2/change_settings was answered after all, 21.",
+        "change_settings in room z1: failed, after 20.0 s. Roon is slow to answer.",
+        "On screen: Couldn't find \u{201c}…\u{201d} in Roon.",
+        "Connection: searching. Lost the connection to Roon.",
+    ] {
+        assert!(log.contains(part), "no {part:?} in\n{log}");
+    }
+    for private in [name.as_str(), "Nowhere", "Nobody", "127.0.0.1", "t0k3n"] {
+        assert!(!log.contains(private), "{private:?} in\n{log}");
+    }
+    assert!(log.lines().all(|l| l.split(' ').next().unwrap().parse::<u64>().is_ok()));
     let _ = std::fs::remove_dir_all(dir);
 }
