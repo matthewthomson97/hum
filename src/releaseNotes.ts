@@ -11,6 +11,14 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: "0.9",
+    date: "Dec 2026",
+    headline: "Sharper names in the scroller",
+    notes: [
+      "The large names in the scroller at the side of long lists are sharp",
+    ],
+  },
+  {
     version: "0.8",
     date: "Dec 2026",
     headline: "Lyrics that move along with the song, and what everybody plays by an artist",
