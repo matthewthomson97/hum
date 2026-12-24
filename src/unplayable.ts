@@ -7,10 +7,11 @@ import type { Item } from "./types";
 export type Tune = { t: string; a: string; at: number };
 
 const names = (s: string) => new Set(s.split(/ \/ |, | & | feat\. /).map(plain).concat(plain(s)).filter(Boolean));
-let from: Tune[] | undefined, by = new Map<string, Tune[]>();
+const sorted = new WeakMap<Tune[], Map<string, Tune[]>>();
 export function markOf(l: Tune[], t: string, a: string): Tune | undefined {
-  if (l !== from) {
-    [from, by] = [l, new Map()];
+  let by = sorted.get(l);
+  if (!by) {
+    sorted.set(l, (by = new Map()));
     for (const x of l) {
       const k = plain(song(x.t).t);
       by.set(k, [...(by.get(k) ?? []), x]);

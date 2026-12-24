@@ -57,6 +57,9 @@ struct Kept {
     recent: (u64, Vec<Release>),
     #[serde(default)]
     works: HashMap<String, (u64, Vec<Work>)>,
+    /// The numbers of artists at TIDAL.
+    #[serde(default)]
+    tidal: HashMap<String, (u64, Option<String>)>,
 }
 
 pub struct Outside {
@@ -222,6 +225,29 @@ impl Outside {
         Ok(who)
     }
 
+    /// The number an artist has at TIDAL, from the links MusicBrainz keeps. Nothing when it has none, or
+    /// can't tell who is meant.
+    pub async fn at_tidal(&self, name: &str, titles: &[String], now: u64) -> Result<Option<String>, String> {
+        let mut parts: Vec<&str> = titles.iter().map(String::as_str).collect();
+        parts.sort_unstable();
+        // Those who share a name are told apart by what they made.
+        let key = format!("{}\u{1}{}", plain(name), parts.join("\u{1}"));
+        if let Some((at, id)) = self.kept.lock().unwrap().tidal.get(&key)
+            && now < at + if id.is_some() { KEEP } else { KEEP / 4 }
+        {
+            return Ok(id.clone());
+        }
+        let id = match self.who(name, titles, now).await? {
+            Some(who) => tidal_id(&self.get(&format!("{}/ws/2/artist/{who}", self.musicbrainz), &[("inc", "url-rels"), ("fmt", "json")]).await?),
+            None => None,
+        };
+        let mut k = self.kept.lock().unwrap();
+        k.tidal.retain(|_, (at, _)| now < *at + KEEP);
+        k.tidal.insert(key, (now, id.clone()));
+        store::write(&self.file, &*k);
+        Ok(id)
+    }
+
     /// What there is to say about an artist, or nothing. Asked again once it's a month old.
     pub async fn bio(&self, name: &str, titles: &[String], now: u64) -> Result<Option<Bio>, String> {
         let short: String = Sha256::digest(plain(name).as_bytes()).iter().take(12).map(|b| format!("{b:02x}")).collect();
@@ -312,6 +338,19 @@ fn artist_ids(found: &Value, name: &str) -> Vec<String> {
     l.filter(|a| a["name"].as_str().is_some_and(|n| plain(n) == plain(name))).filter_map(|a| a["id"].as_str()).map(str::to_string).collect()
 }
 
+/// "https://tidal.com/browse/artist/123" among an artist's links gives "123".
+fn tidal_id(a: &Value) -> Option<String> {
+    a["relations"].as_array()?.iter().find_map(|r| {
+        let u = reqwest::Url::parse(r["url"]["resource"].as_str()?).ok()?;
+        let host = u.host_str()?;
+        if host != "tidal.com" && !host.ends_with(".tidal.com") {
+            return None;
+        }
+        let id = u.path().split_once("/artist/")?.1.split('/').next()?;
+        (!id.is_empty() && id.bytes().all(|b| b.is_ascii_digit())).then(|| id.to_string())
+    })
+}
+
 fn works(r: &Value) -> Vec<Work> {
     let l = r["release-groups"].as_array().into_iter().flatten();
     l.filter_map(|w| Some(Work { t: w["title"].as_str()?.into(), long: matches!(w["primary-type"].as_str(), Some("Album" | "EP")) })).collect()
@@ -367,6 +406,15 @@ mod tests {
         assert!(!by("Nature") && !by("Dan Smith") && !by(""));
         assert_eq!(title("(What's the Story) Morning Glory?"), "morningglory");
         assert_eq!(title("(untitled)"), "untitled");
+    }
+
+    #[test]
+    fn their_number_at_tidal() {
+        let at = |u: &str| tidal_id(&json!({ "relations": [{ "url": { "resource": "https://www.discogs.com/artist/1" } }, { "url": { "resource": u } }] }));
+        assert_eq!(at("https://tidal.com/artist/9566166").as_deref(), Some("9566166"));
+        assert_eq!(at("https://listen.tidal.com/browse/artist/12/").as_deref(), Some("12"));
+        assert_eq!((at("https://tidal.com/album/5"), at("https://nottidal.com/artist/5"), at("https://tidal.com/artist/5x")), (None, None, None));
+        assert_eq!(tidal_id(&json!({})), None);
     }
 
     #[test]

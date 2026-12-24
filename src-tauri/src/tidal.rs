@@ -33,7 +33,15 @@ const SCOPES: &str = "collection.read playlists.read";
 const MIXES: &str = "recommendations.read";
 /// Mixes change once a day or less.
 const HOUR: Duration = Duration::from_secs(60 * 60);
+/// What's popular changes slowly.
+const DAY: Duration = Duration::from_secs(24 * 60 * 60);
 const WEEK: u64 = 7 * 24 * 60 * 60;
+/// How many pages of an artist's songs are gone through, when TIDAL doesn't have the best known first.
+const SONG_PAGES: usize = 6;
+/// The same for their albums and singles, for those with endless ones.
+const ALBUM_PAGES: usize = 8;
+/// How many artists' pages are remembered.
+const STARS: usize = 60;
 /// TIDAL doesn't say how much it allows, so this is gentle, and slower when told so.
 const APART: Duration = Duration::from_millis(400);
 /// The slowest that being told so makes it.
@@ -170,6 +178,59 @@ pub struct Song {
     t: String,
     s: String,
 }
+/// A song or an album on an artist's page, most listened to first.
+#[derive(Clone, Serialize)]
+pub struct Hit {
+    pub t: String,
+    /// Everyone who's on it.
+    pub s: String,
+    /// The album a song is on.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    al: Option<String>,
+    /// The name of its picture.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    k: Option<String>,
+    /// What it comes in.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    best: Option<String>,
+    /// The day an album came out, like 20240531, or 0.
+    out: u32,
+    /// "ALBUM", "EP" or "SINGLE"; empty for a song.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    kind: String,
+    /// How much it's played on TIDAL, from 0 to 1. Only for putting them in order.
+    #[serde(skip)]
+    pop: f64,
+}
+/// Somebody the listeners of an artist also play.
+#[derive(Clone, Serialize)]
+pub struct Face {
+    t: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    k: Option<String>,
+}
+/// What an artist has made, and who's like them.
+#[derive(Clone, Serialize)]
+pub struct Works {
+    albums: Vec<Hit>,
+    like: Vec<Face>,
+}
+impl Works {
+    /// Whether one of `titles` is among them. An album named after its artist proves nothing.
+    pub fn has(&self, name: &str, titles: &[String]) -> bool {
+        let made: HashSet<String> = self.albums.iter().map(|a| base(&a.t)).collect();
+        titles.iter().map(|t| base(t)).any(|t| t != plain(name) && made.contains(&t))
+    }
+}
+/// What was read for artists' pages. Like the mixes it's only kept while hum is open.
+#[derive(Default)]
+struct Stars {
+    songs: HashMap<String, (Instant, Vec<Hit>)>,
+    works: HashMap<String, (Instant, Works)>,
+    /// The pictures of all that, by id.
+    art: HashMap<String, Art>,
+}
+
 #[derive(Default)]
 struct Mixes {
     all: Option<(Instant, Vec<Mix>)>,
@@ -250,6 +311,7 @@ pub struct Tidal {
     grant: Mutex<Grant>,
     kept: Mutex<Kept>,
     mixes: Mutex<Mixes>,
+    stars: Mutex<Stars>,
     /// The songs of albums that were opened, by album.
     songs: Mutex<HashMap<String, Vec<One>>>,
     /// Holding it keeps the questions one at a time.
@@ -269,6 +331,13 @@ pub struct Tidal {
     auth: String,
     api: String,
     apart: Duration,
+}
+
+struct Wants<'a>(&'a AtomicUsize);
+impl Drop for Wants<'_> {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::SeqCst);
+    }
 }
 
 /// A sign-in that's waiting for the browser to come back.
@@ -291,6 +360,7 @@ impl Tidal {
             grant: Mutex::new(Grant { refresh: vault::read(&token_file), access: None }),
             kept: Mutex::new(store::read(&file)),
             mixes: Mutex::default(),
+            stars: Mutex::default(),
             songs: Mutex::default(),
             token_file,
             file,
@@ -326,6 +396,7 @@ impl Tidal {
         *self.grant.lock().unwrap() = Grant::default();
         *self.kept.lock().unwrap() = Kept::default();
         *self.mixes.lock().unwrap() = Mixes::default();
+        *self.stars.lock().unwrap() = Stars::default();
         self.songs.lock().unwrap().clear();
         let _ = std::fs::remove_file(&self.token_file);
         let _ = std::fs::remove_file(&self.file);
@@ -513,6 +584,7 @@ impl Tidal {
                     renewed = true;
                     self.grant.lock().unwrap().access = None;
                 }
+                401 | 403 if path.starts_with("/artists/") => return Err("TIDAL won't let hum see artists' pages.".into()),
                 401 | 403 => return Err("TIDAL won't show your library. Check that collection.read and playlists.read are switched on for your app, then connect again.".into()),
                 500..=599 => {
                     tokio::time::sleep(Duration::from_secs(2u64.pow(tries))).await;
@@ -524,7 +596,13 @@ impl Tidal {
         Err("TIDAL is busy. hum will try again later.".into())
     }
 
-    /// What nobody is waiting for lets a playlist somebody is looking at go first.
+    /// Somebody is waiting for what's read until this is dropped.
+    fn wants(&self) -> Wants<'_> {
+        self.wanted.fetch_add(1, Ordering::SeqCst);
+        Wants(&self.wanted)
+    }
+
+    /// What nobody is waiting for lets what somebody is looking at go first.
     async fn give_way(&self) {
         while self.wanted.load(Ordering::SeqCst) > 0 {
             tokio::time::sleep(Duration::from_millis(500)).await;
@@ -719,6 +797,112 @@ impl Tidal {
         Ok(out)
     }
 
+    // ---- An artist's page ----
+
+    /// The artists called this who made something that's saved, by id.
+    pub fn artists(&self, name: &str) -> Vec<String> {
+        let (k, name) = (self.kept.lock().unwrap(), plain(name));
+        let mut l: Vec<String> = k.people.iter().filter(|(_, p)| plain(&p.n) == name).map(|(id, _)| id.clone()).collect();
+        l.sort();
+        l
+    }
+
+    /// An artist's songs, the most popular first. TIDAL doesn't say in which order it gives them. If
+    /// it's by popularity, a page or two will do; if not, more are read, to put them in that order.
+    pub async fn top(&self, id: &str, artist: &str) -> Result<Vec<Hit>, String> {
+        if let Some((at, l)) = self.stars.lock().unwrap().songs.get(artist)
+            && at.elapsed() < DAY
+        {
+            return Ok(l.clone());
+        }
+        let _wants = self.wants();
+        let path = format!("/artists/{artist}/relationships/tracks");
+        let read = async |include: &str| {
+            let (mut out, mut art, mut n) = (Vec::new(), Vec::new(), 0);
+            let ask = [("collapseBy", "FINGERPRINT"), ("include", include)];
+            self.pages(id, &path, &ask, |p| {
+                out.extend(hits(p, &mut art));
+                n += 1;
+                n < if out.is_sorted_by(|a: &Hit, b: &Hit| a.pop >= b.pop) { 2 } else { SONG_PAGES }
+            })
+            .await
+            .map(|()| (out, art))
+        };
+        // Without the albums and pictures, if it won't say those along with the songs.
+        let (mut l, art) = match read("tracks.artists,tracks.albums.coverArt").await {
+            Err(e) if e == REFUSED => read("tracks").await?,
+            r => r?,
+        };
+        l.sort_by(|a, b| b.pop.total_cmp(&a.pop));
+        // One song can be on a single, an album and its longer edition.
+        let mut seen = HashSet::new();
+        l.retain(|x| seen.insert(base(&x.t)));
+        self.remember(art, |s| drop(s.songs.insert(artist.into(), (Instant::now(), l.clone()))))?;
+        Ok(l)
+    }
+
+    /// Their albums and singles, the most popular first, and who else is played by the same people.
+    pub async fn works(&self, id: &str, artist: &str) -> Result<Works, String> {
+        if let Some((at, w)) = self.stars.lock().unwrap().works.get(artist)
+            && at.elapsed() < DAY
+        {
+            return Ok(w.clone());
+        }
+        let _wants = self.wants();
+        let (mut albums, mut art) = (Vec::new(), Vec::new());
+        for include in ["albums.artists,albums.coverArt", "albums"] {
+            let (mut n, path) = (0, format!("/artists/{artist}/relationships/albums"));
+            let r = self
+                .pages(id, &path, &[("include", include)], |p| {
+                    albums.extend(hits(p, &mut art));
+                    n += 1;
+                    n < ALBUM_PAGES
+                })
+                .await;
+            match r {
+                Err(e) if e == REFUSED && include != "albums" => {}
+                r => {
+                    r?;
+                    break;
+                }
+            }
+        }
+        albums.sort_by(|a, b| b.pop.total_cmp(&a.pop));
+        let mut seen = HashSet::new();
+        albums.retain(|x| seen.insert((base(&x.t), x.kind == "SINGLE")));
+        // It's an extra, so nothing is lost without it.
+        let mut like = Vec::new();
+        for include in ["similarArtists.profileArt", "similarArtists"] {
+            let path = format!("/artists/{artist}/relationships/similarArtists");
+            let r = self
+                .pages(id, &path, &[("include", include)], |p| {
+                    like = faces(p, &mut art);
+                    false
+                })
+                .await;
+            if !r.is_err_and(|e| e == REFUSED) {
+                break;
+            }
+        }
+        let w = Works { albums, like };
+        self.remember(art, |s| drop(s.works.insert(artist.into(), (Instant::now(), w.clone()))))?;
+        Ok(w)
+    }
+
+    /// Keeps what was read for an artist's page, unless hum was disconnected in the meantime.
+    fn remember(&self, art: Vec<Art>, keep: impl FnOnce(&mut Stars)) -> Result<(), String> {
+        let mut s = self.stars.lock().unwrap();
+        if !self.on() {
+            return Err(OFF.into());
+        }
+        if s.songs.len().max(s.works.len()) >= STARS {
+            *s = Stars::default();
+        }
+        s.art.extend(art.into_iter().map(|a| (a.0.clone(), a)));
+        keep(&mut s);
+        Ok(())
+    }
+
     // ---- Matching to Roon ----
 
     /// When each of these was added, for those TIDAL knows.
@@ -777,14 +961,7 @@ impl Tidal {
     pub async fn read_list(&self, id: &str, t: &str, s: Option<&str>, now: u64, step: impl Fn(Far)) -> Result<Far, String> {
         let list = find(&self.kept.lock().unwrap().playlists, t, s).map(|l| l.id.clone()).ok_or("TIDAL has no playlist with this name.")?;
         *self.latest.lock().unwrap() = list.clone();
-        struct Wants<'a>(&'a AtomicUsize);
-        impl Drop for Wants<'_> {
-            fn drop(&mut self) {
-                self.0.fetch_sub(1, Ordering::SeqCst);
-            }
-        }
-        self.wanted.fetch_add(1, Ordering::SeqCst);
-        let _wants = Wants(&self.wanted);
+        let _wants = self.wants();
         self.songs_of(id, &list, now, step, || *self.latest.lock().unwrap() == list).await
     }
 
@@ -958,7 +1135,8 @@ impl Tidal {
         let (width, url) = {
             let k = self.kept.lock().unwrap();
             let id = key.rsplit_once('_')?.1;
-            let (_, sizes) = k.pictures().find(|a| a.0 == id)?;
+            let s = self.stars.lock().unwrap();
+            let (_, sizes) = k.pictures().find(|a| a.0 == id).or_else(|| s.art.get(id))?;
             sizes.iter().filter(|s| s.0 >= size).min_by_key(|s| s.0).or(sizes.iter().max_by_key(|s| s.0))?.clone()
         };
         // Only the id, which is known by now: the rest of the key is anyone's.
@@ -989,7 +1167,8 @@ impl Tidal {
 
     /// Drops pictures nothing has any more.
     fn sweep(&self, k: &Kept) {
-        let now: HashSet<&str> = k.pictures().map(|a| a.0.as_str()).collect();
+        let s = self.stars.lock().unwrap();
+        let now: HashSet<&str> = k.pictures().chain(s.art.values()).map(|a| a.0.as_str()).collect();
         for f in std::fs::read_dir(&self.covers).into_iter().flatten().flatten() {
             if !f.file_name().to_string_lossy().rsplit_once('_').is_some_and(|(key, _)| now.contains(key)) {
                 let _ = std::fs::remove_file(f.path());
@@ -1388,6 +1567,45 @@ fn mixes(page: &Value, kind: &'static str) -> Vec<Mix> {
         Some(Mix { id: id.into(), title: a["name"].as_str()?.into(), sub: a["description"].as_str().unwrap_or("").into(), kind, songs })
     };
     page["data"].as_array().into_iter().flatten().filter_map(one).collect()
+}
+
+/// The songs or albums on a page of an artist's, with their pictures added to `art`.
+fn hits(page: &Value, art: &mut Vec<Art>) -> Vec<Hit> {
+    let about = about(page);
+    let mut of = |d: &Value| {
+        let x = *about.get(&(d["type"].as_str()?, d["id"].as_str()?))?;
+        let o = one(&about, x, 0)?;
+        let home = x["relationships"]["albums"]["data"].as_array().into_iter().flatten().find_map(|a| about.get(&("albums", a["id"].as_str()?)));
+        let pic = o.art.or_else(|| cover_of(&about, home?, "coverArt"));
+        let a = &x["attributes"];
+        let hit = Hit {
+            al: home.and_then(|h| h["attributes"]["title"].as_str()).map(str::to_string),
+            k: pic.as_ref().map(|p| format!("tidal_top_{}", p.0)),
+            best: (!o.q.is_empty()).then(|| o.q.join(" ")),
+            kind: a["albumType"].as_str().or_else(|| a["type"].as_str()).unwrap_or("").into(),
+            pop: a["popularity"].as_f64().unwrap_or(0.0),
+            s: o.a.join(", "),
+            out: o.out,
+            t: o.t,
+        };
+        art.extend(pic);
+        // What can't be streamed is of no use here.
+        (o.on != Some(false)).then_some(hit)
+    };
+    page["data"].as_array().into_iter().flatten().filter_map(&mut of).collect()
+}
+
+/// The artists on a page, in its order, with their pictures added to `art`.
+fn faces(page: &Value, art: &mut Vec<Art>) -> Vec<Face> {
+    let about = about(page);
+    let mut of = |d: &Value| {
+        let x = *about.get(&("artists", d["id"].as_str()?))?;
+        let pic = cover_of(&about, x, "profileArt");
+        let face = Face { t: x["attributes"]["name"].as_str()?.into(), k: pic.as_ref().map(|p| format!("tidal_artist_{}", p.0)) };
+        art.extend(pic);
+        Some(face)
+    };
+    page["data"].as_array().into_iter().flatten().filter_map(&mut of).collect()
 }
 
 /// What to type into Roon's search for a song: the title without its pressing, and one artist.

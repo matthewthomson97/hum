@@ -13,11 +13,14 @@ export const RELEASES: Release[] = [
   {
     version: "0.8",
     date: "Dec 2026",
-    headline: "Lyrics that move along with the song",
+    headline: "Lyrics that move along with the song, and what everybody plays by an artist",
     notes: [
       "Lyrics is a new full screen view, next to Record, Giant title and Cover. The line being sung lights up, a click on any line plays from there, and you can scroll ahead. Roon doesn't time every song's words, and has none for some",
       "The Lyrics button in the bar opens them in a small panel, which stays there while you look around. The L key does too",
+      "An artist's page opens on Popular: the songs most played by them on TIDAL, their albums, EPs and singles, and who their fans also like, in your library or not. Albums and Songs are next to it, as before. This needs hum connected to TIDAL, in Settings under Library",
       "Double-click a song and the ones right below it follow. Before, hum could skip the first fifty when the song took a moment to start",
+      "Songs that are MQA say so. TIDAL hides it, but Roon notices when one plays, so hum labels it from then on, and shows it with the stream quality. For songs you haven't played, make a playlist named MQA in Roon. More in Settings, under Stream quality",
+      "In a low window, the page of an artist no longer looks empty until you scroll",
     ],
   },
   {

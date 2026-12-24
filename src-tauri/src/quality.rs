@@ -326,7 +326,12 @@ impl Graph {
             let Some(sp) = self.get(e.get("Zone")).and_then(|z| self.get(z.get("SignalPath"))) else { continue };
             let steps: Vec<Value> = self.list(sp.get("Elements")).iter().map(|v| self.step(v)).filter(|v| !v.is_null()).collect();
             if !steps.is_empty() {
-                out.insert(name.clone(), json!({ "quality": quality(sp.get("Quality")), "steps": steps }));
+                let mut path = json!({ "quality": quality(sp.get("Quality")) });
+                if is_mqa(&steps) {
+                    path["mqa"] = json!(true);
+                }
+                path["steps"] = json!(steps);
+                out.insert(name.clone(), path);
             }
         }
         Value::Object(out)
@@ -373,6 +378,17 @@ impl Graph {
         }
         self.objects.retain(|o, _| keep.contains(o));
     }
+}
+
+/// Whether Roon found MQA in what it's playing. TIDAL sends what's left of it as plain FLAC without
+/// saying so, and Roon only sees it in the sound itself. How Roon words that isn't documented, so any
+/// mention counts, but for the output's: that only says what the speaker could do with it.
+fn is_mqa(steps: &[Value]) -> bool {
+    let has = |s: &str| s.to_ascii_lowercase().contains("mqa");
+    let set = |v: &Value| !matches!(v, Value::Null | Value::Bool(false)) && v.as_f64() != Some(0.0) && v != "" && v != "None";
+    steps.iter().filter(|s| s["kind"] != "Output").any(|s| {
+        s["kind"].as_str().is_some_and(has) || s["details"].as_object().into_iter().flatten().any(|(k, v)| v.as_str().is_some_and(has) || has(k) && set(v))
+    })
 }
 
 fn quality(v: Option<&Val>) -> &'static str {
@@ -724,6 +740,16 @@ mod tests {
         assert_eq!(w.value(), json!({ "PC": [3], "Den": [6] }));
         assert!(w.came(sent(json!({ "PC": null })), t + sec(101)));
         assert_eq!(w.value(), json!({ "Den": [6] }));
+    }
+
+    #[test]
+    fn mqa_is_what_roon_finds_in_the_sound() {
+        let src = |d: Value| json!({ "kind": "Source", "quality": "lossless", "details": d });
+        let out = json!({ "kind": "Output", "details": { "Name": "MQA DAC", "MqaCapability": 2 } });
+        assert!(!is_mqa(&[src(json!({ "Format": "FLAC 44.1kHz 16bit 2ch", "MqaRate": 0, "IsMqa": false })), out.clone()]));
+        assert!(is_mqa(&[src(json!({ "Format": "FLAC 44.1kHz 16bit 2ch" })), json!({ "kind": "MqaAuthentication", "details": {} }), out]));
+        assert!(is_mqa(&[src(json!({ "Format": "FLAC 48kHz 24bit 2ch, MQA 96kHz" }))]));
+        assert!(is_mqa(&[src(json!({ "Format": "FLAC 48kHz 24bit 2ch", "MqaRate": 96000 }))]));
     }
 
     #[test]

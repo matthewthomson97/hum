@@ -68,6 +68,9 @@ struct Play {
     /// What Roon was playing it from, such as "FLAC 96kHz 24bit 2ch", while stream quality is on.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     q: Option<String>,
+    /// Whether Roon found MQA in it. Plays from before 0.8, or without stream quality, don't say.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    m: Option<bool>,
     /// How long the song is, in seconds. Only there once it's known how it ended: at its end, or
     /// because another one was put on. Plays from before 0.6 don't have it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -714,7 +717,7 @@ impl Hub {
                 }
                 let h = st.hearing.entry(id).or_insert_with(|| {
                     let k = n["image_key"].as_str().map(str::to_string);
-                    let play = Play { t: title, a, al, k, z: z["display_name"].as_str().unwrap_or("").into(), at: now(), s: None, q: None, d: None };
+                    let play = Play { t: title, a, al, k, z: z["display_name"].as_str().unwrap_or("").into(), at: now(), s: None, q: None, m: None, d: None };
                     Hearing { song, pos, seen: t, heard: 0.0, logged: None, play, len, from: pos, since: t, told: false }
                 });
                 h.look(pos, t);
@@ -726,10 +729,12 @@ impl Hub {
                     let at = now();
                     h.logged = Some(at);
                     let source = z["outputs"].as_array().into_iter().flatten().find_map(|o| {
-                        let steps = st.quality[o["display_name"].as_str()?]["steps"].as_array()?;
-                        steps.iter().find(|s| s["kind"] == "Source")?["details"]["Format"].as_str().map(str::to_string)
+                        let path = &st.quality[o["display_name"].as_str()?];
+                        let format = path["steps"].as_array()?.iter().find(|s| s["kind"] == "Source")?["details"]["Format"].as_str()?;
+                        Some((format.to_string(), path["mqa"] == true))
                     });
-                    add.push(Play { q: source, at, s: Some(h.heard.round() as u64), ..h.play.clone() });
+                    let (q, m) = source.unzip();
+                    add.push(Play { q, m, at, s: Some(h.heard.round() as u64), ..h.play.clone() });
                 }
             }
         }
@@ -1263,6 +1268,30 @@ impl Hub {
         }
         out.extend(self.history.lock().unwrap().iter().filter(|p| credited(&p.a, name)).map(|p| p.al.clone()));
         out.into_iter().filter(|t| !t.is_empty()).collect()
+    }
+
+    /// Which artist at TIDAL this is, among those who made something that's saved, or else by the link
+    /// MusicBrainz has. `titles` tells several of the same name apart.
+    async fn star(&self, name: &str, titles: &[String]) -> Result<Option<String>, String> {
+        let l = self.tidal.artists(name);
+        if l.len() > 1 || (l.len() == 1 && !titles.is_empty()) {
+            let all = if titles.is_empty() { self.titles_by(name) } else { titles.to_vec() };
+            for id in l.iter().take(4) {
+                let w = self.tidal.works(&self.tidal_id(), id).await?;
+                if w.has(name, &all) {
+                    return Ok(Some(id.clone()));
+                }
+            }
+            return Ok(None);
+        }
+        if let Some(id) = l.into_iter().next() {
+            return Ok(Some(id));
+        }
+        if self.setting("newmusic") == false {
+            return Ok(None);
+        }
+        let titles = if titles.is_empty() { self.titles_by(name) } else { titles.to_vec() };
+        self.outside.at_tidal(name, &titles, now()).await
     }
 
     async fn album_by(&self, name: &str, id: &str) -> Result<Option<Value>, String> {
@@ -1855,6 +1884,16 @@ impl Hub {
             "tidal_mix" => Ok(json!(self.tidal.mix(&self.tidal_id(), &arg::<String>(&a, "id")?).await?)),
             // Whether slow work that nobody waits for should stay off for now: a game is on.
             "held" => Ok(json!(self.held())),
+            // What's popular by an artist, and what else is on their page. Nothing when TIDAL isn't
+            // connected, or it can't be told which artist there is meant.
+            "tidal_top" | "tidal_works" => {
+                if !self.tidal.on() {
+                    return Ok(Value::Null);
+                }
+                let (name, titles): (String, Vec<String>) = (arg(&a, "artist")?, arg(&a, "titles").unwrap_or_default());
+                let Some(star) = self.star(&name, &titles).await? else { return Ok(Value::Null) };
+                Ok(if cmd == "tidal_top" { json!(self.tidal.top(&self.tidal_id(), &star).await?) } else { json!(self.tidal.works(&self.tidal_id(), &star).await?) })
+            }
             "find_song" => {
                 let (t, s): (String, String) = (arg(&a, "t")?, arg(&a, "s")?);
                 Ok(self.find_song(&*self.conn()?, &crate::tidal::words(&t, &s), &t, &s).await?.map_or(Value::Null, |(item, at)| json!({ "item": item, "at": at })))

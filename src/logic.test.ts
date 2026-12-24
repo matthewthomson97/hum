@@ -121,6 +121,8 @@ test("the best a song comes in, from TIDAL and from what was played", () => {
   expect(t(null, "FLAC 44.1kHz 16bit 2ch")).toBe("CD");
   expect(t(null, "MP3 44.1kHz 16bit 2ch")).toBe("MP3");
   expect(t(null, "MQA 48kHz 24bit 2ch")).toBe("24/48 MQA");
+  expect(t("LOSSLESS", "FLAC 44.1kHz 16bit 2ch", "In your playlist MQA")).toBe("CD MQA");
+  expect(t(null, undefined, "In your playlist MQA")).toBe("MQA");
   expect(t(null, "DSD64 2.8MHz 1bit 2ch")).toBe("DSD64");
 });
 test("the giant title takes the lines that let it be biggest", () => {

@@ -448,8 +448,24 @@ async fn dates_from_tidal() {
     assert_eq!(hub.call("play", json!({ "zone": "z1", "act": "now", "refs": refs })).await.unwrap(), json!({ "played": 2, "missed": 0 }));
     assert!(hub.call("tidal_mix", json!({ "id": "nope" })).await.is_err());
 
+    // What's popular by an artist comes in that order, each song once, and leads to their albums too.
+    let (artist, title) = l["items"].as_array().unwrap().iter().map(|a| (a["s"].as_str().unwrap(), a["t"].clone())).find(|(a, _)| !a.contains(", ")).unwrap();
+    let top = hub.call("tidal_top", json!({ "artist": artist })).await.unwrap();
+    let names: Vec<&str> = top.as_array().unwrap().iter().map(|x| x["t"].as_str().unwrap()).collect();
+    let played = |t: &str| t.bytes().fold(7u32, |h, c| (h * 31 + c as u32) % 997);
+    assert!(names.len() > 3 && names.is_sorted_by(|a, b| played(a) >= played(b)), "{names:?}");
+    assert!(top[0]["al"].is_string() && top[0]["s"].as_str().unwrap().contains(artist) && top[0]["pop"].is_null());
+    let works = hub.call("tidal_works", json!({ "artist": artist, "titles": [title] })).await.unwrap();
+    assert!(works["albums"].as_array().unwrap().iter().any(|a| a["t"] == title && a["out"].as_u64().unwrap() > 19000000 && a["kind"].is_string()), "{works}");
+    assert!(works["like"].as_array().unwrap().len() > 3);
+    // The pictures are there for the asking, and a namesake who made something else is nobody.
+    let k = top.as_array().unwrap().iter().find_map(|x| x["k"].as_str()).unwrap();
+    assert!(hub.cover(k, 300).await.is_some());
+    assert!(hub.call("tidal_top", json!({ "artist": artist, "titles": ["Never Made"] })).await.unwrap().is_null());
+
     // Signing out takes everything with it.
     hub.call("tidal_disconnect", json!({})).await.unwrap();
+    assert!(hub.call("tidal_top", json!({ "artist": artist })).await.unwrap().is_null());
     assert!(hub.call("list", json!({ "kind": "albums" })).await.unwrap()["added"].is_null());
     assert!(!dir.join("tidal.json").exists() && !dir.join("tidal.key").exists());
 

@@ -133,6 +133,9 @@ const playlists = ["Sunday, slowly", "Loud ones", "Driving after dark", "Dinner"
   const tracks = Array.from({ length: 8 + i * 13 }, () => pick(pick(albums).tracks));
   return { title, tracks };
 });
+// Every third album is MQA, though its format doesn't say so, and a playlist has some of it: FAKE_MQA=1.
+const MQA = (t) => !!process.env.FAKE_MQA && [...t.album].reduce((n, c) => n + c.charCodeAt(0), 0) % 3 === 0;
+if (process.env.FAKE_MQA) playlists.push({ title: "MQA", tracks: albums.flatMap((a) => a.tracks.filter(MQA)).slice(0, 60) });
 // Named after a time, and brought into TIDAL together except for the newest.
 // FAKE_YEARS=1 is an account that goes back years: playlists for every half year since 2018, those
 // up to the middle of 2022 brought in on one day, few saved albums, a saved song of nearly every one, and ten mixes.
@@ -166,7 +169,7 @@ const trackItem = (t, n) => ({ title: n ? `${n}. ${t.title}` : t.title, subtitle
 const albumPage = (a) => ({ title: a.title, subtitle: a.artist, image_key: noArt.has(a) ? null : a.key, items: () => [{ title: "Play Album", hint: "action_list", open: () => actions(a.tracks, ["Shuffle"]) }, ...a.tracks.map((t, i) => trackItem(t, t.n ?? i + 1))] });
 const albumItem = (a, nested) => ({ title: a.title, subtitle: a.artist, image_key: noArt.has(a) ? null : a.key, hint: "list", open: () => (nested ? { title: a.title, items: () => [albumItem(a), ...(a.whole ? [albumItem(a.whole)] : [])] } : albumPage(a)) });
 const artistItem = (name, entry) => {
-  const mine = () => albums.filter((a) => a.artist === name && a.entry === entry);
+  const mine = () => (OUTSIDE.includes(name) ? beyond : albums).filter((a) => a.artist === name && a.entry === entry);
   return { title: name, subtitle: `${mine().length} Albums`, image_key: noFace.has(name) ? null : mine()[0]?.key, hint: "list", open: () => ({ title: name, items: () => [{ title: "Play Artist", hint: "action_list", open: () => actions(mine().flatMap((a) => a.tracks), ["Shuffle"]) }, ...mine().map((a) => albumItem(a))] }) };
 };
 const playlistItem = (p) => ({ title: p.title, subtitle: `${p.tracks.length} Tracks`, image_key: BARE.includes(p.title) ? null : p.tracks[0].key, hint: "list", open: () => ({ title: p.title, subtitle: `${p.tracks.length} Tracks`, items: () => [{ title: "Play Playlist", hint: "action_list", open: () => actions(p.tracks, ["Shuffle"]) }, ...p.tracks.map((t) => trackItem(t))] }) });
@@ -207,7 +210,7 @@ const roots = {
   ]),
   search: (q = "") => {
     const has = (s) => s.toLowerCase().includes(q.toLowerCase());
-    const ar = allArtists().filter((a) => has(a.title)), al = [...albums, ...beyond].filter((a) => has(a.title) || has(a.artist) || has(`${a.artist} ${a.title}`) || has(`${a.title} ${a.artist}`)), tr = [...albums, ...beyond].flatMap((a) => a.tracks).filter((t) => has(t.title) || has(t.artist) || has(`${t.title} ${t.artist}`));
+    const ar = [...allArtists(), ...OUTSIDE.map((a) => artistItem(a))].filter((a) => has(a.title)), al = [...albums, ...beyond].filter((a) => has(a.title) || has(a.artist) || has(`${a.artist} ${a.title}`) || has(`${a.title} ${a.artist}`)), tr = [...albums, ...beyond].flatMap((a) => a.tracks).filter((t) => has(t.title) || has(t.artist) || has(`${t.title} ${t.artist}`));
     const cat = (t, x) => x.length ? [{ ...listItem(t, () => x), subtitle: `${x.length} Results` }] : [];
     return list("Search", () => [...(ar[0] ? [ar[0]] : al[0] ? [albumItem(al[0], true)] : []), ...cat("Artists", ar), ...cat("Albums", al.map((a) => albumItem(a, true))), ...cat("Tracks", tr.map((t) => trackItem(t)))]);
   },
@@ -405,7 +408,7 @@ function databases(u) {
   if (u.pathname === "/ws/2/artist") return { artists: [...artists, ...OUTSIDE].flatMap((a, i) => (a === name ? [{ id: `mb-${i}`, name: a, score: 100 }] : [])) };
   // Who one is, by way of Wikidata to the article at Wikipedia. The second artist has none.
   const one = /^\/ws\/2\/artist\/mb-(\d+)$/.exec(u.pathname)?.[1];
-  if (one) return { type: "Group", area: { name: "France" }, "begin-area": { name: "Paris" }, "life-span": { begin: "1993-01", end: "2021-02-22", ended: true }, relations: one === "1" ? [] : [{ type: "wikidata", url: { resource: `https://www.wikidata.org/wiki/Q${+one + 100}` } }] };
+  if (one) return { type: "Group", area: { name: "France" }, "begin-area": { name: "Paris" }, "life-span": { begin: "1993-01", end: "2021-02-22", ended: true }, relations: one === "1" ? [] : [{ type: "streaming", url: { resource: `https://tidal.com/artist/${one}` } }, { type: "wikidata", url: { resource: `https://www.wikidata.org/wiki/Q${+one + 100}` } }] };
   if (u.pathname === "/w/api.php" && u.searchParams.get("action") === "wbgetentities") return ((q) => ({ entities: { [q]: { sitelinks: { enwiki: { title: `${[...artists, ...OUTSIDE][q.slice(1) - 100]} (band)` } } } } }))(u.searchParams.get("ids"));
   if (u.pathname === "/w/api.php") return ((t) => ({ query: { pages: [{ title: t, extract: ARTICLE.replaceAll("NAME", t.replace(" (band)", "")) }] } }))(u.searchParams.get("titles"));
   if (u.pathname === "/similar-artists/json") {
@@ -520,6 +523,20 @@ function tidal(req, u, body) {
   }
   const of = [...tAlbums, ...tTracks.map((x) => x.album)].find((x) => path === `/albums/${x.id}/relationships/items`), songsOf = of && albums.find((a) => a.title === of.title && a.artist === of.artist);
   if (songsOf) return page(songsOf.tracks.map((t, n) => ({ type: "tracks", id: `${of.id}-${n}`, title: t.title, artist: songsOf.artist })), named);
+  // An artist's page: their songs in no particular order, and some of what the library doesn't have.
+  const star = /^\/artists\/([^/]+)\/relationships\/(tracks|albums|similarArtists)$/.exec(path), who = star && decodeURIComponent(star[1]).replace(/^ar-/, "");
+  if (star) {
+    const name = /^\d+$/.test(who) ? [...artists, ...OUTSIDE][who] : who, from = [...albums, ...beyond].filter((a) => a.artist.split(", ").includes(name)), have = new Set(), pop = (x) => ([...(x.title ?? "")].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 997, 7) / 997);
+    if (!name) return [404, { errors: [{ status: "404" }] }];
+    if (star[2] === "tracks") {
+      if (q.get("collapseBy") !== "FINGERPRINT") return [400, { errors: [{ status: "400" }] }];
+      const songs = from.flatMap((a) => a.tracks.map((t) => ({ type: "tracks", id: `s-${a.key}-${t.title}`, title: t.title, artist: t.artist, album: { id: `a-${a.key}`, title: a.title, artist: a.artist } }))).filter((t) => !have.has(t.title) && have.add(t.title));
+      return page(songs, (l) => { const p = illustrated(withAlbums(l)); p.included.forEach((x) => (x.attributes.popularity = pop(x.attributes))); return p; });
+    }
+    if (star[2] === "albums") return page(from.map((a) => ({ type: "albums", id: `a-${a.key}`, title: a.title, artist: a.artist })), (l) => { const p = illustrated(named(l)); p.included.forEach((x) => x.type === "albums" && Object.assign(x.attributes, { popularity: pop(x.attributes), albumType: ["ALBUM", "SINGLE", "ALBUM", "EP"][+x.id.slice(-1) % 4] })); return p; });
+    const n = [...artists, ...OUTSIDE].indexOf(name), near = [1, 2, 3, 4, 5, 6, 7, 8].map((k) => (k % 2 ? OUTSIDE[(n + k) % (OUTSIDE.length - 1)] : artists[(n + k) % artists.length]));
+    return page([...new Set(near)].map((a) => ({ type: "artists", id: `ar-${a}`, name: a })), (l) => illustrated({ data: l.map((x) => ({ type: x.type, id: x.id })), included: l.map((x) => ({ type: x.type, id: x.id, attributes: { name: x.name } })) }));
+  }
   const l = [...tMixes, ...tLists].find((x) => path === `/playlists/${x.id}/relationships/items`);
   return l ? page(q.get("sort") === "-addedAt" ? [...l.items].sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0)) : l.items, named) : [404, { errors: [{ status: "404" }] }];
 }
@@ -609,8 +626,8 @@ const flex = (v) => { const o = []; v = BigInt(v) & 0xffffffffffffffffn; do { o.
 const str = (s) => Buffer.concat([flex(Buffer.byteLength(s)), Buffer.from(s)]);
 const msg = (cmd, ...b) => { const body = Buffer.concat(b); return Buffer.concat([Buffer.from([cmd]), flex(body.length), body]); };
 const T = [["Endpoint", ["Name", 20], ["Zone", 23]], ["Zone", ["State", 9], ["SignalPath", 23], ["WaveformData", 23], ["Queue", 23], ["NowPlaying", 23]], ["SignalPath", ["Quality", 9], ["Elements", 23]], ["DataList<Sooloos.Broker.Api.SignalPathElement>"],
-  ["SignalPathElement", ["Quality", 9], ["Source", 23], ["SampleRateConversion", 23], ["DigitalVolume", 23], ["Output", 23]], ["SourceSignalPathElement", ["Format", 20], ["ContentSource", 9]], ["SampleRateConversionSignalPathElement", ["From", 20], ["To", 20]], ["DigitalVolumeSignalPathElement", ["Gain", 5]], ["OutputSignalPathElement", ["OutputType", 9], ["Name", 20]], ["DataList<int>"],
-  ["Queue", ["CurrentItemIndex", 0]], ["DataList<Sooloos.Broker.Api.TransportTrack>"], ["TransportItem", ["Tracks", 23]], ["TransportTrack", ["Track", 23], ["IsCurrent", 2]], ["Track", ["Title", 20], ["LengthSeconds", 0]],
+  ["SignalPathElement", ["Quality", 9], ["Source", 23], ["SampleRateConversion", 23], ["DigitalVolume", 23], ["Output", 23], ["MqaAuthentication", 23]], ["SourceSignalPathElement", ["Format", 20], ["ContentSource", 9]], ["SampleRateConversionSignalPathElement", ["From", 20], ["To", 20]], ["DigitalVolumeSignalPathElement", ["Gain", 5]], ["OutputSignalPathElement", ["OutputType", 9], ["Name", 20]], ["DataList<int>"],
+  ["Queue", ["CurrentItemIndex", 0]], ["DataList<Sooloos.Broker.Api.TransportTrack>"], ["TransportItem", ["Tracks", 23]], ["TransportTrack", ["Track", 23], ["IsCurrent", 2]], ["Track", ["Title", 20], ["LengthSeconds", 0]], ["MqaAuthenticationSignalPathElement", ["Format", 20]],
   ["Library"], ["Lyrics", ["Publisher", 20], ["Text", 20], ["LyricsSooid", 14], ["LRC", 20], ["Author", 20]]];
 const types = T.map(([n, ...m], i) => msg(7, flex(i + 1), str(n.startsWith("DataList") ? `Base.${n}` : `Sooloos.Broker.Api.${n}`), flex(m.length), ...m.flatMap(([a, k]) => [str(`x Sooloos.Broker.Api.${n}::${a}`), flex(k)])));
 const f = (i, v) => Buffer.concat([flex(i), v]);
@@ -627,12 +644,12 @@ function pathsNow() {
   zones.forEach((z, zi) => {
     const zo = 1000 + zi * 10, t = z.state === "stopped" ? null : z.queue[0];
     const lossy = t && /MP3|AAC/.test(t.format[0]), up = t && zi === 2;
-    const els = !t ? [] : [inl(5, f(1, flex(lossy ? 1 : 3)), f(2, inl(6, f(1, str(rate(t.format))), f(2, flex(1))))), ...(up ? [inl(5, f(1, flex(4)), f(3, inl(7, f(1, str(`${t.format[1] / 1000}kHz`)), f(2, str("384kHz")))))] : []), inl(5, f(1, flex(3)), f(5, inl(9, f(1, flex([7, 13, 13, 1][zi % 4])), f(2, str(name(z))))))];
+    const els = !t ? [] : [inl(5, f(1, flex(lossy ? 1 : 3)), f(2, inl(6, f(1, str(rate(t.format))), f(2, flex(1))))), ...(t && MQA(t) ? [inl(5, f(1, flex(4)), f(6, inl(16, f(1, str("MQA Studio 44.1kHz")))))] : []), ...(up ? [inl(5, f(1, flex(4)), f(3, inl(7, f(1, str(`${t.format[1] / 1000}kHz`)), f(2, str("384kHz")))))] : []), inl(5, f(1, flex(3)), f(5, inl(9, f(1, flex([7, 13, 13, 1][zi % 4])), f(2, str(name(z))))))];
     m.push(msg(3, flex(zo + 2), flex(4), flex(els.length), ...els), msg(3, flex(zo + 1), flex(3), f(1, flex(lossy ? 1 : up ? 4 : 3)), f(2, flex(zo + 2)), flex(0)), msg(3, flex(zo), flex(2), f(1, flex(0)), f(2, flex(zo + 1)), f(3, flex(t ? zo + 3 : 0)), f(4, flex(zo + 4)), f(5, flex(t ? oid(t) : 0)), flex(0)), msg(3, flex(zo + 4), flex(11), f(1, flex(z.past?.length ?? 0)), flex(0)));
     if (t) m.push(songOf(t), msg(3, flex(zo + 3), flex(10), flex(2000), ...loudness(t).map(flex)));
     for (const o of z.outs) m.push(msg(3, flex(100 + Number(o.output_id.slice(1))), flex(1), f(1, str(o.display_name)), f(2, flex(zo)), flex(0)));
   });
-  return Buffer.concat([msg(4, flex(LIBRARY), flex(16)), ...m]);
+  return Buffer.concat([msg(4, flex(LIBRARY), flex(17)), ...m]);
 }
 // The queue as Roon's own apps have it: with what was played before, and with numbers of its own.
 const lineup = (z) => [...(z.past ?? []), ...z.queue], oid = (t) => 100000 + t.id * 4;
@@ -667,7 +684,7 @@ function called(s, on, method, num) {
     const id = num(), t = zones.flatMap(lineup).find((t) => oid(t) + 3 === id), w = t && wordsOf(t);
     if (process.env.FAKE_LYRICS === "missing") return [str("MissingMethod")];
     if (!t) return [str("InvalidTrack")];
-    return [flex(0), w ? inl(17, ...(w.text ? [f(2, str(w.text))] : []), ...(w.lrc ? [f(4, str(w.lrc))] : []), f(5, str("A. Nobody"))) : flex(0)];
+    return [flex(0), w ? inl(18, ...(w.text ? [f(2, str(w.text))] : []), ...(w.lrc ? [f(4, str(w.lrc))] : []), f(5, str("A. Nobody"))) : flex(0)];
   }
   if (NO_EDIT === "1" || !z) return [str("MissingMethod")];
   if (is("GetItems")) {
