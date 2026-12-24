@@ -75,6 +75,18 @@ export function lights(on: boolean) {
   void invoke("lights", { on });
 }
 
+let filled = false;
+/** Fills the screen for a while, for Drift and the cover. A Mac would slide the window over to a desktop
+ *  of its own for that, which takes about a second. So there it covers this one, menu bar and all. */
+export async function fillScreen(on: boolean) {
+  const w = await win();
+  if (!mac) return w.setFullscreen(on);
+  await w.setSimpleFullscreen(on);
+  filled = on;
+}
+/** Whether it does, in either way. */
+export const fillsScreen = async () => filled || (await win()).isFullscreen();
+
 /** Seconds since anyone touched Hum, and since anyone touched the PC at all. */
 export const alone = () => (performance.now() - touched) / 1000;
 export const idle = async () => (inApp ? Math.min(alone(), await invoke<number>("idle")) : alone());

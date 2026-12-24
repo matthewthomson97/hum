@@ -62,14 +62,16 @@ async function check(what, expression, seconds = 20) {
   console.log(v ? "ok   " : "FAIL ", what);
 }
 const shot = async (name) => {
-  if (mac) return void execFileSync("tools/picture.sh", [`${out}/${name}.png`], { stdio: "inherit" });
+  if (mac) return void execFileSync("screencapture", ["-x", `${out}/${name}.png`]);
   fs.writeFileSync(`${out}/${name}.png`, Buffer.from((await send("Page.captureScreenshot")).data, "base64"));
   // Small enough to read back from the build log.
   if (process.env.PICTURES_IN_LOG) console.log(`${name}.jpg ${(await send("Page.captureScreenshot", { format: "jpeg", quality: 45 })).data}`);
 };
 
 // Build machines have Windows' animations switched off. Most people don't, so it's looked at with them.
-console.log("      the system's own animations:", (await js(`matchMedia("(prefers-reduced-motion: reduce)").matches`)) ? "off" : "on");
+const still = await js(`matchMedia("(prefers-reduced-motion: reduce)").matches`);
+console.log("      the system's own animations:", still ? "off" : "on");
+const moves = !mac || !still;
 if (!mac) await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "no-preference" }] });
 const nav = (name) => js(`[...document.querySelectorAll(".side nav button")].find((b) => b.textContent === "${name}").click()`);
 await check("opens on Home, with something on it", `document.querySelector(".home h1")?.textContent === "Home" && [...document.querySelectorAll(".home .cover img")].some((i) => i.naturalWidth > 0)`);
@@ -99,11 +101,10 @@ await wait(1000);
 // The next song, by the button: everything changes over, and nothing of the last one stays behind.
 await js(`window.was = document.querySelector(".now h1").textContent; document.querySelector('.player [aria-label="Next"]').click()`);
 await check("the next song comes on", `!document.querySelector(".now .ghost") && document.querySelector(".now h1").textContent !== window.was`);
-await check("on a record that turns", `document.querySelector(".vinyl .turns")?.getAnimations()[0]?.playState === "running" && document.querySelector(".vinyl .turns").getAnimations()[0].playbackRate > 0.5`);
-// Beside a camera in the screen, a Mac leaves a strip at the top.
-const tall = mac ? ">= screen.height - 40" : "=== screen.height";
+// Without the system's animations it lies still.
+if (moves) await check("on a record that turns", `document.querySelector(".vinyl .turns")?.getAnimations()[0]?.playState === "running" && document.querySelector(".vinyl .turns").getAnimations()[0].playbackRate > 0.5`);
 await js(`window.before = innerWidth * innerHeight; document.querySelector(".now .enlarge").click()`);
-await check("the cover on the whole screen", `document.documentElement.dataset.whole === "on" && innerWidth === screen.width && innerHeight ${tall} && Math.round(document.querySelector(".wholecover .cover").getBoundingClientRect().height) === Math.min(innerWidth, innerHeight)`);
+await check("the cover on the whole screen", `document.documentElement.dataset.whole === "on" && innerWidth === screen.width && innerHeight === screen.height && Math.round(document.querySelector(".wholecover .cover").getBoundingClientRect().height) === Math.min(innerWidth, innerHeight)`);
 await wait(500);
 await shot("whole");
 await js(`document.querySelector(".wholescreen").click()`);
@@ -111,9 +112,13 @@ await check("and back in its place", `!document.querySelector(".wholescreen") &&
 // A click right after it is taken for one on the way out.
 await wait(1000);
 await js(`window.before = innerWidth * innerHeight; document.querySelector('.now [aria-label="Drift"]').click()`);
-await check("Drift, over the whole screen", `!!document.querySelector(".drift.lit") && innerWidth === screen.width && innerHeight ${tall}`);
+await check("Drift, over the whole screen", `!!document.querySelector(".drift.lit") && innerWidth === screen.width && innerHeight === screen.height`);
 await check("the system says how long nobody was here", `window.__TAURI_INTERNALS__.invoke("idle").then((n) => Number.isInteger(n) && n < 86400)`);
-await check("the screen can be kept on", `navigator.wakeLock.request("screen").then((l) => l.release().then(() => true), () => false)`);
+if (mac) {
+  const kept = /\(hum\).*PreventUserIdleDisplaySleep/.test(execFileSync("pmset", ["-g", "assertions"]).toString());
+  if (!kept) bad++;
+  console.log(kept ? "ok   " : "FAIL ", "the screen is kept on");
+} else await check("the screen can be kept on", `navigator.wakeLock.request("screen").then((l) => l.release().then(() => true), () => false)`);
 await wait(2000);
 await shot("drift");
 // With a real click: whatever lies over the button would get it instead. On a Mac it's the page that finds

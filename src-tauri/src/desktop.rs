@@ -316,6 +316,14 @@ fn rounded(w: &tauri::WebviewWindow) {
     }
 }
 
+/// Keeps a Mac's screen on while Drift shows. The page does that itself on Windows.
+#[allow(unused_variables)]
+#[tauri::command]
+pub fn keep_on(on: bool) {
+    #[cfg(target_os = "macos")]
+    crate::mac::keep_on(on);
+}
+
 /// Shows or hides the round buttons a Mac has at the top left. Windows' are drawn by the page.
 #[allow(unused_variables)]
 #[tauri::command]

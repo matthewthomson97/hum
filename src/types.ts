@@ -100,4 +100,5 @@ type Takes = { memory?: number | null; cpu?: number | null; card?: number | null
 export type Usage = { app: Takes; model: Takes | null; disk: { covers: number; model: number; window: number; rest: number } | null };
 
 /** A monitor, and whether the window is on it. */
-export type Screen = { id: string; name: string; here: boolean };
+/** `notch` is the height of the strip beside a Mac's camera, for the one hum is on. */
+export type Screen = { id: string; name: string; here: boolean; notch?: number };

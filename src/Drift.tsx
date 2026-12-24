@@ -1,12 +1,13 @@
 // Drift: a view to leave running, made for OLED screens. Everything on it keeps moving, nothing
 // bright stays anywhere for long, and most of the screen is close to black.
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { invoke } from "@tauri-apps/api/core";
 import { inApp } from "./api";
 import { Cover, IconButton } from "./bits";
 import { colours } from "./logic";
 import { useGone } from "./awake";
 import { groundOf } from "./grounds";
-import { eachDot, pattern, pixels, win } from "./look";
+import { eachDot, fillScreen, fillsScreen, pattern, pixels } from "./look";
 import { night, plainNight, sway, type Night } from "./night";
 import { playhead } from "./playhead";
 import { useGuard } from "./screens";
@@ -58,9 +59,8 @@ export function Drift() {
     const veil = root.current!;
     const full = async (on: boolean) => {
       if (!inApp) return;
-      const w = await win();
-      if (on) mine = !(await w.isFullscreen());
-      if (mine) await w.setFullscreen(on);
+      if (on) mine = !(await fillsScreen());
+      if (mine) await fillScreen(on);
     };
     const black = veil.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 420, easing: "ease-in", fill: "backwards" });
     const ready = black.finished.then(() => (going ? undefined : full(true))).catch(() => {});
@@ -73,8 +73,7 @@ export function Drift() {
       if (black.playState === "running") return black.reverse(), void black.finished.then(end, end);
       // Even if it answers too late to wait for, it's put back.
       const back = ready.then(() => full(false));
-      // A Mac takes its time over it, and is black meanwhile.
-      Promise.all([new Promise((r) => setTimeout(r, mac ? 800 : 200)), within(900, back)]).then(() => {
+      Promise.all([new Promise((r) => setTimeout(r, 200)), within(900, back)]).then(() => {
         veil.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 300, easing: "ease-out", fill: "forwards" }).finished.then(end, end);
       });
     };
@@ -113,7 +112,13 @@ export function Drift() {
   // Windows would turn the screen off after a while with nobody touching anything. Only while
   // music plays: after that, a screen that's off is the best rest there is.
   useEffect(() => {
-    if (!awake || !playing || !navigator.wakeLock) return;
+    if (!awake || !playing) return;
+    // A Mac's window doesn't grant the page this, so hum asks macOS itself.
+    if (mac && inApp) {
+      void invoke("keep_on", { on: true });
+      return () => void invoke("keep_on", { on: false });
+    }
+    if (!navigator.wakeLock) return;
     let lock: WakeLockSentinel | undefined, over = false;
     const hold = () => document.visibilityState === "visible" && navigator.wakeLock.request("screen").then((l) => (over ? void l.release() : (lock = l)), () => {});
     hold();

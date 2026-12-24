@@ -1058,9 +1058,9 @@ div.side > .listed { flex: 0 1 auto; align-self: stretch; min-height: 158px; dis
 .wholescreen { position: fixed; inset: 0; z-index: 40; overflow: hidden; outline: none !important; cursor: none; }
 .wholescreen.touched { cursor: zoom-out; }
 .wholescreen > .veil { position: absolute; inset: 0; background: #000; opacity: 0; }
-.wholecover { position: absolute; inset: 0; display: grid; place-items: center; visibility: hidden; translate: var(--shift, 0 0); }
+.wholecover { position: absolute; inset: var(--notch, 0px) 0 0; display: grid; place-items: center; visibility: hidden; translate: var(--shift, 0 0); }
 .there > .wholecover { visibility: visible; }
-.wholecover > .cover { width: min(100vw, 100vh); border-radius: 0; background-color: #000; }
+.wholecover > .cover { width: min(100vw, 100vh - var(--notch, 0px)); border-radius: 0; background-color: #000; }
 .wholecover > .cover::after { display: none; }
 .wholecover > .cover img { object-fit: contain; }
 .traveller { position: absolute; transform-origin: 0 0; will-change: transform; }

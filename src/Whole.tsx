@@ -7,10 +7,9 @@ import { inApp } from "./api";
 import { covered } from "./awake";
 import { Cover, dots, largest } from "./bits";
 import { justLeft } from "./Drift";
-import { win } from "./look";
+import { fillScreen, fillsScreen, win } from "./look";
 import { Melting } from "./melt";
 import { still } from "./motion";
-import { mac } from "./platform";
 import { idOf, useShown } from "./scene";
 import { get, set, use } from "./store";
 
@@ -36,30 +35,32 @@ export function Enlarge() {
 
 type Box = { x: number; y: number; w: number; h: number };
 const boxOf = (el: Element): Box => (({ left: x, top: y, width: w, height: h }) => ({ x, y, w, h }))(el.getBoundingClientRect());
+/** Of the screen hum is on: a Mac's camera would sit in the picture. */
+const notch = () => get().screens.find((s) => s.here)?.notch ?? 0;
 /** The largest square in the middle of a screen that's `x`, `y` away from the window's own corner. */
 const fit = (w: number, h: number, x = 0, y = 0): Box => {
-  const side = Math.min(w, h);
-  return { x: x + (w - side) / 2, y: y + (h - side) / 2, w: side, h: side };
+  const top = notch(), side = Math.min(w, h - top);
+  return { x: x + (w - side) / 2, y: y + top + (h - top - side) / 2, w: side, h: side };
 };
 /** Waits for something, but not for ever: the system could be slow to answer about the window. */
 const within = <T,>(ms: number, p: Promise<T>) => Promise.race([p.catch(() => undefined), new Promise<undefined>((r) => setTimeout(() => r(undefined), ms))]);
-const frame = () => new Promise((r) => requestAnimationFrame(r));
+/** The next picture, or a moment later when none are drawn because nobody can see the window. */
+const frame = () => new Promise((r) => (requestAnimationFrame(r), setTimeout(r, 100)));
 
 /** Whether the window fills its screen, and where that screen is, seen from the window. */
 async function around() {
   if (!inApp) return;
-  const w = await win(), [full, max, at, screen] = await Promise.all([w.isFullscreen(), w.isMaximized(), w.innerPosition(), currentMonitor()]);
+  const w = await win(), [full, max, at, screen] = await Promise.all([fillsScreen(), w.isMaximized(), w.innerPosition(), currentMonitor()]);
   const by = screen?.scaleFactor ?? devicePixelRatio;
   return { full, max, screen: screen && { x: (screen.position.x - at.x) / by, y: (screen.position.y - at.y) / by, w: screen.size.width / by, h: screen.size.height / by } };
 }
-/** Done once the page has its new size, too. A Mac moves its windows to full screen itself, and takes
- *  its time over it. */
+/** Done once the page has its new size, too. */
 async function fill(on: boolean) {
   let last = 0;
-  const heard = () => (last = performance.now()), quiet = mac ? 200 : 50, most = performance.now() + (mac ? 1800 : 700);
+  const heard = () => (last = performance.now()), quiet = 50, most = performance.now() + 700;
   addEventListener("resize", heard);
   try {
-    await within(700, win().then((w) => w.setFullscreen(on)));
+    await within(700, fillScreen(on));
     while (performance.now() < most && !(last && performance.now() - last > quiet)) await frame();
   } finally {
     removeEventListener("resize", heard);
@@ -105,7 +106,7 @@ function traveller(into: HTMLElement, big: Box, h: Home, src: string) {
       const time = { duration: ms, fill: "both" as const }, ends = larger ? [0, 1] : [1, 0], [a, b] = larger ? [0.3, 0.75] : [0.15, 0.6], was = larger ? 0 : Number(getComputedStyle(square).opacity);
       square.animate([{ opacity: was }, { opacity: was, offset: a }, { opacity: ends[1], offset: b }, { opacity: ends[1] }], time);
       shade.animate([{ opacity: ends[1] }, { opacity: ends[0] }], time);
-      await el.animate([{ transform: at(from) }, { transform: at(to) }], { ...time, easing: SOFT }).finished.catch(() => {});
+      await within(ms + 500, el.animate([{ transform: at(from) }, { transform: at(to) }], { ...time, easing: SOFT }).finished);
     },
     place: (r: Box) => ((el.style.transform = at(r)), (square.style.opacity = "1"), (shade.style.opacity = "0")),
     remove: () => ((gone = true), el.remove()),
@@ -115,7 +116,7 @@ function traveller(into: HTMLElement, big: Box, h: Home, src: string) {
 export function Whole() {
   const n = useShown(), next = use((s) => s.queue.slice(1, 3).map((i) => i.image_key).join("|")), drift = use((s) => !!s.drift);
   const root = useRef<HTMLDivElement>(null), veil = useRef<HTMLDivElement>(null), frameOf = useRef<HTMLDivElement>(null);
-  const [there, setThere] = useState(false), [touched, setTouched] = useState(false), [size] = useState(dots);
+  const [there, setThere] = useState(false), [touched, setTouched] = useState(false), [size] = useState(dots), lip = use((s) => s.screens.find((x) => x.here)?.notch ?? 0);
 
   useLayoutEffect(() => {
     const page = document.documentElement, box = root.current!, dark = veil.current!, before = document.activeElement as HTMLElement | null, ms = (n: number) => (still() ? 0 : n);
@@ -126,7 +127,7 @@ export function Whole() {
       const from = getComputedStyle(dark).opacity;
       dark.getAnimations().forEach((a) => a.cancel());
       dark.style.opacity = String(to);
-      return dark.animate([{ opacity: from }, { opacity: to }], { duration: time, easing: how }).finished.catch(() => {});
+      return within(time + 500, dark.animate([{ opacity: from }, { opacity: to }], { duration: time, easing: how }).finished);
     };
     const end = () => {
       if (gone) return;
@@ -141,15 +142,15 @@ export function Whole() {
       const goes = !!a && !a.full;
       // Filling the screen but for the taskbar, only that has to make way at the end. From anywhere
       // else the window jumps, and that's done in the dark.
-      dips = goes && !a.max && !mac;
+      dips = goes && !a.max;
       if (dips) {
         await fade(1, ms(DIP));
         if (gone || leaving) return;
         await resize(true);
       }
       if (gone || leaving) return;
-      if (goes && !mac && !dips && a.screen) off = a.screen;
-      const to = goes && !mac && !dips && a.screen ? fit(a.screen.w, a.screen.h, a.screen.x, a.screen.y) : fit(innerWidth, innerHeight);
+      if (goes && !dips && a.screen) off = a.screen;
+      const to = goes && !dips && a.screen ? fit(a.screen.w, a.screen.h, a.screen.x, a.screen.y) : fit(innerWidth, innerHeight);
       if (h) {
         page.dataset.whole = "in";
         on = traveller(box, to, h, src());
@@ -160,7 +161,7 @@ export function Whole() {
         await on.go(from, to, true, ms(IN));
       } else await fade(1, ms(DIP));
       if (gone || leaving) return;
-      if (goes && !mac && !dips) await resize(true);
+      if (goes && !dips) await resize(true);
       if (gone || leaving) return;
       // The real one takes over once it has the same picture.
       await within(400, Promise.all([on?.sharp, cover().querySelector("img")?.decode()]));
@@ -170,7 +171,6 @@ export function Whole() {
       await frame();
       await frame();
       if (!leaving) (on?.remove(), (on = undefined));
-      if (goes && mac && !leaving && !gone) await resize(true);
     };
 
     const close = async () => {
@@ -190,7 +190,6 @@ export function Whole() {
         await fade(0, ms(260));
         return end();
       }
-      if (mac && mine) await resize(false);
       let from = on ? boxOf(on.el) : boxOf(cover());
       const h = home();
       if (!on && h) {
@@ -200,7 +199,7 @@ export function Whole() {
         await frame();
       }
       setThere(false);
-      if (!mac && mine) {
+      if (mine) {
         // The taskbar comes back first. The cover stays where it is on the screen meanwhile.
         await resize(false);
         if (shown && (off.x || off.y)) on?.place((from = { ...from, x: from.x + off.x, y: from.y + off.y }));
@@ -253,7 +252,7 @@ export function Whole() {
   return (
     <div ref={root} className={`wholescreen ${touched ? "touched" : ""} ${there ? "there" : ""}`} role="dialog" aria-label="Cover full screen. Click to go back" tabIndex={-1} onClick={closeWhole} onContextMenu={(e) => (e.preventDefault(), closeWhole())}>
       <div className="veil" ref={veil} />
-      <div className="wholecover" ref={frameOf}>
+      <div className="wholecover" ref={frameOf} style={{ "--notch": `${lip}px` } as React.CSSProperties}>
         <Melting k={idOf(n)} box={() => frameOf.current} />
         <Cover k={n?.image_key} size={size} now />
       </div>

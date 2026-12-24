@@ -12,6 +12,8 @@ pub struct Screen {
     pub name: String,
     /// Whether the window is on it.
     pub here: bool,
+    /// The height of the strip beside a Mac's camera, for the one the window is on.
+    pub notch: f64,
 }
 
 /// The number Windows or macOS has for a monitor right now, its path, and the name its maker gave it.
@@ -30,7 +32,7 @@ fn named(found: Vec<Found>, on: Option<&str>) -> Vec<Screen> {
             _ => format!("{own} ({})", found[..=i].iter().filter(same).count()),
         }
     };
-    (0..found.len()).map(|i| Screen { id: found[i].1.clone(), name: name(i), here: Some(found[i].0.as_str()) == on }).collect()
+    (0..found.len()).map(|i| Screen { id: found[i].1.clone(), name: name(i), here: Some(found[i].0.as_str()) == on, notch: 0.0 }).collect()
 }
 
 #[cfg(windows)]
@@ -94,7 +96,13 @@ macro_rules! under {
 #[tauri::command]
 pub fn screens(app: AppHandle) -> Vec<Screen> {
     let on = app.get_webview_window("main").and_then(|w| under!(w));
-    named(find(), on.as_deref())
+    #[allow(unused_mut)]
+    let mut all = named(find(), on.as_deref());
+    #[cfg(target_os = "macos")]
+    if let (Some(s), Some(Ok(w))) = (all.iter_mut().find(|s| s.here), app.get_webview_window("main").map(|w| w.ns_window())) {
+        s.notch = crate::mac::notch(w);
+    }
+    all
 }
 
 /// Tells the page when the window has gone to another monitor. Moving reports every step of the way, so

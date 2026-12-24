@@ -187,8 +187,6 @@ jobs:
       - name: Try it on a Mac
         if: ${{ !cancelled() }}
         timeout-minutes: 8
-        env:
-          PICTURES_IN_LOG: ${{ inputs.only == 'mac' && '1' || '' }}
         run: tools/test-app.sh src-tauri/target/debug/bundle/macos/Hum.app src-tauri/target/aarch64-apple-darwin/release/bundle/macos/Hum.app pictures
 
       - name: Keep the pictures
@@ -199,6 +197,15 @@ jobs:
           path: pictures/*
           if-no-files-found: ignore
           retention-days: 7
+
+      # Small enough to read back from there.
+      - name: The pictures in the log
+        if: always() && inputs.only == 'mac'
+        run: |
+          for f in pictures/*.png; do
+            sips -Z 1920 -s format jpeg -s formatOptions 50 "$f" --out small.jpg > /dev/null
+            echo "$(basename "$f" .png).jpg $(base64 -i small.jpg | tr -d '\n')"
+          done
 
   # GitHub drops a job that no Mac took, and loses a Mac now and then, so ask again until one got to
   # the tests.

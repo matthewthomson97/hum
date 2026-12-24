@@ -2,11 +2,12 @@
 //! takes, and the few things about the windows that Tauri leaves out. The Windows side of each is in
 //! the file that uses it.
 
+use std::cell::RefCell;
 use std::ffi::{CStr, c_void};
 
 use objc2::MainThreadMarker;
 use objc2::rc::{Retained, autoreleasepool};
-use objc2::runtime::{AnyClass, AnyObject};
+use objc2::runtime::{AnyClass, AnyObject, NSObjectProtocol, ProtocolObject};
 use objc2_app_kit::{NSColor, NSScreen, NSWindow, NSWindowButton};
 use objc2_foundation::{NSActivityOptions, NSArray, NSBundle, NSDictionary, NSNumber, NSProcessInfo, NSString};
 
@@ -51,6 +52,17 @@ pub fn stay_awake() {
     std::mem::forget(doing);
 }
 
+/// Keeps the screen on, or no longer does. On the main thread.
+pub fn keep_on(on: bool) {
+    thread_local!(static DOING: RefCell<Option<Retained<ProtocolObject<dyn NSObjectProtocol>>>> = const { RefCell::new(None) });
+    let info = NSProcessInfo::processInfo();
+    let new = on.then(|| info.beginActivityWithOptions_reason(NSActivityOptions::UserInitiated | NSActivityOptions::IdleDisplaySleepDisabled, &NSString::from_str("Showing what plays")));
+    if let Some(old) = DOING.replace(new) {
+        // SAFETY: it's what macOS gave for the last one, and is only ended here.
+        unsafe { info.endActivity(&old) };
+    }
+}
+
 // ---- The screens ----
 
 /// Each screen's number for now, the identity it keeps, and its name.
@@ -84,6 +96,11 @@ pub fn screen_of(window: *mut c_void) -> Option<String> {
     MainThreadMarker::new()?;
     let w = unsafe { window.cast::<NSWindow>().as_ref() }?;
     number(&*w.screen()?).map(|n| n.to_string())
+}
+/// The height of the strip beside the camera, on the screen a window is on.
+pub fn notch(window: *mut c_void) -> f64 {
+    let (Some(_), Some(w)) = (MainThreadMarker::new(), unsafe { window.cast::<NSWindow>().as_ref() }) else { return 0.0 };
+    w.screen().map_or(0.0, |s| s.safeAreaInsets().top)
 }
 
 // ---- The windows ----
