@@ -11,6 +11,7 @@ import { go, refresh, save, say, set, use, useSetting, useTiles } from "./store"
 import { Tile } from "./things";
 import type { Item, Own, Ref } from "./types";
 import { AlbumGrid, Grid, none, radio, Strip, Up, useScroll } from "./ways";
+import { useVisit } from "./visit";
 
 type G = ReturnType<typeof useGenres>;
 const NONE: Own[] = [];
@@ -23,14 +24,10 @@ export function wayTo(g: string, up: G["up"]): Ref {
   return { h: "genres", path };
 }
 
-const kept = { q: "", open: [] as string[] };
-
 export function GenrePage() {
   const albums = use((s) => s.lists.albums?.items) ?? none, genres = useGenres(albums, true), covers = useGenreCovers(albums, genres), tiles = useTiles(), scroll = useScroll("genres");
   const how = useSetting<"grouped" | "all">("genres.how", "grouped"), own = useSetting("genres.own", NONE), by = useSetting<"count" | "title">("genres.by", "count");
-  const [q, search] = useState(kept.q), [open, unfold] = useState(kept.open);
-  // For coming back to it.
-  const setQ = (v: string) => search((kept.q = v)), setOpen = (l: string[]) => unfold((kept.open = l));
+  const [q, setQ] = useVisit("q", ""), [open, setOpen] = useVisit<string[]>("open", []);
   const { large, rest } = useMemo(() => sections(by === "title" ? { ...genres, names: [...genres.names].sort((a, b) => a.localeCompare(b)) } : genres), [genres, by]);
   const ok = (g: string) => plain(g).includes(plain(q.trim())), all = useMemo(() => genres.names.filter(ok).sort((a, b) => (by === "title" ? a.localeCompare(b) : 0)), [genres, q, by]);
   const tile = (g: string, w: number) => <Tile key={g} item={{ i: -1, t: g, s: said(genres.n.get(g) ?? 0), k: covers.get(g), h: "list" }} at={wayTo(g, genres.up)} w={w} />;

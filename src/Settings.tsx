@@ -1,5 +1,5 @@
 // Settings, laid out like Kal's: pages down the side, the version and updates at their foot.
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { getVersion } from "@tauri-apps/api/app";
 import { invoke } from "@tauri-apps/api/core";
 import { disable, enable, isEnabled } from "@tauri-apps/plugin-autostart";
@@ -26,6 +26,7 @@ import type { Kind } from "./types";
 import { useRooms } from "./Speaker";
 import { ask, clearHistory, get, pick, refresh, save, say, set, use, useSetting, useTiles } from "./store";
 import { checkForUpdates, clearAnswer, installUpdate, useUpdates, type UpdateState } from "./updates";
+import { visit as thisVisit } from "./visit";
 
 export const visit = (url: string) => (inApp ? openUrl(url).catch((e) => say(String(e), true)) : void window.open(url));
 
@@ -49,6 +50,12 @@ export const showSettings = (t: Tab) => set({ settingsTab: t });
 
 export function Settings() {
   const tab = use((s) => s.settingsTab) as Tab;
+  // Back and forward return to the page it was on then. While it's open, others can send it to another.
+  useLayoutEffect(() => {
+    const was = thisVisit().get("tab") as Tab | undefined;
+    if (was) showSettings(was);
+  }, []);
+  useEffect(() => void thisVisit().set("tab", tab), [tab]);
   const [version, setVersion] = useState("");
   const seen = useSetting("seen.notes", ""), list = useGlide(tab);
   const [, name, lead] = TABS.find(([t]) => t === tab)!;

@@ -19,14 +19,29 @@ let air: { k: string; ghost: HTMLElement; land: () => void } | null = null;
 function spots(where: string): Spot[] {
   const box = document.querySelector("main")?.getBoundingClientRect();
   return [...document.querySelectorAll<HTMLElement>(where)].flatMap((el) => {
-    const r = el.getBoundingClientRect(), img = el.querySelector("img"), k = el.dataset.k;
+    const r = el.getBoundingClientRect(), k = el.dataset.k;
     // Only what can be seen: long lists keep a few rows drawn above and below. What's playing always is.
     const seen = r.width > 0 && (!!el.closest(".playingnow") || (r.bottom > (box?.top ?? 0) && r.top < (box?.bottom ?? innerHeight)));
     if (!seen || !k) return [];
-    // Sizes differ by a scale, so round corners are told in parts of the width.
-    const { borderRadius: round, boxShadow: shadow } = getComputedStyle(el), line = getComputedStyle(el, "::after");
-    return [{ el, r, src: img?.currentSrc || img?.src || "", k, round: part(round, r.width), shadow, shade: img ? getComputedStyle(img).filter : "none", ring: line.content !== "none" && line.display !== "none" && line.boxShadow !== "none", bed: bed(el) }];
+    return [measured(el)];
   });
+}
+function measured(el: HTMLElement): Spot {
+  const r = el.getBoundingClientRect(), img = el.querySelector("img");
+  // Sizes differ by a scale, so round corners are told in parts of the width.
+  const { borderRadius: round, boxShadow: shadow } = getComputedStyle(el), line = getComputedStyle(el, "::after");
+  return { el, r, src: img?.currentSrc || img?.src || "", k: el.dataset.k!, round: part(round, r.width), shadow, shade: img ? getComputedStyle(img).filter : "none", ring: line.content !== "none" && line.display !== "none" && line.boxShadow !== "none", bed: bed(el) };
+}
+/** A tile lifts its cover under the mouse, but the browser only notices after a moment. Going back to
+ *  one, the cover flies straight to where it will lie, instead of making a last hop when it's there. */
+let mouse = { x: -1, y: -1 };
+if (typeof addEventListener === "function") for (const e of ["pointermove", "pointerdown"] as const) addEventListener(e, (p) => (mouse = { x: p.clientX, y: p.clientY }), { passive: true, capture: true });
+function lifted(s: Spot): Spot {
+  const tile = s.el.closest<HTMLElement>(".tile"), t = tile?.getBoundingClientRect();
+  if (!tile || !t || mouse.x < t.left || mouse.x > t.right || mouse.y < t.top || mouse.y > t.bottom) return s;
+  s.el.style.transition = "none";
+  tile.classList.add("under");
+  return measured(s.el);
 }
 const away = ({ k, r }: Spot) => (home?.k === k ? Math.hypot(r.left - home.r.left, r.top - home.r.top) : 0);
 const part = (round: string, w: number) => (round.includes("%") ? round : `${((parseFloat(round) || 0) / w) * 100}%`);
@@ -50,7 +65,7 @@ export function turn(how: "on" | "back" | "to" | "open" | "close", change: () =>
   const pair = (from: Spot[], to: Spot[]) => to.flatMap((t) => from.filter((f) => f.k === t.k && f.src).map((f) => [f, t] as const))[0];
   const flight = now.length ? pair([...big, ...small], now) : pair(big, [...(full ? spots(PLAYING) : []), ...spots(SMALL).sort((a, b) => away(a) - away(b))]);
   if (flight && now.length && !big.length) home = flight[0];
-  if (flight) fly(...flight);
+  if (flight) fly(flight[0], full || now.length ? flight[1] : lifted(flight[1]));
   if (flight && !full) dim(flight[0].bed);
   // The cover flies across on its own, so the old picture leaves a gap for it.
   if (flight) for (const { copy } of old) for (const c of copy.querySelectorAll<HTMLElement>("[data-k]")) if (c.dataset.k === flight[0].k) c.style.visibility = "hidden";
@@ -154,6 +169,8 @@ function fly(from: Spot, to: Spot) {
   ghost.append(pics, line);
   document.body.append(ghost);
   to.el.style.visibility = "hidden";
+  // The buttons that lie on a cover come up once it's there, and not from behind it.
+  const quick = to.el.closest(".tile")?.querySelector(".quick"), wait = quick?.animate([{ opacity: 0 }, { opacity: 0 }], { ...time, fill: "forwards" });
   // The other page has it in another size. Once that's read it comes over the first, so nothing sharpens at the end.
   if (to.src && to.src !== from.src && !to.el.classList.contains("collage")) {
     const next = picture(to) as HTMLImageElement;
@@ -180,6 +197,10 @@ function fly(from: Spot, to: Spot) {
     to.el.style.visibility = "";
     ghost.remove();
     a.cancel();
+    wait?.cancel();
+    quick?.animate([{ opacity: 0 }, {}], { duration: 180, easing: EASE });
+    to.el.closest(".tile")?.classList.remove("under");
+    requestAnimationFrame(() => (to.el.style.transition = ""));
   };
   a.onfinish = () => {
     land();

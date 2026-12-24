@@ -15,6 +15,7 @@ import { go, openArtist, play, save, use, useSetting } from "./store";
 import { menuFor, openItem } from "./things";
 import type { Item, Step, Way } from "./types";
 import { AlbumGrid, albumRef, none, radio, ToDiscover, useScroll, useSorted } from "./ways";
+import { useVisit } from "./visit";
 
 /** Where Discover starts, or one of the pages behind it. */
 export function Discover({ way }: { way?: Way }) {
@@ -24,16 +25,13 @@ export function Discover({ way }: { way?: Way }) {
   return <Feature key={way} way={way} />;
 }
 
-/** The tab each page was on, for coming back to it. */
-const tabs = new Map<Way, number>();
-
 function Feature({ way }: { way: Way }) {
-  const f = FEATURES.find((x) => x.id === way)!, l = usePages()[way], [tab, setTab] = useState(tabs.get(way) ?? 0), at = Math.min(tab, l.length - 1), scroll = useScroll(`${way} ${at}`);
+  const f = FEATURES.find((x) => x.id === way)!, l = usePages()[way], [tab, setTab] = useVisit("tab", 0), at = Math.min(tab, l.length - 1), scroll = useScroll(`${way} ${at}`);
   return (
     <div className="rows discover feature" ref={scroll}>
       <header>
         <ToDiscover />
-        <div><h1>{f.title}<Dot /></h1>{l.length > 1 && <Segments label={f.title} value={String(at)} options={l.map((p, i) => [String(i), p.name] as [string, string])} onChange={(v) => (tabs.set(way, +v), setTab(+v))} />}</div>
+        <div><h1>{f.title}<Dot /></h1>{l.length > 1 && <Segments label={f.title} value={String(at)} options={l.map((p, i) => [String(i), p.name] as [string, string])} onChange={(v) => setTab(+v)} />}</div>
         <p>{l[at].note}</p>
       </header>
       <Fragment key={at}>{l[at].page}<Lined /></Fragment>
