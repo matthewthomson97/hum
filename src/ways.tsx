@@ -3,25 +3,30 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperti
 import { useSize } from "./bits";
 import { useFamiliar, useKnown } from "./diary";
 import { credits, fitting, mixed, playedAlbums, today } from "./finding";
-import { Icon } from "./Icon";
-import { FOOT, lineup, selbar, stacked } from "./lineup";
-import { plain, same } from "./logic";
-import { back, get, go, play, transport, use, useTiles } from "./store";
+import { FOOT, lineup, selbar, stacked, type Lined } from "./lineup";
+import { plain } from "./logic";
+import { get, play, transport, use, useTiles } from "./store";
 import { usePicks } from "./select";
 import { SongTile, step, Tile } from "./things";
-import type { Item, Ref, Route } from "./types";
+import type { Item, Ref } from "./types";
+import { depth, useVisit } from "./visit";
 
 export const albumRef = (i: Item): Ref => ({ h: "albums", path: [step(i)] });
 export const none: Item[] = [];
 
+/** Covers of that size, with what's left over between them. */
+const spread = ({ cols, cw, rh }: Lined, extra: number) => ({ gridTemplateColumns: `repeat(${cols}, ${cw}px)`, justifyContent: "space-between", rowGap: rh - cw - 46 - extra });
+
 /** As many tiles as fit side by side, in one row. */
-export function Strip({ n, min = 150, most = 12, extra = 0, fits, children }: { n: number; min?: number; most?: number; extra?: number; /** Hears how many that is. */ fits?: (n: number) => void; children: (i: number, w: number) => ReactNode }) {
+export function Strip({ n, min = 150, most = 12, extra = 0, whole, fits, children }: { n: number; min?: number; most?: number; /** All of them, in as many rows as that takes. */ whole?: boolean; extra?: number; /** Hears how many that is. */ fits?: (n: number) => void; children: (i: number, w: number) => ReactNode }) {
   const ref = useRef<HTMLDivElement>(null), { w } = useSize(ref), gap = 8, high = useStacked(ref, min * 1.1, 46 + extra);
   const usual = Math.floor((w + gap) / (min + gap)), cols = Math.min(most, Math.max(2, high ? Math.ceil((w + gap) / (high + gap)) : usual)), cw = (w - gap * (cols - 1)) / cols;
+  // Several rows of them fill the page, like a grid.
+  const room = useRoom(ref), fit = whole && w && room ? lineup(w, room, cw, min, 60 + extra, gap) : null, full = fit && n > fit.cols * (fit.rows - 1) ? fit : null;
   useEffect(() => void (w > 0 && fits?.(cols)), [w > 0, cols, fits]);
   return (
-    <div className="strip" ref={ref} style={{ "--cols": cols, "--tile": `${cw + 46}px` } as CSSProperties}>
-      {w > 0 && Array.from({ length: Math.min(n, cols) }, (_, i) => <div key={i} style={{ height: cw + 46 + extra }}>{children(i, cw)}</div>)}
+    <div className={`strip ${full ? "many" : ""}`} ref={ref} style={{ "--cols": full?.cols ?? cols, "--tile": `${(full?.cw ?? cw) + 46}px`, ...(full && spread(full, extra)) } as CSSProperties}>
+      {w > 0 && Array.from({ length: whole ? n : Math.min(n, cols) }, (_, i) => <div key={i} style={{ height: (full?.cw ?? cw) + 46 + extra }}>{children(i, full?.cw ?? cw)}</div>)}
     </div>
   );
 }
@@ -39,7 +44,7 @@ type GridProps = {
   more?: () => void;
 };
 export function Grid({ id, n, extra = 0, fill, more, children }: GridProps) {
-  const min = useTiles() - 20, ref = useRef<HTMLDivElement>(null), end = useRef<HTMLDivElement>(null), { w } = useSize(ref), gap = 8, room = useRoom(ref), [all, setAll] = useState(asked.get(id) ?? 1);
+  const min = useTiles() - 20, ref = useRef<HTMLDivElement>(null), end = useRef<HTMLDivElement>(null), { w } = useSize(ref), gap = 8, room = useRoom(ref), [all, setAll] = useVisit(`more ${id}`, 1);
   const usual = fitting(w, room, fill ?? 0, 60 + extra, min, gap), wide = (w - gap * (usual - 1)) / usual, lined = w && room ? lineup(w, room, wide, min, 60 + extra, gap) : null;
   const cols = lined?.cols ?? usual, cw = lined?.cw ?? wide, shown = fill ? n : Math.min(n, cols * Math.max(4, Math.ceil(48 / cols)) * all);
   useEffect(() => {
@@ -50,11 +55,11 @@ export function Grid({ id, n, extra = 0, fill, more, children }: GridProps) {
   }, [n, more]);
   return (
     <>
-      <div className="strip many" ref={ref} style={{ "--cols": cols, "--tile": `${cw + 46}px`, ...(lined && { gridTemplateColumns: `repeat(${cols}, ${cw}px)`, justifyContent: "space-between", rowGap: lined.rh - cw - 46 - extra }) } as CSSProperties}>
+      <div className="strip many" ref={ref} style={{ "--cols": cols, "--tile": `${cw + 46}px`, ...(lined && spread(lined, extra)) } as CSSProperties}>
         {w > 0 && Array.from({ length: shown }, (_, i) => <div key={i} {...(extra && WHOLE)} style={{ height: cw + 46 + extra }}>{children(i, cw)}</div>)}
       </div>
       {more && <div ref={end} />}
-      {shown < n && w > 0 && <p className="acts"><button className="btn" onClick={() => (asked.set(id, all + 1), setAll(all + 1))}>Show more</button><small>{shown.toLocaleString()} of {n.toLocaleString()}</small></p>}
+      {shown < n && w > 0 && <p className="acts"><button className="btn" onClick={() => setAll(all + 1)}>Show more</button><small>{shown.toLocaleString()} of {n.toLocaleString()}</small></p>}
     </>
   );
 }
@@ -131,33 +136,38 @@ export function SongGrid({ l, ...p }: { id: string; l: Tune[]; fill: number; mor
   return <Grid {...p} n={l.length} extra={extra}>{(i, w) => <>{pick(picks[i].k, <SongTile item={l[i].item} at={l[i].at} w={w} />)}{l[i].note && <small className="why">{l[i].note}</small>}</>}</Grid>;
 }
 
-const asked = new Map<string, number>();
 export const AlbumGrid = ({ id, l, fill }: { id: string; l: Item[]; fill?: number }) => <Grid id={id} n={l.length} fill={fill}>{(i, w) => <Tile key={l[i].i} item={l[i]} at={albumRef(l[i])} w={w} />}</Grid>;
 
-const scrolls = new Map<string, number>();
 /** Remembers how far down a page was, for coming back to it. */
 export function useScroll(id: string) {
-  const ref = useRef<HTMLDivElement>(null), [drawn, setDrawn] = useState(false);
+  const [el, ref] = useState<HTMLDivElement | null>(null), [drawn, setDrawn] = useState(0);
   // What's sized by the window is drawn in a second go; before that there's nothing to scroll.
-  useLayoutEffect(() => setDrawn(true), []);
+  useLayoutEffect(() => setDrawn(1), []);
   useLayoutEffect(() => {
-    const el = ref.current;
     if (!el || !drawn) return;
-    el.scrollTop = scrolls.get(id) ?? 0;
-    const keep = () => scrolls.set(id, el.scrollTop);
+    const want = depth.get(id), own = ["wheel", "pointerdown", "keydown"], until = performance.now() + 500;
+    el.scrollTop = want;
+    // Some things only get their height once others have theirs. Those come first, before anything shows.
+    if (el.scrollTop < want - 1 && drawn < 5) return setDrawn(drawn + 1);
+    // What still comes in after that doesn't push it from its place, until somebody scrolls.
+    let frame = 0;
+    const hold = () => {
+      if (Math.abs(el.scrollTop - want) > 1) el.scrollTop = want;
+      frame = performance.now() < until ? requestAnimationFrame(hold) : 0;
+    };
+    const free = () => (cancelAnimationFrame(frame), (frame = 0));
+    if (want) frame = requestAnimationFrame(hold);
+    const keep = () => frame || depth.set(id, el.scrollTop);
     el.addEventListener("scroll", keep, { passive: true });
-    return () => el.removeEventListener("scroll", keep);
-  }, [id, drawn]);
+    for (const e of own) el.addEventListener(e, free, { passive: true });
+    return () => {
+      free();
+      el.removeEventListener("scroll", keep);
+      for (const e of own) el.removeEventListener(e, free);
+    };
+  }, [id, drawn, el]);
   return ref;
 }
-
-/** To the page this one is behind. */
-export function Up({ to, children }: { to: Route; children: ReactNode }) {
-  const from = use((s) => s.routes[s.routes.length - 2]);
-  return <button className="up" onClick={() => (from && (from.at === "page" && to.at === "page" ? JSON.stringify(from.ref) === JSON.stringify(to.ref) : same(from, to)) ? back() : go(to))}><Icon name="back" size={15} />{children}</button>;
-}
-/** Back to Discover, from one of its pages. */
-export const ToDiscover = () => <Up to={{ at: "discover" }}>Discover</Up>;
 
 /** Whole albums at random: one after the other, or with their songs mixed. */
 export function radio(l: Item[], shuffle: boolean) {

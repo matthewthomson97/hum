@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { ago, backdrop, bestOf, colours, count, filter, four, giant, heard, isPlayAll, notches, performers, pickZone, plain, song, sort, sourceText, startOf, stepText, waitOn, time, volumeAfter, words } from "./logic";
+import { ago, backdrop, bestOf, colours, count, filter, four, giant, heard, isPlayAll, namesIn, notches, performers, performersIn, pickZone, plain, song, sort, sourceText, startOf, stepText, waitOn, time, volumeAfter, words } from "./logic";
 import { Playhead, wait } from "./playhead";
 import type { Item, Zone } from "./types";
 
@@ -121,6 +121,8 @@ test("the best a song comes in, from TIDAL and from what was played", () => {
   expect(t(null, "FLAC 44.1kHz 16bit 2ch")).toBe("CD");
   expect(t(null, "MP3 44.1kHz 16bit 2ch")).toBe("MP3");
   expect(t(null, "MQA 48kHz 24bit 2ch")).toBe("24/48 MQA");
+  expect(t("LOSSLESS", "FLAC 44.1kHz 16bit 2ch", "In your playlist MQA")).toBe("CD MQA");
+  expect(t(null, undefined, "In your playlist MQA")).toBe("MQA");
   expect(t(null, "DSD64 2.8MHz 1bit 2ch")).toBe("DSD64");
 });
 test("the giant title takes the lines that let it be biggest", () => {
@@ -195,6 +197,21 @@ test("a wheel's notches, and a touchpad's small moves", () => {
   const wheel = notches(), at = (deltaY: number, t: number, deltaMode = 0) => wheel({ deltaY, deltaMode }, t);
   expect([at(-100, 0), at(-100, 10), at(400, 20), at(3, 30, 1)]).toEqual([1, 1, -1, -1]);
   expect(Array.from({ length: 10 }, (_, i) => at(-20, 1000 + i * 10)).filter(Boolean)).toEqual([1, 1]);
+});
+
+test("each name in a line of artists is its own", () => {
+  const known = new Set(["Tyler, The Creator", "Evan Honer", "flipturn", "Simon"].map(plain));
+  expect(namesIn("Evan Honer, flipturn", known)).toEqual(["Evan Honer", "flipturn"]);
+  expect(namesIn("Evan Honer / Tyler, The Creator", known)).toEqual(["Evan Honer", "Tyler, The Creator"]);
+  expect(namesIn("Evan Honer & flipturn", known)).toEqual(["Evan Honer", "flipturn"]);
+  // A duo stays whole, also when one of the two has a page.
+  expect(namesIn("Simon & Garfunkel", known)).toEqual(["Simon & Garfunkel"]);
+  expect(namesIn("", known)).toEqual([]);
+  expect(performersIn("Tyler, The Creator, flipturn", "Song", "Tyler, The Creator", known)).toEqual(["Tyler, The Creator", "flipturn"]);
+  // An album by both of them doesn't make them one, whether the library has them or not.
+  for (const k of [known, new Set<string>()]) expect(performersIn("Evan Honer, flipturn", "Song", "Evan Honer, flipturn", k)).toEqual(["Evan Honer", "flipturn"]);
+  expect(performersIn("Earth, Wind & Fire", "Song", "Earth, Wind & Fire", new Set())).toEqual(["Earth, Wind & Fire"]);
+  expect(performersIn("Tyler, The Creator, Writer", "Song", "Tyler, The Creator", new Set())).toEqual(["Tyler, The Creator"]);
 });
 
 test("performers come before writers, whatever order Roon has them in", () => {

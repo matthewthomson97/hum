@@ -1,10 +1,12 @@
-// Now playing, full screen: as a record, as a giant title that fills up, or simply the cover.
+// Now playing, full screen: as a record, as a giant title that fills up, simply the cover, or with its lyrics.
+import { useColumns } from "./Backing";
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Cover, IconButton, menuAt, Segments } from "./bits";
 import { Disc } from "./Disc";
 import { openDrift } from "./Drift";
 import { Flow, isWide } from "./flow";
 import { Icon } from "./Icon";
+import { Lyrics } from "./Lyrics";
 import { giant, song, time, untilNext } from "./logic";
 import { QueueList } from "./Queue";
 import { usePlayhead } from "./usePlayhead";
@@ -18,8 +20,8 @@ import { play, playFrom, save, say, showNow, use, useSetting } from "./store";
 import { Best, Credits, itemMenu, lineMenu, Row, whoOf } from "./things";
 import type { Item } from "./types";
 
-export type Look = "record" | "title" | "cover";
-export const LOOKS: [Look, string][] = [["record", "Record"], ["title", "Giant title"], ["cover", "Cover"]];
+export type Look = "record" | "title" | "cover" | "lyrics";
+export const LOOKS: [Look, string][] = [["record", "Record"], ["title", "Giant title"], ["cover", "Cover"], ["lyrics", "Lyrics"]];
 
 export function Now() {
   const z = use((s) => s.zone), n = useShown();
@@ -29,7 +31,7 @@ export function Now() {
   return (
     <main className={`now look-${look}`} aria-label="Now playing" onContextMenu={(e) => lineMenu(e, n.three_line, n.image_key)}>
       <Bar look={look} />
-      {look === "record" ? <Record /> : look === "title" ? <Giant /> : <Big />}
+      {look === "record" ? <Record /> : look === "title" ? <Giant /> : look === "lyrics" ? <Lyrics /> : <Big />}
     </main>
   );
 }
@@ -87,7 +89,7 @@ function Soon() {
 function Giant() {
   const n = useShown()!, fill = useRef<HTMLSpanElement>(null), all = useRef<HTMLDivElement>(null), box = useRef<HTMLDivElement>(null);
   const title = n.three_line.line1, [words, space] = useMemo(() => measure(title), [title]);
-  const queue = use((s) => s.queueOpen), [alone, setAlone] = useState(queue), [wide, setWide] = useState(false), [{ w, h }, setSize] = useState({ w: 0, h: 0 }), flow = useRef<Flow>(null);
+  const queue = useColumns().queue, [alone, setAlone] = useState(queue), [wide, setWide] = useState(false), [{ w, h }, setSize] = useState({ w: 0, h: 0 }), flow = useRef<Flow>(null);
   const read = () => setSize({ w: box.current!.clientWidth, h: box.current!.clientHeight });
   useLayoutEffect(read, [wide, alone]);
   useLayoutEffect(() => {
@@ -179,7 +181,7 @@ function Record() {
   const rec = useRecord(line, next && lineOf(next)), [cut, setCut] = useState<Rec>(), few = !!rec && cut === rec;
   const spinning = useSpinning(), less = few ? rec?.less : undefined, shown = less ?? rec, single = shown?.kind === "single";
   // The queue's own panel shows it already, so the album's songs take its place here.
-  const queue = use((s) => s.queueOpen);
+  const queue = useColumns().queue;
   const what = less?.of === "mine" ? "these" : shown?.kind === "songs" ? (shown.tracks.length > 1 ? "songs" : "song") : single ? "single" : "album";
   return (
     <div className="recordbox" ref={box}>

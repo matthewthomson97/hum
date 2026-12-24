@@ -30,6 +30,10 @@ SOFTWARE.
 How songs are moved in the queue (`src-tauri/src/lineup.rs`), and parts of the same reader, were worked out with the help of https://github.com/renebouwmeester/deep-roon-mcp, licensed
 under the Apache License 2.0 (https://www.apache.org/licenses/LICENSE-2.0). The code here is a new Rust version, not a copy. Copyright 2026 René Bouwmeester.
 
+## unified-hifi-control, by Open Horizon Labs
+Which method Roon's own apps get lyrics with, and what the answer's parts are called (`src-tauri/src/lyrics.rs`), was learned from
+https://github.com/open-horizon-labs/unified-hifi-control. None of its code is used here.
+
 ## llama.cpp and Gemma 4, only if mood playlists are switched on
 hum doesn't contain these. It downloads them when asked to, from where they're published:
 llama.cpp (https://github.com/ggml-org/llama.cpp), under the MIT License, copyright (c) 2023-2026 The ggml authors, and

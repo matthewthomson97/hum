@@ -12,6 +12,8 @@ const PORT = Number(process.env.FAKE_PORT ?? 9330);
 const ALBUMS = Number(process.env.FAKE_ALBUMS ?? 640);
 const SPEED = Number(process.env.FAKE_SPEED ?? 1);
 const STUBBORN = !!process.env.FAKE_STUBBORN; // a paused room ignores seek and previous
+// Answers that take their time, in milliseconds: FAKE_SLOW="pause_all:2500,browse:300".
+const LATE = new Map((process.env.FAKE_SLOW ?? "").split(",").filter(Boolean).map((x) => x.split(":")));
 const APPROVE = Number(process.env.FAKE_APPROVE ?? 0); // ms before the extension is "enabled"
 const CORE_ID = "3f2a1b4c-5d6e-4f70-8a9b-0c1d2e3f4a5b";
 
@@ -133,6 +135,9 @@ const playlists = ["Sunday, slowly", "Loud ones", "Driving after dark", "Dinner"
   const tracks = Array.from({ length: 8 + i * 13 }, () => pick(pick(albums).tracks));
   return { title, tracks };
 });
+// Every third album is MQA, though its format doesn't say so, and a playlist has some of it: FAKE_MQA=1.
+const MQA = (t) => !!process.env.FAKE_MQA && [...t.album].reduce((n, c) => n + c.charCodeAt(0), 0) % 3 === 0;
+if (process.env.FAKE_MQA) playlists.push({ title: "MQA", tracks: albums.flatMap((a) => a.tracks.filter(MQA)).slice(0, 60) });
 // Named after a time, and brought into TIDAL together except for the newest.
 // FAKE_YEARS=1 is an account that goes back years: playlists for every half year since 2018, those
 // up to the middle of 2022 brought in on one day, few saved albums, a saved song of nearly every one, and ten mixes.
@@ -159,11 +164,14 @@ const actions = (tracks, extra = []) => ({
   title: "Play",
   items: () => ["Play Now", ...extra, "Add Next", "Queue", "Start Radio"].map((t) => ({ title: t, hint: "action", run: (zone) => act(zone, t, tracks) })),
 });
+// Pictures that are named but can't be had, for every fourth cover: FAKE_BROKEN=1 for an error,
+// FAKE_BROKEN=2 for a fine answer with nothing in it.
+const BROKEN = Number(process.env.FAKE_BROKEN ?? 0);
 const trackItem = (t, n) => ({ title: n ? `${n}. ${t.title}` : t.title, subtitle: `[[1|${t.artist}]]`, image_key: t.key, hint: "action_list", open: () => ({ ...actions([t]), title: t.title }) });
 const albumPage = (a) => ({ title: a.title, subtitle: a.artist, image_key: noArt.has(a) ? null : a.key, items: () => [{ title: "Play Album", hint: "action_list", open: () => actions(a.tracks, ["Shuffle"]) }, ...a.tracks.map((t, i) => trackItem(t, t.n ?? i + 1))] });
 const albumItem = (a, nested) => ({ title: a.title, subtitle: a.artist, image_key: noArt.has(a) ? null : a.key, hint: "list", open: () => (nested ? { title: a.title, items: () => [albumItem(a), ...(a.whole ? [albumItem(a.whole)] : [])] } : albumPage(a)) });
 const artistItem = (name, entry) => {
-  const mine = () => albums.filter((a) => a.artist === name && a.entry === entry);
+  const mine = () => (OUTSIDE.includes(name) ? beyond : albums).filter((a) => a.artist === name && a.entry === entry);
   return { title: name, subtitle: `${mine().length} Albums`, image_key: noFace.has(name) ? null : mine()[0]?.key, hint: "list", open: () => ({ title: name, items: () => [{ title: "Play Artist", hint: "action_list", open: () => actions(mine().flatMap((a) => a.tracks), ["Shuffle"]) }, ...mine().map((a) => albumItem(a))] }) };
 };
 const playlistItem = (p) => ({ title: p.title, subtitle: `${p.tracks.length} Tracks`, image_key: BARE.includes(p.title) ? null : p.tracks[0].key, hint: "list", open: () => ({ title: p.title, subtitle: `${p.tracks.length} Tracks`, items: () => [{ title: "Play Playlist", hint: "action_list", open: () => actions(p.tracks, ["Shuffle"]) }, ...p.tracks.map((t) => trackItem(t))] }) });
@@ -204,7 +212,7 @@ const roots = {
   ]),
   search: (q = "") => {
     const has = (s) => s.toLowerCase().includes(q.toLowerCase());
-    const ar = allArtists().filter((a) => has(a.title)), al = [...albums, ...beyond].filter((a) => has(a.title) || has(a.artist) || has(`${a.artist} ${a.title}`) || has(`${a.title} ${a.artist}`)), tr = [...albums, ...beyond].flatMap((a) => a.tracks).filter((t) => has(t.title) || has(t.artist) || has(`${t.title} ${t.artist}`));
+    const ar = [...allArtists(), ...OUTSIDE.map((a) => artistItem(a))].filter((a) => has(a.title)), al = [...albums, ...beyond].filter((a) => has(a.title) || has(a.artist) || has(`${a.artist} ${a.title}`) || has(`${a.title} ${a.artist}`)), tr = [...albums, ...beyond].flatMap((a) => a.tracks).filter((t) => has(t.title) || has(t.artist) || has(`${t.title} ${t.artist}`));
     const cat = (t, x) => x.length ? [{ ...listItem(t, () => x), subtitle: `${x.length} Results` }] : [];
     return list("Search", () => [...(ar[0] ? [ar[0]] : al[0] ? [albumItem(al[0], true)] : []), ...cat("Artists", ar), ...cat("Albums", al.map((a) => albumItem(a, true))), ...cat("Tracks", tr.map((t) => trackItem(t)))]);
   },
@@ -237,7 +245,7 @@ function browse(b) {
       if (!zone) return ["Success", { action: "message", is_error: true, message: "Zone not found" }];
       it.run(zone);
       s.length = Math.max(1, s.length - 1);
-      return ["Success", { action: "none" }];
+      return MUTE.includes("add") ? null : ["Success", { action: "none" }];
     }
     s.push(level(it.open()));
   }
@@ -295,10 +303,19 @@ function begin(z) {
   setTimeout(() => z.state === "loading" && ((z.state = "playing"), changed(z)), WAKE);
 }
 // Songs Roon says yes to and then doesn't add: FAKE_DROP="Title,Another title".
+// Songs TIDAL says can't be streamed: FAKE_OFF="Title,Another title".
+const OFF = (process.env.FAKE_OFF ?? "").split(",").filter(Boolean);
 const DROP = (process.env.FAKE_DROP ?? "").split(",").filter(Boolean);
+// What Roon does without ever answering: FAKE_MUTE="play_from_here,control". "add" is for the queue.
+const MUTE = (process.env.FAKE_MUTE ?? "").split(",");
+// FAKE_DEAF=1: until the song that was put on plays, Roon says yes to what's queued and adds nothing.
+const DEAF = !!process.env.FAKE_DEAF;
 function act(z, what, tracks) {
+  if (DEAF && z.state === "loading" && (what === "Add Next" || what === "Queue")) return;
   if (what === "Add Next" || what === "Queue") tracks = tracks.filter((t) => !DROP.includes(t.title));
   if (!tracks.length) return;
+  // Put on by itself, such a song only buffers.
+  if (DROP.includes(tracks[0].title) && what === "Play Now") return void (([z.queue, z.pos, z.state] = [tracks.map((t) => ({ ...t, id: qid++ })), 0, "loading"]), changed(z, true));
   const add = tracks.map((t) => ({ ...t, id: qid++ }));
   if (what === "Shuffle") add.sort(() => Math.random() - 0.5);
   if (what === "Queue") z.queue.push(...add);
@@ -373,10 +390,31 @@ const transport = {
 };
 
 // ---- The websocket ----
-/** Stands in for MusicBrainz and ListenBrainz (point HUM_MUSICBRAINZ, HUM_LABS and HUM_LISTENBRAINZ here). */
+const ARTICLE = `NAME are a band from a town by the sea, formed by four friends who met at school. Their songs are known for long endings and quiet beginnings.
+
+They have made albums and toured in many countries.
+
+== History ==
+=== Early years ===
+NAME began in a garage. ${"They played wherever there was a stage, and wrote on the way home. ".repeat(6)}
+
+=== Later ===
+${"The second album took them two winters, in a house without a telephone. ".repeat(6)}
+
+== Musical style ==
+${"Critics heard the sea in it, and the band never said they were wrong. ".repeat(5)}
+
+== Discography ==
+A list of albums`;
+/** Stands in for MusicBrainz and ListenBrainz (point HUM_MUSICBRAINZ, HUM_LABS, HUM_LISTENBRAINZ, HUM_WIKIDATA and HUM_WIKIPEDIA here). */
 function databases(u) {
   const name = /artist:"(.*)"/.exec(u.searchParams.get("query") ?? "")?.[1];
   if (u.pathname === "/ws/2/artist") return { artists: [...artists, ...OUTSIDE].flatMap((a, i) => (a === name ? [{ id: `mb-${i}`, name: a, score: 100 }] : [])) };
+  // Who one is, by way of Wikidata to the article at Wikipedia. The second artist has none.
+  const one = /^\/ws\/2\/artist\/mb-(\d+)$/.exec(u.pathname)?.[1];
+  if (one) return { type: "Group", area: { name: "France" }, "begin-area": { name: "Paris" }, "life-span": { begin: "1993-01", end: "2021-02-22", ended: true }, relations: one === "1" ? [] : [{ type: "streaming", url: { resource: `https://tidal.com/artist/${one}` } }, { type: "wikidata", url: { resource: `https://www.wikidata.org/wiki/Q${+one + 100}` } }] };
+  if (u.pathname === "/w/api.php" && u.searchParams.get("action") === "wbgetentities") return ((q) => ({ entities: { [q]: { sitelinks: { enwiki: { title: `${[...artists, ...OUTSIDE][q.slice(1) - 100]} (band)` } } } } }))(u.searchParams.get("ids"));
+  if (u.pathname === "/w/api.php") return ((t) => ({ query: { pages: [{ title: t, extract: ARTICLE.replaceAll("NAME", t.replace(" (band)", "")) }] } }))(u.searchParams.get("titles"));
   if (u.pathname === "/similar-artists/json") {
     const n = Number(/\d+/.exec(u.searchParams.get("artist_mbids"))[0]);
     const all = [...artists, ...OUTSIDE], id = (a) => `mb-${all.indexOf(a)}`;
@@ -393,7 +431,9 @@ function databases(u) {
 // Strict where TIDAL is: 20 to a page, a sign-in code works once and only with its verifier, and
 // access tokens run out. Two in three albums are there, the last in the list added most recently.
 const TIDAL_LIFE = Number(process.env.FAKE_TIDAL_LIFE ?? 86400);
-let scope = "collection.read playlists.read recommendations.read";
+let scope = "collection.read playlists.read recommendations.read collection.write playlists.write search.read";
+/** What search has shown, by id, for when it's added. */
+const made = new Map();
 const codes = new Map(), tokens = new Map();
 let busy = 1, busyFor = "1", signedIn = process.env.FAKE_TIDAL_REVOKED ? null : "refresh-1";
 const day = (n) => new Date(Date.UTC(2026, 11, 20) - n * 864e5).toISOString();
@@ -418,7 +458,7 @@ const byArtist = (x) => ({ artists: { data: [{ type: "artists", id: `ar-${x.arti
 const withAlbums = (some) => {
   const p = named(some);
   p.included.forEach((x, i) => some[i] && (x.relationships.albums = { data: [{ type: "albums", id: some[i].album.id }] }));
-  p.included.push(...some.map(({ album: a }) => ({ type: "albums", id: a.id, attributes: { title: a.title, mediaTags: tagsOf(a), releaseDate: outOn(a) }, relationships: byArtist(a) })));
+  p.included.push(...some.map(({ album: a }) => ({ type: "albums", id: a.id, attributes: { title: a.title, mediaTags: tagsOf(a), releaseDate: outOn(a), duration: "PT43M10S" }, relationships: byArtist(a) })));
   return p;
 };
 const picture = (id) => ({ type: "artworks", id, attributes: { mediaType: "IMAGE", files: [160, 320, 640, 1080].map((w) => ({ href: `http://${HERE}/tidal-cover/${id}/${w}.svg`, meta: { width: w, height: w } })) } });
@@ -437,7 +477,7 @@ const illustrated = (p) => {
 };
 const named = (some) => ({
   data: some.map((x) => ({ type: x.type, id: x.id, meta: { addedAt: x.at } })),
-  included: [...some.map((x) => ({ type: x.type, id: x.id, attributes: { title: x.title, mediaTags: tagsOf(x), ...(x.type === "albums" ? { releaseDate: outOn(x) } : {}) }, relationships: byArtist(x) })), ...[...new Set(some.map((x) => x.artist))].map((a) => ({ type: "artists", id: `ar-${a}`, attributes: { name: a } }))],
+  included: [...some.map((x) => ({ type: x.type, id: x.id, attributes: { title: x.title, mediaTags: tagsOf(x), availability: OFF.includes(x.title) || x.id === process.env.FAKE_OFF_AT ? ["DJ"] : ["STREAM", "DJ"], ...(x.type === "albums" ? { releaseDate: outOn(x), duration: "PT43M10S" } : {}) }, relationships: byArtist(x) })), ...[...new Set(some.map((x) => x.artist))].map((a) => ({ type: "artists", id: `ar-${a}`, attributes: { name: a } }))],
 });
 const listed = (l) => ({ type: "playlists", id: l.id, relationships: { coverArt: { data: [{ type: "artworks", id: `art-${l.id}` }] } }, attributes: { name: l.p.title, playlistType: l.id === "pl4" ? "EDITORIAL" : "USER", numberOfItems: l.items.length, createdAt: l.at, lastModifiedAt: l.edited } });
 const artOf = (l) => ({ type: "artworks", id: `art-${l.id}`, attributes: { mediaType: "IMAGE", files: [160, 640, 1080].map((w) => ({ href: `http://${HERE}/tidal-cover/${l.id}/${w}.svg`, meta: { width: w, height: w } })) } });
@@ -458,6 +498,8 @@ function tidal(req, u, body) {
   if (u.pathname === "/authorize") {
     const code = crypto.randomUUID();
     const scopes = q.get("scope").split(" ");
+    // An app without the scopes for adding: FAKE_TIDAL_LOOK=1.
+    if (process.env.FAKE_TIDAL_LOOK && scopes.includes("search.read")) return [302, {}, { Location: `${q.get("redirect_uri")}?error=invalid_scope&state=${q.get("state")}` }];
     if (process.env.FAKE_TIDAL_NO_MIXES && scopes.includes("recommendations.read")) return [302, {}, { Location: `${q.get("redirect_uri")}?error=invalid_scope&state=${q.get("state")}` }];
     codes.set(code, { scope: q.get("scope"), challenge: q.get("code_challenge"), id: q.get("client_id"), back: q.get("redirect_uri") });
     return [302, {}, { Location: `${q.get("redirect_uri")}?code=${code}&state=${q.get("state")}` }];
@@ -475,6 +517,39 @@ function tidal(req, u, body) {
   if ((tokens.get(req.headers.authorization?.slice(7)) ?? 0) < Date.now()) return [401, { errors: [{ status: "401" }] }];
   if (busy > 0) return busy--, [429, { errors: [{ status: "429" }] }, { "Retry-After": busyFor }];
   const path = u.pathname.slice(3), page = (all, doc) => [200, tidalPage(u, all, path, doc)];
+  const no = (status, code) => [status, { errors: [{ status: String(status), code }] }];
+  // Search: everything that has one of the words, under one result. Some songs aren't there: FAKE_TIDAL_LACKS="Title".
+  if (path === "/searchResults") {
+    if (!scope.includes("search.read")) return no(403);
+    const words = (q.get("filter[query]") ?? "").toLowerCase().split(" "), fits = (x) => words.filter((w) => `${x.title} ${x.artist}`.toLowerCase().includes(w)).length, lacks = (process.env.FAKE_TIDAL_LACKS ?? "").split(",");
+    const kind = q.get("include").startsWith("albums") ? "albums" : "tracks", all = [...albums, ...beyond];
+    const some = (kind === "albums" ? all.map((a) => ({ type: kind, id: `a-${a.key}`, title: a.title, artist: a.artist })) : all.flatMap((a) => a.tracks.map((t, n) => ({ type: kind, id: `x-${a.key}-${n}`, title: t.title, artist: t.artist, album: { id: `a-${a.key}`, title: a.title, artist: a.artist } })))).filter((x) => !lacks.includes(x.title));
+    const best = some.map((x) => [fits(x), x]).sort((a, b) => b[0] - a[0]).slice(0, 20).map((x) => x[1]), p = kind === "albums" ? named(best) : withAlbums(best);
+    for (const x of best) made.set(x.id, x);
+    return [200, { data: [{ type: "searchResults", id: "one", attributes: { query: q.get("filter[query]") }, relationships: { [kind]: { data: p.data.map(({ type, id }) => ({ type, id })) } } }], included: p.included }];
+  }
+  if (req.method === "POST") {
+    if (req.headers["content-type"] !== "application/vnd.api+json" || !req.headers["idempotency-key"]) return no(400);
+    const b = JSON.parse(body), at = new Date().toISOString();
+    if (path === "/playlists") {
+      if (!scope.includes("playlists.write")) return no(403);
+      if (b.data.type !== "playlists" || !["PUBLIC", "UNLISTED"].includes(b.data.attributes.accessType)) return no(400);
+      const id = crypto.randomUUID();
+      tLists.push({ type: "playlists", id, p: { title: b.data.attributes.name, tracks: [] }, at, edited: at, items: [] });
+      return [201, { data: { type: "playlists", id, attributes: { name: b.data.attributes.name } } }];
+    }
+    const kind = /^\/userCollection(Albums|Tracks)\/me\/relationships\/items$/.exec(path)?.[1], l = tLists.slice(6).find((x) => path === `/playlists/${x.id}/relationships/items`);
+    if (!kind && !l) return no(404);
+    if (!scope.includes(kind ? "collection.write" : "playlists.write")) return no(403);
+    if (b.data.length > 20 || b.data.some((x) => x.type !== (kind ?? "Tracks").toLowerCase())) return no(400);
+    const into = l ? l.items : kind === "Albums" ? tAlbums : tTracks, had = new Set(into.map((x) => x.id)), again = b.data.filter((x) => had.has(x.id));
+    if (kind && again.length) return no(409, "DUPLICATE_ITEMS_IN_COLLECTION");
+    const known = [...into, ...tTracks, ...tLists.flatMap((x) => x.items)];
+    const fresh = b.data.filter((x) => l && b.meta?.onDuplicates !== "SKIP" ? true : !had.has(x.id)).map((x) => ({ ...(made.get(x.id) ?? known.find((k) => k.id === x.id) ?? { type: x.type, title: "Something", artist: "Somebody", album: { id: "none", title: "None", artist: "Somebody" } }), id: x.id, at }));
+    if (l) into.push(...fresh), (l.edited = at);
+    else into.unshift(...fresh);
+    return [200, { data: fresh.map(({ type, id }) => ({ type, id, meta: { addedAt: at } })), meta: { skipped: again.map(({ type, id }) => ({ type, id, reason: "ALREADY_PRESENT" })) } }];
+  }
   if (path === "/userCollectionAlbums/me/relationships/items") return page(tAlbums, q.get("include").includes("coverArt") ? (l) => illustrated(named(l)) : named);
   if (path === "/userCollectionTracks/me/relationships/items") {
     const more = q.get("include").split(",").includes("items.albums.artists");
@@ -489,6 +564,22 @@ function tidal(req, u, body) {
   }
   const of = [...tAlbums, ...tTracks.map((x) => x.album)].find((x) => path === `/albums/${x.id}/relationships/items`), songsOf = of && albums.find((a) => a.title === of.title && a.artist === of.artist);
   if (songsOf) return page(songsOf.tracks.map((t, n) => ({ type: "tracks", id: `${of.id}-${n}`, title: t.title, artist: songsOf.artist })), named);
+  const other = [...albums, ...beyond].find((a) => path === `/albums/a-${a.key}/relationships/items`);
+  if (other) return page(other.tracks.map((t, n) => ({ type: "tracks", id: `x-${other.key}-${n}`, title: t.title, artist: t.artist })), named);
+  // An artist's page: their songs in no particular order, and some of what the library doesn't have.
+  const star = /^\/artists\/([^/]+)\/relationships\/(tracks|albums|similarArtists)$/.exec(path), who = star && decodeURIComponent(star[1]).replace(/^ar-/, "");
+  if (star) {
+    const name = /^\d+$/.test(who) ? [...artists, ...OUTSIDE][who] : who, from = [...albums, ...beyond].filter((a) => a.artist.split(", ").includes(name)), have = new Set(), pop = (x) => ([...(x.title ?? "")].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 997, 7) / 997);
+    if (!name) return [404, { errors: [{ status: "404" }] }];
+    if (star[2] === "tracks") {
+      if (q.get("collapseBy") !== "FINGERPRINT") return [400, { errors: [{ status: "400" }] }];
+      const songs = from.flatMap((a) => a.tracks.map((t) => ({ type: "tracks", id: `s-${a.key}-${t.title}`, title: t.title, artist: t.artist, album: { id: `a-${a.key}`, title: a.title, artist: a.artist } }))).filter((t) => !have.has(t.title) && have.add(t.title));
+      return page(songs, (l) => { const p = illustrated(withAlbums(l)); p.included.forEach((x) => (x.attributes.popularity = pop(x.attributes))); return p; });
+    }
+    if (star[2] === "albums") return page(from.map((a) => ({ type: "albums", id: `a-${a.key}`, title: a.title, artist: a.artist })), (l) => { const p = illustrated(named(l)); p.included.forEach((x) => x.type === "albums" && Object.assign(x.attributes, { popularity: pop(x.attributes), albumType: ["ALBUM", "SINGLE", "ALBUM", "EP"][+x.id.slice(-1) % 4] })); return p; });
+    const n = [...artists, ...OUTSIDE].indexOf(name), near = [1, 2, 3, 4, 5, 6, 7, 8].map((k) => (k % 2 ? OUTSIDE[(n + k) % (OUTSIDE.length - 1)] : artists[(n + k) % artists.length]));
+    return page([...new Set(near)].map((a) => ({ type: "artists", id: `ar-${a}`, name: a })), (l) => illustrated({ data: l.map((x) => ({ type: x.type, id: x.id })), included: l.map((x) => ({ type: x.type, id: x.id, attributes: { name: x.name } })) }));
+  }
   const l = [...tMixes, ...tLists].find((x) => path === `/playlists/${x.id}/relationships/items`);
   return l ? page(q.get("sort") === "-addedAt" ? [...l.items].sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0)) : l.items, named) : [404, { errors: [{ status: "404" }] }];
 }
@@ -507,6 +598,7 @@ const server = http.createServer(async (req, res) => {
   }
   const m = /^\/api\/image\/c(\d+)\?.*width=(\d+)/.exec(req.url);
   if (!m) return res.writeHead(404).end();
+  if (BROKEN && m[1] % 4 === 1) return res.writeHead(BROKEN === 2 ? 200 : 404, { "Content-Type": "image/jpeg" }).end();
   // FAKE_COVERS=folder has photos for covers: 0.jpg, 1.jpg and so on.
   if (PHOTOS.length) return res.writeHead(200, { "Content-Type": "image/jpeg" }).end(PHOTOS[Number(m[1]) % PHOTOS.length]);
   res.writeHead(200, { "Content-Type": "image/svg+xml" }).end(cover(Number(m[1]), Number(m[2])));
@@ -525,11 +617,14 @@ new WebSocketServer({ server, path: "/api" }).on("connection", (ws) => {
     const [, verb, full] = /^MOO\/1 (\w+) (.*)/.exec(text), id = /Request-Id: (\d+)/.exec(text)[1];
     if (verb !== "REQUEST") return;
     const [svc, method] = full.split("/"), body = cut + 2 < text.length ? JSON.parse(text.slice(cut + 2)) : {};
-    const done = (n, b) => send("COMPLETE", id, n, b);
+    const done = (n, b) => (LATE.has(method) ? void setTimeout(() => send("COMPLETE", id, n, b), Number(LATE.get(method))) : send("COMPLETE", id, n, b));
     if (process.env.FAKE_LOG) console.log(full, JSON.stringify(body));
     if (method === "info") return done("Success", { core_id: CORE_ID, display_name: "Pretend Roon", display_version: "2.0 (build 1500)" });
     if (method === "register") return void setTimeout(() => send("CONTINUE", id, "Registered", { core_id: CORE_ID, display_name: "Pretend Roon", display_version: "2.0", token: "t0k3n", provided_services: [], http_port: PORT }), body.token ? 0 : APPROVE);
-    if (svc === "com.roonlabs.browse:1") return done(...(method === "browse" ? browse(body) : load(body)));
+    if (svc === "com.roonlabs.browse:1") {
+      const r = method === "browse" ? browse(body) : load(body);
+      return r ? done(...r) : undefined;
+    }
     if (method === "subscribe_zones") {
       const s = (n, b) => send("CONTINUE", id, n, b);
       zoneSubs.add(s); mine.push(() => zoneSubs.delete(s));
@@ -544,7 +639,10 @@ new WebSocketServer({ server, path: "/api" }).on("connection", (ws) => {
       for (const s of queueSubs) if (s.key === body.subscription_key) { queueSubs.delete(s); s.end(); }
       return done("Unsubscribed");
     }
-    if (transport[method]) return done(transport[method](body) ?? "Success");
+    if (transport[method]) {
+      const r = transport[method](body) ?? "Success";
+      return MUTE.includes(method) ? undefined : done(r);
+    }
     done("InvalidRequest", { error: full });
   });
 });
@@ -576,9 +674,10 @@ function cover(n, size) {
 const flex = (v) => { const o = []; v = BigInt(v) & 0xffffffffffffffffn; do { o.unshift(Number(v & 127n) | (o.length ? 128 : 0)); v >>= 7n; } while (v); return Buffer.from(o); };
 const str = (s) => Buffer.concat([flex(Buffer.byteLength(s)), Buffer.from(s)]);
 const msg = (cmd, ...b) => { const body = Buffer.concat(b); return Buffer.concat([Buffer.from([cmd]), flex(body.length), body]); };
-const T = [["Endpoint", ["Name", 20], ["Zone", 23]], ["Zone", ["State", 9], ["SignalPath", 23], ["WaveformData", 23], ["Queue", 23]], ["SignalPath", ["Quality", 9], ["Elements", 23]], ["DataList<Sooloos.Broker.Api.SignalPathElement>"],
-  ["SignalPathElement", ["Quality", 9], ["Source", 23], ["SampleRateConversion", 23], ["DigitalVolume", 23], ["Output", 23]], ["SourceSignalPathElement", ["Format", 20], ["ContentSource", 9]], ["SampleRateConversionSignalPathElement", ["From", 20], ["To", 20]], ["DigitalVolumeSignalPathElement", ["Gain", 5]], ["OutputSignalPathElement", ["OutputType", 9], ["Name", 20]], ["DataList<int>"],
-  ["Queue", ["CurrentItemIndex", 0]], ["DataList<Sooloos.Broker.Api.TransportTrack>"], ["TransportItem", ["Tracks", 23]], ["TransportTrack", ["Track", 23]], ["Track", ["Title", 20], ["LengthSeconds", 0]]];
+const T = [["Endpoint", ["Name", 20], ["Zone", 23]], ["Zone", ["State", 9], ["SignalPath", 23], ["WaveformData", 23], ["Queue", 23], ["NowPlaying", 23]], ["SignalPath", ["Quality", 9], ["Elements", 23]], ["DataList<Sooloos.Broker.Api.SignalPathElement>"],
+  ["SignalPathElement", ["Quality", 9], ["Source", 23], ["SampleRateConversion", 23], ["DigitalVolume", 23], ["Output", 23], ["MqaAuthentication", 23]], ["SourceSignalPathElement", ["Format", 20], ["ContentSource", 9]], ["SampleRateConversionSignalPathElement", ["From", 20], ["To", 20]], ["DigitalVolumeSignalPathElement", ["Gain", 5]], ["OutputSignalPathElement", ["OutputType", 9], ["Name", 20]], ["DataList<int>"],
+  ["Queue", ["CurrentItemIndex", 0]], ["DataList<Sooloos.Broker.Api.TransportTrack>"], ["TransportItem", ["Tracks", 23]], ["TransportTrack", ["Track", 23], ["IsCurrent", 2]], ["Track", ["Title", 20], ["LengthSeconds", 0]], ["MqaAuthenticationSignalPathElement", ["Format", 20]],
+  ["Library"], ["Lyrics", ["Publisher", 20], ["Text", 20], ["LyricsSooid", 14], ["LRC", 20], ["Author", 20]]];
 const types = T.map(([n, ...m], i) => msg(7, flex(i + 1), str(n.startsWith("DataList") ? `Base.${n}` : `Sooloos.Broker.Api.${n}`), flex(m.length), ...m.flatMap(([a, k]) => [str(`x Sooloos.Broker.Api.${n}::${a}`), flex(k)])));
 const f = (i, v) => Buffer.concat([flex(i), v]);
 const inl = (t, ...fs) => { const b = Buffer.concat([...fs, flex(0)]); return Buffer.concat([flex(1), flex(t), flex(b.length), b]); };
@@ -594,22 +693,48 @@ function pathsNow() {
   zones.forEach((z, zi) => {
     const zo = 1000 + zi * 10, t = z.state === "stopped" ? null : z.queue[0];
     const lossy = t && /MP3|AAC/.test(t.format[0]), up = t && zi === 2;
-    const els = !t ? [] : [inl(5, f(1, flex(lossy ? 1 : 3)), f(2, inl(6, f(1, str(rate(t.format))), f(2, flex(1))))), ...(up ? [inl(5, f(1, flex(4)), f(3, inl(7, f(1, str(`${t.format[1] / 1000}kHz`)), f(2, str("384kHz")))))] : []), inl(5, f(1, flex(3)), f(5, inl(9, f(1, flex([7, 13, 13, 1][zi % 4])), f(2, str(name(z))))))];
-    m.push(msg(3, flex(zo + 2), flex(4), flex(els.length), ...els), msg(3, flex(zo + 1), flex(3), f(1, flex(lossy ? 1 : up ? 4 : 3)), f(2, flex(zo + 2)), flex(0)), msg(3, flex(zo), flex(2), f(1, flex(0)), f(2, flex(zo + 1)), f(3, flex(t ? zo + 3 : 0)), f(4, flex(zo + 4)), flex(0)), msg(3, flex(zo + 4), flex(11), f(1, flex(z.past?.length ?? 0)), flex(0)));
-    if (t) m.push(msg(3, flex(zo + 3), flex(10), flex(2000), ...loudness(t).map(flex)));
+    const els = !t ? [] : [inl(5, f(1, flex(lossy ? 1 : 3)), f(2, inl(6, f(1, str(rate(t.format))), f(2, flex(1))))), ...(t && MQA(t) ? [inl(5, f(1, flex(4)), f(6, inl(16, f(1, str("MQA Studio 44.1kHz")))))] : []), ...(up ? [inl(5, f(1, flex(4)), f(3, inl(7, f(1, str(`${t.format[1] / 1000}kHz`)), f(2, str("384kHz")))))] : []), inl(5, f(1, flex(3)), f(5, inl(9, f(1, flex([7, 13, 13, 1][zi % 4])), f(2, str(name(z))))))];
+    m.push(msg(3, flex(zo + 2), flex(4), flex(els.length), ...els), msg(3, flex(zo + 1), flex(3), f(1, flex(lossy ? 1 : up ? 4 : 3)), f(2, flex(zo + 2)), flex(0)), msg(3, flex(zo), flex(2), f(1, flex(0)), f(2, flex(zo + 1)), f(3, flex(t ? zo + 3 : 0)), f(4, flex(zo + 4)), f(5, flex(t ? oid(t) : 0)), flex(0)), msg(3, flex(zo + 4), flex(11), f(1, flex(z.past?.length ?? 0)), flex(0)));
+    if (t) m.push(songOf(t), msg(3, flex(zo + 3), flex(10), flex(2000), ...loudness(t).map(flex)));
     for (const o of z.outs) m.push(msg(3, flex(100 + Number(o.output_id.slice(1))), flex(1), f(1, str(o.display_name)), f(2, flex(zo)), flex(0)));
   });
-  return Buffer.concat(m);
+  return Buffer.concat([msg(4, flex(LIBRARY), flex(17)), ...m]);
 }
 // The queue as Roon's own apps have it: with what was played before, and with numbers of its own.
 const lineup = (z) => [...(z.past ?? []), ...z.queue], oid = (t) => 100000 + t.id * 4;
-const songOf = (t) => Buffer.concat([msg(3, flex(oid(t)), flex(13), f(1, flex(oid(t) + 1)), flex(0)), msg(3, flex(oid(t) + 1), flex(12), flex(1), flex(oid(t) + 2)), msg(3, flex(oid(t) + 2), flex(14), f(1, flex(oid(t) + 3)), flex(0)), msg(3, flex(oid(t) + 3), flex(15), f(1, str(t.title)), f(2, flex(t.len)), flex(0))]);
+const songOf = (t) => Buffer.concat([msg(3, flex(oid(t)), flex(13), f(1, flex(oid(t) + 1)), flex(0)), msg(3, flex(oid(t) + 1), flex(12), flex(1), flex(oid(t) + 2)), msg(3, flex(oid(t) + 2), flex(14), f(1, flex(oid(t) + 3)), f(2, Buffer.from([1])), flex(0)), msg(3, flex(oid(t) + 3), flex(15), f(1, str(t.title)), f(2, flex(t.len)), flex(0))]);
 // FAKE_NO_EDIT=1 is a Roon that calls these something else, and =2 one that does nothing.
 const NO_EDIT = process.env.FAKE_NO_EDIT;
+const LIBRARY = 50;
+// Made-up words. Most songs have them timed, some only have the words, and some have none.
+// FAKE_LYRICS=timed, plain or none is the same for every song, and =missing a Roon without the method.
+const VERSES = [
+  ["I left the kitchen light on", "in case you came back late", "The kettle knows your footsteps", "the gate knows how to wait"],
+  ["And oh, we were slow to begin", "slow as the tide coming in", "Hold on to the rail, love", "and let the morning in"],
+  ["There's rain inside the radio", "there's salt along the sill", "You said that you'd be gone by June and I believe you will, though every postcard says that you are standing still", "and here the clocks are standing still"],
+  ["Count the lamps on the harbour wall", "one for the winter, one for the fall", "One for the name that I never could call", "and one for nothing at all"],
+];
+function wordsOf(t) {
+  const n = [...t.title].reduce((s, c) => (s * 33 + c.charCodeAt(0)) >>> 0, 5), kind = process.env.FAKE_LYRICS ?? ["timed", "timed", "timed", "plain", "none"][n % 5];
+  if (kind === "none") return null;
+  const parts = [0, 1, 2, 1, 3, 1].map((v) => VERSES[(v + (n % 4)) % 4]), text = parts.map((p) => p.join("\n")).join("\n\n");
+  if (kind === "plain") return { text };
+  // A start without words, and a break after the third verse.
+  let at = 9;
+  const stamp = (s) => `[${String(Math.floor(s / 60)).padStart(2, "0")}:${(s % 60).toFixed(2).padStart(5, "0")}]`, step = (t.len - 45) / 26;
+  const lines = parts.flatMap((p, i) => [...p.map((l) => { const s = `${stamp(at)}${l}`; at += step; return s; }), ...(i === 2 ? [stamp(at)] : [])].concat(i === 2 ? ((at += 14), []) : []));
+  return { text, lrc: ["[ar:Somebody]", ...lines, stamp(at)].join("\n") };
+}
 /** What a method does and sends back: its status, and what follows. */
 function called(s, on, method, num) {
   const z = zones[(on - 1004) / 10], is = (m) => method.startsWith(`Sooloos.Broker.Api.Queue::${m}(`);
   const some = () => (num(), Array.from({ length: num() }, num));
+  if (on === LIBRARY && method.startsWith("Sooloos.Broker.Api.Library::GetLyrics(")) {
+    const id = num(), t = zones.flatMap(lineup).find((t) => oid(t) + 3 === id), w = t && wordsOf(t);
+    if (process.env.FAKE_LYRICS === "missing") return [str("MissingMethod")];
+    if (!t) return [str("InvalidTrack")];
+    return [flex(0), w ? inl(18, ...(w.text ? [f(2, str(w.text))] : []), ...(w.lrc ? [f(4, str(w.lrc))] : []), f(5, str("A. Nobody"))) : flex(0)];
+  }
   if (NO_EDIT === "1" || !z) return [str("MissingMethod")];
   if (is("GetItems")) {
     const l = lineup(z), b = Buffer.concat([flex(l.length), ...l.map((t) => flex(oid(t)))]);

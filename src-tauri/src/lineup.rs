@@ -20,7 +20,7 @@ use tokio::net::TcpStream;
 use tokio::sync::{mpsc, oneshot};
 use tokio::time::Instant;
 
-use crate::quality::{Graph, ROOT_SERVICE, Reader, Val, answer, frame, greet, put_long, request};
+use crate::quality::{Fields, Graph, ROOT_SERVICE, Reader, Val, answer, frame, greet, put_long, request};
 
 /// How long the connection stays open for another change. Roon drops one that's silent for 30 seconds.
 const LINGER: Duration = Duration::from_secs(20);
@@ -83,10 +83,10 @@ pub struct Order {
     pub tell: oneshot::Sender<Result<Value, Fail>>,
 }
 
-struct Link {
-    s: TcpStream,
+pub(crate) struct Link {
+    pub(crate) s: TcpStream,
     buf: Vec<u8>,
-    graph: Graph,
+    pub(crate) graph: Graph,
     rid: u64,
     methods: HashMap<&'static str, u64>,
     /// What came of the calls so far, and whether that's all of it.
@@ -142,7 +142,7 @@ pub async fn serve(host: String, port: u16, core: String, mut orders: mpsc::Unbo
 }
 
 impl Link {
-    async fn open(host: &str, port: u16, core: &str) -> Result<Link, String> {
+    pub(crate) async fn open(host: &str, port: u16, core: &str) -> Result<Link, String> {
         let s = greet(host, port, core).await?;
         let mut l = Link { s, buf: Vec::new(), graph: Graph::with_songs(), rid: 1, methods: HashMap::new(), answers: HashMap::new() };
         // The first question waits for the server's first word.
@@ -182,7 +182,7 @@ impl Link {
     }
 
     /// Reads on until `done` has something, or nothing once the time is up.
-    async fn until<T>(&mut self, most: Duration, mut done: impl FnMut(&mut Self) -> Option<T>) -> Result<Option<T>, String> {
+    pub(crate) async fn until<T>(&mut self, most: Duration, mut done: impl FnMut(&mut Self) -> Option<T>) -> Result<Option<T>, String> {
         let end = Instant::now() + most;
         loop {
             if let Some(v) = done(self) {
@@ -196,7 +196,7 @@ impl Link {
         }
     }
 
-    async fn call(&mut self, on: u64, method: &'static str, args: &[u8], answers: bool) -> Result<Vec<u8>, Fail> {
+    pub(crate) async fn call(&mut self, on: u64, method: &'static str, args: &[u8], answers: bool) -> Result<Vec<u8>, Fail> {
         let mut out = Vec::new();
         // Methods are given a number the first time.
         let new = self.methods.len() as u64 + 1;
@@ -238,7 +238,7 @@ impl Link {
     /// The queue of the room with these outputs. None until Roon has told of it.
     fn queue_of(&self, outs: &[String]) -> Option<u64> {
         let mut found = self.graph.of_type("Endpoint").filter(|(_, e)| matches!(e.get("Name"), Some(Val::Text(n)) if outs.contains(n)));
-        let of = |e: &crate::quality::Fields| match self.graph.get(e.get("Zone"))?.get("Queue")? {
+        let of = |e: &Fields| match self.graph.get(e.get("Zone"))?.get("Queue")? {
             Val::Ref(q) => self.graph.objects.contains_key(q).then_some(*q),
             _ => None,
         };
@@ -273,23 +273,14 @@ impl Link {
         }
     }
 
-    fn song(&self, item: u64) -> Option<(String, Option<f64>)> {
-        let first = self.graph.list(self.graph.objects.get(&item)?.1.get("Tracks")).first()?;
-        let t = self.graph.get(self.graph.get(Some(first))?.get("Track"))?;
-        let Some(Val::Text(title)) = t.get("Title") else { return None };
-        let length = match t.get("LengthSeconds") {
-            Some(Val::Int(n)) => Some(*n as f64),
-            Some(Val::Num(n)) => Some(*n),
-            _ => None,
-        };
-        Some((crate::browse::clean(title), length))
+    /// Whether Roon has said yet what a song is called.
+    fn named(&self, item: u64) -> bool {
+        self.fits(item, &Song { id: 0, title: String::new(), length: None }).is_some()
     }
 
     fn fits(&self, item: u64, s: &Song) -> Option<bool> {
-        let (title, length) = self.song(item)?;
-        let same = |a: &str, b: &str| a.trim().to_lowercase() == b.trim().to_lowercase();
-        // Of classical music one side can have the piece where the other has the movement.
-        Some(same(&title, &crate::browse::clean(&s.title)) || matches!((length, s.length), (Some(a), Some(b)) if a > 0.0 && (a - b).abs() <= 1.0))
+        let first = self.graph.list(self.graph.objects.get(&item)?.1.get("Tracks")).first()?;
+        same_song(self.graph.get(self.graph.get(Some(first))?.get("Track"))?, s)
     }
 
     async fn change(&mut self, c: &Change, line: impl Fn() -> Option<(Vec<String>, Vec<Song>)>) -> Result<Value, Fail> {
@@ -302,7 +293,7 @@ impl Link {
             let refs = self.items(q).await?;
             let ask = refs.clone();
             // What the songs are called can come a little later.
-            self.until(Duration::from_millis(2500), |l| ask[l.playing(q).min(ask.len())..].iter().take(SHOWN).all(|i| l.song(*i).is_some()).then_some(())).await?;
+            self.until(Duration::from_millis(2500), |l| ask[l.playing(q).min(ask.len())..].iter().take(SHOWN).all(|i| l.named(*i)).then_some(())).await?;
             let at = self.playing(q).min(refs.len());
             let (_, songs) = line().ok_or_else(gone)?;
             if self.agree(&refs[at..], &songs) {
@@ -404,6 +395,19 @@ impl Link {
         }
         Err(Fail::broken("Roon didn't change the queue as asked."))
     }
+}
+
+/// Whether a song as Roon's own apps have it is this one. None until Roon has said what it's called.
+pub(crate) fn same_song(t: &Fields, s: &Song) -> Option<bool> {
+    let Val::Text(title) = t.get("Title")? else { return None };
+    let length = match t.get("LengthSeconds") {
+        Some(Val::Int(n)) => Some(*n as f64),
+        Some(Val::Num(n)) => Some(*n),
+        _ => None,
+    };
+    let same = |a: &str, b: &str| crate::browse::clean(a).trim().to_lowercase() == crate::browse::clean(b).trim().to_lowercase();
+    // Of classical music one side can have the piece where the other has the movement.
+    Some(same(title, &s.title) || matches!((length, s.length), (Some(a), Some(b)) if a > 0.0 && (a - b).abs() <= 1.0))
 }
 
 /// A message that wants no answer.

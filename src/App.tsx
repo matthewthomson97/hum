@@ -1,3 +1,8 @@
+import { Backs } from "./Backs";
+import { toggleLyrics, toggleQueue, useColumns, washed } from "./Backing";
+import { isOurs, type Raised } from "./raised";
+import { AddPanel } from "./Adding";
+import { AboutArtist } from "./Artist";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { inApp } from "./api";
@@ -9,6 +14,7 @@ import { Mixer } from "./Genres";
 import { readDiary, useNotDated } from "./diary";
 import { watch } from "./background";
 import { dealCuts } from "./cuts";
+import { copyDetails } from "./details";
 import { doing } from "./doing";
 import { readMixes } from "./FromTidal";
 import { lookAhead, PlaylistPicker } from "./Outside";
@@ -28,6 +34,7 @@ import { across } from "./motion";
 import { useScene } from "./scene";
 import { Working, WorkingPanel } from "./Working";
 import { MoodPage } from "./Mood";
+import { LyricsPanel } from "./Lyrics";
 import { Now } from "./Now";
 import { History, Page, Search } from "./Pages";
 import { Queue } from "./Queue";
@@ -44,7 +51,7 @@ import { checkIfDue, installUpdate, useUpdates } from "./updates";
 
 export function App() {
   const route = useRoute();
-  const popup = use((s) => s.popup), now = use((s) => s.now), queueOpen = use((s) => s.queueOpen), status = use((s) => s.status.status), some = use((s) => !!s.lists.albums?.items.length);
+  const popup = use((s) => s.popup), now = use((s) => s.now), lyricsOpen = use((s) => s.lyricsOpen), { panel, queue } = useColumns(), status = use((s) => s.status.status), some = use((s) => !!s.lists.albums?.items.length);
   const moves = useSetting("moves", true), looks = useSetting("updates", true), ready = use((s) => s.ready);
   const drift = use((s) => !!s.drift), big = use((s) => s.now || !!s.drift);
   // For the graphs in Settings, Usage.
@@ -87,18 +94,21 @@ export function App() {
     <>
       <Glass />
       <TitleBar />
-      <div className={`app ${now ? "isnow" : ""} ${queueOpen ? "withqueue" : ""}`}>
+      <div className={`app ${now ? "isnow" : ""} ${queue ? "withqueue" : ""} ${panel ? "withpanel" : ""}`}>
         {!now && <Side />}
         {waiting && !(route.at === "settings") ? <Welcome /> : now ? <Now /> : (
           <main className="lib">
+            <Backs />
             {route.at === "home" ? <Home /> : route.at === "list" && route.kind === "genres" ? <GenrePage /> : route.at === "list" ? <Library key={route.kind} kind={route.kind} /> : route.at === "page" ? <Page key={JSON.stringify(route.ref)} route={route} /> : route.at === "search" ? <Search q={route.q} /> : route.at === "discover" ? <Discover way={route.way} /> : route.at === "service" ? <Service key={route.t} t={route.t} mixes={route.mixes} /> : route.at === "dig" ? <Dig /> : route.at === "mix" ? <Mixer /> : route.at === "mood" ? <MoodPage /> : route.at === "copies" ? <Duplicates /> : route.at === "own" ? <OwnPage key={route.id} id={route.id} /> : route.at === "namesakes" ? <NamesakeList /> : route.at === "stats" ? <Stats key={JSON.stringify(route)} cuts={route.cuts} list={route.list} /> : route.at === "history" ? <History /> : <Settings />}
             <PickBar />
           </main>
         )}
-        <Leaving>{queueOpen && <Queue />}</Leaving>
+        <Leaving>{queue && <Queue />}</Leaving>
+        <Leaving>{lyricsOpen && !now && (!panel || panel === "lyrics") && <LyricsPanel />}</Leaving>
+        <Leaving>{panel === "rooms" ? <Rooms /> : panel === "quality" ? <Quality /> : panel === "sleep" ? <Sleep /> : null}</Leaving>
         <Footer />
       </div>
-      <Leaving>{popup === "rooms" ? <Rooms /> : popup === "quality" ? <Quality /> : popup === "sleep" ? <Sleep /> : popup === "sources" ? <PlaylistPicker /> : popup === "eras" ? <EraPicker /> : popup === "records" ? <Records /> : popup === "people" ? <SamePeople /> : popup === "category" ? <Maker /> : popup === "working" ? <WorkingPanel /> : null}</Leaving>
+      <Leaving>{panel && isOurs(popup) ? null : popup === "rooms" ? <Rooms /> : popup === "quality" ? <Quality /> : popup === "sleep" ? <Sleep /> : popup === "sources" ? <PlaylistPicker /> : popup === "eras" ? <EraPicker /> : popup === "records" ? <Records /> : popup === "people" ? <SamePeople /> : popup === "category" ? <Maker /> : popup === "about" ? <AboutArtist /> : popup === "adding" ? <AddPanel /> : popup === "working" ? <WorkingPanel /> : null}</Leaving>
       <Menu />
       <Notices />
       {drift && <Drift />}
@@ -160,6 +170,7 @@ function Wash({ picture }: { picture: ImageBitmap }) {
     if (!picture.width) return;
     [c.width, c.height] = [picture.width, picture.height];
     c.getContext("bitmaprenderer", { alpha: false })!.transferFromImageBitmap(picture);
+    washed(c);
   }, [picture]);
   // Its memory is given back at once, and not whenever the browser gets round to it.
   useEffect(() => {
@@ -173,7 +184,6 @@ type Win = Awaited<ReturnType<typeof win>>;
 export function TitleBar() {
   const [w, setW] = useState<Win>();
   const [max, setMax] = useState(false);
-  const canBack = use((s) => s.now || s.routes.length > 1), canGo = use((s) => s.forward.length > 0);
   const u = useUpdates();
   useEffect(() => {
     if (!inApp) return;
@@ -188,8 +198,6 @@ export function TitleBar() {
   return (
     <div className="titlebar" data-tauri-drag-region>
       <span className="brand" aria-label="Hum" data-tauri-drag-region>hum<i /></span>
-      <button className="tb nav" aria-label="Back" title="Back" disabled={!canBack} onClick={back}><Icon name="back" size={16} /></button>
-      <button className="tb nav" aria-label="Forward" title="Forward" disabled={!canGo} onClick={ahead}><Icon name="ahead" size={16} /></button>
       <span className="grow" data-tauri-drag-region />
       {(u.kind === "ready" || u.kind === "downloading") && <button className="btn small update" onClick={() => u.kind === "ready" && installUpdate(u.update)}>{u.kind === "ready" ? `Update to ${u.update.version}` : `Updating ${u.pct ?? 0}%`}</button>}
       <Working />
@@ -236,7 +244,7 @@ function Notices() {
     <div className="notices" role="status">
       {lost && <p className="solid">Not connected to Roon. Trying again…</p>}
       {job && <p className="solid">Adding {job.done} of {job.total} <button className="link" onClick={stopJob}>Stop</button></p>}
-      {toast && <p key={toast.n} className={`solid ${toast.bad ? "bad" : ""}`}>{toast.text}</p>}
+      {toast && <p key={toast.n} className={`solid ${toast.bad ? "bad" : ""}`}>{toast.text}{toast.bad && <> <button className="link" title="Copies what hum did and what went wrong lately, to send along" onClick={copyDetails}>Copy details</button></>}</p>}
     </div>
   );
 }
@@ -287,6 +295,8 @@ function useKeys() {
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       const s = get(), el = e.target as HTMLElement;
+      // Down the side, a panel leaves the page as it is.
+      const covered = s.popup && !(isOurs(s.popup) && setting<Raised>("raised", "tint") === "side");
       if (["Tab", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(e.key) && !e.ctrlKey && !e.altKey && !e.shiftKey || e.key === "Tab") document.documentElement.dataset.keys = "";
       const focus = (id: string) => (e.preventDefault(), setTimeout(() => (document.getElementById(id) as HTMLInputElement | null)?.select()));
       if (s.drift && (s.drift === "itself" || ["Escape", "F11", "n", "d"].includes(e.key))) return e.preventDefault(), closeDrift();
@@ -306,20 +316,21 @@ function useKeys() {
       if (e.altKey && e.key === "ArrowRight") return e.preventDefault(), ahead();
       const typing = el.matches?.("input:not([type=range]):not([type=checkbox]),select,textarea");
       if (typing) return;
-      if (e.ctrlKey && !e.altKey && e.key.toLowerCase() === "a") return void (!s.menu && !s.popup && !s.now && pickAll() && e.preventDefault());
+      if (e.ctrlKey && !e.altKey && e.key.toLowerCase() === "a") return void (!s.menu && !covered && !s.now && pickAll() && e.preventDefault());
       if (e.ctrlKey) {
         const f = { ArrowRight: () => control("next"), ArrowLeft: () => control("previous"), ArrowUp: () => nudge(1), ArrowDown: () => nudge(-1) }[e.key];
         if (f) e.preventDefault(), f();
         return;
       }
-      if (e.altKey || e.metaKey || s.menu || s.popup) return;
+      if (e.altKey || e.metaKey || s.menu || covered) return;
       if (e.shiftKey && (e.key === "ArrowLeft" || e.key === "ArrowRight")) return e.preventDefault(), void seek(Number(setting("skip", "10")) * (e.key === "ArrowLeft" ? -1 : 1), "relative");
       // A button that has the focus keeps its own use of the space bar only when reached by Tab.
       if (e.key === " " && !el.matches?.(":focus-visible:is(button,input)")) return e.preventDefault(), control("playpause");
       if (e.key === "/") return focus("filter");
       if (e.key === "n") return showNow(!s.now);
       if (e.key === "d") return openDrift();
-      if (e.key === "q") return set({ queueOpen: !s.queueOpen });
+      if (e.key === "q") return toggleQueue();
+      if (e.key === "l") return s.now ? void save("look", "lyrics") : toggleLyrics();
       const k = NAV[Number(e.key) - 1]?.[0];
       if (k) go({ at: "list", kind: k });
     };

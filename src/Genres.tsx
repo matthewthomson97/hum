@@ -8,19 +8,21 @@ import { plain } from "./logic";
 import { go, save, use, useSetting, useTiles } from "./store";
 import { Tile } from "./things";
 import type { Item } from "./types";
-import { albumRef, radio, Strip, ToDiscover, useSorted } from "./ways";
+import { albumRef, radio, Strip, useSorted } from "./ways";
 
 /** The mix, and how far Dig had got through it, for coming back to them. */
 export let digging: { mix: Mix; at: number } = { mix: PLAIN, at: 0 };
 export const dig = (mix: Mix, at = 0) => (digging = { mix, at });
 
 type Genres = { names: string[]; up?: (number | null)[]; of: number[][] };
+/** The last answers: coming back to a page, everything stands where it was at once. */
+const read = new Map<boolean, { albums: Item[]; r: Genres }>();
 /** With `all`, also the smaller ones with only an album or two. */
 export function useGenres(albums: Item[], all = false) {
-  const [g, set] = useState<Genres>({ names: [], of: [] }), n = use((s) => s.genresRead);
+  const [g, set] = useState<Genres>(() => { const was = read.get(all); return was?.albums === albums ? was.r : { names: [], of: [] }; }), n = use((s) => s.genresRead);
   useEffect(() => {
     let stop = false;
-    call<Genres>("genremap", { all }).then((r) => !stop && set(r), () => {});
+    call<Genres>("genremap", { all }).then((r) => !stop && (read.set(all, { albums, r }), set(r)), () => {});
     return () => void (stop = true);
   }, [n, albums]);
   return useMemo(() => {
@@ -77,11 +79,10 @@ export function Mixer() {
     return [...l.filter(chosen), ...l.filter((g) => !chosen(g))].slice(0, 40);
   }, [q, mix, genres]);
   const seldom = useMemo(() => rare(genres.of, played, today()).slice(0, 6), [genres, played]);
-  if (!genres.names.length) return <div className="rows mixer" ref={page}><ToDiscover /><div className="empty"><p>{albums.length ? "hum is still reading your genres from Roon. This takes a minute the first time." : "Your albums show up here once hum has read them from Roon."}</p></div></div>;
+  if (!genres.names.length) return <div className="rows mixer" ref={page}><div className="empty"><p>{albums.length ? "hum is still reading your genres from Roon. This takes a minute the first time." : "Your albums show up here once hum has read them from Roon."}</p></div></div>;
   return (
     <div className="rows mixer" ref={page}>
       <Lined />
-      <ToDiscover />
       <header className="tools">
         <h1>Mix genres<Dot /></h1><span className="grow" />
         <Field value={q} onChange={setQ} label="Find a genre" />

@@ -5,10 +5,12 @@ const PATHS = {
   prev: "M19 5v14L9 12zM5 5h2.5v14H5z",
 };
 const LINES = {
+  grip: "M9 6h.01M9 12h.01M9 18h.01M15 6h.01M15 12h.01M15 18h.01",
   home: "M4 11 12 4l8 7v9h-5.500v-5.500h-5V20H4z",
   search: "M10.5 4a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13M15.5 15.5 20.5 20.5",
   back: "M14.5 5 7.5 12l7 7",
   ahead: "M9.5 5l7 7-7 7",
+  lyrics: "M4 5h16v11.500h-7.500L8 20.500v-4H4zM10.300 8.700q-1.800.6-1.800 3.300h1.800zM15.300 8.700q-1.800.6-1.800 3.300h1.800z",
   queue: "M4 5v6l5-3zM13 8h7M4 14.5h16M4 19.5h16",
   append: "M4 6h16M4 11h16M4 16h9M17 14v6M14 17h6",
   shuffle: "M3 7h3.5c5 0 6 10 11 10H21M3 17h3.5c1.7 0 3-1 4-2.5M21 7h-3.5c-1.7 0-3 1-4 2.5M18.5 4.5 21 7l-2.5 2.5M18.5 14.5 21 17l-2.5 2.5",
@@ -27,6 +29,7 @@ const LINES = {
   folder: "M3.5 6h6l2 2.5h9V19h-17z",
   clock: "M12 3.5a8.5 8.5 0 1 0 0 17 8.5 8.5 0 0 0 0-17M12 7.5V12l3 2",
   room: "M6 3.5h12v17H6zM12 12.2a2.8 2.8 0 1 0 0 5.6 2.8 2.8 0 0 0 0-5.6M12 7.5h.01",
+  cant: "M12 3.5a8.5 8.5 0 1 0 0 17 8.5 8.5 0 0 0 0-17M6 6l12 12",
   more: "M5.5 12h.01M12 12h.01M18.5 12h.01",
   moon: "M20 14.5A8.5 8.5 0 1 1 9.5 4a7 7 0 0 0 10.5 10.5",
   mini: "M3.5 5h17v14h-17zM12 12h6v4.5h-6z",
@@ -62,7 +65,7 @@ export function Icon({ name, size = 20 }: { name: IconName; size?: number }) {
       {name in PATHS ? (
         <path d={PATHS[name as keyof typeof PATHS]} fill="currentColor" />
       ) : (
-        <path d={LINES[name as keyof typeof LINES]} fill="none" stroke="currentColor" strokeWidth={["more", "dice"].includes(name) ? 2.4 : 1.7} strokeLinecap="round" strokeLinejoin="round" />
+        <path d={LINES[name as keyof typeof LINES]} fill="none" stroke="currentColor" strokeWidth={["more", "dice", "grip"].includes(name) ? 2.4 : 1.7} strokeLinecap="round" strokeLinejoin="round" />
       )}
     </svg>
   );

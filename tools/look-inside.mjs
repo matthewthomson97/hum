@@ -62,6 +62,12 @@ await js(`(document.querySelector(".playingnow .big") ?? document.querySelector(
 await check("now playing", `!!document.querySelector(".recordbox .disc.out")`);
 await wait(1500);
 await shot("record");
+await js(`document.querySelector('.now [aria-label="Lyrics"]').click()`);
+await check("the song's words", `document.querySelectorAll(".lyricsbox [data-n]").length > 3`);
+await wait(1200);
+await shot("lyrics");
+await js(`document.querySelector('.now [aria-label="Record"]').click()`);
+await wait(1000);
 // The next song, by the button: everything changes over, and nothing of the last one stays behind.
 await js(`window.was = document.querySelector(".now h1").textContent; document.querySelector('.player [aria-label="Next"]').click()`);
 await check("the next song comes on", `!document.querySelector(".now .ghost") && document.querySelector(".now h1").textContent !== window.was`);
@@ -115,6 +121,7 @@ await invoke(`"call", { cmd: "usage", args: {} }`);
 await wait(1500);
 console.log("      what it uses:", await invoke(`"call", { cmd: "usage", args: { disk: true } }`));
 await check("Usage has numbers", `window.__TAURI_INTERNALS__.invoke("call", { cmd: "usage", args: {} }).then((u) => u.app.memory > 1e7, () => false)`);
+await check("the log is kept", `window.__TAURI_INTERNALS__.invoke("call", { cmd: "log", args: {} }).then((l) => l.length > 50, () => false)`);
 await nav("Settings");
 await check("settings, with updates", `!!document.querySelector(".settabs") && /Check for updates/.test(document.querySelector(".setfoot").textContent) && /hum \\d/.test(document.querySelector(".setfoot").textContent)`);
 await wait(600);

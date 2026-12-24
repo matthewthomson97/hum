@@ -11,10 +11,10 @@ export type Act = "now" | "next" | "queue" | "shuffle" | "radio";
 /** A category made of genres. */
 export type Own = { id: string; name: string; of: string[] };
 export type Kind = "albums" | "artists" | "playlists" | "tracks" | "genres" | "composers" | "radio";
-export type Tidal = { on: boolean; waiting: boolean; reading: { kind: string; done: number } | null; error: string | null; /** Until when TIDAL wants hum to wait, in seconds since 1970, or 0. */ hold: number; /** With a date: those saved as an album, and those with a saved song. */ albums: number; saved: number; tracks: number; playlists: number; at: number; /** Whether the sign-in covers TIDAL's own mixes. */ recommends: boolean };
+export type Tidal = { on: boolean; waiting: boolean; reading: { kind: string; done: number } | null; error: string | null; /** Until when TIDAL wants hum to wait, in seconds since 1970, or 0. */ hold: number; /** Of the saved songs, how many TIDAL says can be streamed. */ streams?: { yes: number; no: number; unsaid: number }; /** With a date: those saved as an album, and those with a saved song. */ albums: number; saved: number; tracks: number; playlists: number; at: number; /** Whether the sign-in covers TIDAL's own mixes. */ recommends: boolean; /** Whether it covers adding to the library and playlists. */ adds: boolean };
 /** How much of a playlist's songs has been read from TIDAL. */
 export type Far = { done: number; total: number; whole: boolean };
-export type List = { items: Item[]; seen?: number[]; /** When TIDAL says each was added, once connected to it. */ added?: number[]; /** The day each came out, like 20240531, or 0: also from TIDAL. */ released?: number[]; /** When each playlist was last edited, also from TIDAL. */ edited?: number[]; /** What each comes in on TIDAL, such as "HIRES_LOSSLESS DOLBY_ATMOS". */ best?: (string | null)[]; /** Of the artists, the `i` of those with an album cover in place of a picture. */ lent?: number[]; /** Of the playlists: the covers inside, "one+two+three+four", for those with no picture but a default one. */ own?: (string | null)[]; at: number; total: number };
+export type List = { items: Item[]; seen?: number[]; /** When TIDAL says each was added, once connected to it. */ added?: number[]; /** The day each came out, like 20240531, or 0: also from TIDAL. */ released?: number[]; /** How many seconds each album takes, or 0: also from TIDAL. */ length?: number[]; /** When each playlist was last edited, also from TIDAL. */ edited?: number[]; /** What each comes in on TIDAL, such as "HIRES_LOSSLESS DOLBY_ATMOS". */ best?: (string | null)[]; /** Of the artists, the `i` of those with an album cover in place of a picture. */ lent?: number[]; /** Of the playlists: the covers inside, "one+two+three+four", for those with no picture but a default one. */ own?: (string | null)[]; at: number; total: number };
 
 export type Volume = { type: string; min?: number; max?: number; value?: number; step?: number; is_muted?: boolean; /** The comfortable limit set in Roon. */ soft_limit?: number };
 export type Output = {
@@ -39,13 +39,13 @@ export type Zone = {
   now_playing?: { seek_position?: number; length?: number; image_key?: string; two_line: Lines; three_line: Lines };
 };
 export type QueueItem = { queue_item_id: number; length: number; image_key?: string; two_line: Lines; three_line: Lines };
-export type Play = { t: string; a: string; al: string; k?: string; z: string; at: number; /** Seconds of it heard. */ s?: number; /** What Roon played it from, such as "FLAC 96kHz 24bit 2ch". */ q?: string; /** How long the song is, once hum has seen how it ended. */ d?: number };
+export type Play = { t: string; a: string; al: string; k?: string; z: string; at: number; /** Seconds of it heard. */ s?: number; /** What Roon played it from, such as "FLAC 96kHz 24bit 2ch". */ q?: string; /** Whether Roon found MQA in it, where that's known. */ m?: boolean; /** How long the song is, once hum has seen how it ended. */ d?: number };
 /** `id` tells artists with the same name apart. */
 export type Near = { id: string; name: string; score: number };
 export type Release = { t: string; a: string; on: string; /** Who made it, by the same ids. */ by: string[] };
 
 export type PathStep = { kind: string; quality?: unknown; details: Record<string, unknown> };
-export type SignalPath = { quality?: unknown; steps: PathStep[] };
+export type SignalPath = { quality?: unknown; /** Roon found MQA in the song. */ mqa?: boolean; steps: PathStep[] };
 /** Waiting for a room to start: which, what it had on, and whether Roon has begun on it. */
 export type Start = { zone: string; title?: string; at: number; moved: boolean; live: boolean };
 export type Status = { status: "searching" | "connecting" | "approve" | "connected"; note?: string; core?: { name: string; version: string }; host?: string };

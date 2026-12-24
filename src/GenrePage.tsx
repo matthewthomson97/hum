@@ -10,27 +10,24 @@ import { plain } from "./logic";
 import { go, refresh, save, say, set, use, useSetting, useTiles } from "./store";
 import { Tile } from "./things";
 import type { Item, Own, Ref } from "./types";
-import { AlbumGrid, Grid, none, radio, Strip, Up, useScroll } from "./ways";
+import { AlbumGrid, Grid, none, radio, Strip, useScroll } from "./ways";
+import { useVisit } from "./visit";
 
 type G = ReturnType<typeof useGenres>;
 const NONE: Own[] = [];
 const said = (n: number) => `${n.toLocaleString()} album${n === 1 ? "" : "s"}`;
 
 /** The way to a genre in Roon: through the larger ones it's part of. */
-function wayTo(g: string, up: G["up"]): Ref {
+export function wayTo(g: string, up: G["up"]): Ref {
   const path = [{ t: g }];
   for (let x = up.get(g); x && path.length < 9; x = up.get(x)) path.unshift({ t: x });
   return { h: "genres", path };
 }
 
-const kept = { q: "", open: [] as string[] };
-
 export function GenrePage() {
   const albums = use((s) => s.lists.albums?.items) ?? none, genres = useGenres(albums, true), covers = useGenreCovers(albums, genres), tiles = useTiles(), scroll = useScroll("genres");
   const how = useSetting<"grouped" | "all">("genres.how", "grouped"), own = useSetting("genres.own", NONE), by = useSetting<"count" | "title">("genres.by", "count");
-  const [q, search] = useState(kept.q), [open, unfold] = useState(kept.open);
-  // For coming back to it.
-  const setQ = (v: string) => search((kept.q = v)), setOpen = (l: string[]) => unfold((kept.open = l));
+  const [q, setQ] = useVisit("q", ""), [open, setOpen] = useVisit<string[]>("open", []);
   const { large, rest } = useMemo(() => sections(by === "title" ? { ...genres, names: [...genres.names].sort((a, b) => a.localeCompare(b)) } : genres), [genres, by]);
   const ok = (g: string) => plain(g).includes(plain(q.trim())), all = useMemo(() => genres.names.filter(ok).sort((a, b) => (by === "title" ? a.localeCompare(b) : 0)), [genres, q, by]);
   const tile = (g: string, w: number) => <Tile key={g} item={{ i: -1, t: g, s: said(genres.n.get(g) ?? 0), k: covers.get(g), h: "list" }} at={wayTo(g, genres.up)} w={w} />;
@@ -111,7 +108,6 @@ export function OwnPage({ id }: { id: string }) {
   return (
     <div className="rows genres" ref={scroll}>
       <Lined />
-      <Up to={{ at: "list", kind: "genres" }}>Genres</Up>
       <div className="hero">
         <Cover k={k} size={220} />
         <div>
@@ -145,14 +141,13 @@ export function Maker() {
     done();
   };
   return (
-    <Popup title={was.id ? "Change category" : "New category"} className="maker" onClose={done}>
+    <Popup title={was.id ? "Change category" : "New category"} own className="maker" onClose={done} foot={<p className="acts"><button className="btn main" disabled={!name.trim() || !of.length || taken} onClick={keep}>Save</button>{was.id && <button className="btn" onClick={() => (save("genres.own", own.filter((o) => o.id !== was.id)), done())}>Delete</button>}<small>{taken ? "You already have one by that name." : of.length > 0 && said(n)}</small></p>}>
       <Field value={name} onChange={setName} label="Name" icon="tag" autoFocus />
       <h3>In it</h3>
       <p className="acts wrap finer">{of.length ? of.map((g) => <button key={g} className="btn small main" title="Take it out" onClick={() => setOf(of.filter((x) => x !== g))}><span>{g}</span><Icon name="close" size={12} /></button>) : <span>Click genres below to put them in.</span>}</p>
       <h3>Your genres</h3>
       <Field value={q} onChange={setQ} label="Find a genre" />
       <p className="acts wrap finer left">{left.map((g) => <button key={g} data-g={g} className="btn small" onClick={() => setOf([...of, g])}><span>{g}</span><small>{genres.n.get(g)?.toLocaleString()}</small></button>)}</p>
-      <footer className="acts"><button className="btn main" disabled={!name.trim() || !of.length || taken} onClick={keep}>Save</button>{was.id && <button className="btn" onClick={() => (save("genres.own", own.filter((o) => o.id !== was.id)), done())}>Delete</button>}<small>{taken ? "You already have one by that name." : of.length > 0 && said(n)}</small></footer>
     </Popup>
   );
 }

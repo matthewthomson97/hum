@@ -10,9 +10,11 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use sha2::{Digest, Sha256};
 use tokio::sync::Mutex;
 use tokio::time::Instant;
 
+use crate::bio::{self, Bio};
 use crate::store;
 
 const DAY: u64 = 24 * 60 * 60;
@@ -55,6 +57,9 @@ struct Kept {
     recent: (u64, Vec<Release>),
     #[serde(default)]
     works: HashMap<String, (u64, Vec<Work>)>,
+    /// The numbers of artists at TIDAL.
+    #[serde(default)]
+    tidal: HashMap<String, (u64, Option<String>)>,
 }
 
 pub struct Outside {
@@ -66,6 +71,10 @@ pub struct Outside {
     musicbrainz: String,
     listenbrainz: String,
     labs: String,
+    wikidata: String,
+    wikipedia: String,
+    /// What's been read about artists, a file for each.
+    bios: PathBuf,
 }
 
 /// Names are matched without capitals.
@@ -116,6 +125,9 @@ impl Outside {
             musicbrainz: base("HUM_MUSICBRAINZ", "https://musicbrainz.org"),
             listenbrainz: base("HUM_LISTENBRAINZ", "https://api.listenbrainz.org"),
             labs: base("HUM_LABS", "https://labs.api.listenbrainz.org"),
+            wikidata: base("HUM_WIKIDATA", "https://www.wikidata.org"),
+            wikipedia: base("HUM_WIKIPEDIA", "https://en.wikipedia.org"),
+            bios: dir.join("bios"),
         }
     }
 
@@ -123,33 +135,52 @@ impl Outside {
     async fn get(&self, url: &str, query: &[(&str, &str)]) -> Result<Value, String> {
         for wait in [2, 5] {
             match self.get_once(url, query).await {
-                Err((true, _)) => tokio::time::sleep(Duration::from_secs(wait)).await,
+                Err((Some(_), _)) => tokio::time::sleep(Duration::from_secs(wait)).await,
                 r => return r.map_err(|e| e.1),
             }
         }
         self.get_once(url, query).await.map_err(|e| e.1)
     }
 
-    /// What went wrong comes with whether it's worth asking again.
-    async fn get_once(&self, url: &str, query: &[(&str, &str)]) -> Result<Value, (bool, String)> {
+    /// The same for Wikipedia and Wikidata, which say how long to wait. Somebody is, so not for long.
+    async fn wiki(&self, base: &str, query: &[(&str, &str)]) -> Result<Value, String> {
+        let url = format!("{base}/w/api.php");
+        for _ in 0..2 {
+            match self.ask(&url, query).await {
+                Err((Some(wait), _)) if wait <= 10 => tokio::time::sleep(Duration::from_secs(wait.max(1))).await,
+                r => return r.map_err(|e| e.1),
+            }
+        }
+        self.ask(&url, query).await.map_err(|e| e.1)
+    }
+
+    /// What went wrong comes with after how many seconds it's worth asking again, if it is.
+    async fn get_once(&self, url: &str, query: &[(&str, &str)]) -> Result<Value, (Option<u64>, String)> {
         let mut last = self.last.lock().await;
         if let Some(t) = *last {
             tokio::time::sleep_until(t + APART).await;
         }
-        let mut u = reqwest::Url::parse(url).map_err(|e| (false, e.to_string()))?;
-        u.query_pairs_mut().extend_pairs(query);
-        let r = self.http.get(u).send().await;
+        let r = self.ask(url, query).await;
         *last = Some(Instant::now());
-        let r = r.map_err(|_| (false, "Couldn't reach the music databases. Check the internet connection.".to_string()))?;
+        drop(last);
+        r
+    }
+
+    /// Without waiting for a turn, for who doesn't ask for that.
+    async fn ask(&self, url: &str, query: &[(&str, &str)]) -> Result<Value, (Option<u64>, String)> {
+        let mut u = reqwest::Url::parse(url).map_err(|e| (None, e.to_string()))?;
+        u.query_pairs_mut().extend_pairs(query);
+        let r = self.http.get(u).send().await.map_err(|_| (None, "Couldn't reach the music databases. Check the internet connection.".to_string()))?;
         if !r.status().is_success() {
             let code = r.status().as_u16();
+            let wait = r.headers().get("retry-after").and_then(|v| v.to_str().ok()?.parse().ok()).unwrap_or(3);
             return Err(match code {
-                429 | 503 => (true, "The music databases are busy. Try again later.".into()),
-                _ => (false, format!("The music database said no ({code}). Try again later.")),
+                429 | 503 => (Some(wait), "The music databases are busy. Try again later.".into()),
+                _ => (None, format!("The music database said no ({code}). Try again later.")),
             });
         }
-        let b = r.bytes().await.map_err(|_| (true, "The music database's answer broke off.".to_string()))?;
-        serde_json::from_slice(&b).map_err(|_| (false, "The music database gave an answer hum can't read.".into()))
+        let b = r.bytes().await.map_err(|_| (Some(1), "The music database's answer broke off.".to_string()))?;
+        serde_json::from_slice(&b).map_err(|_| (None, "The music database gave an answer hum can't read.".into()))
     }
 
     /// Who is played by the same people as `name`, closest first. Empty when nobody knows them, or
@@ -161,18 +192,7 @@ impl Outside {
         {
             return Ok(l.clone());
         }
-        let ask = format!("artist:\"{}\"", name.replace(['"', '\\'], " "));
-        let found = self.get(&format!("{}/ws/2/artist", self.musicbrainz), &[("query", &ask), ("limit", "10"), ("fmt", "json")]).await?;
-        let ids = artist_ids(&found, name);
-        let mut who = (ids.len() == 1).then(|| ids[0].clone());
-        if ids.len() > 1 && !titles.is_empty() {
-            for id in ids.iter().take(5) {
-                if made(&self.works(id, now).await?, name, titles) {
-                    who = Some(id.clone());
-                    break;
-                }
-            }
-        }
+        let who = self.who(name, titles, now).await?;
         let near = match who {
             Some(id) => {
                 let r = self.get(&format!("{}/similar-artists/json", self.labs), &[("artist_mbids", &id), ("algorithm", ALIKE)]).await?;
@@ -185,6 +205,83 @@ impl Outside {
         k.close.insert(key, (now, near.clone()));
         store::write(&self.file, &*k);
         Ok(near)
+    }
+
+    /// Which artist at MusicBrainz this is. Nobody, when several have that name and none of them made
+    /// any of `titles`.
+    async fn who(&self, name: &str, titles: &[String], now: u64) -> Result<Option<String>, String> {
+        let ask = format!("artist:\"{}\"", name.replace(['"', '\\'], " "));
+        let found = self.get(&format!("{}/ws/2/artist", self.musicbrainz), &[("query", &ask), ("limit", "10"), ("fmt", "json")]).await?;
+        let ids = artist_ids(&found, name);
+        let mut who = (ids.len() == 1).then(|| ids[0].clone());
+        if ids.len() > 1 && !titles.is_empty() {
+            for id in ids.iter().take(5) {
+                if made(&self.works(id, now).await?, name, titles) {
+                    who = Some(id.clone());
+                    break;
+                }
+            }
+        }
+        Ok(who)
+    }
+
+    /// The number an artist has at TIDAL, from the links MusicBrainz keeps. Nothing when it has none, or
+    /// can't tell who is meant.
+    pub async fn at_tidal(&self, name: &str, titles: &[String], now: u64) -> Result<Option<String>, String> {
+        let mut parts: Vec<&str> = titles.iter().map(String::as_str).collect();
+        parts.sort_unstable();
+        // Those who share a name are told apart by what they made.
+        let key = format!("{}\u{1}{}", plain(name), parts.join("\u{1}"));
+        if let Some((at, id)) = self.kept.lock().unwrap().tidal.get(&key)
+            && now < at + if id.is_some() { KEEP } else { KEEP / 4 }
+        {
+            return Ok(id.clone());
+        }
+        let id = match self.who(name, titles, now).await? {
+            Some(who) => tidal_id(&self.get(&format!("{}/ws/2/artist/{who}", self.musicbrainz), &[("inc", "url-rels"), ("fmt", "json")]).await?),
+            None => None,
+        };
+        let mut k = self.kept.lock().unwrap();
+        k.tidal.retain(|_, (at, _)| now < *at + KEEP);
+        k.tidal.insert(key, (now, id.clone()));
+        store::write(&self.file, &*k);
+        Ok(id)
+    }
+
+    /// What there is to say about an artist, or nothing. Asked again once it's a month old.
+    pub async fn bio(&self, name: &str, titles: &[String], now: u64) -> Result<Option<Bio>, String> {
+        let short: String = Sha256::digest(plain(name).as_bytes()).iter().take(12).map(|b| format!("{b:02x}")).collect();
+        let file = self.bios.join(format!("{short}.json"));
+        let kept: Option<(u64, Option<Bio>)> = store::read(&file);
+        if let Some((at, b)) = &kept
+            && now < at + if b.is_some() { KEEP } else { KEEP / 4 }
+        {
+            return Ok(b.clone());
+        }
+        let b = match self.read_bio(name, titles, now).await {
+            Ok(b) => b,
+            // What it said a month ago is better than nothing.
+            Err(e) => return kept.and_then(|k| k.1).map(Some).ok_or(e),
+        };
+        let _ = std::fs::create_dir_all(&self.bios);
+        store::write(&file, &Some((now, &b)));
+        Ok(b)
+    }
+    async fn read_bio(&self, name: &str, titles: &[String], now: u64) -> Result<Option<Bio>, String> {
+        let Some(id) = self.who(name, titles, now).await? else { return Ok(None) };
+        let a = self.get(&format!("{}/ws/2/artist/{id}", self.musicbrainz), &[("inc", "url-rels"), ("fmt", "json")]).await?;
+        let mut out = Bio { facts: bio::facts(&a), ..Bio::default() };
+        if let Some(q) = bio::wikidata(&a) {
+            let ask = [("action", "wbgetentities"), ("ids", &q), ("props", "sitelinks"), ("sitefilter", "enwiki"), ("format", "json")];
+            let r = self.wiki(&self.wikidata, &ask).await?;
+            if let Some(t) = bio::article(&r, &q) {
+                let ask = [("action", "query"), ("prop", "extracts"), ("explaintext", "1"), ("redirects", "1"), ("titles", &t), ("format", "json"), ("formatversion", "2")];
+                let r = self.wiki(&self.wikipedia, &ask).await?;
+                (out.text, out.more) = bio::parts(r["query"]["pages"][0]["extract"].as_str().unwrap_or(""));
+                out.url = bio::address(&t);
+            }
+        }
+        Ok((!out.facts.is_empty() || !out.text.is_empty()).then_some(out))
     }
 
     /// What the artist with this id put out under their own name. Someone who only sings on other
@@ -239,6 +336,19 @@ impl Outside {
 fn artist_ids(found: &Value, name: &str) -> Vec<String> {
     let l = found["artists"].as_array().into_iter().flatten();
     l.filter(|a| a["name"].as_str().is_some_and(|n| plain(n) == plain(name))).filter_map(|a| a["id"].as_str()).map(str::to_string).collect()
+}
+
+/// "https://tidal.com/browse/artist/123" among an artist's links gives "123".
+fn tidal_id(a: &Value) -> Option<String> {
+    a["relations"].as_array()?.iter().find_map(|r| {
+        let u = reqwest::Url::parse(r["url"]["resource"].as_str()?).ok()?;
+        let host = u.host_str()?;
+        if host != "tidal.com" && !host.ends_with(".tidal.com") {
+            return None;
+        }
+        let id = u.path().split_once("/artist/")?.1.split('/').next()?;
+        (!id.is_empty() && id.bytes().all(|b| b.is_ascii_digit())).then(|| id.to_string())
+    })
 }
 
 fn works(r: &Value) -> Vec<Work> {
@@ -299,6 +409,15 @@ mod tests {
     }
 
     #[test]
+    fn their_number_at_tidal() {
+        let at = |u: &str| tidal_id(&json!({ "relations": [{ "url": { "resource": "https://www.discogs.com/artist/1" } }, { "url": { "resource": u } }] }));
+        assert_eq!(at("https://tidal.com/artist/9566166").as_deref(), Some("9566166"));
+        assert_eq!(at("https://listen.tidal.com/browse/artist/12/").as_deref(), Some("12"));
+        assert_eq!((at("https://tidal.com/album/5"), at("https://nottidal.com/artist/5"), at("https://tidal.com/artist/5x")), (None, None, None));
+        assert_eq!(tidal_id(&json!({})), None);
+    }
+
+    #[test]
     fn closeness_is_a_share_of_the_closest() {
         let x = |n: &str, s: u32| json!({ "artist_mbid": n, "name": n, "score": s });
         let r = json!([x("B", 50), x("A", 200), x("Me", 900), { "score": 3 }]);
@@ -335,6 +454,18 @@ mod tests {
         let all = o.kept.lock().unwrap().recent.1.clone();
         println!("{} new, {:?}", all.len(), all.first());
         assert!(all.len() > 100);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
+    #[ignore = "needs the internet"]
+    async fn the_real_article() {
+        let dir = std::env::temp_dir().join(format!("hum-article-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let o = Outside::new(&dir);
+        let punk = o.bio("Daft Punk", &["Discovery".into()], 1).await.unwrap().unwrap();
+        println!("{:?} {} {:?}", punk.facts, punk.url, punk.text.iter().map(|x| (&x.h, x.p.len())).collect::<Vec<_>>());
+        assert!(punk.facts[0].contains("France") && punk.text[0].p[0].starts_with("Daft Punk"));
         let _ = std::fs::remove_dir_all(dir);
     }
 }

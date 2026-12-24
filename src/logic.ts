@@ -28,24 +28,33 @@ export const plain = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").to
 
 /** Who a song is by, out of all the people Roon names on it, writers and producers included: the
  *  album's own artists first, then guests in the title and people `known` from the library. */
-export function performers(line: string, title: string, lead: string | undefined, known: { has(name: string): boolean }): string {
-  const owned = plain(lead ?? ""), parts = (s: string) => {
-    const l = s.split(/, | \/ /).map((x) => x.trim()).filter(Boolean), out: string[] = [];
-    // "Tyler, The Creator" is one name.
-    for (let i = 0; i < l.length; ) {
-      let n = Math.min(4, l.length - i);
-      while (n > 1 && !(known.has(plain(l.slice(i, i + n).join(", "))) || owned === plain(l.slice(i, i + n).join(", ")))) n--;
-      out.push(l.slice(i, (i += n)).join(", "));
-    }
-    return out;
-  };
+export const performers = (line: string, title: string, lead: string | undefined, known: Known): string => performersIn(line, title, lead, known).join(", ");
+type Known = { has(name: string): boolean };
+/** The names in a line such as "A, B". "Tyler, The Creator" is one name, if `known` has it. For somebody it
+ *  doesn't have, whose album it is (`lead`) helps: that's one name if it reads like one and has nobody known in it. */
+export function namesIn(line: string, known: Known, lead = ""): string[] {
+  const cut = (s: string) => s.split(/, | \/ /).map((x) => x.trim()).filter(Boolean), l = cut(line), out: string[] = [];
+  const whole = /, the | & | and /i.test(lead) && !cut(lead).some((x) => known.has(plain(x))) ? plain(lead) : "";
+  for (let i = 0; i < l.length; ) {
+    let n = Math.min(4, l.length - i);
+    while (n > 1 && !(known.has(plain(l.slice(i, i + n).join(", "))) || whole === plain(l.slice(i, i + n).join(", ")))) n--;
+    const one = l.slice(i, (i += n)).join(", "), two = one.split(" & ");
+    // "A & B" can be a duo with that name, so only two people the library has are taken apart.
+    if (two.length > 1 && !known.has(plain(one)) && whole !== plain(one) && two.every((x) => known.has(plain(x)))) out.push(...two);
+    else out.push(one);
+  }
+  return out;
+}
+/** The same people as `performers`, one by one. */
+export function performersIn(line: string, title: string, lead: string | undefined, known: Known): string[] {
+  const owned = plain(lead ?? ""), parts = (s: string) => namesIn(s, known, lead);
   const all = parts(line);
-  if (all.length < 2) return line;
+  if (all.length < 2) return line ? [line] : [];
   const own = parts(lead ?? "").map(plain), rest = plain(title), guests = /[([ ](?:feat|ft|featuring|with)\b(.*)/.exec(rest)?.[1] ?? "";
   const first = all.filter((x) => own.includes(plain(x)) || owned === plain(x)), others = all.filter((x) => !first.includes(x));
   const some = [...first, ...others.filter((x) => guests.includes(plain(x))), ...others.filter((x) => !guests.includes(plain(x)) && known.has(plain(x)))];
   // Without a clue it's as Roon has it.
-  return (some.length ? some : all).slice(0, 3).join(", ");
+  return (some.length ? some : all).slice(0, 3);
 }
 
 /** Every word typed has to be somewhere in the title or the line under it. */
@@ -232,8 +241,8 @@ const nice = (s: string) => s.replace(/(\d)\s*k?hz/gi, (m, d) => `${d} ${/k/i.te
 export type Badge = { t: string; about: string; q: "high" | "lossless" | "low" | "enhanced" | "around" };
 
 /** The best a song can be had in, in a word or two for its row: from what TIDAL says it has, and from
- *  what Roon was playing the last time, which has the exact numbers. */
-export function bestOf(tidal?: string | null, played?: string): Badge[] {
+ *  what Roon was playing the last time, which has the exact numbers. `mqa` is how it's known to be that. */
+export function bestOf(tidal?: string | null, played?: string, mqa?: string): Badge[] {
   const has = (re: RegExp) => !!tidal && re.test(tidal), text = played ? sourceText({ steps: [{ kind: "Source", details: { Format: played } }] }) : "";
   const [, rate, bits] = /([\d.]+) kHz(?: (\d+) bit)?/.exec(text) ?? [], dsd = /DSD\s?\d*/i.exec(text)?.[0].toUpperCase(), lossy = /\b(MP3|AAC|Vorbis|Opus|WMA)\b/i.exec(text)?.[0];
   const high = Number(bits) > 16 || Number(rate) > 48, out: Badge[] = [];
@@ -242,7 +251,7 @@ export function bestOf(tidal?: string | null, played?: string): Badge[] {
   else if (has(/HI_?RES/)) out.push({ q: "high", t: "Hi-Res", about: `TIDAL has this in better than CD quality${text ? `. Roon last played it from ${text}` : ""}` });
   else if (lossy && !has(/LOSSLESS/)) out.push({ q: "low", t: codecName(lossy), about: `Compressed: ${text}` });
   else if (has(/LOSSLESS/) || rate) out.push({ q: "lossless", t: "CD", about: `CD quality: ${text || "16 bit, 44.1 kHz"}` });
-  if (has(/MQA/) || /MQA/i.test(played ?? "")) out.push({ q: "enhanced", t: "MQA", about: "Packed with MQA" });
+  if (mqa || has(/MQA/) || /MQA/i.test(played ?? "")) out.push({ q: "enhanced", t: "MQA", about: mqa ?? "Packed with MQA" });
   if (has(/ATMOS/)) out.push({ q: "around", t: "Atmos", about: "TIDAL also has a Dolby Atmos version. Roon plays the stereo one" });
   if (has(/360/)) out.push({ q: "around", t: "360", about: "TIDAL also has a 360 Reality Audio version" });
   return out;

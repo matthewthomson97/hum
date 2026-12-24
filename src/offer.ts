@@ -39,11 +39,6 @@ export function serviceOf(r: Route): string | undefined {
   const top = r.at === "page" && r.ref.h === "browse" ? r.ref.path[0]?.t : undefined;
   return top && !OWN.test(top) ? top : undefined;
 }
-/** Where a page of a service is one step up from. */
-export function above(r: PageRoute): Route {
-  const path = r.ref.path.slice(0, -1), last = path[path.length - 1];
-  return path.length < 2 ? { at: "service", t: last.t } : { at: "page", ref: { ...r.ref, path }, title: last.t, sub: last.s };
-}
 /** Whether a page is somewhere inside of another one. */
 export function inService(r: Route, of: Route): boolean {
   if (r.at !== "page" || of.at !== "page" || r.ref.h !== "browse" || of.ref.h !== "browse") return false;

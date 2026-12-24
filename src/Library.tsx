@@ -2,23 +2,25 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { art } from "./api";
 import { Cover, Dot, Field, IconButton, Leaving, Rows, Segments, SONGS, menuAt, useSize } from "./bits";
-import { heardBy } from "./artists";
+import { heardBy, told } from "./artists";
 import { signs, skips } from "./groups";
 import { Icon } from "./Icon";
 import { settle, still } from "./motion";
 import { ago, filter, heard, heardKey, plain, sort, song, SORTS, type Sort } from "./logic";
-import { cached, go, need, open, play, refresh, save, say, shuffle, use, useSetting, useTiles } from "./store";
+import { get, cached, go, need, open, play, refresh, save, say, shuffle, use, useSetting, useTiles } from "./store";
+import { able } from "./unplayable";
 import { oncePerAlbum } from "./versions";
 import { isOn, itemMenu, KeepPlaying, openItem, playable, playOn, Row, step, Tile } from "./things";
 import { usePicks } from "./select";
+import { useTheirs } from "./theirs";
 import type { Item, Kind, Page, Ref } from "./types";
+import { useVisit } from "./visit";
 
 export const TITLES: Record<Kind, string> = { albums: "Albums", artists: "Artists", playlists: "Playlists", tracks: "Tracks", genres: "Genres", composers: "Composers", radio: "Live radio" };
 export const rootOf = (kind: Kind): Ref =>
   kind === "tracks" ? { h: "browse", path: [{ t: "Library" }, { t: "Tracks" }] } : { h: kind === "radio" ? "internet_radio" : kind, path: [] };
 const at = (kind: Kind, i: Item): Ref => ({ ...rootOf(kind), path: [...rootOf(kind).path, step(i)] });
 
-const filters = new Map<Kind, string>();
 let seed = Math.floor(Math.random() * 1e9);
 
 const none: Item[] = [];
@@ -36,11 +38,10 @@ export function Library({ kind }: { kind: Kind }) {
   const by = (want === "added" && !when) || (want === "released" && !dates) ? "roon" : want;
   const back = useSetting(`back.${kind}`, false);
   const tiles = useTiles();
-  const [q, setQ] = useState(filters.get(kind) ?? "");
+  const [q, setQ] = useVisit("q", "");
   const [round, setRound] = useState(seed);
   const [genre, setGenre] = useState<{ name: string; keep: Set<string> | null }>();
   const [inside, setInside] = useState(false);
-  useEffect(() => void filters.set(kind, q), [kind, q]);
   useEffect(() => void ((kind === "tracks" || kind === "composers") && need(kind)), [kind]);
 
   const plays = useMemo(() => (kind === "artists" ? heardBy(history, list?.items ?? []) : heard(history, kind)), [history, kind, kind === "artists" && list]);
@@ -67,6 +68,7 @@ export function Library({ kind }: { kind: Kind }) {
   const id = `${kind}|${look}|${by}|${back}|${q}|${genre?.name}|${round}`;
   const total = list?.items.length ?? 0;
 
+  const theirs = useTheirs(kind === "artists"), named = (i: Item) => (kind === "artists" ? { ...i, s: told(i, theirs?.get(i.i)?.songs.length) } : i);
   const onPlay = (i: Item) => (kind === "tracks" ? () => playOn(shown, i, (x) => at(kind, x), TITLES.tracks) : undefined);
   const tools = (
     <header className="tools">
@@ -87,7 +89,7 @@ export function Library({ kind }: { kind: Kind }) {
           <IconButton icon="up" label={back ? "Reversed: click for the usual order" : "Reverse the order"} on={back} className={back ? "down" : ""} onClick={() => save(`back.${kind}`, !back)} />
         )}
         {kind === "tracks" && <KeepPlaying />}
-        {kind === "tracks" && shown.length > 0 && <><button className="btn" title="From the top to the end of the list" onClick={() => void play(shown.map((i) => at(kind, i)), "now", false, TITLES.tracks)}><Icon name="play" size={16} />{by === "roon" && !back && shown.length === total ? "Play" : <span>Play<span className="roomy"> in this order</span></span>}</button><button className="btn" title="All of these in a random order. Songs you heard or skipped in the last four weeks are less likely to come soon" onClick={() => void shuffle(shown, (i) => at(kind, i), TITLES.tracks)}>Shuffle</button></>}
+        {kind === "tracks" && shown.length > 0 && <><button className="btn" title="From the top to the end of the list" onClick={() => void play(able(shown, get().marks).map((i) => at(kind, i)), "now", false, TITLES.tracks)}><Icon name="play" size={16} />{by === "roon" && !back && shown.length === total ? "Play" : <span>Play<span className="roomy"> in this order</span></span>}</button><button className="btn" title="All of these in a random order. Songs you heard or skipped in the last four weeks are less likely to come soon" onClick={() => void shuffle(shown, (i) => at(kind, i), TITLES.tracks)}>Shuffle</button></>}
         <Segments label="Layout" value={look} onChange={(v) => save(`view.${kind}`, v)} options={[["grid", "Covers", "grid"], ...(kind === "albums" ? [["shelf", "Shelf", "shelf"] as ["shelf", string, "shelf"]] : []), ["list", "List", "list"]]} />
         <IconButton icon="more" label="More" onClick={(e) => menuAt(e, [
           { label: kind === "albums" ? "Play a random album" : "Play something random", run: () => shown.length && play([at(kind, shown[Math.floor(Math.random() * shown.length)])]) },
@@ -116,11 +118,11 @@ export function Library({ kind }: { kind: Kind }) {
       )}
       {look === "list" ? (
         <Rows key={id} id={id} n={shown.length} {...SONGS} sign={sign} skip={skip} height={() => 56} empty={empty}>
-          {(n) => pick(shown[n].i, <Row item={shown[n]} at={at(kind, shown[n])} cover meta={meta(shown[n], kind, by, when, dates, plays)} best={list?.best?.[shown[n].i]} onPlay={onPlay(shown[n])} />)}
+          {(n) => pick(shown[n].i, <Row item={named(shown[n])} at={at(kind, shown[n])} cover meta={meta(shown[n], kind, by, when, dates, plays)} best={list?.best?.[shown[n].i]} onPlay={onPlay(shown[n])} />)}
         </Rows>
       ) : (
         <Rows key={id} id={id} n={shown.length} min={tiles} gap={8} height={(w) => w + 46} skip={skip} empty={empty}>
-          {(n, w) => pick(shown[n].i, <Tile item={shown[n]} at={at(kind, shown[n])} w={w} round={kind === "artists" || kind === "composers"} onPlay={onPlay(shown[n])} />)}
+          {(n, w) => pick(shown[n].i, <Tile item={named(shown[n])} at={at(kind, shown[n])} w={w} round={kind === "artists" || kind === "composers"} onPlay={onPlay(shown[n])} />)}
         </Rows>
       )}
     </>

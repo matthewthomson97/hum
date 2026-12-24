@@ -24,6 +24,9 @@ fn core(port: u16, speed: &str) -> Core {
     Core(
         Command::new("node")
             .arg(script)
+            .env("FAKE_OFF_AT", "tr4")
+            .envs((port == 19399).then_some(("FAKE_SLOW", "change_settings:21000,pause_all:2200")))
+            .envs(if port == 19386 { vec![("FAKE_DEAF", "1"), ("FAKE_WAKE", "2000")] } else { vec![] })
             .env("FAKE_DROP", if port == 19395 { DROPPED } else { "" })
             .envs([("FAKE_PORT", port.to_string()), ("FAKE_ALBUMS", "250".into()), ("FAKE_SPEED", speed.into()), ("FAKE_APPROVE", "50".into()), ("FAKE_LONG", if port == 19360 { "6475" } else { "0" }.into()), ("FAKE_BARE", if port == 19360 { "1" } else { "" }.into()), ("FAKE_NO_EDIT", if port > 19400 { (port - 19400).to_string() } else { String::new() })])
             .stdout(Stdio::null())
@@ -199,7 +202,7 @@ async fn grouping_and_quality() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn genres_time_heard_and_new_music() {
-    for k in ["HUM_MUSICBRAINZ", "HUM_LABS", "HUM_LISTENBRAINZ"] {
+    for k in ["HUM_MUSICBRAINZ", "HUM_LABS", "HUM_LISTENBRAINZ", "HUM_WIKIDATA", "HUM_WIKIPEDIA"] {
         unsafe { std::env::set_var(k, "http://127.0.0.1:19350") };
     }
     let (_core, hub, mut rx, dir) = start(19350).await;
@@ -229,6 +232,13 @@ async fn genres_time_heard_and_new_music() {
     assert_eq!(near.as_array().unwrap().len(), 7);
     assert_eq!(near[0]["score"], 1.0);
     assert_eq!(hub.call("near", json!({ "artist": "Nobody At All" })).await.unwrap(), json!([]));
+    // Who somebody is, by the same name; not everyone has an article, or is there at all.
+    let bio = hub.call("bio", json!({ "artist": artist })).await.unwrap();
+    assert_eq!(bio["facts"], json!(["From Paris, France", "1993 to 2021"]));
+    let heads: Vec<_> = bio["text"].as_array().unwrap().iter().map(|p| p["h"].as_str().unwrap()).collect();
+    assert_eq!((heads[0], heads.contains(&"Musical style"), heads.contains(&"Discography")), ("", true, false), "{bio}");
+    assert!(bio["url"].as_str().unwrap().starts_with("https://en.wikipedia.org/wiki/"));
+    assert!(hub.call("bio", json!({ "artist": "Nobody At All" })).await.unwrap().is_null());
     // Roon finds the album of each by name, but a namesake's isn't it.
     let l = near.as_array().unwrap();
     let whose = |x: &Value| hub.call("album_by", json!({ "name": x["name"], "id": x["id"] }));
@@ -270,7 +280,7 @@ async fn dates_from_tidal() {
     hub.call("tidal_cancel", json!({})).await.unwrap();
     let url = hub.call("tidal_connect", json!({ "id": " abc123 " })).await.unwrap();
     let url = url.as_str().unwrap();
-    assert!(url.contains("scope=collection.read%20playlists.read%20recommendations.read&") && url.contains("client_id=abc123&"));
+    assert!(url.contains("scope=collection.read%20playlists.read%20recommendations.read%20collection.write%20playlists.write%20search.read&") && url.contains("client_id=abc123&"));
     let web = reqwest::Client::new();
     let wrong = web.get("http://127.0.0.1:47863/tidal?code=x&state=y").send().await.unwrap();
     assert_eq!(wrong.status(), 404);
@@ -280,12 +290,17 @@ async fn dates_from_tidal() {
     assert!(done["error"].is_null(), "{done}");
 
     let l = hub.call("list", json!({ "kind": "albums" })).await.unwrap();
+    assert!(l["length"].as_array().unwrap().iter().any(|s| *s == 2590), "how long an album takes");
     let (added, seen) = (l["added"].as_array().unwrap(), l["seen"].as_array().unwrap());
     // Every third album isn't saved on TIDAL. The first 30 have a saved song, two days apart, which
     // dates those that aren't saved. Of the ones that are, the last was added last.
     assert_eq!(added[0].as_u64().unwrap() - added[3].as_u64().unwrap(), 6 * 86400);
     assert_eq!((added[30].as_u64(), added[33].as_u64()), (Some(0), Some(0)));
     assert_eq!(done["albums"].as_u64().unwrap(), done["saved"].as_u64().unwrap() + 10);
+    // One of the saved songs can't be streamed, and is marked.
+    assert_eq!(done["streams"], json!({ "yes": 29, "no": 1, "unsaid": 0 }));
+    let off = hub.call("unplayable", json!({})).await.unwrap();
+    assert_eq!((off.as_array().unwrap().len(), &off[0]["at"]), (1, &json!(0)));
     let dated: Vec<u64> = added.iter().enumerate().filter(|(n, _)| n % 3 > 0).map(|(_, d)| d.as_u64().unwrap()).collect();
     assert!(dated.iter().all(|d| *d > 0) && dated.is_sorted(), "{dated:?}");
     assert!(seen.iter().all(|s| s == 0));
@@ -434,8 +449,53 @@ async fn dates_from_tidal() {
     assert_eq!(hub.call("play", json!({ "zone": "z1", "act": "now", "refs": refs })).await.unwrap(), json!({ "played": 2, "missed": 0 }));
     assert!(hub.call("tidal_mix", json!({ "id": "nope" })).await.is_err());
 
+    // What's popular by an artist comes in that order, each song once, and leads to their albums too.
+    let (artist, title) = l["items"].as_array().unwrap().iter().map(|a| (a["s"].as_str().unwrap(), a["t"].clone())).find(|(a, _)| !a.contains(", ")).unwrap();
+    let top = hub.call("tidal_top", json!({ "artist": artist })).await.unwrap();
+    let names: Vec<&str> = top.as_array().unwrap().iter().map(|x| x["t"].as_str().unwrap()).collect();
+    let played = |t: &str| t.bytes().fold(7u32, |h, c| (h * 31 + c as u32) % 997);
+    assert!(names.len() > 3 && names.is_sorted_by(|a, b| played(a) >= played(b)), "{names:?}");
+    assert!(top[0]["al"].is_string() && top[0]["s"].as_str().unwrap().contains(artist) && top[0]["pop"].is_null());
+    let works = hub.call("tidal_works", json!({ "artist": artist, "titles": [title] })).await.unwrap();
+    assert!(works["albums"].as_array().unwrap().iter().any(|a| a["t"] == title && a["out"].as_u64().unwrap() > 19000000 && a["kind"].is_string()), "{works}");
+    assert!(works["like"].as_array().unwrap().len() > 3);
+    // The pictures are there for the asking, and a namesake who made something else is nobody.
+    let k = top.as_array().unwrap().iter().find_map(|x| x["k"].as_str()).unwrap();
+    assert!(hub.cover(k, 300).await.is_some());
+    assert!(hub.call("tidal_top", json!({ "artist": artist, "titles": ["Never Made"] })).await.unwrap().is_null());
+
+    // Adding. A song of a saved album, one that's nowhere, and the first once more.
+    let own = hub.call("tidal_lists", json!({})).await.unwrap();
+    let mine = own.as_array().unwrap().iter().find(|l| l["n"].as_u64().unwrap() < 200).unwrap().clone();
+    let (song, albums) = (json!({ "t": top[0]["t"], "s": top[0]["s"] }), l["items"].as_array().unwrap());
+    let wish = json!([song, { "t": "Never Made", "s": "Nobody" }, song]);
+    let ask = json!({ "items": wish, "to": { "list": mine["id"] } });
+    let r = hub.call("tidal_add", ask.clone()).await.unwrap();
+    assert_eq!(r["missing"], json!(["Never Made"]), "{r}");
+    assert_eq!(r["added"].as_u64().unwrap() + r["already"].as_u64().unwrap(), 1, "{r}");
+    assert_eq!(hub.call("tidal_add", ask).await.unwrap()["already"], 1);
+    // A whole album on a new playlist, which is there from then on.
+    let album = json!([{ "t": albums[3]["t"], "s": albums[3]["s"] }]);
+    let r = hub.call("tidal_add", json!({ "items": album, "albums": true, "to": { "new": "Fresh" } })).await.unwrap();
+    assert!(r["added"].as_u64().unwrap() > 1, "{r}");
+    let own = hub.call("tidal_lists", json!({})).await.unwrap();
+    assert!(own.as_array().unwrap().iter().any(|l| l["t"] == "Fresh" && l["n"] == r["added"]), "{own}");
+    // Nothing found, nothing made.
+    let r = hub.call("tidal_add", json!({ "items": [{ "t": "Never Made", "s": "Nobody" }], "to": { "new": "Empty" } })).await.unwrap();
+    assert_eq!(r, json!({ "added": 0, "already": 0, "missing": ["Never Made"] }));
+    assert!(!hub.call("tidal_lists", json!({})).await.unwrap().as_array().unwrap().iter().any(|l| l["t"] == "Empty"));
+    // To the library, and again: TIDAL turns down the lot when one of them is there already.
+    let two = json!([{ "t": albums[5]["t"], "s": albums[5]["s"] }, { "t": albums[6]["t"], "s": albums[6]["s"] }]);
+    let r = hub.call("tidal_add", json!({ "items": [two[0]], "albums": true, "to": "library" })).await.unwrap();
+    assert_eq!(r["added"], 1);
+    let r = hub.call("tidal_add", json!({ "items": two, "albums": true, "to": "library" })).await.unwrap();
+    assert_eq!((&r["added"], &r["already"]), (&json!(1), &json!(1)));
+    assert!(hub.call("tidal_add", json!({ "items": two, "to": { "list": "../me" } })).await.is_err());
+
     // Signing out takes everything with it.
     hub.call("tidal_disconnect", json!({})).await.unwrap();
+    assert!(hub.call("tidal_lists", json!({})).await.is_err());
+    assert!(hub.call("tidal_top", json!({ "artist": artist })).await.unwrap().is_null());
     assert!(hub.call("list", json!({ "kind": "albums" })).await.unwrap()["added"].is_null());
     assert!(!dir.join("tidal.json").exists() && !dir.join("tidal.key").exists());
 
@@ -452,12 +512,12 @@ async fn dates_from_tidal() {
     }
     tokio::time::sleep(Duration::from_millis(800)).await;
     let t = hum_lib::tidal::Tidal::new(&dir);
-    let w = t.begin("abc123", true).await.unwrap();
+    let w = t.begin("abc123", true, true).await.unwrap();
     let url = w.url.clone();
     let page = tokio::spawn(async move { web.get(url).send().await.unwrap().text().await.unwrap() });
     t.finish(w).await.unwrap();
     assert!(page.await.unwrap().contains("TIDAL is connected"));
-    assert_eq!(t.summary()["recommends"], false);
+    assert_eq!((&t.summary()["recommends"], &t.summary()["adds"]), (&json!(false), &json!(true)));
     t.sync("abc123", 1_800_000_000, |_, _| {}).await.unwrap();
     // It wouldn't say which albums the songs are on either, and the rest is still there.
     assert!(t.summary()["albums"].as_u64().unwrap() > 0 && t.summary()["albums"] == t.summary()["saved"] && t.summary()["tracks"] == 5);
@@ -667,6 +727,36 @@ async fn changing_the_queue() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn the_words_of_a_song() {
+    unsafe { std::env::set_var("HUM_FAKE", "1") };
+    let (_core, hub, mut rx, dir) = start_at(19375, "1").await;
+    until(&mut rx, "albums", |n, v| n == "library" && v["kind"] == "albums").await;
+    assert!(hub.call("lyrics", json!({ "zone": "nowhere" })).await.is_err());
+    let l = hub.call("list", json!({ "kind": "albums" })).await.unwrap()["items"].clone();
+    hub.call("follow", json!({ "zone": "z1" })).await.unwrap();
+    // Songs with timed words, with plain ones and with none, until each has been seen.
+    let (mut timed, mut plain, mut none) = (0, 0, 0);
+    for n in 0..30 {
+        hub.call("play", json!({ "zone": "z1", "act": "now", "refs": [{ "h": "albums", "path": [step(&l[n])] }] })).await.unwrap();
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        let w = hub.call("lyrics", json!({ "zone": "z1" })).await.unwrap();
+        match (w["lrc"].as_str(), w["text"].as_str()) {
+            (Some(l), Some(_)) => {
+                assert!(l.contains("[00:09.00]") && w["author"] == "A. Nobody", "{w}");
+                timed += 1;
+            }
+            (None, Some(_)) => plain += 1,
+            _ => none += w.is_null() as u32,
+        }
+        if timed > 0 && plain > 0 && none > 0 {
+            break;
+        }
+    }
+    assert!(timed > 0 && plain > 0 && none > 0, "{timed} {plain} {none}");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
 /// A Roon that calls it something else, or doesn't do it. hum says so, and doesn't go on trying.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_queue_that_cannot_be_changed() {
@@ -710,6 +800,16 @@ async fn songs_roon_leaves_out() {
         }
         assert_eq!(play(zone, "queue", json!([good[1], bad, good[2]])).await.unwrap(), json!({ "played": 2, "missed": 1 }));
     }
+    // That could have been the connection, so it's marked once something else is heard, and unmarked
+    // when it plays itself.
+    play("z1", "now", json!([good[2]])).await.unwrap();
+    let v = until(&mut rx, "marked", |n, v| n == "unplayable" && v != &json!([])).await;
+    assert_eq!((v.as_array().unwrap().len(), &v[0]["t"]), (1, &json!(DROPPED)));
+    // The same for one that's put on and only buffers.
+    play("z3", "now", json!([bad])).await.unwrap();
+    hub.call("not_started", json!({ "zone": "z3" })).await.unwrap();
+    play("z3", "now", json!([good[0]])).await.unwrap();
+    until(&mut rx, "marked again", |n, _| n == "unplayable").await;
     // What Roon answered is kept, for looking into it.
     let kept = hub.call("state", json!({})).await.unwrap()["settings"]["queue.missed"].clone();
     assert_eq!(kept.as_array().unwrap().len(), 5);
@@ -728,6 +828,33 @@ async fn when(hub: &Arc<Hub>, what: &str, ok: impl Fn(&Value) -> bool) -> Value 
     }
     let s = hub.call("state", json!({})).await.unwrap();
     panic!("waited too long for: {what}, with {} queued and {}", s["queue"]["items"].as_array().map_or(0, Vec::len), s["onward"])
+}
+
+/// While a song is still loading, Roon says yes to what's queued behind it and adds nothing.
+#[tokio::test(flavor = "multi_thread")]
+async fn queued_behind_a_song_that_loads() {
+    let (_core, hub, mut rx, _) = start_at(19386, "1").await;
+    until(&mut rx, "playlists", |n, v| n == "library" && v["kind"] == "playlists").await;
+    let lists = hub.call("list", json!({ "kind": "playlists" })).await.unwrap();
+    let p = lists["items"].as_array().unwrap().iter().find(|p| p["t"] == "Late").unwrap();
+    let page = hub.call("open", json!({ "ref": { "h": "playlists", "path": [step(p)] } })).await.unwrap();
+    let songs: Vec<Value> = page["items"].as_array().unwrap()[1..].to_vec();
+    let refs: Vec<Value> = songs.iter().map(|s| json!({ "h": "playlists", "path": [step(p), step(s)] })).collect();
+    let queue = |v: &Value| v["queue"]["items"].as_array().unwrap().iter().map(|i| i["two_line"]["line1"].clone()).collect::<Vec<_>>();
+    let titles = |n: usize| songs[..n].iter().map(|s| s["t"].clone()).collect::<Vec<_>>();
+    let left = songs.len() - 51;
+
+    hub.call("follow", json!({ "zone": "z1" })).await.unwrap();
+    hub.call("play", json!({ "zone": "z1", "act": "now", "refs": refs, "onward": "Late" })).await.unwrap();
+    let q = when(&hub, "the next fifty", |v| queue(v).len() == 51 && v["onward"][0]["left"] == left).await;
+    assert_eq!(queue(&q), titles(51));
+
+    // The same for a few that were selected.
+    hub.call("transport", json!({ "method": "control", "body": { "zone_or_output_id": "z1", "control": "stop" } })).await.unwrap();
+    let r = hub.call("play", json!({ "zone": "z1", "act": "now", "refs": refs[..5] })).await.unwrap();
+    assert_eq!(r["missed"], 0);
+    let q = when(&hub, "all five", |v| queue(v).len() == 5).await;
+    assert_eq!(queue(&q), titles(5));
 }
 
 /// Clicking a song plays the ones below it too: fifty ahead, and one more whenever one is over.
@@ -814,5 +941,46 @@ async fn playing_on_from_a_song() {
     when(&hub, "all of it", |v| v["onward"] == json!([])).await;
     run.abort();
     let _ = std::fs::remove_dir_all(dir.with_extension("1"));
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_log_says_what_was_slow_and_no_names() {
+    let (core, hub, mut rx, dir) = start(19399).await;
+    until(&mut rx, "connected", |n, v| n == "status" && v["status"] == "connected").await;
+    until(&mut rx, "albums", |n, v| n == "library" && v["kind"] == "albums").await;
+    let album = hub.call("list", json!({ "kind": "albums" })).await.unwrap()["items"][0].clone();
+    let name = album["t"].as_str().unwrap().to_string();
+    hub.call("play", json!({ "zone": "z1", "act": "now", "refs": [{ "h": "albums", "path": [step(&album)] }] })).await.unwrap();
+    let gone = json!({ "h": "named", "path": [{ "i": 0, "t": "Nowhere To Be Found", "s": "Nobody" }] });
+    hub.call("play", json!({ "zone": "z1", "act": "now", "refs": [gone] })).await.unwrap_err();
+    hub.call("transport", json!({ "method": "pause_all", "body": {} })).await.unwrap();
+    // Twenty seconds is all it gets; the answer comes a second after that.
+    hub.call("transport", json!({ "method": "change_settings", "body": { "zone_or_output_id": "z1", "shuffle": true } })).await.unwrap_err();
+    hub.call("note", json!({ "text": format!("Couldn't find \u{201c}{name}\u{201d} in Roon.") })).await.unwrap();
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    drop(core);
+    until(&mut rx, "lost", |n, v| n == "status" && v["status"] == "searching").await;
+
+    let log = hub.call("log", json!({})).await.unwrap().as_str().unwrap().to_string();
+    for part in [
+        " started on ",
+        "Connection: connected",
+        "play now (1 from albums) in room z1: done",
+        "Room z1: playing",
+        "play now (1 from named) in room z1: failed",
+        "transport:2/pause_all took 2.",
+        "transport:2/change_settings had no answer in 20.0 s. Last heard from Roon",
+        "transport:2/change_settings was answered after all, 21.",
+        "change_settings in room z1: failed, after 20.0 s. Roon is slow to answer.",
+        "On screen: Couldn't find \u{201c}…\u{201d} in Roon.",
+        "Connection: searching. Lost the connection to Roon.",
+    ] {
+        assert!(log.contains(part), "no {part:?} in\n{log}");
+    }
+    for private in [name.as_str(), "Nowhere", "Nobody", "127.0.0.1", "t0k3n"] {
+        assert!(!log.contains(private), "{private:?} in\n{log}");
+    }
+    assert!(log.lines().all(|l| l.split(' ').next().unwrap().parse::<u64>().is_ok()));
     let _ = std::fs::remove_dir_all(dir);
 }

@@ -4,7 +4,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -15,16 +15,18 @@ use tokio::sync::Notify;
 use crate::art::Art;
 use crate::lineup::{self, Change, Fail, Order, Song};
 use crate::browse::{Act, Browser, Item, Page, Ref, Step};
-use crate::moo::{Conn, OFFLINE};
+use crate::log::{Log, SLOW, secs};
+use crate::moo::{Conn, NO_ANSWER, OFFLINE};
 use crate::mood::{Mood, Stage};
 use crate::past::Past;
 use crate::usage::{self, Meter};
 use crate::outside::Outside;
-use crate::tidal::Tidal;
-use crate::{quality, sood, store};
+use crate::tidal::{Tidal, To, Wish};
+use crate::{lyrics, quality, sood, store};
 
 mod moods;
 mod onward;
+mod unplayable;
 
 const TRANSPORT: &str = "com.roonlabs.transport:2";
 /// No list is this long; it only keeps a broken answer from going on for ever.
@@ -67,6 +69,9 @@ struct Play {
     /// What Roon was playing it from, such as "FLAC 96kHz 24bit 2ch", while stream quality is on.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     q: Option<String>,
+    /// Whether Roon found MQA in it. Plays from before 0.8, or without stream quality, don't say.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    m: Option<bool>,
     /// How long the song is, in seconds. Only there once it's known how it ended: at its end, or
     /// because another one was put on. Plays from before 0.6 don't have it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -84,8 +89,11 @@ struct Hearing {
     /// The play as it would be written down.
     play: Play,
     len: f64,
-    /// Where it was when hum first saw it.
+    /// Where it was when hum first saw it, and when that was.
     from: f64,
+    since: std::time::Instant,
+    /// It has really been heard, for a few seconds.
+    told: bool,
 }
 impl Hearing {
     /// Adds what was heard since the last look. A jump ahead isn't listening, so no more counts
@@ -235,11 +243,16 @@ pub type Emit = Box<dyn Fn(&str, Value) + Send + Sync>;
 pub struct Hub {
     dir: PathBuf,
     emit: Emit,
+    pub log: Arc<Log>,
     pub art: Art,
     browser: Browser,
     state: Mutex<State>,
     saved: Mutex<Saved>,
     history: Mutex<Vec<Play>>,
+    /// The songs that can't be played, as far as is known.
+    marks: Mutex<unplayable::Marks>,
+    /// The song last put on by itself, and in which room.
+    began: Mutex<Option<(String, unplayable::Tune)>>,
     /// Songs that were passed over before they counted as played.
     skips: Mutex<Vec<Play>>,
     index: Mutex<HashMap<String, Index>>,
@@ -266,8 +279,12 @@ pub struct Hub {
     again: Notify,
     follow: Notify,
     wants_quality: Notify,
+    /// One question about lyrics at a time.
+    lyrics: tokio::sync::Mutex<()>,
     /// To whoever changes the queue, while it's connected.
     lineup: Mutex<Option<tokio::sync::mpsc::UnboundedSender<Order>>>,
+    /// What each room was last noted as doing.
+    rooms: Mutex<HashMap<String, (String, String)>>,
     job: AtomicU64,
     /// Held by whoever is adding songs, so that a second lot waits for the first.
     adding: tokio::sync::Mutex<()>,
@@ -344,10 +361,13 @@ impl Hub {
         let _ = std::fs::create_dir_all(&dir);
         Arc::new(Hub {
             emit,
+            log: Arc::new(Log::new(&dir)),
             art: Art::new(&dir),
             browser: Browser::default(),
             state: Mutex::new(State { status: "searching", quality: json!({}), ..State::default() }),
             saved: Mutex::new(store::read(&dir.join("state.json"))),
+            marks: Mutex::new(store::read(&dir.join("unplayable.json"))),
+            began: Mutex::default(),
             history: Mutex::new(store::read(&dir.join("history.json"))),
             skips: Mutex::new(store::read(&dir.join("skips.json"))),
             index: Mutex::new(store::read(&dir.join("library.json"))),
@@ -369,7 +389,9 @@ impl Hub {
             again: Notify::new(),
             follow: Notify::new(),
             wants_quality: Notify::new(),
+            lyrics: Default::default(),
             lineup: Mutex::default(),
+            rooms: Mutex::default(),
             job: AtomicU64::new(0),
             adding: Default::default(),
             adding_one: Default::default(),
@@ -382,6 +404,13 @@ impl Hub {
 
     fn tell(&self, name: &str, v: Value) {
         (self.emit)(name, v)
+    }
+
+    /// For the log. The server's name would be the one thing in it that says where it is.
+    fn note(&self, what: &str) {
+        let host = self.setting("host");
+        let host = host.as_str().map(|h| h.trim().split(':').next().unwrap_or("")).filter(|h| h.len() > 2);
+        self.log.note(&host.map_or(what.into(), |h| what.replace(h, "<address>")));
     }
 
     fn save(&self) {
@@ -401,6 +430,7 @@ impl Hub {
     }
 
     fn status(&self, s: &'static str, note: Option<String>) {
+        self.note(&format!("Connection: {s}{}", note.as_ref().map_or(String::new(), |n| format!(". {n}"))));
         {
             let mut st = self.state.lock().unwrap();
             st.status = s;
@@ -456,6 +486,7 @@ impl Hub {
             }
         });
         tokio::spawn(self.clone().past_loop());
+        self.note(&format!("hum started on {}", std::env::consts::OS));
         let mut fails = 0u32;
         loop {
             let started = std::time::Instant::now();
@@ -512,7 +543,7 @@ impl Hub {
 
     async fn session(self: &Arc<Self>) -> Result<(), String> {
         let (host, port) = self.target().await?;
-        let conn = Conn::open(&host, port).await.map_err(|e| format!("Couldn't connect to {host}:{port} ({e})."))?;
+        let conn = Conn::open(&host, port, self.log.clone()).await.map_err(|e| format!("Couldn't connect to {host}:{port} ({e})."))?;
         let info = conn.ask("com.roonlabs.registry:1/info", None, Some(Duration::from_secs(10))).await?.body;
         let id = info["core_id"].as_str().ok_or("That isn't a Roon Server.")?.to_string();
         let core = json!({ "id": id, "name": info["display_name"], "version": info["display_version"] });
@@ -643,6 +674,7 @@ impl Hub {
             }
         }
         if shape {
+            self.note_rooms();
             // Let go of the lock first: the tray and media keys ask for the zone as soon as they're told.
             let (zones, waves) = {
                 let mut guard = self.state.lock().unwrap();
@@ -664,10 +696,25 @@ impl Hub {
         self.log_plays();
     }
 
+    /// Notes which rooms started, stopped or moved on, without saying what they play.
+    fn note_rooms(&self) {
+        let zones = self.state.lock().unwrap().zones.clone();
+        let mut was = self.rooms.lock().unwrap();
+        for z in &zones {
+            let id = z["zone_id"].as_str().unwrap_or("");
+            let now = (z["state"].as_str().unwrap_or("").to_string(), song_of(z));
+            let old = was.insert(id.to_string(), now.clone());
+            if old.as_ref() != Some(&now) && (old.is_some() || now.0 != "stopped") {
+                let new = if old.is_some_and(|o| o.1 != now.1) { ", another song" } else { "" };
+                self.note(&format!("Room {}: {}{new}, {} in the queue", room(id), now.0, z["queue_items_remaining"]));
+            }
+        }
+    }
+
     /// A song counts as played after 30 seconds, or half of a shorter one. How much of it was
     /// heard is known once the room moves on.
     fn log_plays(&self) {
-        let (mut add, mut done) = (Vec::new(), Vec::new());
+        let (mut add, mut done, mut plays) = (Vec::new(), Vec::new(), Vec::new());
         {
             let t = std::time::Instant::now();
             let mut guard = self.state.lock().unwrap();
@@ -701,20 +748,29 @@ impl Hub {
                 }
                 let h = st.hearing.entry(id).or_insert_with(|| {
                     let k = n["image_key"].as_str().map(str::to_string);
-                    let play = Play { t: title, a, al, k, z: z["display_name"].as_str().unwrap_or("").into(), at: now(), s: None, q: None, d: None };
-                    Hearing { song, pos, seen: t, heard: 0.0, logged: None, play, len, from: pos }
+                    let play = Play { t: title, a, al, k, z: z["display_name"].as_str().unwrap_or("").into(), at: now(), s: None, q: None, m: None, d: None };
+                    Hearing { song, pos, seen: t, heard: 0.0, logged: None, play, len, from: pos, since: t, told: false }
                 });
                 h.look(pos, t);
+                if !h.told && h.heard >= 3.0 {
+                    h.told = true;
+                    plays.push((unplayable::Tune::new(&h.play.t, &h.play.a), h.since));
+                }
                 if h.logged.is_none() && pos >= (len / 2.0).min(30.0) {
                     let at = now();
                     h.logged = Some(at);
                     let source = z["outputs"].as_array().into_iter().flatten().find_map(|o| {
-                        let steps = st.quality[o["display_name"].as_str()?]["steps"].as_array()?;
-                        steps.iter().find(|s| s["kind"] == "Source")?["details"]["Format"].as_str().map(str::to_string)
+                        let path = &st.quality[o["display_name"].as_str()?];
+                        let format = path["steps"].as_array()?.iter().find(|s| s["kind"] == "Source")?["details"]["Format"].as_str()?;
+                        Some((format.to_string(), path["mqa"] == true))
                     });
-                    add.push(Play { q: source, at, s: Some(h.heard.round() as u64), ..h.play.clone() });
+                    let (q, m) = source.unzip();
+                    add.push(Play { q, m, at, s: Some(h.heard.round() as u64), ..h.play.clone() });
                 }
             }
+        }
+        for (t, since) in plays {
+            self.heard_song(&t, since);
         }
         let skips: Vec<Play> = done.iter().filter(|h| h.skipped()).map(|h| h.play.clone()).collect();
         if !skips.is_empty() {
@@ -857,6 +913,39 @@ impl Hub {
         l
     }
 
+    /// Plays that Roon had no cover for, with the album's from the library or else TIDAL's.
+    fn covered(&self, mut l: Vec<Play>) -> Vec<Play> {
+        let bare: HashSet<(String, String)> = l.iter().filter(|p| p.k.is_none() && !p.al.is_empty()).map(|p| (p.al.clone(), p.a.clone())).collect();
+        if bare.is_empty() {
+            return l;
+        }
+        let mut here: HashMap<String, Vec<(Vec<String>, String)>> = HashMap::new();
+        for a in self.index.lock().unwrap().get("albums").iter().flat_map(|i| &i.items) {
+            if let (Some(s), Some(k)) = (&a.s, &a.k) {
+                here.entry(crate::tidal::plain(&a.t)).or_default().push((crate::tidal::names(s), k.clone()));
+            }
+        }
+        let own = |(t, a): &(String, String)| {
+            let who = crate::tidal::names(a);
+            here.get(&crate::tidal::plain(t))?.iter().find(|(n, _)| n.iter().any(|n| who.contains(n))).map(|x| x.1.clone())
+        };
+        let (mut found, mut left) = (HashMap::new(), vec![]);
+        for b in bare {
+            match own(&b) {
+                Some(k) => drop(found.insert(b, k)),
+                None => left.push(b),
+            }
+        }
+        if self.tidal.on() && !left.is_empty() {
+            let k = self.tidal.album_covers(&left.iter().map(|(t, a)| (t.as_str(), Some(a.as_str()))).collect::<Vec<_>>());
+            found.extend(left.into_iter().zip(k).filter_map(|(b, k)| Some((b, k?))));
+        }
+        for p in l.iter_mut().filter(|p| p.k.is_none()) {
+            p.k = found.get(&(p.al.clone(), p.a.clone())).cloned();
+        }
+        l
+    }
+
     /// Gives albums and artists without a picture one: TIDAL's, or for an artist else the cover of
     /// one of their albums. Returns which ones only have such a cover.
     fn picture(&self, items: &mut [Item], artists: impl Fn(&Item) -> bool) -> Vec<u64> {
@@ -956,6 +1045,9 @@ impl Hub {
             if kind != "playlists" {
                 out["best"] = json!(self.tidal.best_of(kind, &names));
                 out["released"] = json!(self.tidal.released(kind, &names));
+                if kind == "albums" {
+                    out["length"] = json!(self.tidal.lengths(&names));
+                }
             }
             if kind == "playlists" {
                 out["edited"] = self.tidal.edited(&names).into_iter().map(|d| d.unwrap_or(0)).collect();
@@ -1068,6 +1160,41 @@ impl Hub {
 
     /// Plays, queues… one thing. What's only known by its name ("named", from the history) is looked up first.
     async fn act(&self, conn: &Conn, r: &Ref, act: Act, zone: &str, ready: &(dyn Fn() + Sync)) -> Result<Value, String> {
+        let asked = AtomicBool::new(false);
+        let answer = self.act_on(conn, r, act, zone, &|| (asked.store(true, Ordering::SeqCst), ready()).1).await;
+        let r = match answer {
+            // Roon was asked and only its answer is missing. Whoever adds to the queue looks there anyway.
+            Err(e) if e == NO_ANSWER && asked.load(Ordering::SeqCst) && (matches!(act, Act::Next | Act::Queue) || (act == Act::Now && self.is_on(zone, r))) => Value::Null,
+            a => a?,
+        };
+        if !matches!(act, Act::Next | Act::Queue) {
+            *self.began.lock().unwrap() = unplayable::song_of(&r).filter(|_| act == Act::Now).map(|t| (zone.to_string(), t));
+        }
+        Ok(r)
+    }
+
+    /// Whether this song is the one that's on in a room.
+    fn is_on(&self, zone: &str, r: &Ref) -> bool {
+        let z = self.zone(zone).unwrap_or_default();
+        let on = z["now_playing"]["three_line"]["line1"].as_str().map(|t| onward::title(&crate::browse::clean(t)));
+        on.is_some() && on == r.path.last().map(|s| onward::title(&s.t)) && (z["state"] == "playing" || z["state"] == "loading")
+    }
+
+    /// Whether Roon did what it was asked, going by what it says of the room now and said before.
+    fn done(&self, m: &str, b: &Value, was: &Value) -> bool {
+        let Some(id) = b["zone_or_output_id"].as_str() else { return false };
+        if m == "play_from_here" {
+            let st = self.state.lock().unwrap();
+            // The song is first in line, or was already heard.
+            if st.queue_zone.as_deref() == Some(id) {
+                return st.queue.iter().position(|i| i["queue_item_id"] == b["queue_item_id"]).is_none_or(|n| n == 0);
+            }
+        }
+        let z = self.zone(id).unwrap_or_default();
+        matches!(m, "play_from_here" | "control") && (song_of(&z) != song_of(was) || z["state"] != was["state"])
+    }
+
+    async fn act_on(&self, conn: &Conn, r: &Ref, act: Act, zone: &str, ready: &(dyn Fn() + Sync)) -> Result<Value, String> {
         if r.h != "named" {
             return self.browser.act(conn, r, act, zone, ready).await;
         }
@@ -1105,6 +1232,7 @@ impl Hub {
 
     /// Keeps the last few times Roon said yes and added nothing, for "Copy details" in Settings.
     fn not_added(&self, what: Value) {
+        self.note(&format!("Roon said yes, but nothing joined the queue. It had {} songs, asked for {}, got {}", what["queued"], what["asked"].as_u64().unwrap_or(1), what["added"].as_u64().unwrap_or(0)));
         let l = {
             let mut s = self.saved.lock().unwrap();
             let mut l = s.settings.get("queue.missed").and_then(|v| v.as_array().cloned()).unwrap_or_default();
@@ -1131,6 +1259,9 @@ impl Hub {
         let name = r.path.iter().rev().map(|p| p.t.as_str()).find(|t| !t.starts_with("Play ")).unwrap_or("that");
         let z = self.zone(zone).unwrap_or_default();
         self.not_added(json!({ "at": now(), "what": r, "queued": was.left, "state": z["state"], "settings": z["settings"], "roon": answer }));
+        if let Some(t) = unplayable::song_of(&answer) {
+            self.doubt(t);
+        }
         Err(format!("Roon didn't add \u{201c}{name}\u{201d} to the queue. It may not be available right now."))
     }
 
@@ -1159,7 +1290,11 @@ impl Hub {
                 a => a,
             };
             match self.act(&conn, r, a, zone, &|| drop(was.set(self.queued(zone)))).await {
-                Ok(_) => {}
+                Ok(answer) => {
+                    if n == 0 && !adds && total > 1 {
+                        self.begun(zone, unplayable::song_of(&answer).map(|s| s.t).as_deref(), || self.job.load(Ordering::SeqCst) == me).await;
+                    }
+                }
                 // Without the first one there's nothing to queue behind.
                 Err(e) if (n == 0 && !adds) || conn.is_closed() => {
                     self.tell("job", Value::Null);
@@ -1192,6 +1327,30 @@ impl Hub {
         }
         out.extend(self.history.lock().unwrap().iter().filter(|p| credited(&p.a, name)).map(|p| p.al.clone()));
         out.into_iter().filter(|t| !t.is_empty()).collect()
+    }
+
+    /// Which artist at TIDAL this is, among those who made something that's saved, or else by the link
+    /// MusicBrainz has. `titles` tells several of the same name apart.
+    async fn star(&self, name: &str, titles: &[String]) -> Result<Option<String>, String> {
+        let l = self.tidal.artists(name);
+        if l.len() > 1 || (l.len() == 1 && !titles.is_empty()) {
+            let all = if titles.is_empty() { self.titles_by(name) } else { titles.to_vec() };
+            for id in l.iter().take(4) {
+                let w = self.tidal.works(&self.tidal_id(), id).await?;
+                if w.has(name, &all) {
+                    return Ok(Some(id.clone()));
+                }
+            }
+            return Ok(None);
+        }
+        if let Some(id) = l.into_iter().next() {
+            return Ok(Some(id));
+        }
+        if self.setting("newmusic") == false {
+            return Ok(None);
+        }
+        let titles = if titles.is_empty() { self.titles_by(name) } else { titles.to_vec() };
+        self.outside.at_tidal(name, &titles, now()).await
     }
 
     async fn album_by(&self, name: &str, id: &str) -> Result<Option<Value>, String> {
@@ -1254,6 +1413,7 @@ impl Hub {
 
     /// The lists on screen have other dates now.
     fn redate(&self) {
+        self.tell("unplayable", self.unplayable_value());
         for k in ["albums", "artists", "tracks", "playlists"] {
             if self.index.lock().unwrap().contains_key(k) {
                 self.tell("library", json!({ "kind": k, "error": null }));
@@ -1268,6 +1428,11 @@ impl Hub {
                 let _doing = self.past.during("tidal");
                 self.tidal_is(|n| n.reading = Some(("albums".into(), 0)));
                 let r = self.tidal.sync(&self.tidal_id(), now(), |k, done| self.tidal_is(|n| n.reading = Some((k.into(), done)))).await;
+                if let Err(e) = r.as_ref()
+                    && e != crate::tidal::OFF
+                {
+                    self.note(&format!("TIDAL: {e}"));
+                }
                 // Disconnecting halfway isn't something going wrong.
                 self.tidal_is(|n| (n.reading, n.error) = (None, r.err().filter(|e| e != crate::tidal::OFF)));
                 self.redate();
@@ -1349,11 +1514,11 @@ impl Hub {
     }
 
     /// Says which page to open, and waits for the answer behind the scenes.
-    async fn tidal_connect(self: &Arc<Self>, id: String, mixes: bool) -> Result<Value, String> {
+    async fn tidal_connect(self: &Arc<Self>, id: String, mixes: bool, adds: bool) -> Result<Value, String> {
         self.tidal_stop_waiting();
         // The port of a sign-in just called off takes a moment to come free.
         tokio::time::sleep(Duration::from_millis(50)).await;
-        let w = self.tidal.begin(&id, mixes).await?;
+        let w = self.tidal.begin(&id, mixes, adds).await?;
         let url = w.url.clone();
         self.saved.lock().unwrap().settings.insert("tidal.id".into(), json!(id.trim()));
         self.save();
@@ -1408,6 +1573,27 @@ impl Hub {
             }
             f.text
         })
+    }
+
+    /// The words of the song a room is playing. See lyrics.rs.
+    async fn lyrics(&self, zone: String) -> Result<Value, String> {
+        let ask = || {
+            let st = self.state.lock().unwrap();
+            let (Some((host, port)), Some(core), "connected") = (&st.host, &st.core, st.status) else { return Err("Not connected to Roon.") };
+            let z = st.zones.iter().find(|z| z["zone_id"] == zone.as_str()).ok_or("That room isn't there any more.")?;
+            let n = &z["now_playing"];
+            let title = n["three_line"]["line1"].as_str().ok_or("Nothing is playing.")?;
+            let outs: Vec<String> = z["outputs"].as_array().into_iter().flatten().filter_map(|o| o["display_name"].as_str().map(str::to_string)).collect();
+            Ok((host.clone(), own_port(*port), core["id"].as_str().unwrap_or("").to_string(), outs, Song { id: 0, title: title.into(), length: n["length"].as_f64() }))
+        };
+        let first = ask()?.4;
+        let _one = self.lyrics.lock().await;
+        let (host, port, core, outs, song) = ask()?;
+        // Someone who skips on and on only wants those of the last.
+        if song.title != first.title || song.length != first.length {
+            return Err("Another song is on.".into());
+        }
+        lyrics::fetch(&host, port, &core, &outs, &song).await.map_err(|f| f.text)
     }
 
     /// The outputs of a room and what's in its queue, as Roon last said.
@@ -1490,6 +1676,9 @@ impl Hub {
             }
             let worked = self.state.lock().unwrap().quality != json!({});
             let note = r.err();
+            if let Some(n) = &note {
+                self.note(&format!("Stream quality: {n}"));
+            }
             {
                 let mut st = self.state.lock().unwrap();
                 st.quality = json!({});
@@ -1642,8 +1831,29 @@ impl Hub {
 
     // ---- What the screens can ask ----
 
+    /// Does what the screens ask, and notes it down if somebody did it, it was slow or it went wrong.
     pub async fn call(self: &Arc<Self>, cmd: &str, a: Value) -> Result<Value, String> {
+        let (what, since) = (asked(cmd, &a), Instant::now());
+        let r = self.answer(cmd, a).await;
+        let took = since.elapsed();
+        let time = if took >= SLOW { format!(", after {}", secs(took)) } else { String::new() };
+        match (&r, what) {
+            (Err(e), w) => self.note(&format!("{}: failed{time}. {e}", w.as_deref().unwrap_or(cmd))),
+            (Ok(_), Some(w)) => self.note(&format!("{w}: done{time}")),
+            (Ok(_), None) if took >= SLOW && !LONG.contains(&cmd) => self.note(&format!("{cmd}: done{time}")),
+            _ => {}
+        }
+        r
+    }
+
+    async fn answer(self: &Arc<Self>, cmd: &str, a: Value) -> Result<Value, String> {
         match cmd {
+            // What went wrong on the page, and what "Copy details" takes along.
+            "note" => {
+                self.note(&format!("On screen: {}", arg::<String>(&a, "text")?));
+                Ok(Value::Null)
+            }
+            "log" => Ok(json!(self.log.read(LINES))),
             "state" => {
                 let status = self.status_value();
                 let sleep = self.sleep_value();
@@ -1700,6 +1910,7 @@ impl Hub {
                 }
                 Ok(Value::Null)
             }
+            "lyrics" => self.lyrics(arg(&a, "zone")?).await,
             "queue_edit" => self.queue_edit(arg(&a, "zone")?, arg(&a, "change")?).await,
             "transport" => {
                 let m: String = arg(&a, "method")?;
@@ -1720,7 +1931,11 @@ impl Hub {
                         return self.place(&z, from + b["seconds"].as_f64().unwrap_or(0.0)).await.map(|_| Value::Null);
                     }
                 }
-                let r = self.conn()?.call(&format!("{TRANSPORT}/{m}"), b.clone()).await?;
+                let was = b["zone_or_output_id"].as_str().and_then(|id| self.zone(id)).unwrap_or_default();
+                let r = match self.conn()?.call(&format!("{TRANSPORT}/{m}"), b.clone()).await {
+                    Err(e) if e == NO_ANSWER && self.done(&m, b, &was) => Value::Null,
+                    r => r?,
+                };
                 if m == "transfer_zone" {
                     let id = |k: &str| b[k].as_str().unwrap_or("");
                     self.onward_move(id("from_zone_or_output_id"), id("to_zone_or_output_id"));
@@ -1741,7 +1956,7 @@ impl Hub {
                 Ok(Value::Null)
             }
             "tidal" => Ok(self.tidal_value()),
-            "tidal_connect" => self.tidal_connect(arg(&a, "id")?, a["mixes"] != false).await,
+            "tidal_connect" => self.tidal_connect(arg(&a, "id")?, a["mixes"] != false, a["adds"] != false).await,
             "tidal_cancel" => {
                 self.tidal_stop_waiting();
                 self.tidal_is(|n| n.waiting = false);
@@ -1756,11 +1971,31 @@ impl Hub {
             }
             // Whether TIDAL has this playlist; and when each of its songs was added to it.
             "tidal_has" => Ok(json!(self.tidal.on() && self.tidal.has_playlist(&arg::<String>(&a, "t")?, a["s"].as_str()))),
+            // The playlists that can be added to; and adding songs or albums to one, to a new one, or to
+            // the library. That's done on TIDAL, and Roon follows when it next syncs.
+            "tidal_lists" => self.signed_out(self.tidal.own_lists(&self.tidal_id()).await.map(|l| json!(l))),
+            "tidal_add" => {
+                let (items, to): (Vec<Wish>, To) = (arg(&a, "items")?, arg(&a, "to")?);
+                let _doing = self.past.during("tidal");
+                let r = self.tidal.add(&self.tidal_id(), &items, a["albums"] == true, to, |done, total| self.tell("adding", json!({ "done": done, "total": total }))).await;
+                self.wants_tidal.notify_one();
+                self.signed_out(r.map(|x| json!(x)))
+            }
             // TIDAL's own mixes, then the names of the songs in one. Each is then found in Roon by "find_song".
             "tidal_mixes" => Ok(json!(self.tidal.mixes(&self.tidal_id()).await?)),
             "tidal_mix" => Ok(json!(self.tidal.mix(&self.tidal_id(), &arg::<String>(&a, "id")?).await?)),
             // Whether slow work that nobody waits for should stay off for now: a game is on.
             "held" => Ok(json!(self.held())),
+            // What's popular by an artist, and what else is on their page. Nothing when TIDAL isn't
+            // connected, or it can't be told which artist there is meant.
+            "tidal_top" | "tidal_works" => {
+                if !self.tidal.on() {
+                    return Ok(Value::Null);
+                }
+                let (name, titles): (String, Vec<String>) = (arg(&a, "artist")?, arg(&a, "titles").unwrap_or_default());
+                let Some(star) = self.star(&name, &titles).await? else { return Ok(Value::Null) };
+                Ok(if cmd == "tidal_top" { json!(self.tidal.top(&self.tidal_id(), &star).await?) } else { json!(self.tidal.works(&self.tidal_id(), &star).await?) })
+            }
             "find_song" => {
                 let (t, s): (String, String) = (arg(&a, "t")?, arg(&a, "s")?);
                 Ok(self.find_song(&*self.conn()?, &crate::tidal::words(&t, &s), &t, &s).await?.map_or(Value::Null, |(item, at)| json!({ "item": item, "at": at })))
@@ -1861,8 +2096,26 @@ impl Hub {
                 self.tell("job", Value::Null);
                 Ok(Value::Null)
             }
-            "history" => Ok(json!(*self.history.lock().unwrap())),
-            "skips" => Ok(json!(*self.skips.lock().unwrap())),
+            "unplayable" => Ok(self.unplayable_value()),
+            // Nothing's heard yet of what was put on in this room. `now` is what it shows, if that's
+            // something new: the one that's stuck, also when a whole album was put on.
+            "not_started" => {
+                let zone: String = arg(&a, "zone")?;
+                let began = self.began.lock().unwrap().clone().filter(|(z, _)| *z == zone).map(|(_, t)| t);
+                let shown = a["now"]["t"].as_str().map(|t| unplayable::Tune::new(t, a["now"]["a"].as_str().unwrap_or("")));
+                if let Some(t) = shown.or(began) {
+                    self.doubt(t);
+                }
+                Ok(Value::Null)
+            }
+            "history" => {
+                let l = self.history.lock().unwrap().clone();
+                Ok(json!(self.covered(l)))
+            }
+            "skips" => {
+                let l = self.skips.lock().unwrap().clone();
+                Ok(json!(self.covered(l)))
+            }
             // The genres of every album, in the order of the album list. `all` has the tiny ones too.
             "genremap" => {
                 let g = self.genres.lock().unwrap();
@@ -1873,6 +2126,11 @@ impl Hub {
             }
             // Outside help, unless it's been switched off.
             "near" | "fresh" | "album_by" | "release_by" if self.setting("newmusic") == false => Err("Looking for new music is switched off in Settings.".into()),
+            // Who an artist is. Only asked for by hand, one artist at a time.
+            "bio" => {
+                let name: String = arg(&a, "artist")?;
+                Ok(json!(self.outside.bio(&name, &self.titles_by(&name), now()).await?))
+            }
             "near" => {
                 let name: String = arg(&a, "artist")?;
                 Ok(json!(self.outside.near(&name, &self.titles_by(&name), now()).await?))
@@ -1931,6 +2189,47 @@ impl Hub {
             _ => Err(format!("unknown command: {cmd}")),
         }
     }
+}
+
+/// How much of the log goes along with "Copy details".
+const LINES: usize = 400;
+/// These take their time by nature.
+const LONG: [&str; 4] = ["tidal_read", "tidal_best", "mood_get", "mood_make"];
+
+/// A room, by the end of its number: enough to tell them apart.
+fn room(id: &str) -> &str {
+    id.get(id.len().saturating_sub(4)..).unwrap_or(id)
+}
+
+/// What somebody did, for the log. Nothing for what hum asks by itself, and for what comes in
+/// dozens, like dragging the volume.
+fn asked(cmd: &str, a: &Value) -> Option<String> {
+    let zone = |v: &Value| v.as_str().map_or(String::new(), |z| format!(" in room {}", room(z)));
+    let word = |v: &Value| v.as_str().unwrap_or("?").to_string();
+    Some(match cmd {
+        "play" => {
+            let refs = a["refs"].as_array().map_or(0, Vec::len);
+            let more = if a["onward"].is_string() { ", with the rest of the list" } else { "" };
+            format!("play {} ({refs} from {}{more}){}", word(&a["act"]), word(&a["refs"][0]["h"]), zone(&a["zone"]))
+        }
+        "transport" => match a["method"].as_str()? {
+            "seek" | "change_volume" => return None,
+            m => format!("{m}{}{}", a["body"]["control"].as_str().map_or(String::new(), |c| format!(" {c}")), zone(&a["body"]["zone_or_output_id"])),
+        },
+        "queue_edit" => {
+            let c = &a["change"];
+            let (kind, ids) = c.as_object().and_then(|o| o.iter().next()).map_or((c.as_str().unwrap_or("?"), 1), |(k, v)| (k, v["ids"].as_array().map_or(0, Vec::len)));
+            if kind == "look" {
+                return None;
+            }
+            format!("queue {kind} ({ids}){}", zone(&a["zone"]))
+        }
+        "open" => format!("open {} (level {})", word(&a["ref"]["h"]), a["ref"]["path"].as_array().map_or(0, Vec::len)),
+        "set" if a["value"].is_boolean() && !a["key"].as_str()?.starts_with("sort.in.") => format!("set {} {}", word(&a["key"]), a["value"]),
+        "refresh" => format!("refresh {}", word(&a["kind"])),
+        "search" | "reconnect" | "lyrics" | "onward_stop" | "stop_job" | "sleep" | "tidal_connect" | "tidal_disconnect" | "tidal_add" | "mood_make" => cmd.into(),
+        _ => return None,
+    })
 }
 
 struct Queued {
@@ -2052,7 +2351,7 @@ mod tests {
     fn jumping_ahead_is_not_listening() {
         let t = std::time::Instant::now();
         let after = |s: u64| t + Duration::from_secs(s);
-        let hearing = || Hearing { song: "a".into(), pos: 0.0, seen: t, heard: 0.0, logged: None, play: serde_json::from_value(json!({ "t": "a", "a": "", "al": "", "z": "", "at": 1 })).unwrap(), len: 200.0, from: 0.0 };
+        let hearing = || Hearing { song: "a".into(), pos: 0.0, seen: t, heard: 0.0, since: t, told: false, logged: None, play: serde_json::from_value(json!({ "t": "a", "a": "", "al": "", "z": "", "at": 1 })).unwrap(), len: 200.0, from: 0.0 };
         let mut h = hearing();
         h.look(10.0, after(10));
         h.look(200.0, after(11));

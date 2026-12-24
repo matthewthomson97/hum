@@ -15,8 +15,8 @@ import { usePlaces, type Feature } from "./places";
 import { behind, bubbles, fan, scattered, sleeves, tiled, type Placed } from "./pictures";
 import { useLost } from "./Rediscover";
 import type { Lost } from "./eras";
-import { go, openArtist, play, save, setting, use } from "./store";
-import { Append, menuFor, openItem, SongTile, Tile } from "./things";
+import { go, play, save, setting, use } from "./store";
+import { AlbumArtists, Append, menuFor, openItem, SongTile, Tile } from "./things";
 import type { Item } from "./types";
 import { albumRef, Strip, useRoom, useScroll, useSorted } from "./ways";
 
@@ -136,7 +136,7 @@ function Now({ tall, top, wide, rows, more }: { tall?: boolean; /** How high and
       <div className="what">
         <p className="forwhen">For {part(hour)}</p>
         <h2 title={a.t}>{a.t}</h2>
-        {a.s && <button className="link big" onClick={() => openArtist(a.s!, a.t)}>{a.s}</button>}
+        {a.s && <AlbumArtists className="big" line={a.s} album={a.t} />}
         <p className="because">{why}</p>
         <p className="acts wrap">
           <button className="btn main" onClick={() => play([albumRef(a)])}><Icon name="play" size={18} />Play</button>
@@ -155,7 +155,7 @@ type Pictures = Record<Feature["id"], { bg?: string; note?: string; draw: (wide:
 /** A cover in a picture that's 100 high and `wide` wide. */
 function At({ k, x, y, w, turn = 0, z, dim, round, ring, record, wide, px }: Placed & { wide: number; px: number }) {
   const style: CSSProperties = { left: `${(x / wide) * 100}%`, top: `${y}%`, width: `${(w / wide) * 100}%`, transform: `translate(-50%, -50%) rotate(${turn}deg)`, zIndex: z, filter: dim ? `brightness(${dim})` : undefined };
-  return <span className={`at ${round ? "round" : ""} ${ring ? "ringed" : ""}`} style={style}>{record ? <i className="platter" /> : <Cover k={k} size={(w / 100) * px} />}</span>;
+  return <span className={`piece ${round ? "round" : ""} ${ring ? "ringed" : ""}`} style={style}>{record ? <i className="platter" /> : <Cover k={k} size={(w / 100) * px} />}</span>;
 }
 
 function usePictures(): Pictures {

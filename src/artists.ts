@@ -245,21 +245,50 @@ export function named(line: string, known: Names): string[] {
 /** What a title says about guests: "(with A)", "feat. B". */
 const guests = (title: string) => /(?:[([]with|[([\s](?:feat|ft|featuring))\b\.?\s*([^)\]]*)/i.exec(title)?.[1] ?? "";
 
-/** The songs somebody is on, out of all there are, and `also` the ones where Roon only names them
- *  among the credits: those can be writers and producers, and it doesn't say. */
-export function songsBy(a: Item, tracks: Item[], p: People, albumOf: (i: Item) => Item | undefined): { songs: Item[]; also: Item[] } {
-  const mine = [...new Set(entries(a).map((x) => plain(x.t)))], songs: Item[] = [], also: Item[] = [];
+export type Theirs = { songs: Item[]; /** Where Roon only names them among the credits: they can be a writer or producer, and it doesn't say. */ also: Item[] };
+/** The songs everybody in the library is on, by the artist's number in the list. All at once, so that
+ *  counting them for the whole list takes no longer than for one. */
+export function songsOf(tracks: Item[], p: People, albumOf: (i: Item) => Item | undefined): Map<number, Theirs> {
+  const out = new Map<number, Theirs>();
+  const put = (a: Item, i: Item, to: keyof Theirs) => {
+    let o = out.get(a.i);
+    if (!o) out.set(a.i, (o = { songs: [], also: [] }));
+    o[to].push(i);
+  };
   for (const i of tracks) {
-    const t = song(i.t).t, line = plain(i.s ?? ""), hay = `${plain(t)}\u0001${line}`;
-    if (i.s && !mine.some((n) => hay.includes(n))) continue;
-    const album = albumOf(i), lead = album?.s ?? "", among = (l: string) => named(l, p.names).some((n) => mine.includes(plain(n)) && p.who(n, album?.t) === a);
-    if (among(guests(t))) songs.push(i);
-    else if (!i.s) among(lead) && songs.push(i);
-    else if (among(i.s)) {
-      // Whose album it is says who's playing. Without that, or on a compilation, the line has to do.
-      const remix = (plain(t).match(/[([][^)\]]*[)\]]/g) ?? []).some((x) => mine.some((n) => x.includes(n)));
-      (!lead || various(lead) || among(lead) || remix || named(i.s, p.names).length === 1 ? songs : also).push(i);
-    }
+    const t = song(i.t).t, album = albumOf(i), lead = album?.s ?? "", who = (l: string[]) => new Set(l.flatMap((n) => p.who(n, album?.t) ?? []));
+    const guest = who(named(guests(t), p.names)), owns = who(named(lead, p.names)), line = named(i.s ?? "", p.names);
+    // Whose album it is says who's playing. Without that, or on a compilation, the line has to do.
+    const open = !lead || various(lead) || line.length === 1, remix = (plain(t).match(/[([][^)\]]*[)\]]/g) ?? []).join();
+    for (const a of guest) put(a, i, "songs");
+    for (const a of i.s ? who(line) : owns)
+      if (!guest.has(a)) put(a, i, !i.s || open || owns.has(a) || (remix && entries(a).some((x) => remix.includes(plain(x.t)))) ? "songs" : "also");
   }
-  return { songs, also };
+  return out;
+}
+
+/** What's under an artist's name: "12 albums, 31 songs". Without a number of songs while those are being read. */
+export function told(a: Item, songs?: number): string | undefined {
+  const n = count(a), say = (x: number, of: string) => `${x.toLocaleString()} ${of}${x === 1 ? "" : "s"}`;
+  return [n && say(n, "album"), songs && say(songs, "song")].filter(Boolean).join(", ") || a.s;
+}
+
+/** By an artist's picture, the covers of what they made: their own albums before shared ones, then
+ *  whatever else was played by them. */
+export function coversBy(artists: Item[], albums: Item[], history: Play[]): Map<string, string[]> {
+  const p = peopleIn(artists), own = new Map<string, Set<string>>(), shared = new Map<string, Set<string>>(), played = new Map<string, Set<string>>();
+  const put = (m: Map<string, Set<string>>, who: Item, k: string) => {
+    if (!who.k || who.k === k) return;
+    const l = m.get(who.k);
+    if (l) l.add(k);
+    else m.set(who.k, new Set([k]));
+  };
+  for (const a of albums) {
+    const l = a.k && a.s ? inLine(p, a.s, a.t) : [];
+    for (const x of l) put(l.length > 1 ? shared : own, x, a.k!);
+  }
+  for (let n = history.length - 1; n >= 0; n--) if (history[n].k) for (const x of inLine(p, history[n].a, history[n].al)) put(played, x, history[n].k!);
+  const out = new Map<string, string[]>();
+  for (const k of new Set([...own.keys(), ...shared.keys(), ...played.keys()])) out.set(k, [...new Set([own, shared, played].flatMap((m) => [...(m.get(k) ?? [])]))].slice(0, 5));
+  return out;
 }

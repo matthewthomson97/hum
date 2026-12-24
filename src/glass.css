@@ -75,13 +75,27 @@ time, .count, .level { font-variant-numeric: tabular-nums; }
   animation: over 1ms linear both, under 1ms linear both; animation-timeline: scroll(self); animation-range: 0px var(--top), calc(100% - var(--fade)) 100%; scroll-padding: var(--top) 0 var(--fade);
 }
 /* Not scrolled yet: whole rows only, clear to the last one (see lineup.ts). The fade grows from there. */
-[data-lined] { animation: over 1ms linear both, under 1ms linear both, settle 1ms linear both; animation-timeline: scroll(self); animation-range: 0px var(--top), calc(100% - var(--fade)) 100%, 0px min(110px, 100%); }
+[data-lined] { scroll-timeline: --page y; animation: over 1ms linear both, under 1ms linear both, settle 1ms linear both; animation-timeline: scroll(self); animation-range: 0px var(--top), calc(100% - var(--fade)) 100%, 0px min(110px, 100%); }
+/* What comes next waits right under the edge, however much is left free above that, and moves up a bit
+   faster than the page until it's where it belongs. Nothing appears out of nowhere. */
+@keyframes later { from { translate: 0 var(--wait); } to { translate: 0 0; } }
+[data-later] { animation: later 1ms linear both; animation-timeline: --page; animation-range: var(--sits, 0px) calc(var(--sits, 0px) + var(--catch)); }
 .below { position: absolute; left: 50%; bottom: 1px; width: 64px; height: 24px; margin-left: -32px; display: grid; place-items: center; border-radius: 12px; color: var(--soft); transition: opacity 0.2s ease-out, background 0.15s, color 0.15s; }
 .below:hover { background: rgba(255, 255, 255, 0.12); color: #fff; }
 .below.gone { opacity: 0; pointer-events: none; }
 .side nav, .songs { --bar: 0px; }
 .side nav, .songs, .queue, .setside, .found, .within, .pick, .choose { --fade: 64px; --top: 48px; }
 .shelf, .aside div { --fade: 90px; --top: 90px; --way: to right; --barred: 0 100% / 100% var(--bar); animation-timeline: scroll(self inline); scroll-padding: 0 var(--fade); }
+
+/* The queue with what was played before it rests at --sits, on the song that's on. Nothing fades there,
+   and it does either way from it. */
+@property --dip { syntax: "<number>"; inherits: false; initial-value: 0; }
+@keyframes dip { 50% { --dip: 1; } }
+@keyframes settled { 50% { --rest: var(--hold); --grown: 0; } }
+.queue.haspast { --rise: calc(var(--over) * (1 - var(--dip))); --start: transparent calc(var(--rise) * 0.12), rgb(0 0 0 / 0.17) calc(var(--rise) * 0.36), rgb(0 0 0 / 0.75) calc(var(--rise) * 0.71), #000 var(--rise); overflow-anchor: none;
+  animation: over 1ms linear both, under 1ms linear both, dip 1ms linear both; animation-timeline: scroll(self); animation-range: 0px var(--top), calc(100% - var(--fade)) 100%, calc(var(--sits) - var(--top)) calc(var(--sits) + var(--top)); }
+.queue.haspast[data-lined] { animation: over 1ms linear both, under 1ms linear both, dip 1ms linear both, settled 1ms linear both; animation-timeline: scroll(self);
+  animation-range: 0px var(--top), calc(100% - var(--fade)) 100%, calc(var(--sits) - var(--top)) calc(var(--sits) + var(--top)), calc(var(--sits) - 110px) calc(var(--sits) + 110px); }
 
 /* ---- Behind everything ---- */
 .glass { position: fixed; inset: 0; z-index: -1; overflow: hidden; background: #151516; }
@@ -96,8 +110,9 @@ button, .btn, select, .field, .row, .tile, .navb, .lately li, .quick, .ib, .link
 }
 .btn:active:not(:disabled), .ib:active:not(:disabled), .quick button:active { transform: scale(0.94); }
 .play:active:not(:disabled) { transform: scale(0.92); }
-.tile .cover { transition: transform 0.28s var(--ease), box-shadow 0.28s ease-out; }
-.tile:hover .cover { transform: translateY(-2px); box-shadow: 0 8px 22px rgba(0, 0, 0, 0.32); }
+.tile .cover:not(.collage > *) { transition: transform 0.28s var(--ease), box-shadow 0.28s ease-out; }
+/* Not the four inside a playlist's cover, which would come loose from it. `under` is set by motion.ts. */
+.tile:is(:hover, .under) .cover:not(.collage > *) { transform: translateY(-2px); box-shadow: 0 8px 22px rgba(0, 0, 0, 0.32); }
 .quick { transform: translateY(4px); }
 .tile:hover .quick, .quick:focus-within { transform: none; }
 .slider:hover::-webkit-slider-thumb { transform: scale(1.15); }
@@ -118,7 +133,9 @@ button, .btn, select, .field, .row, .tile, .navb, .lately li, .quick, .ib, .link
 .glide { position: absolute; left: 0; top: 0; width: 0; height: 0; pointer-events: none; border-radius: 5px; background: var(--accent); transition: transform 0.34s var(--ease), width 0.34s var(--ease), height 0.34s var(--ease), opacity 0.18s; }
 :has(> .glide) { position: relative; }
 :has(> .glide) > :is(button, .navb) { position: relative; }
-.flying { position: fixed; z-index: 5; object-fit: cover; transform-origin: 0 0; pointer-events: none; box-shadow: 0 12px 40px rgba(0, 0, 0, 0.35); }
+.flying { position: fixed; z-index: 5; transform-origin: 0 0; pointer-events: none; overflow: hidden; }
+.flying > div, .flying > i { position: absolute; inset: 0; border-radius: inherit; }
+.flying > div > * { position: absolute; inset: 0; width: 100%; height: 100%; border-radius: 0; }
 
 .panel { background: var(--pane); border: 1px solid var(--edge); border-radius: 8px; min-width: 0; min-height: 0; }
 /* Menus and popups cover text, so they can't be see-through. */
@@ -130,7 +147,6 @@ button, .btn, select, .field, .row, .tile, .navb, .lately li, .quick, .ib, .link
 /* The full stop takes its colour from the cover that's playing. */
 .brand i { display: inline-block; width: 0.19em; height: 0.19em; margin-left: 0.06em; border-radius: 50%; background: var(--glow); pointer-events: none; }
 .tb { width: 44px; height: 44px; display: grid; place-items: center; }
-.tb.nav { width: 32px; height: 28px; border-radius: 5px; }
 .tb:hover:not(:disabled) { background: rgba(255, 255, 255, 0.14); }
 .tb.close:hover { background: #c42b1c; }
 .tb > svg:not(.icon) { fill: none; stroke: currentColor; }
@@ -158,10 +174,13 @@ button, .btn, select, .field, .row, .tile, .navb, .lately li, .quick, .ib, .link
 :root:has(.player.tall) { --foot: 174px; }
 
 /* The queue always has its column, with no width while it's shut, so that opening it is one slide. */
-.app { --queue: clamp(260px, 22vw, 340px); --q: 0px; --side: clamp(230px, 15.5vw + 26px, 336px); flex: 1; min-height: 0; display: grid; grid-template: "side main queue" minmax(0, 1fr) "foot foot foot" var(--foot) / var(--side) minmax(0, 1fr) var(--q); transition: grid-template-columns 0.34s var(--ease); }
+.app { --queue: clamp(260px, 22vw, 340px); --q: 0px; --panel: clamp(290px, 23vw, 400px); --p: 0px; --side: clamp(230px, 15.5vw + 26px, 336px); flex: 1; min-height: 0; display: grid; grid-template: "side main beside queue" minmax(0, 1fr) "foot foot foot foot" var(--foot) / var(--side) minmax(0, 1fr) var(--p) var(--q); transition: grid-template-columns 0.34s var(--ease); }
 .app:has(> .side > .playingnow) { --side: clamp(230px, 15.5vw + 26px, 456px); }
-.app.isnow { grid-template: "main queue" minmax(0, 1fr) "foot foot" var(--foot) / minmax(0, 1fr) var(--q); }
+.app.isnow { grid-template: "main beside queue" minmax(0, 1fr) "foot foot foot" var(--foot) / minmax(0, 1fr) var(--p) var(--q); }
 .app.withqueue { --q: calc(var(--queue) + 14px); }
+/* A panel from the bar has the queue's place, or one of its own beside it in an ultrawide window. */
+.app.withpanel { --q: calc(var(--panel) + 14px); }
+.app.withpanel.withqueue { --p: calc(var(--panel) + 14px); --q: calc(var(--queue) + 14px); }
 :root[data-still="yes"] .app { transition: none; }
 main { grid-area: main; }
 .lib { position: relative; display: flex; flex-direction: column; overflow: hidden; }
@@ -195,6 +214,15 @@ option { background: #272727; color: #fff; }
 .one .ib::before { content: "1"; position: absolute; right: 4px; top: 1px; font-size: 11px; font-weight: 700; }
 .link { max-width: 100%; flex: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--soft); border-radius: 3px; text-decoration: underline transparent; }
 .link:hover { color: #fff; text-decoration-color: currentColor; }
+/* Several artists, where each name is a link of its own. A long line shortens every name a bit, so all stay in reach. */
+.link.several.several { display: inline-flex; text-decoration: none; }
+.several > i { flex: none; font-style: normal; white-space: pre; }
+.several > button { flex: 0 1 auto; min-width: 0; padding: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: inherit; letter-spacing: inherit; border-radius: 3px; text-decoration: underline transparent; }
+.several > button:hover { text-decoration-color: currentColor; }
+.hero .several { flex-wrap: wrap; }
+.byline .several.artist { max-width: 78%; }
+/* In the middle of a text it has to show that it can be pressed. */
+.hint .link { margin-right: 10px; color: #fff; text-decoration-color: currentColor; }
 
 .segments { display: inline-flex; background: rgba(0, 0, 0, 0.22); border-radius: 5px; padding: 3px; gap: 2px; }
 .segments button { min-width: 36px; height: 34px; padding: 0 11px; border-radius: 4px; display: grid; place-items: center; white-space: nowrap; }
@@ -293,6 +321,15 @@ option { background: #272727; color: #fff; }
 .tools { display: flex; align-items: center; gap: 8px; padding: 14px 16px 12px 20px; flex-wrap: wrap; }
 /* The name of the page, larger in a larger window. */
 :is(.tools, .feature, .fronthead, .mood) h1 { font-size: clamp(40px, 5vw, 104px); letter-spacing: -0.045em; line-height: 0.95; padding-bottom: 3px; }
+/* The way back, above the page (Backs.tsx). Lined up with the title's left edge. */
+.backs { position: relative; z-index: 2; flex: none; display: flex; gap: 6px; height: 34px; margin: 4px 16px -8px 10px; }
+.backs button { display: flex; align-items: center; gap: 4px; min-width: 0; max-width: 340px; height: 34px; padding: 0 12px 0 6px; border-radius: 6px; font-weight: 600; font-size: 15px; transition: background-color 0.18s ease-out, color 0.18s ease-out; }
+.backs button.on { padding: 0 6px 0 12px; color: var(--soft); }
+.backs button:hover { background: rgba(255, 255, 255, 0.12); color: #fff; }
+.backs span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.backs .icon { flex: none; transition: transform 0.24s var(--ease); }
+.backs button:hover .icon { transform: translateX(-3px); }
+.backs button.on:hover .icon { transform: translateX(3px); }
 .tools h1 { margin-right: 6px; }
 .tools .count { padding-left: 4px; }
 .tools .end { margin-left: auto; display: flex; align-items: center; gap: 8px; }
@@ -334,11 +371,11 @@ option { background: #272727; color: #fff; }
 .note { color: var(--soft); max-width: 640px; }
 .lib > .note { padding: 0 20px 10px; }
 .found:has(+ .rows.bare) { max-height: none; }
-.found { max-height: 46%; flex: none; overflow: auto; padding: 0 12px 8px; border-bottom: 1px solid var(--edge); margin-bottom: 8px; }
+.found { max-height: 46%; flex: none; overflow: auto; padding: 0 12px 8px; margin-bottom: 8px; }
 .found h3 { padding: 2px 8px 6px; }
 
 .tile { position: relative; height: 100%; border-radius: 8px; }
-.tile:hover, .tile:focus-within { background: rgba(255, 255, 255, 0.1); }
+.tile:hover, .tile.under, .tile:focus-within { background: rgba(255, 255, 255, 0.1); }
 .tile.playing { background: var(--chosen); }
 .tile .open { display: block; width: 100%; height: 100%; padding: 10px; border-radius: 8px; }
 .tile b, .tile small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -519,18 +556,20 @@ button.dup:hover { background: rgba(255, 255, 255, 0.3); }
 .q-around { --q: #c3adf5; }
 /* On the rows of songs, softer. */
 .best .tag { background: color-mix(in srgb, var(--q) 17%, transparent); color: color-mix(in srgb, var(--q) 72%, #fff); }
+.best .cant { display: inline-flex; color: var(--q); --q: #ef9d92; }
 /* A wave for the whole, in a shape of its own for each quality. */
 .mark { flex: none; width: 24px; height: 16px; fill: none; stroke: var(--q); stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; overflow: visible; }
 .mark path + path { opacity: 0.5; stroke-width: 1.6; }
 .mark.none { stroke-dasharray: 0.1 4.3; }
 @media (max-width: 1280px) { .player { gap: 16px; padding-inline: 18px; } .where { gap: 2px; } .vol { width: 150px; } .player .level { display: none; } }
 @media (max-width: 1160px) { .player .vol .slider { display: none; } .player .level { display: block; text-align: center; } .vol { width: auto; } .room { max-width: 118px; padding: 0 10px; } .middle { gap: 2px; } .where > .ib { width: 32px; } .middle time { min-width: 36px; } }
-@media (max-width: 1000px) { .where .room span, .player .badge small { display: none; } }
+@media (max-width: 1060px) { .where .room span, .player .badge small { display: none; } .where > .ib { width: 27px; } .where > .room { padding: 0 6px; } }
 
 /* On the window itself, like the menu on the other side. */
 .queuebox { grid-area: queue; min-width: 0; min-height: 0; margin-top: 6px; width: var(--queue); display: flex; flex-direction: column; overflow: hidden; }
 .queuebox header { display: flex; align-items: center; gap: 10px; padding: 12px 10px 8px 16px; }
-.queuebox header small { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.queuebox header > div { flex: 1; min-width: 0; animation: aside 0.24s ease-out; }
+.queuebox header small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .queuebox > .note { padding: 8px 16px 14px; font-size: 13px; }
 .queuebox > .follows { display: flex; align-items: center; gap: 10px; }
 .follows span { flex: 1; min-width: 0; }
@@ -543,6 +582,11 @@ button.dup:hover { background: rgba(255, 255, 255, 0.3); }
 .queue b, .queue small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .queue b { font-weight: 500; }
 .queue time { font-size: 13px; color: var(--soft); }
+.queue .past button:not(:hover, :focus-visible) > :is(.pic, span) { opacity: 0.62; }
+.queue .pic { position: relative; flex: none !important; }
+.queue .pic .ring { position: absolute; inset: -4px; width: 44px; height: 44px; }
+.queue > .note { padding: 8px; font-size: 13px; }
+.queuebox h2 { white-space: nowrap; line-height: 1.2; }
 /* Where songs can be moved: the way to take one out comes up over its length. */
 .queue li { position: relative; }
 .queue.edits { user-select: none; }
@@ -555,9 +599,9 @@ button.dup:hover { background: rgba(255, 255, 255, 0.3); }
 .queue.dragging .ib.out { display: none; }
 .queue.dragging li:hover time { visibility: visible; }
 .queue li.held > button { opacity: 0.35; }
-.queue li:is(.above, .below)::after { content: ""; position: absolute; z-index: 1; left: 8px; right: 8px; height: 2px; border-radius: 1px; background: var(--accent); pointer-events: none; }
-.queue li.above::after { top: -1px; }
-.queue li.below::after { bottom: -1px; }
+:is(.queue, .arrange) li:is(.dropabove, .dropbelow)::after { content: ""; position: absolute; z-index: 1; left: 8px; right: 8px; height: 2px; border-radius: 1px; background: var(--accent); pointer-events: none; }
+:is(.queue, .arrange) li.dropabove::after { top: -1px; }
+:is(.queue, .arrange) li.dropbelow::after { bottom: -1px; }
 .carried { position: fixed; z-index: 20; max-width: 240px; padding: 7px 12px; border-radius: 5px; background: var(--accent); color: var(--ink); font-size: 14px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; pointer-events: none; }
 .queuebox .selbar { flex: none; }
 .queuebox .selbar p { padding: 10px 8px 12px 16px; gap: 6px; }
@@ -576,9 +620,17 @@ button.dup:hover { background: rgba(255, 255, 255, 0.3); }
 .popup .field { flex: none; }
 /* Over what opens it. */
 .popup.quality { left: 18px; right: auto; width: 460px; transform-origin: bottom left; font-size: 15px; }
-.zone { padding: 8px; border-radius: 6px; background: rgba(255, 255, 255, 0.05); display: flex; flex-direction: column; gap: 6px; }
+.rooms .within { gap: 4px; padding-inline: 10px; }
+.rooms .within > :not(.zone) { margin-inline: 12px; }
+.popup.rooms { width: 430px; }
+.zone { flex: none; padding: 10px 12px; border-radius: 8px; }
+.zone .head { display: flex; align-items: center; }
+.zone .who { flex: 1; min-width: 0; }
+.zone .chev { width: 36px; height: 36px; }
+.zone .who b { font: 700 17px/1.25 var(--display); }
+.controls { display: flex; flex-direction: column; gap: 6px; padding-top: 6px; }
 .zone .out, .level { min-width: 0; }
-.zone.here { background: var(--chosen); }
+.zone.here { background: rgba(255, 255, 255, 0.13); }
 .who { display: flex; align-items: center; gap: 12px; }
 .who .cover { width: 44px; }
 .who span:not(.cover) { flex: 1; min-width: 0; }
@@ -589,13 +641,16 @@ button.dup:hover { background: rgba(255, 255, 255, 0.3); }
 .check span { flex: 1; }
 .check input { width: 18px; height: 18px; accent-color: var(--accent); }
 .check.off { opacity: 0.6; }
-.verdict { display: flex; align-items: center; gap: 10px; font-size: 18px; }
-.path b { font-size: 16px; }
+.verdict { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; font-size: 18px; }
+.verdict b { font: 800 24px/1.1 var(--display); letter-spacing: -0.03em; }
+.path b { font: 700 17px/1.3 var(--display); }
 .path small { font-size: 14px; }
 .path { list-style: none; padding: 0; }
 .path li { position: relative; min-height: 66px; padding: 3px 0 20px 62px; display: grid; align-content: center; }
 .path li:last-child { min-height: 46px; padding-bottom: 3px; }
 .path li > i { position: absolute; left: 0; top: 0; width: 46px; height: 46px; border-radius: 50%; display: grid; place-items: center; color: color-mix(in srgb, var(--q, #fff) 55%, #fff); background: color-mix(in srgb, var(--q, #fff) 32%, transparent); }
+/* A step that keeps everything needs no colour to say so. */
+.path .q-lossless > i { color: #fff; background: rgba(255, 255, 255, 0.12); }
 .path .icon path[fill="none"] { stroke-width: 2; }
 .path li:not(:last-child)::before { content: ""; position: absolute; left: 22px; top: 50px; bottom: 4px; width: 2px; background: rgba(255, 255, 255, 0.35); }
 .path b, .path small { display: block; }
@@ -609,9 +664,26 @@ button.dup:hover { background: rgba(255, 255, 255, 0.3); }
   .path li:not(:last-child)::before { left: 18px; top: 41px; bottom: 3px; }
 }
 
+/* What opens over the page has the window's own background, not a box of another colour. */
+.raised h2 { font-size: 30px; font-weight: 800; line-height: 1.1; letter-spacing: -0.04em; }
+.raised.as-tint { isolation: isolate; }
+.popup.raised { padding-top: 18px; }
+.popup.raised > header { padding: 0 16px 0 22px; align-items: flex-start; }
+.raised .within { padding: 4px 22px 22px; }
+.backing { position: absolute; inset: 0; z-index: -1; overflow: hidden; border-radius: inherit; pointer-events: none; }
+.backing canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.backing .arriving { animation: arrive 0.6s ease both; }
+.as-tint { border-radius: 14px; box-shadow: 0 18px 60px rgba(0, 0, 0, 0.5); }
+.as-tint > .backing::after { content: ""; position: absolute; inset: 0; background: rgba(255, 255, 255, 0.075); }
+.at-side { grid-area: queue; min-width: 0; min-height: 0; width: var(--panel); margin-top: 6px; display: flex; flex-direction: column; overflow: hidden; animation: aside 0.25s ease-out; }
+.withqueue > .leaving > .at-side { grid-area: beside; }
+.at-side > header { flex: none; display: flex; justify-content: space-between; align-items: flex-start; padding: 12px 10px 10px 16px; }
+.at-side .within { padding: 4px 16px 16px; }
+
 .notices { position: fixed; left: 50%; bottom: calc(var(--foot) + 4px); transform: translateX(-50%); z-index: 20; display: flex; flex-direction: column; align-items: center; gap: 8px; pointer-events: none; }
 .notices p { padding: 9px 16px; pointer-events: auto; max-width: 70vw; }
 .notices .bad { background: #6a2b2b; }
+.notices .bad .link { margin-left: 8px; text-decoration: underline; }
 
 /* ---- Now playing ---- */
 .now { display: flex; flex-direction: column; overflow: hidden; }
@@ -664,6 +736,8 @@ button.dup:hover { background: rgba(255, 255, 255, 0.3); }
 .bigcover .album { font-size: clamp(16px, 2.2cqh, 24px); }
 /* The album, with the song that's on marked. */
 .songs { flex: 0 1 auto; align-self: stretch; width: 100%; max-width: 640px; min-height: 0; margin: min(28px, 4cqh) 0 0 -10px; padding: 0; list-style: none; overflow: hidden auto; scrollbar-width: none; font-size: clamp(14px, 2cqh, 18px); }
+/* A long album gives way to the title above it, not the other way round. */
+.bigcover > div > .songs { flex: 0 1 auto; }
 .songs button { width: 100%; display: flex; align-items: center; gap: 14px; padding: 0.42em 10px; border-radius: 6px; color: var(--soft); }
 .songs button:hover { background: rgba(255, 255, 255, 0.1); color: #fff; }
 .songs i { flex: none; width: 1.6em; font-style: normal; text-align: right; font-variant-numeric: tabular-nums; opacity: 0.7; }
@@ -676,6 +750,55 @@ button.dup:hover { background: rgba(255, 255, 255, 0.3); }
   .bigcover > div { flex: 1; min-height: 0; justify-content: flex-start; }
 }
 .bigcover .nextup { margin-top: min(32px, 4cqh); }
+
+/* The words of the song: the line that's sung is white, and it stays a little above the middle. */
+.lyricsbox { flex: 1; min-height: 0; container-type: size; position: relative; }
+.lyrics { height: 100%; display: grid; grid-template: minmax(0, 1fr) / min(30cqw, 62cqh) minmax(0, 1fr); gap: clamp(36px, 6cqw, 150px); padding: 0 48px 0 clamp(44px, 5cqw, 130px); }
+.lyrics .about { align-self: center; min-width: 0; padding-bottom: 36px; }
+.lyrics .about .cover { width: 100%; border-radius: 10px; box-shadow: 0 20px 60px rgba(0, 0, 0, 0.35); }
+.lyrics h1 { font-size: clamp(22px, 3.4cqh, 44px); font-weight: 800; line-height: 1.08; letter-spacing: -0.035em; margin: 22px 0 4px; padding-bottom: 0.08em; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.lyrics .artist { font-size: clamp(16px, 2.1cqh, 26px); }
+.lyrics .album { font-size: clamp(14px, 1.7cqh, 20px); }
+.sung { position: relative; min-width: 0; height: 100%; }
+.lines { position: relative; height: 100%; overflow: hidden auto; scrollbar-width: none; font: 700 clamp(24px, min(3.6cqw, 5.4cqh), 76px)/1.16 var(--display); letter-spacing: -0.03em; mask: linear-gradient(transparent 2%, #000 24% 66%, transparent 98%); }
+.lines ol { margin: 0; padding: 42cqh 0 30cqh; list-style: none; max-width: 22em; }
+.lines li { padding: 0.3em 0; }
+.lines button { text-align: left; white-space: pre-line; text-wrap: balance; overflow-wrap: anywhere; font: inherit; letter-spacing: inherit; padding-bottom: 0.08em; opacity: 0.42; transition: opacity 0.35s ease-out; }
+.lines .past button { opacity: 0.24; }
+.lines .on button, .lines button:is(:hover, :focus-visible) { opacity: 1; }
+.lines.reading button { opacity: 0.7; }
+.lines.reading .on button, .lines.reading button:hover { opacity: 1; }
+/* Three dots for a while without words. */
+.rest { display: flex; gap: 0.28em; padding: 0.42em 0; }
+.rest i { width: 0.26em; height: 0.26em; border-radius: 50%; background: #fff; opacity: 0.24; transition: opacity 0.35s ease-out; }
+.on .rest i { opacity: 0.95; }
+.lines .by, .lines .hint { font: 400 14px/1.4 Inter, "Segoe UI", system-ui, sans-serif; letter-spacing: 0; color: var(--soft); }
+.lines .by { padding-bottom: 20cqh; }
+.lines.plain { font-size: clamp(18px, 2.7cqh, 34px); line-height: 1.42; font-weight: 600; letter-spacing: -0.015em; white-space: pre-line; padding: 16cqh 0 0; mask: linear-gradient(transparent 2%, #000 14% 82%, transparent 99%); }
+.lines.plain > p { max-width: 36em; margin: 0 0 1.4em; }
+.nowords { height: 100%; display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 14px; margin: 0; padding-bottom: 36px; font-size: clamp(16px, 2.2cqh, 24px); color: var(--soft); }
+.finding { animation: arrive 0.3s ease-out 0.9s backwards; }
+.follow { position: absolute; left: 0; bottom: 28px; animation: pop 0.22s var(--ease); }
+@container (max-aspect-ratio: 1 / 1) {
+  .lyrics { grid-template: auto minmax(0, 1fr) / minmax(0, 1fr); gap: 8px; padding: 0 36px; }
+  .lyrics .about { display: grid; grid-template-columns: clamp(72px, 14cqh, 150px) minmax(0, 1fr); column-gap: 18px; align-content: center; padding: 0; }
+  .lyrics .about .cover { grid-row: 1 / 5; }
+  .lyrics h1 { margin-top: 0; -webkit-line-clamp: 2; }
+}
+
+/* The same in small, above the bar and beside the queue. The page behind it can still be used. */
+.lyricspanel { position: fixed; z-index: 5; right: calc(var(--q) + 24px); bottom: calc(var(--foot) - 8px); width: min(420px, calc(100vw - 48px)); height: min(480px, calc(100vh - var(--foot) - 64px)); display: flex; flex-direction: column; transform-origin: bottom right; animation: pop 0.22s var(--ease); transition: right 0.34s var(--ease); }
+.lyricspanel.at-side { position: static; width: var(--panel); height: auto; animation: aside 0.25s ease-out; }
+.lyricspanel header { flex: none; display: flex; align-items: flex-start; gap: 2px; padding: 18px 14px 4px 22px; }
+.lyricspanel.at-side header { padding: 12px 10px 4px 16px; }
+.lyricspanel h2 { flex: 1; }
+.lyricspanel .small { flex: 1; min-height: 0; position: relative; container-type: size; padding: 0 22px; overflow: hidden; }
+.at-side .small { padding: 0 16px; }
+.small .lines { font-size: 25px; line-height: 1.18; letter-spacing: -0.02em; }
+.small .lines.plain { font-size: 16px; line-height: 1.5; letter-spacing: -0.005em; padding-top: 8cqh; }
+.small .lines .by, .small .lines .hint { font-size: 13px; }
+.small .nowords { font-size: 15px; padding-bottom: 28px; }
+.small .follow { bottom: 16px; }
 
 .recordbox { flex: 1; min-height: 0; display: flex; gap: 48px; padding: 0 40px 36px; container-type: size; }
 .deck { position: relative; align-self: center; flex: none; width: min(62cqw, 157cqh); aspect-ratio: 1.575; }
@@ -766,7 +889,7 @@ div.side > .listed { flex: 0 1 auto; align-self: stretch; min-height: 158px; dis
 
 /* ---- Settings, and the first start ---- */
 .settings { position: relative; flex: 1; min-height: 0; display: flex; }
-.setside { flex: 0 0 212px; display: flex; flex-direction: column; gap: 12px; padding: 14px 12px; border-right: 1px solid; border-image: linear-gradient(var(--edge) calc(100% - 60px), transparent) 1; overflow: hidden auto; }
+.setside { flex: 0 0 212px; display: flex; flex-direction: column; gap: 12px; padding: 14px 12px; overflow: hidden auto; }
 .setside h1 { font-size: 38px; padding: 0 8px 6px; white-space: nowrap; }
 .settabs { flex: 1; display: flex; flex-direction: column; gap: 2px; }
 .settabs .on { color: var(--ink); }
@@ -792,6 +915,18 @@ div.side > .listed { flex: 0 1 auto; align-self: stretch; min-height: 158px; dis
 .part h3 + .note { margin-top: -10px; }
 .line { display: flex; align-items: center; gap: 12px; }
 .keep { white-space: nowrap; }
+/* The left menu's entries, to put in order. */
+.arrange { list-style: none; margin: 0 0 0 -8px; padding: 0; max-width: 480px; user-select: none; position: relative; }
+.arrange li { position: relative; display: flex; align-items: center; border-radius: 5px; cursor: grab; }
+.arrange li:hover { background: rgba(255, 255, 255, 0.1); }
+.arrange .grip { flex: none; width: 34px; height: 40px; display: grid; place-items: center; border-radius: 5px; color: var(--soft); cursor: inherit; }
+.arrange .toggle { flex: 1; height: 40px; padding-right: 12px; cursor: inherit; }
+.arrange .toggle > span { display: flex; align-items: center; gap: 12px; transition: opacity 0.18s ease-out; }
+.arrange .off .toggle > span { opacity: 0.45; }
+.arrange input { cursor: pointer; }
+.arrange.dragging, .arrange.dragging * { cursor: grabbing; }
+.arrange.dragging li:hover { background: none; }
+.arrange li.held { opacity: 0.35; }
 .settings .line { flex-wrap: wrap; min-height: 40px; }
 .settings .line > span:first-child { flex: 1 1 220px; }
 .settings .line .slider { width: 220px; }
@@ -964,10 +1099,8 @@ div.side > .listed { flex: 0 1 auto; align-self: stretch; min-height: 158px; dis
 
 /* A page behind Discover */
 /* In front, because the letters of a big heading reach over it and take the clicks. */
-.up { position: relative; z-index: 1; align-self: flex-start; display: inline-flex; align-items: center; gap: 4px; margin-left: -4px; padding: 3px 8px 3px 0; color: var(--soft); border-radius: 5px; }
+.up { position: relative; z-index: 1; align-self: flex-start; display: inline-flex; align-items: center; gap: 4px; padding: 3px 8px 3px 0; color: var(--soft); border-radius: 5px; }
 .up:hover { color: #fff; }
-.dig > .up { margin: 10px 0 -12px 16px; }
-.mixer > .up { margin: 12px 0 -24px -4px; }
 .feature { gap: 18px; padding-top: 12px; }
 .feature > header { display: flex; flex-direction: column; align-items: stretch; }
 .feature > header > div { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 28px; }
@@ -990,15 +1123,16 @@ div.side > .listed { flex: 0 1 auto; align-self: stretch; min-height: 158px; dis
 .door:hover { box-shadow: 0 0 0 2px var(--accent); }
 .door:hover .stage { transform: scale(1.03); }
 .stage { position: absolute; inset: 18px 18px auto; transition: transform 0.5s var(--ease); }
-.at { position: absolute; }
+/* One of the pictures on a door. */
+.piece { position: absolute; }
 /* Further back is further away. */
-.at .cover { box-shadow: 0 8px 22px rgba(0, 0, 0, 0.45); }
-.at.round .cover { border-radius: 50%; }
-.at.ringed .cover::after { box-shadow: inset 0 0 0 3px var(--accent); }
+.piece .cover { box-shadow: 0 8px 22px rgba(0, 0, 0, 0.45); }
+.piece.round .cover { border-radius: 50%; }
+.piece.ringed .cover::after { box-shadow: inset 0 0 0 3px var(--accent); }
 /* Before there are covers for it, the picture is made of plain shapes. */
-.at .cover:has(.nocover) { background: color-mix(in srgb, var(--accent) 14%, #24262c); }
-.at .nocover { background: none; }
-.at .platter { display: block; aspect-ratio: 1; border-radius: 50%; background: repeating-radial-gradient(circle, #0b0b0d 0 3px, #1c1c20 3px 5px); box-shadow: 0 8px 22px rgba(0, 0, 0, 0.45); }
+.piece .cover:has(.nocover) { background: color-mix(in srgb, var(--accent) 14%, #24262c); }
+.piece .nocover { background: none; }
+.piece .platter { display: block; aspect-ratio: 1; border-radius: 50%; background: repeating-radial-gradient(circle, #0b0b0d 0 3px, #1c1c20 3px 5px); box-shadow: 0 8px 22px rgba(0, 0, 0, 0.45); }
 .cap { position: absolute; inset: auto 0 0; padding: 40px 18px 14px; background: linear-gradient(transparent, rgba(12, 13, 17, 0.82) 58%); }
 .cap b { display: block; font: 700 21px/1.15 var(--display); letter-spacing: -0.02em; }
 .cap small { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; margin-top: 3px; }
@@ -1023,7 +1157,7 @@ div.side > .listed { flex: 0 1 auto; align-self: stretch; min-height: 158px; dis
 .others button { min-width: 0; text-align: left; border-radius: 5px; }
 .others :is(b, small) { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .others b { margin-top: 8px; font: 700 15px/1.3 var(--display); }
-.others { flex: none; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px 14px; padding-top: 16px; border-top: 1px solid var(--edge); }
+.others { flex: none; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px 14px; padding-top: 16px; }
 @container discover (max-width: 480px) { .now-pick { gap: 16px; padding: 16px; } .front-of { width: 104px; } .now-pick h2 { font-size: 22px; } }
 .door.small .cap { padding: 30px 16px 12px; }
 .door.small .cap b { font-size: 17px; }
@@ -1196,7 +1330,7 @@ progress::-webkit-progress-value { background: var(--accent); border-radius: 3px
 .top .cover { width: 44px; }
 .top button > span:not(.cover) { flex: 1; min-width: 0; }
 .top b, .top small { display: block; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.top i { display: block; height: 5px; margin-top: 5px; border-radius: 0 4px 4px 0; background: var(--accent); }
+.top i:not(.nocover) { display: block; height: 5px; margin-top: 5px; border-radius: 0 4px 4px 0; background: var(--accent); }
 .top em { flex: none; font-style: normal; font-variant-numeric: tabular-nums; text-align: right; }
 /* As high in every panel, so that they line up side by side. */
 .top > li:not(.one) button { height: 60px; }
@@ -1385,7 +1519,6 @@ progress::-webkit-progress-value { background: var(--accent); border-radius: 3px
 .service h2 button:hover { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 4px; }
 .coming { pointer-events: none; }
 .coming .cover { background: rgba(255, 255, 255, 0.07); }
-.up:has(+ .hero) { margin: 14px 0 -10px 16px; }
 
 /* ---- Selecting several ---- */
 /* The wrapper takes no part in the layout. What's selected has a tick in white on its cover or number
@@ -1402,7 +1535,7 @@ progress::-webkit-progress-value { background: var(--accent); border-radius: 3px
 .sel.on > .tile { background: rgba(255, 255, 255, 0.16); box-shadow: inset 0 0 0 2px var(--accent); }
 .sel.on > .tile::after { left: 18px; top: 18px; width: 26px; height: 26px; }
 .selbar { flex: none; }
-.selbar p { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 14px 12px 20px; border-top: 1px solid var(--edge); }
+.selbar p { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 14px 12px 20px; }
 .selbar > div { container-type: inline-size; }
 .selbar span { flex: 0 1 auto; min-width: 0; margin-right: 12px; display: flex; flex-direction: column; }
 /* With the queue open in a small window: what it says on one line, the buttons on the next. */
@@ -1473,7 +1606,16 @@ progress::-webkit-progress-value { background: var(--accent); border-radius: 3px
   .half > div { flex-direction: column; }
   .half ol { flex: none; }
 }
-@media (max-height: 700px) { .home { padding-top: 8px; gap: 14px; } }
+/* In a low window the top of a page leaves room for what's on it. */
+@media (max-height: 700px) {
+  .hero:not(.stats *) { padding: 10px 20px 12px; gap: 20px; }
+  .hero:not(.stats *) h1 { font-size: 34px; -webkit-line-clamp: 2; }
+  .hero:not(.stats *) > div { gap: 3px; }
+  .hero:not(.stats *) .link.big { font-size: 16px; }
+  .hero:not(.stats *) .acts { gap: 6px; margin-top: 7px; }
+  .hero:not(.stats *) .acts .btn { height: 34px; padding: 0 11px; font-size: 14px; }
+}
+@media (max-height: 700px) { .home { padding-top: 8px; gap: 14px; } .backs { margin-top: 0; height: 28px; } .backs button { height: 28px; } .backs + .home { gap: 6px; } }
 
 /* ---- Genres ---- */
 .genres { padding: 0 20px 20px; display: flex; flex-direction: column; gap: 22px; }
@@ -1489,6 +1631,33 @@ progress::-webkit-progress-value { background: var(--accent); border-radius: 3px
 .maker h3 { margin: 6px 0 -4px; }
 .maker .left { flex: none; }
 .maker .within { --fade: 0px; }
-.maker footer { position: sticky; bottom: -16px; margin: 0 -16px -16px; padding: 12px 16px 16px; background: #272727; }
-.genres > .up { margin: 14px 0 -10px; }
+.popup > footer { flex: none; padding: 4px 22px 20px; }
 .genres > .hero { padding: 0; }
+/* ---- An album's page, and that of an artist with a few ---- */
+.facts { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 9px; color: var(--soft); font-size: 15px; }
+.facts i { display: inline-block; flex: none; width: 3px; height: 3px; border-radius: 50%; background: currentColor; opacity: 0.7; }
+.albumpage .tracks { margin: 4px 12px 26px; }
+.albumpage .tracks > div { min-width: 0; }
+.albumpage .divider { padding: 0 20px 6px; }
+.albumpage .group > h3 .link { margin-left: 12px; }
+.popular .hits .tracks { margin: 4px 0 6px; }
+.popular > :is(.note, .offline) { padding: 4px 20px 18px; max-width: none; }
+.absent :is(.lead i, .name b, .name .link) { opacity: 0.56; transition: opacity 0.15s; }
+.absent:hover :is(.lead i, .name b, .name .link) { opacity: 1; }
+/* Who an artist is: in the middle of the window, in lines of a length that reads well. */
+.popup.bio { left: 0; right: 0; top: 72px; bottom: auto; margin: 0 auto; width: min(720px, calc(100vw - 48px)); max-height: calc(100vh - var(--foot) - 96px); padding-top: 20px; transform-origin: top; }
+.popup.bio > header { padding: 0 22px 0 26px; }
+.bio .within { padding: 3px 26px 24px; gap: 16px; font-size: 15.5px; line-height: 1.62; user-select: text; }
+.bio .facts span { display: inline-flex; align-items: center; gap: 9px; }
+.bio section { display: grid; gap: 10px; }
+.bio section p { color: var(--soft); text-wrap: pretty; }
+.bio section h3 { font-size: 17px; }
+.bio footer { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; user-select: none; }
+.bio footer .link { font-size: inherit; text-decoration: underline; }
+/* Adding to a playlist. */
+.choice { display: flex; align-items: center; gap: 12px; flex: none; width: 100%; padding: 5px 8px; border-radius: 10px; text-align: left; }
+.choice:hover, .choice:focus-visible { background: rgba(255, 255, 255, 0.08); }
+.choice > :is(.cover, i) { flex: none; width: 40px; height: 40px; }
+.choice > i { display: grid; place-items: center; border-radius: 6px; background: rgba(255, 255, 255, 0.08); }
+.choice > b { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.choice > small { flex: none; color: var(--soft); }

@@ -14,8 +14,8 @@ import { REPLAY, replay } from "./replay";
 import { Speaker, useRooms } from "./Speaker";
 import { lookFor, outName } from "./speakers";
 import { back, get, go, openArtist, play, use, type MenuItem } from "./store";
-import { albumsIn, always, amounts, artistCut, artistKey, artistsIn, byMonth, byTime, calendar, dayName, clock, finished, hoursText, moments, mostly, over, shares, songsIn, sums, waiting, within, type Bar, type Cell, type Cut, type Share, type Span, type Sums, type Told, type Top, type What } from "./tally";
-import { Append, playSong, songMenu } from "./things";
+import { albumsIn, always, amounts, artistCut, artistKey, artistsIn, byMonth, byTime, calendar, dayName, clock, coversIn, finished, hoursText, moments, mostly, over, shares, songsIn, sums, waiting, within, type Bar, type Cell, type Cut, type Share, type Span, type Sums, type Told, type Top, type What } from "./tally";
+import { albumBy, Append, Artists, performing, playSong, songMenu, toArtists } from "./things";
 import { toneOf, useFaces, useNarrowed, useTold } from "./told";
 import type { Play } from "./types";
 import { albumRef, Albums, useScroll } from "./ways";
@@ -114,7 +114,7 @@ const BEHIND: Record<What, string> = { plays: "Songs played", time: "Listened to
 function Crumbs({ cuts, list, called }: { cuts: Cut[]; list?: What; called: (n: string) => string }) {
   return (
     <nav className="crumbs" aria-label="Where you are">
-      <button className="up" onClick={() => toCuts([])}><Icon name="back" size={15} />Stats</button>
+      <button className="up" onClick={() => toCuts([])}>Stats</button>
       {cuts.map((c, i) => (i < cuts.length - 1 || list ? <button key={i} className="up" onClick={() => toCuts(cuts.slice(0, i + 1))}><Icon name="ahead" size={13} />{nameOf(c, called)}</button> : null))}
     </nav>
   );
@@ -122,7 +122,7 @@ function Crumbs({ cuts, list, called }: { cuts: Cut[]; list?: What; called: (n: 
 
 function Hero({ cut: c, cuts, s, l, called, lib }: { cut: Cut; cuts: Cut[]; s: Sums; l: Told[]; called: (n: string) => string; lib: Lib }) {
   const faces = useFaces(), zones = use((x) => x.zones), rooms = useRooms();
-  const at = l[l.length - 1], k = c.by === "artist" ? (faces.get(artistKey(c, lib.people)) ?? s.tunes[0]?.k) : c.by === "album" || c.by === "song" ? at?.p.k : undefined;
+  const at = l[l.length - 1], covers = coversIn(l), k = c.by === "artist" ? (faces.get(artistKey(c, lib.people)) ?? s.tunes[0]?.k ?? covers[0]) : c.by === "album" || c.by === "song" ? covers[0] : undefined;
   const mine = useMemo(() => (c.by === "album" ? finder(lib.albums)({ t: "", al: c.name, a: c.a, z: "", at: 0 }) : undefined), [c, lib.albums]);
   // A day in the order it went, and anything else by what was played most.
   const order = c.by === "time" || c.by === "hours" ? [...new Map([...l].map((e) => [e.tune, e.p])).values()] : s.tunes.map((t) => t.play);
@@ -131,7 +131,7 @@ function Hero({ cut: c, cuts, s, l, called, lib }: { cut: Cut; cuts: Cut[]; s: S
   const zone = zones.find((z) => z.display_name === c.name);
   return (
     <div className="hero">
-      {c.by === "room" ? <span className="pictogram"><Speaker look={zone ? rooms.look(zone.outputs[0]) : lookFor(c.name)} size={84} /></span> : k && <Cover k={k} size={180} className={c.by === "artist" ? "round" : ""} />}
+      {c.by === "room" ? <span className="pictogram"><Speaker look={zone ? rooms.look(zone.outputs[0]) : lookFor(c.name)} size={84} /></span> : (k || c.by === "artist") && <Cover k={k} or={covers} size={180} className={c.by === "artist" ? "round" : ""} />}
       <div>
         <h1>{nameOf(c, called)}</h1>
         {"a" in c && <p>{at?.who.join(", ") || c.a}</p>}
@@ -185,8 +185,8 @@ function Figures({ s, l, since, skips, drilled, dated, song, album, see }: { s: 
 }
 
 function menuOf(t: Top): MenuItem[] {
-  const song: MenuItem[] = t.cut.by === "song" ? [...songMenu(t.play), null] : [], who = t.cut.by === "artist" ? t.t : (t.s ?? t.play.a);
-  return [...song, ...(t.cut.by === "artist" ? [] : [{ label: "Go to album", more: t.play.al, run: () => void openAlbum(t.cut.by === "song" ? t.play : { ...t.play, t: "" }) }]), { label: `Go to ${who}`, run: () => openArtist(who, t.play.al) }];
+  const song: MenuItem[] = t.cut.by === "song" ? [...songMenu(t.play), null] : [], who = t.cut.by === "artist" ? [t.t] : t.cut.by === "song" ? performing(t.play) : albumBy(t.s ?? t.play.a);
+  return [...song, ...(t.cut.by === "artist" ? [] : [{ label: "Go to album", more: t.play.al, run: () => void openAlbum(t.cut.by === "song" ? t.play : { ...t.play, t: "" }) }]), ...toArtists(who, t.play.al)];
 }
 
 const MOST = 6;
@@ -201,7 +201,7 @@ function TopCard({ title, what, l, faces, see, more }: { title: string; what: Wh
         {l.slice(0, MOST).map((t, i) => (
           <li key={t.key} className={i ? "" : "one"}><button onClick={() => more(t.cut)} onContextMenu={(e) => menuAt(e, menuOf(t))} title={`${t.t}: ${plural(t.n, "play")}, ${hoursText(t.sec)}`}>
             <strong>{i + 1}</strong>
-            <Cover k={(faces && pics.get(t.key)) || t.k} size={i ? 44 : 128} className={faces ? "round" : ""} />
+            <Cover k={(faces && pics.get(t.key)) || t.k} or={t.k ? [t.k, ...t.or] : t.or} size={i ? 44 : 128} className={faces ? "round" : ""} />
             <span><b>{t.t}</b>{t.s && <small>{t.s}</small>}<i style={{ width: `${(t.n / most) * 100}%` }} /></span>
             <em>{t.n.toLocaleString()}{!i && <small>{t.n === 1 ? "play" : "plays"}</small>}</em>
           </button></li>
@@ -218,7 +218,7 @@ const Reading = ({ children }: { children: string }) => <small className="readin
 
 const TURN = Math.PI * 2, spot = (r: number, a: number) => `${(Math.sin(a) * r).toFixed(2)} ${(-Math.cos(a) * r).toFixed(2)}`;
 /** The genres as a record: each has its part of the way round. */
-export function Disc({ list, tones, called, k, at, onAt, onPick }: { list: Share[]; tones: Record<string, number>; called: (n: string) => string; k?: string; at?: string; onAt?: (n?: string) => void; onPick?: (n: string) => void }) {
+export function Disc({ list, tones, called, covers, at, onAt, onPick }: { list: Share[]; tones: Record<string, number>; called: (n: string) => string; /** The first that can be shown is the label. */ covers: string[]; at?: string; onAt?: (n?: string) => void; onPick?: (n: string) => void }) {
   // In the order of the colours, which is what keeps neighbours easy to tell apart.
   const l = [...list].sort((a, b) => (tones[a.name] ?? 99) - (tones[b.name] ?? 99));
   let a = 0;
@@ -232,7 +232,7 @@ export function Disc({ list, tones, called, k, at, onAt, onPick }: { list: Share
         })}
       </svg>
       <span className="grooves" />
-      <Cover k={k} size={150} className="round" />
+      <Cover k={covers[0]} or={covers} size={150} className="round" />
     </div>
   );
 }
@@ -252,12 +252,12 @@ function GenreCard({ l, told: { tones, lib, called }, cut, more }: { l: Told[]; 
     );
   }
   if (!list.length) return null;
-  const pick = (name: string) => more({ by: "kind", name }), show = at ?? list[0].name, k = [...l].reverse().find((e) => (show ? e.kinds.includes(show) : e.kinds.some((x) => !(x in tones))))?.p.k;
+  const pick = (name: string) => more({ by: "kind", name }), show = at ?? list[0].name, covers = coversIn(l, (e) => (show ? e.kinds.includes(show) : e.kinds.some((x) => !(x in tones))));
   return (
     <section className="card genres">
       <header><h2>Genres</h2></header>
       <div className="around">
-        <Disc list={list} tones={tones} called={called} k={k} at={at} onAt={setAt} onPick={pick} />
+        <Disc list={list} tones={tones} called={called} covers={covers} at={at} onAt={setAt} onPick={pick} />
         <ul className={`legend ${at == null ? "" : "picked"}`} onPointerLeave={() => setAt(undefined)}>
           {list.map((x) => (
             <li key={x.name}><button className={at === x.name ? "at" : ""} onPointerEnter={() => setAt(x.name)} onFocus={() => setAt(x.name)} onBlur={() => setAt(undefined)} onClick={() => pick(x.name)}>
@@ -427,7 +427,7 @@ function Ends({ l, skips, see, more }: { l: Told[]; skips: Play[]; see: (w: What
   const left = useMemo(() => skipped(skips), [skips]), whole = useMemo(() => always(l), [l]);
   const part = (title: string, list: Top[], w: What, say: (t: Top) => string) => list.length > 0 && (
     <section className="card"><header><h2>{title}</h2>{list.length > MOST && <button className="link" onClick={() => see(w)}>See all {list.length.toLocaleString()}</button>}</header>
-      <ol className="top">{list.slice(0, MOST).map((t) => <li key={t.key}><button onClick={() => more(t.cut)}><Cover k={t.k} size={44} /><span><b>{t.t}</b><small>{t.s}</small></span><em>{say(t)}</em></button></li>)}</ol></section>
+      <ol className="top">{list.slice(0, MOST).map((t) => <li key={t.key}><button onClick={() => more(t.cut)}><Cover k={t.k} or={t.or} size={44} /><span><b>{t.t}</b><small>{t.s}</small></span><em>{say(t)}</em></button></li>)}</ol></section>
   );
   return <>{part("Skipped most", left, "skipped", (t) => `${t.n}×`)}{part("Always to the end", whole, "finished", (t) => `${t.n}×`)}</>;
 }
@@ -486,9 +486,9 @@ function Log({ l, more, song }: { l: Told[]; more: (...c: Cut[]) => void; song: 
 function Line({ e: told, more }: { e: Told; more: (...c: Cut[]) => void }) {
   const { p, who } = told;
   return (
-    <div className="row" onDoubleClick={() => void playSong(p)} onContextMenu={(e: MouseEvent) => menuAt(e, [...songMenu(p), null, { label: "Go to album", more: p.al, run: () => void openAlbum(p) }, { label: `Go to ${who[0] ?? p.a}`, run: () => openArtist(who[0] ?? p.a, p.al) }])}>
+    <div className="row" onDoubleClick={() => void playSong(p)} onContextMenu={(e: MouseEvent) => menuAt(e, [...songMenu(p), null, { label: "Go to album", more: p.al, run: () => void openAlbum(p) }, ...toArtists(who.length ? who : [p.a], p.al)])}>
       <button className="lead" aria-label={`Play ${p.t}`} onClick={() => void playSong(p)}><Cover k={p.k} size={40} /><Icon name="play" size={16} /></button>
-      <span className="name"><button className="link title" title={`Stats of ${p.t}`} onClick={() => more({ by: "song", name: p.t, a: p.a })}>{p.t}</button>{who[0] && <button className="link" title={`Stats of ${who[0]}`} onClick={() => more(artistCut(told, 0))}>{who.join(", ")}</button>}</span>
+      <span className="name"><button className="link title" title={`Stats of ${p.t}`} onClick={() => more({ by: "song", name: p.t, a: p.a })}>{p.t}</button><Artists names={who} title={`Stats of ${who.join(", ")}`} to={(n) => more(artistCut(told, n))} /></span>
       <span className="from">{p.al && <button className="link" title={`Stats of ${p.al}`} onClick={() => more({ by: "album", name: p.al, a: p.a })}>{p.al}</button>}</span>
       <small className="meta" title={`${dayName(p.at)}, ${clock(p.at)}`}>{new Date(p.at * 1000).toLocaleDateString(undefined, { day: "numeric", month: "short" })}, {clock(p.at)}, {roomCalled(p.z)}</small>
       <Append what={p.t} add={() => playSong(p, "queue")} />
@@ -511,7 +511,7 @@ function Behind({ list, s, l, skips, head, id, more }: { list: What; s: Sums; l:
         return (
           <div className="row" onContextMenu={(e) => menuAt(e, menuOf(t))}>
             {list !== "first" && <span className="rank">{i + 1}</span>}
-            <button className="lead" aria-label={isSong ? `Play ${t.t}` : `Stats of ${t.t}`} onClick={isSong ? () => void playSong(t.play) : open}><Cover k={(list === "artists" && pics.get(t.key)) || t.k} size={40} className={list === "artists" ? "round" : ""} />{isSong && <Icon name="play" size={16} />}</button>
+            <button className="lead" aria-label={isSong ? `Play ${t.t}` : `Stats of ${t.t}`} onClick={isSong ? () => void playSong(t.play) : open}><Cover k={(list === "artists" && pics.get(t.key)) || t.k} or={t.k ? [t.k, ...t.or] : t.or} size={40} className={list === "artists" ? "round" : ""} />{isSong && <Icon name="play" size={16} />}</button>
             <span className="name"><button className="link title" title={`Stats of ${t.t}`} onClick={open}>{t.t}</button>{t.s && <small>{t.s}</small>}</span>
             <small className="meta">{list === "skipped" ? `${t.n}×` : list === "time" ? `${hoursText(t.sec)}, ${plural(t.n, "play")}` : `${plural(t.n, "play")}${t.sec ? `, ${hoursText(t.sec)}` : ""}`}</small>
             {isSong && <Append what={t.t} add={() => playSong(t.play, "queue")} />}

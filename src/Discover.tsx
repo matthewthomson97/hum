@@ -11,10 +11,11 @@ import { DeepCuts, MoreLikeThis, Together, Unfinished, useShared } from "./Insid
 import { NewArtists, NewReleases, Online, StartFrom } from "./Outside";
 import { FEATURES } from "./places";
 import { LostAlbums, OldPlaylists } from "./Rediscover";
-import { go, openArtist, play, save, use, useSetting } from "./store";
-import { menuFor, openItem } from "./things";
+import { go, play, save, use, useSetting } from "./store";
+import { AlbumArtists, menuFor, openItem } from "./things";
 import type { Item, Step, Way } from "./types";
-import { AlbumGrid, albumRef, none, radio, ToDiscover, useScroll, useSorted } from "./ways";
+import { AlbumGrid, albumRef, none, radio, useScroll, useSorted } from "./ways";
+import { useVisit } from "./visit";
 
 /** Where Discover starts, or one of the pages behind it. */
 export function Discover({ way }: { way?: Way }) {
@@ -24,16 +25,12 @@ export function Discover({ way }: { way?: Way }) {
   return <Feature key={way} way={way} />;
 }
 
-/** The tab each page was on, for coming back to it. */
-const tabs = new Map<Way, number>();
-
 function Feature({ way }: { way: Way }) {
-  const f = FEATURES.find((x) => x.id === way)!, l = usePages()[way], [tab, setTab] = useState(tabs.get(way) ?? 0), at = Math.min(tab, l.length - 1), scroll = useScroll(`${way} ${at}`);
+  const f = FEATURES.find((x) => x.id === way)!, l = usePages()[way], [tab, setTab] = useVisit("tab", 0), at = Math.min(tab, l.length - 1), scroll = useScroll(`${way} ${at}`);
   return (
     <div className="rows discover feature" ref={scroll}>
       <header>
-        <ToDiscover />
-        <div><h1>{f.title}<Dot /></h1>{l.length > 1 && <Segments label={f.title} value={String(at)} options={l.map((p, i) => [String(i), p.name] as [string, string])} onChange={(v) => (tabs.set(way, +v), setTab(+v))} />}</div>
+        <div><h1>{f.title}<Dot /></h1>{l.length > 1 && <Segments label={f.title} value={String(at)} options={l.map((p, i) => [String(i), p.name] as [string, string])} onChange={(v) => setTab(+v)} />}</div>
         <p>{l[at].note}</p>
       </header>
       <Fragment key={at}>{l[at].page}<Lined /></Fragment>
@@ -121,7 +118,6 @@ export function Dig() {
   if (!cur) return <div className="empty"><p>{albums.length ? "No albums in this mix." : "Your albums show up here once hum has read them from Roon."}</p>{some && <p className="acts"><button className="btn" onClick={() => go({ at: "mix" })}>Change the mix</button><button className="btn" onClick={() => one("")}>Every genre</button></p>}</div>;
   return (
     <div className="dig">
-      <ToDiscover />
       <header className="tools">
         <h1>Dig<Dot /></h1><small className="count">{(i + 1).toLocaleString()} of {n.toLocaleString()}</small><span className="grow" />
         {genres.names.length > 0 && (
@@ -139,7 +135,7 @@ export function Dig() {
         </div>
         <div className="about">
           <h2 title={cur.t}>{cur.t}</h2>
-          {cur.s && <button className="link big" onClick={() => openArtist(cur.s!, cur.t)}>{cur.s}</button>}
+          {cur.s && <AlbumArtists className="big" line={cur.s} album={cur.t} />}
           <p className="note">{[mine.slice(0, 2).join(", "), played.has(cur.i) ? "Played before" : "Not played yet"].filter(Boolean).join(". ")}.</p>
           <p className="acts">
             <button className="btn main" onClick={() => play([albumRef(cur)])}><Icon name="play" size={18} />Play</button>

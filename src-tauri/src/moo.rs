@@ -12,6 +12,8 @@ use serde_json::{Value, json};
 use tokio::sync::{Notify, mpsc, oneshot};
 use tokio_tungstenite::tungstenite::Message;
 
+use crate::log::{Log, SLOW, secs};
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct Msg {
     pub verb: String,
@@ -71,10 +73,15 @@ pub struct Conn {
     next: AtomicU64,
     closed: AtomicBool,
     closing: Notify,
+    /// When the server last sent anything at all.
+    heard: Mutex<Instant>,
+    /// What was given up on, in case the answer still comes.
+    late: Mutex<HashMap<u64, (String, Instant)>>,
+    log: Arc<Log>,
 }
 
 impl Conn {
-    pub async fn open(host: &str, port: u16) -> Result<Arc<Conn>, String> {
+    pub async fn open(host: &str, port: u16, log: Arc<Log>) -> Result<Arc<Conn>, String> {
         let url = format!("ws://{host}:{port}/api");
         let (ws, _) = tokio::time::timeout(Duration::from_secs(8), tokio_tungstenite::connect_async(url))
             .await
@@ -88,11 +95,13 @@ impl Conn {
             next: AtomicU64::new(0),
             closed: AtomicBool::new(false),
             closing: Notify::new(),
+            heard: Mutex::new(Instant::now()),
+            late: Mutex::default(),
+            log,
         });
         let c = conn.clone();
         tokio::spawn(async move {
             let mut ping = tokio::time::interval(Duration::from_secs(10));
-            let mut heard = Instant::now();
             loop {
                 tokio::select! {
                     m = rx.recv() => match m {
@@ -101,7 +110,7 @@ impl Conn {
                     },
                     m = stream.next() => match m {
                         Some(Ok(m)) => {
-                            heard = Instant::now();
+                            *c.heard.lock().unwrap() = Instant::now();
                             match m {
                                 Message::Binary(b) => c.incoming(&b),
                                 Message::Text(t) => c.incoming(t.as_bytes()),
@@ -113,7 +122,10 @@ impl Conn {
                     },
                     _ = ping.tick() => {
                         // A server that went away without closing (sleep, Wi-Fi) never answers these.
-                        if heard.elapsed() > Duration::from_secs(35) { break }
+                        if c.silent() > Duration::from_secs(35) {
+                            c.log.note("Roon: nothing heard for 35 s, so hum hangs up");
+                            break;
+                        }
                         if sink.send(Message::Ping(Vec::new().into())).await.is_err() { break }
                     }
                     _ = c.closing.notified() => break,
@@ -130,6 +142,10 @@ impl Conn {
 
     pub fn close(&self) {
         self.closing.notify_one();
+    }
+
+    fn silent(&self) -> Duration {
+        self.heard.lock().unwrap().elapsed()
     }
 
     pub fn is_closed(&self) -> bool {
@@ -162,7 +178,11 @@ impl Conn {
                     let _ = tx.send(m);
                 }
             }
-            None => {}
+            None => {
+                if let Some((what, since)) = self.late.lock().unwrap().remove(&m.id) {
+                    self.log.note(&format!("Roon: {what} was answered after all, {} after asking ({})", secs(since.elapsed()), m.name));
+                }
+            }
         }
     }
 
@@ -183,23 +203,39 @@ impl Conn {
     /// (registering waits for someone to press Enable in Roon).
     pub async fn ask(&self, name: &str, body: Option<Value>, patience: Option<Duration>) -> Result<Msg, String> {
         let (tx, rx) = oneshot::channel();
+        let (what, since) = (called(name, body.as_ref()), Instant::now());
         let id = self.start(name, body.as_ref(), Waiting::Once(tx))?;
         let answer = match patience {
             Some(p) => match tokio::time::timeout(p, rx).await {
                 Ok(a) => a,
                 Err(_) => {
-                    self.waiting.lock().unwrap().remove(&id);
-                    return Err("Roon took too long to answer.".into());
+                    let others = {
+                        let mut w = self.waiting.lock().unwrap();
+                        w.remove(&id);
+                        w.values().filter(|w| matches!(w, Waiting::Once(_))).count()
+                    };
+                    self.log.note(&format!("Roon: {what} had no answer in {}. Last heard from Roon {} ago, {others} other questions open", secs(p), secs(self.silent())));
+                    self.late.lock().unwrap().insert(id, (what, since));
+                    return Err(NO_ANSWER.into());
                 }
             },
             None => rx.await,
         };
+        // Without patience it's somebody in Roon who has to do something first.
+        if let (Ok(m), Some(_)) = (&answer, patience) {
+            let took = since.elapsed();
+            if !["Success", "Unsubscribed"].contains(&m.name.as_str()) {
+                self.log.note(&format!("Roon: {what} was turned down ({})", m.name));
+            } else if took >= SLOW {
+                self.log.note(&format!("Roon: {what} took {}", secs(took)));
+            }
+        }
         answer.map_err(|_| OFFLINE.to_string())
     }
 
     /// Like `ask`, but anything other than Success is an error.
     pub async fn call(&self, name: &str, body: Value) -> Result<Value, String> {
-        let m = self.ask(name, Some(body), Some(Duration::from_secs(20))).await?;
+        let m = self.ask(name, Some(body), Some(Duration::from_millis(PATIENCE.load(Ordering::Relaxed)))).await?;
         if m.name == "Success" { Ok(m.body) } else { Err(format!("Roon said no ({}).", m.name)) }
     }
 
@@ -214,7 +250,19 @@ impl Conn {
     }
 }
 
+/// What a question is called in the log: its name, and which list or button it's about.
+fn called(name: &str, body: Option<&Value>) -> String {
+    let about: Vec<&str> = ["hierarchy", "multi_session_key", "control", "how"].iter().filter_map(|k| body?[*k].as_str()).collect();
+    let name = name.trim_start_matches("com.roonlabs.");
+    if about.is_empty() { name.into() } else { format!("{name} ({})", about.join(", ")) }
+}
+
 pub const OFFLINE: &str = "Not connected to Roon.";
+/// It may still do what it was asked, or have done it already.
+pub const NO_ANSWER: &str = "Roon is slow to answer. It may still do that in a moment.";
+
+/// How long an answer is waited for, in milliseconds.
+pub static PATIENCE: AtomicU64 = AtomicU64::new(20_000);
 
 #[cfg(test)]
 mod tests {

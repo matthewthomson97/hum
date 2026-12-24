@@ -2,18 +2,30 @@
 // on screen.
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode, type RefObject } from "react";
 import { art } from "./api";
+import { Backing, useRaised } from "./Backing";
 import { Dock, type Skips } from "./Dock";
 import { Lined } from "./Lined";
 import { evenly, FOOT, lineup, selbar } from "./lineup";
 import { blocks, rowOf, rowsIn, songAt, type Block, type Sign } from "./groups";
 import { Icon, type IconName } from "./Icon";
 import { EASE, still } from "./motion";
+import { spares } from "./spare";
 import { set, use, type MenuItem } from "./store";
+import { depth } from "./visit";
 
-const bad = new Set<string>();
-export function Cover({ k, size, className = "", now, children }: { k?: string; size: number; className?: string; children?: ReactNode; /** It shows what's playing, and melts into the next one. */ now?: boolean }) {
-  const src = k && sized(k, size);
-  const [, redraw] = useState(0);
+/** Pictures that couldn't be loaded. Each is tried again after a while, and then after a longer one. */
+const bad = new Set<string>(), times = new Map<string, number>();
+function failed(src: string, again: () => void) {
+  const n = times.get(src) ?? 0;
+  times.set(src, n + 1);
+  bad.add(src);
+  setTimeout(() => (bad.delete(src), again()), Math.min(60000 * 4 ** n, 3600000));
+}
+export function Cover({ k: want, or, size, className = "", now, children }: { k?: string; /** Others that will do when it can't be loaded. An artist's has their albums anyway. */ or?: string[]; size: number; className?: string; children?: ReactNode; /** It shows what's playing, and melts into the next one. */ now?: boolean }) {
+  const fine = (x: string) => x.includes("+") || !bad.has(sized(x, size));
+  const k = [want, ...(or ?? [])].find((x) => x && fine(x)) ?? (want && spares(want).find(fine)) ?? want, src = k && sized(k, size);
+  const [, redraw] = useState(0), alone = useRef(false);
+  useEffect(() => void (alone.current = !src || bad.has(src)));
   useEffect(() => {
     if (!now) return;
     sizes.push(size);
@@ -23,7 +35,7 @@ export function Cover({ k, size, className = "", now, children }: { k?: string; 
   if (k?.includes("+")) return <span className={`cover collage ${className}`} data-k={k}>{k.split("+").map((x) => <Cover key={x} k={x} size={size / 2} />)}</span>;
   return (
     <span className={`cover ${className}`} data-k={k} data-melt={now ? `cover ${k}` : undefined}>
-      {src && !bad.has(src) ? <img key={src} ref={arrive} data-of={k} src={src} alt="" draggable={false} loading="lazy" onError={() => (bad.add(src), setTimeout(() => bad.delete(src), 60000), redraw((n) => n + 1))} /> : <i className="nocover" />}
+      {src && !bad.has(src) ? <img key={src} ref={arrive} data-of={k} src={src} alt="" draggable={false} loading="lazy" onError={() => (failed(src, () => alone.current && redraw((n) => n + 1)), redraw((n) => n + 1))} /> : <i className="nocover" />}
       {children}
     </span>
   );
@@ -237,13 +249,23 @@ function OpenMenu({ m }: { m: { x: number; y: number; items: MenuItem[] } }) {
   );
 }
 
-/** A panel above the button that opened it. */
-export function Popup({ title, children, className = "", onClose }: { title: string; children: ReactNode; className?: string; onClose: () => void }) {
+/** A panel above the button that opened it. `raised`: it's one of those that open from the bar, which can
+ *  go down the side instead (Settings, Look). `foot` stays in sight under what scrolls. `own`: the title is hum's own, with its full stop. */
+export function Popup({ title, children, className = "", raised, own, foot, onClose }: { title: string; children: ReactNode; className?: string; raised?: boolean; own?: boolean; foot?: ReactNode; onClose: () => void }) {
+  const way = useRaised();
+  const inside = (
+    <>
+      <header><h2>{title}{own && <Dot />}</h2><IconButton icon="close" label="Close" size={16} onClick={onClose} /></header>
+      <div className="within">{children}</div>
+      {foot && <footer>{foot}</footer>}
+    </>
+  );
+  if (raised && way === "side") return <section className={`raised at-side ${className}`} role="dialog" aria-label={title}>{inside}</section>;
   return (
     <div className="scrim" onPointerDown={onClose}>
-      <section className={`popup solid ${className}`} role="dialog" aria-label={title} onPointerDown={(e) => e.stopPropagation()}>
-        <header><h2>{title}</h2><IconButton icon="close" label="Close" size={16} onClick={onClose} /></header>
-        <div className="within">{children}</div>
+      <section className={`popup raised as-tint ${className}`} role="dialog" aria-label={title} onPointerDown={(e) => e.stopPropagation()}>
+        <Backing />
+        {inside}
       </section>
     </div>
   );
@@ -295,7 +317,6 @@ export function Columns({ n, min = SONGS.min, sign, children }: { n: number; min
   );
 }
 
-const scrolls = new Map<string, number>();
 /** Draws only the rows on screen. `min` is the narrowest a column may get; 0 means one column.
  *  `top` scrolls along above the rows. `id` remembers how far down it was. `down` fills one column
  *  after the other, for a short list with an order, and only as many as it's long enough for. */
@@ -318,7 +339,7 @@ export function Rows(p: { id: string; n: number; height: (w: number) => number; 
   const rows = parts ? rowsIn(parts) : Math.ceil(p.n / cols);
   useLayoutEffect(() => {
     if (!h || !ref.current) return;
-    ref.current.scrollTop = scrolls.get(p.id) ?? 0;
+    ref.current.scrollTop = depth.get(p.id);
     setY(ref.current.scrollTop);
   }, [p.id, h > 0]);
   // With another size, what was on top stays there.
@@ -342,7 +363,7 @@ export function Rows(p: { id: string; n: number; height: (w: number) => number; 
   }, [lit]);
   const from = Math.max(0, Math.floor((y - headH) / rh) - 2), to = Math.min(rows, Math.ceil((y - headH + h) / rh) + 2);
   const cells = [];
-  const put = (i: number, c: number, r: number) => cells.push(<div key={i} className={i === lit ? "cell landed" : "cell"} style={{ transform: `translate(${pad + c * step}px, ${r * rh}px)`, width: cw, height: tiles ? p.height(cw) : rh }}>{p.children(i, cw)}</div>);
+  const put = (i: number, c: number, r: number) => cells.push(<div key={i} className={i === lit ? "cell landed" : "cell"} data-later={lined && r >= lined.rows && r < lined.rows + 2 ? "" : undefined} style={{ transform: `translate(${pad + c * step}px, ${r * rh}px)`, width: cw, height: tiles ? p.height(cw) : rh }}>{p.children(i, cw)}</div>);
   if (w && !parts) for (let i = from * cols; i < Math.min(p.n, to * cols); i++) put(i, i % cols, Math.floor(i / cols));
   for (const b of (w && parts) || []) {
     const top = b.row + (b.title ? 1 : 0);
@@ -354,10 +375,10 @@ export function Rows(p: { id: string; n: number; height: (w: number) => number; 
     }
   }
   return (<>
-    <div className={`rows ${p.className ?? ""} ${p.n ? "" : "bare"}`} ref={ref} tabIndex={-1} onScroll={(e) => (setY(e.currentTarget.scrollTop), scrolls.set(p.id, e.currentTarget.scrollTop))}>
+    <div className={`rows ${p.className ?? ""} ${p.n ? "" : "bare"}`} ref={ref} tabIndex={-1} onScroll={(e) => (setY(e.currentTarget.scrollTop), depth.set(p.id, e.currentTarget.scrollTop))}>
       <div ref={head}>{p.top}</div>
       {p.n ? <div className="run" style={{ height: rows * rh + pad }}>{cells}</div> : p.empty}
-      <Lined at={lined || (!tiles && room > rh * 3) ? tall - FOOT : undefined} />
+      <Lined at={lined || (!tiles && room > rh * 3) ? tall - FOOT : undefined} marked={!!lined} />
     </div>
     {h > 0 && rows * rh > h * 2.5 && <Dock list={ref} n={p.n} sign={p.skip?.sign} usual={p.sign} unit={p.skip?.unit} y={y} h={h} spot={spot} onGo={(i) => setLit(parts ? (under(block(i)) && block(i)!.from !== i ? i : -1) : i % cols ? i : -1)} />}
   </>);

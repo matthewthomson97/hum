@@ -1,10 +1,13 @@
 // What the screens show, in one place. Components read it with `use(…)`; everything that changes
 // it is in here too.
+import { isOurs, type Raised } from "./raised";
 import { useSyncExternalStore } from "react";
 import { call, on } from "./api";
 import { draw, lastOn } from "./draw";
 import { dress, learn, type Sleeves } from "./dress";
 import * as people from "./artists";
+import { isMqaList } from "./mqa";
+import { able, type Tune } from "./unplayable";
 import { isPlayAll, pickZone, same, startOf, waitOn } from "./logic";
 import { after, type Change } from "./moving";
 import { nothingYet } from "./doing";
@@ -13,10 +16,11 @@ import { playhead } from "./playhead";
 import { remember, type Recent } from "./recent";
 import { combine, complete, doubles, fold, holds, judge, nameOf, type Verdicts } from "./versions";
 import { adopt } from "./moods";
+import type { Adding } from "./Adding";
 import type { Roon } from "./offer";
 import type { Act, Far, Item, Kind, List, MoodList, MoodState, Own, Page, Play, QueueItem, Ref, Route, Screen, SignalPath, Start, Status, Tidal, Zone } from "./types";
 
-export type Popup = "rooms" | "quality" | "sleep" | "sources" | "eras" | "records" | "people" | "category" | "working" | null;
+export type Popup = "rooms" | "quality" | "sleep" | "sources" | "eras" | "records" | "people" | "category" | "working" | "about" | "adding" | null;
 export type MenuItem = { label: string; /** Said quietly after it. */ more?: string; run: () => void } | null;
 type State = {
   ready: boolean;
@@ -33,6 +37,8 @@ type State = {
   /** How loud the song on each output is along its length, where Roon has said. */
   waves: Record<string, number[]>;
   settings: Record<string, unknown>;
+  /** The page Settings is on, or opens with. */
+  settingsTab: string;
   lists: Partial<Record<Kind, List>>;
   indexing: Partial<Record<Kind, { done: number; total: number }>>;
   listError: Partial<Record<Kind, string>>;
@@ -55,6 +61,10 @@ type State = {
   job: { done: number; total: number } | null;
   /** What follows by itself in a room once its queue gets shorter: how many songs, and of which list. */
   onward: { output: string; from: string; left: number }[];
+  /** The songs that most likely can't be played. See unplayable.ts. */
+  marks: Tune[];
+  /** The songs in a playlist named "MQA". See mqa.ts. */
+  mqa: Tune[];
   sleep: { zone: string; /** Seconds since 1970, or nothing when it waits for the song to end. */ until: number | null } | null;
   toast: { text: string; bad: boolean; n: number } | null;
   routes: Route[];
@@ -70,17 +80,20 @@ type State = {
   /** Full-screen now playing. */
   now: boolean;
   queueOpen: boolean;
+  lyricsOpen: boolean;
   popup: Popup;
-  /** The artist the popup "people" is about. */
+  /** The artist the popups "people" and "about" are about. */
   person?: Item;
   /** The one the popup "category" is about. */
   category?: Own;
+  /** What the popup "adding" is to add. */
+  adding?: Adding;
   menu: { x: number; y: number; items: MenuItem[] } | null;
 };
 
 let state: State = {
-  ready: false, status: { status: "searching" }, zones: [], queue: [], quality: { paths: {} }, line: [], back: false, waves: {}, settings: {}, lists: {}, indexing: {}, listError: {},
-  history: [], tidal: null, roon: null, reading: null, mood: null, moodStep: "", moods: [], moodOpen: "", moodReady: "", genresRead: 0, job: null, onward: [], sleep: null, toast: null, routes: [{ at: "list", kind: "albums" }], forward: [], starting: null, glow: "#dfe6f2", drift: "", screens: [], now: false, queueOpen: false, popup: null, menu: null,
+  ready: false, status: { status: "searching" }, zones: [], queue: [], quality: { paths: {} }, line: [], back: false, waves: {}, settings: {}, settingsTab: "general", lists: {}, indexing: {}, listError: {},
+  history: [], tidal: null, roon: null, reading: null, mood: null, moodStep: "", moods: [], moodOpen: "", moodReady: "", genresRead: 0, job: null, onward: [], marks: [], mqa: [], sleep: null, toast: null, routes: [{ at: "list", kind: "albums" }], forward: [], starting: null, glow: "#dfe6f2", drift: "", screens: [], now: false, queueOpen: false, lyricsOpen: false, popup: null, menu: null,
 };
 const listeners = new Set<() => void>();
 export const get = () => state;
@@ -110,11 +123,14 @@ export function save(key: string, value: unknown) {
 // ---- Asking the Rust side ----
 
 let toasts = 0;
-export function say(text: string, bad = false) {
+export function say(text: string, bad = false, ms = bad ? 7000 : 2600) {
   const n = ++toasts;
+  if (bad) note(text);
   set({ toast: { text, bad, n } });
-  setTimeout(() => state.toast?.n === n && set({ toast: null }), bad ? 7000 : 2600);
+  setTimeout(() => state.toast?.n === n && set({ toast: null }), ms);
 }
+/** Puts something in the log that "Copy details" takes along. */
+export const note = (text: string) => void call("note", { text }).catch(() => {});
 /** Like `call`, but a failure is shown at the bottom of the screen instead of thrown. */
 export async function ask<T>(cmd: string, args: object = {}): Promise<T | undefined> {
   try {
@@ -140,10 +156,14 @@ export function control(what: "playpause" | "next" | "previous" | "stop") {
   if (what === "previous" && z.state === "paused" && z.now_playing?.length && (z.now_playing.seek_position ?? 0) >= 3) playhead.jump(0, performance.now());
   transport("control", { zone_or_output_id: z.zone_id, control: never ? "pause" : what }).then((r) => r === undefined && set({ starting: null }));
 }
+let skipped = -1e9;
 /** Plays the queue from one of its songs. */
 export function playFrom(queue_item_id: number) {
-  const z = state.zone;
-  if (!z) return;
+  const z = state.zone, now = performance.now();
+  // The second half of a double click: Roon seems to leave that one unanswered, and by then the queue
+  // can have moved up, with another song under the pointer.
+  if (!z || now - skipped < 500) return;
+  skipped = now;
   begin(z);
   transport("play_from_here", { zone_or_output_id: z.zone_id, queue_item_id }).then((r) => r === undefined && set({ starting: null }));
 }
@@ -169,15 +189,26 @@ export async function change(c: Change): Promise<boolean> {
   else moving.n--;
   return ok;
 }
-let begun = 0;
+let begun = 0, last: { z: Zone; at: number } | undefined;
+/** Has it noted that nothing is heard of what was put on. It's marked once another song does play. */
+function silent(was: Zone) {
+  const n = state.zones.find((x) => x.zone_id === was.zone_id)?.now_playing?.three_line, old = was.now_playing?.three_line;
+  const now = n && (n.line1 !== old?.line1 || n.line2 !== old?.line2) ? { t: n.line1, a: n.line2 ?? "" } : undefined;
+  call("not_started", { zone: was.zone_id, now }).catch(() => {});
+}
 /** Shows the play button as busy until the room is heard, or for 45 seconds at most. Some songs never
  *  start, and Roon doesn't say so: after 25 seconds this does. */
 function begin(z: Zone, what?: string) {
+  // Given up on for something else. A room that was playing already had no waking up to do.
+  if (last && state.starting?.zone === last.z.zone_id && last.z.state === "playing" && performance.now() - last.at > 8000) silent(last.z);
+  last = { z, at: performance.now() };
   const n = ++begun, waits = () => n === begun && state.starting?.zone === z.zone_id;
   set({ starting: startOf(z) });
   setTimeout(() => {
     const stuck = waits() || (n === begun && state.zones.find((x) => x.zone_id === z.zone_id)?.state === "loading");
-    if (stuck) say(`${what ? `“${what}”` : "The music"} hasn’t started yet. Roon may not be able to play it right now.`, true);
+    if (!stuck) return;
+    silent(z);
+    say(`${what ? `“${what}”` : "The music"} hasn’t started yet. Roon may not be able to play it right now.`, true);
   }, 25000);
   setTimeout(() => waits() && set({ starting: null }), 45000);
 }
@@ -242,7 +273,7 @@ export async function play(refs: Ref[], act: Act = "now", quiet = false, from?: 
 /** Plays all of these in a random order, those heard or skipped lately less likely to come soon. */
 export async function shuffle(l: Item[], at: (i: Item) => Ref, from: string): Promise<boolean> {
   const n = putOn.n, skips = await call<Play[]>("skips").catch(() => []), now = Date.now() / 1000;
-  return n === putOn.n && play(draw(l, lastOn(state.history, skips, now), now).map(at), "now", false, from);
+  return n === putOn.n && play(draw(able(l, state.marks), lastOn(state.history, skips, now), now).map(at), "now", false, from);
 }
 
 /** Forgets what was played, and what that was started from. */
@@ -260,15 +291,16 @@ export function pick(z: Zone) {
 export const useRoute = () => use((s) => s.routes[s.routes.length - 1]);
 export function go(to: Route) {
   const here = state.routes[state.routes.length - 1];
-  const rest = { now: false, menu: null, popup: null };
+  // Down the side a panel stays, like the queue.
+  const stays = isOurs(state.popup) && setting<Raised>("raised", "tint") === "side";
+  const rest = { now: false, menu: null, popup: stays ? state.popup : null };
   if (same(here, to) && !state.now) return set(rest);
   // Deeper into something comes from the side; the places in the menu are all just there.
-  turn((to.at === "page" && to.ref.path.length) || (to.at === "stats" && (to.cuts?.length || to.list)) ? "on" : "to", () => set(same(here, to) ? rest : { ...rest, routes: [...state.routes.slice(-60), to], forward: [] }));
+  // Each visit has its own object, as what it remembers hangs on that (visit.ts).
+  turn((to.at === "page" && to.ref.path.length) || (to.at === "stats" && (to.cuts?.length || to.list)) ? "on" : "to", () => set(same(here, to) ? rest : { ...rest, routes: [...state.routes.slice(-60), { ...to }], forward: [] }));
 }
-/** The page Settings is on, or opens with. */
-export const settingsAt = { tab: "general" };
 export function openSettings(tab: string) {
-  settingsAt.tab = tab;
+  set({ settingsTab: tab });
   go({ at: "settings" });
 }
 /** Opens or closes the full-screen now playing. */
@@ -406,9 +438,25 @@ export async function loadList(kind: Kind) {
   if (kind === "playlists") {
     undressed = { ...l };
     void study();
+    void readMqa(l.items.filter(isMqaList));
     l.items = dress(l.items, l.own, setting<Sleeves>("sleeves", {}));
   }
   set({ lists: { ...state.lists, [kind]: l } });
+}
+let mqaRead = "";
+/** Reads the playlists of MQA songs, when their number of songs is another one. */
+async function readMqa(l: Item[]) {
+  const key = JSON.stringify(l.map((i) => [i.i, i.t, i.s]));
+  if (small || key === mqaRead) return;
+  mqaRead = key;
+  const all: Tune[] = [];
+  for (const { i, t, s } of l) {
+    const p = await call<Page>("peek", { ref: { h: "playlists", path: [{ i, t, s }] } }).catch(() => null);
+    // It's tried again when the playlists are read the next time.
+    if (!p) return void (mqaRead = "");
+    for (const x of p.items) if (x.s && x.h === "action_list") all.push({ t: x.t, a: x.s, at: 0 });
+  }
+  if (key === mqaRead) set({ mqa: all });
 }
 /** The playlists as they came. */
 let undressed: List | null = null;
@@ -572,9 +620,11 @@ export async function start() {
     if (key === "output") zones(state.zones);
   });
   if (!small) on<State["onward"]>("onward", (onward) => set({ onward }));
+  if (!small) on<Tune[]>("unplayable", (marks) => set({ marks }));
   on<State["job"]>("job", (job) => set({ job }));
   on<State["sleep"]>("sleep", (sleep) => set({ sleep }));
   if (!small) on<Tidal>("tidal", (tidal) => set({ tidal }));
+  if (!small) on<{ done: number; total: number }>("adding", ({ done, total }) => total > 5 && say(done < total ? `Looking up ${done + 1} of ${total} on TIDAL…` : "Adding them on TIDAL…"));
   if (!small) on<State["reading"]>("tidallist", (reading) => set({ reading }));
   if (!small) on<MoodState>("mood", (mood) => set({ mood }));
   // Only while it's waited for: after "Stop" the rest still trickles in.
@@ -593,7 +643,7 @@ export async function start() {
   // Follow the room even if it's the one followed already: another window may have been in charge.
   if (state.zone) call("follow", { zone: state.zone.zone_id }).catch(() => {});
   if (small) return;
-  set({ history: (await ask<Play[]>("history")) ?? [], tidal: (await ask<Tidal>("tidal")) ?? null, mood: (await ask<MoodState>("mood_state")) ?? null, moods: adopt((await ask<MoodList[]>("mood_kept")) ?? [], () => crypto.randomUUID()) });
+  set({ marks: (await ask<Tune[]>("unplayable")) ?? [], history: (await ask<Play[]>("history")) ?? [], tidal: (await ask<Tidal>("tidal")) ?? null, mood: (await ask<MoodState>("mood_state")) ?? null, moods: adopt((await ask<MoodList[]>("mood_kept")) ?? [], () => crypto.randomUUID()) });
   await Promise.all((["albums", "artists", "playlists", "genres", "radio"] as Kind[]).map(loadList));
   set({ ready: true });
 }

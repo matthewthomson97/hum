@@ -1,17 +1,22 @@
 // Settings, laid out like Kal's: pages down the side, the version and updates at their foot.
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { getVersion } from "@tauri-apps/api/app";
 import { invoke } from "@tauri-apps/api/core";
 import { disable, enable, isEnabled } from "@tauri-apps/plugin-autostart";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { call, inApp } from "./api";
+import { SignInAgain } from "./Adding";
+import { copyDetails } from "./details";
 import { Lined } from "./Lined";
 import { Icon } from "./Icon";
 import { span, useHold } from "./listed";
 import { useGuard } from "./screens";
+import { RAISED, type Raised } from "./raised";
+import { useRaised } from "./Backing";
 import { Dot, Fold, Segments, Slider, Toggle, useGlide } from "./bits";
 import { QualityMark } from "./Mark";
 import { TITLES } from "./Library";
+import { MenuPage } from "./MenuPage";
 import { MoodSettings } from "./Mood";
 import { UsagePage } from "./Usage";
 import { GROUNDS, laid } from "./grounds";
@@ -23,15 +28,17 @@ import { ABOUT_QUALITY } from "./Player";
 import { RELEASES, type Release } from "./releaseNotes";
 import type { Kind } from "./types";
 import { useRooms } from "./Speaker";
-import { ask, clearHistory, get, pick, refresh, save, say, settingsAt, use, useSetting, useTiles } from "./store";
+import { ask, clearHistory, pick, refresh, save, say, set, use, useSetting, useTiles } from "./store";
 import { checkForUpdates, clearAnswer, installUpdate, useUpdates, type UpdateState } from "./updates";
+import { visit as thisVisit } from "./visit";
 
 export const visit = (url: string) => (inApp ? openUrl(url).catch((e) => say(String(e), true)) : void window.open(url));
 
-type Tab = "general" | "look" | "play" | "sound" | "library" | "mood" | "pc" | "server" | "usage" | "keys" | "notes";
+type Tab = "general" | "look" | "menu" | "play" | "sound" | "library" | "mood" | "pc" | "server" | "usage" | "keys" | "notes";
 const TABS: [Tab, string, string][] = [
   ["general", "General", "How hum starts, closes and stays up to date."],
   ["look", "Look", "How hum looks and moves."],
+  ["menu", "Left menu", "What's in the menu on the left, and in which order."],
   ["play", "Playing", "What happens when you press things."],
   ["sound", "Stream quality", "What Roon sends, from the file to the speaker."],
   ["library", "Library", "What hum knows about your music."],
@@ -43,10 +50,16 @@ const TABS: [Tab, string, string][] = [
   ["notes", "What's new", "What each version brought."],
 ];
 /** Which page Settings opens on. */
-export const showSettings = (t: Tab) => void (settingsAt.tab = t);
+export const showSettings = (t: Tab) => set({ settingsTab: t });
 
 export function Settings() {
-  const [tab, setTab] = useState(settingsAt.tab as Tab);
+  const tab = use((s) => s.settingsTab) as Tab;
+  // Back and forward return to the page it was on then. While it's open, others can send it to another.
+  useLayoutEffect(() => {
+    const was = thisVisit().get("tab") as Tab | undefined;
+    if (was) showSettings(was);
+  }, []);
+  useEffect(() => void thisVisit().set("tab", tab), [tab]);
   const [version, setVersion] = useState("");
   const seen = useSetting("seen.notes", ""), list = useGlide(tab);
   const [, name, lead] = TABS.find(([t]) => t === tab)!;
@@ -54,7 +67,7 @@ export function Settings() {
     if (inApp) getVersion().then(setVersion);
   }, []);
   const choose = (t: Tab) => {
-    setTab((settingsAt.tab = t));
+    showSettings(t);
     if (t === "notes" && seen !== RELEASES[0].version) save("seen.notes", RELEASES[0].version);
   };
   const Page = PAGES[tab];
@@ -90,7 +103,7 @@ export function Settings() {
   );
 }
 
-const PAGES: Record<Tab, () => ReactNode> = { general: General, look: LookPage, play: Playing, sound: Sound, library: LibraryPage, mood: MoodSettings, pc: ThisPc, server: Server, usage: UsagePage, keys: Keys, notes: Notes };
+const PAGES: Record<Tab, () => ReactNode> = { general: General, look: LookPage, menu: MenuPage, play: Playing, sound: Sound, library: LibraryPage, mood: MoodSettings, pc: ThisPc, server: Server, usage: UsagePage, keys: Keys, notes: Notes };
 
 const NONE: string[] = [];
 function Part({ title, note, children }: { title: string; note?: ReactNode; children?: ReactNode }) {
@@ -103,7 +116,7 @@ function Part({ title, note, children }: { title: string; note?: ReactNode; chil
     </section>
   );
 }
-function Line({ title, note, children }: { title: string; note?: ReactNode; children: ReactNode }) {
+function Line({ title, note, children }: { title: string; note?: ReactNode; children?: ReactNode }) {
   return <div className="line"><span><b>{title}</b>{note && <small>{note}</small>}</span>{children}</div>;
 }
 
@@ -156,6 +169,9 @@ const PICTURES: Record<string, ReactNode> = {
   record: <><circle cx="68" cy="34" r="24" opacity="0.28" /><circle cx="68" cy="34" r="17" fill="none" stroke="currentColor" opacity="0.5" /><circle cx="68" cy="34" r="8" opacity="0.8" /><rect x="18" y="10" width="48" height="48" rx="2" opacity="0.92" /></>,
   title: <><rect x="12" y="14" width="86" height="13" rx="2" opacity="0.92" /><rect x="12" y="32" width="38" height="13" rx="2" opacity="0.92" /><rect x="50" y="32" width="30" height="13" rx="2" opacity="0.35" /><rect x="12" y="52" width="9" height="9" rx="1" opacity="0.6" /><rect x="25" y="55" width="30" height="3" rx="1.5" opacity="0.5" /></>,
   cover: <><rect x="12" y="9" width="50" height="50" rx="2" opacity="0.92" /><rect x="70" y="26" width="30" height="7" rx="1.5" opacity="0.8" /><rect x="70" y="38" width="20" height="3" rx="1.5" opacity="0.45" /></>,
+  lyrics: <><rect x="10" y="20" width="28" height="28" rx="2" opacity="0.92" /><rect x="48" y="11" width="40" height="5" rx="2" opacity="0.3" /><rect x="48" y="23" width="52" height="8" rx="2" opacity="0.92" /><rect x="48" y="38" width="44" height="5" rx="2" opacity="0.45" /><rect x="48" y="50" width="32" height="5" rx="2" opacity="0.3" /></>,
+  tint: <>{[0, 1, 2].map((n) => <rect key={n} x={12 + n * 30} y="9" width="25" height="22" rx="2" opacity="0.3" />)}<rect x="12" y="37" width="25" height="22" rx="2" opacity="0.3" /><rect x="50" y="21" width="50" height="38" rx="5" opacity="0.92" /></>,
+  side: <>{[0, 1, 2, 3].map((n) => <rect key={n} x={12 + (n % 2) * 28} y={9 + Math.floor(n / 2) * 28} width="23" height="22" rx="2" opacity="0.3" />)}<rect x="72" y="10" width="20" height="6" rx="2" opacity="0.92" />{[0, 1, 2, 3].map((n) => <rect key={n} x="72" y={23 + n * 10} width={28 - (n % 2) * 8} height="4" rx="2" opacity="0.7" />)}</>,
 };
 function Pictured<T extends string>({ label, value, options, onChange, picture }: { label: string; value: T; options: [T, string][]; onChange: (v: T) => void; picture?: (v: T) => ReactNode }) {
   return (
@@ -190,7 +206,7 @@ function Ground({ id }: { id: string }) {
 
 function LookPage() {
   const look = useSetting<Look>("look", "record"), albums = useSetting("view.albums", "grid"), tiles = useTiles();
-  const records = useSetting("records", "mixed"), glass = useSetting("glass", "cover"), moves = useSetting("moves", true), pull = useSetting("pull", true);
+  const records = useSetting("records", "mixed"), glass = useSetting("glass", "cover"), moves = useSetting("moves", true), pull = useSetting("pull", true), raised = useRaised();
   return (
     <>
       <Part title="Albums">
@@ -200,6 +216,9 @@ function LookPage() {
       <Part title="Now playing" note="Click the big cover, or press N, to open it.">
         <Pictured label="Now playing" value={look} options={LOOKS} onChange={(v) => save("look", v)} />
         <Line title="Records" note="Coloured, marbled and see-through vinyl in the colours of the cover, always the same for an album. Click the label of a record to pick another"><Segments label="Records" value={records} options={[["mixed", "All kinds"], ["black", "Always black"]]} onChange={(v) => save("records", v)} /></Line>
+      </Part>
+      <Part title="Pop-outs" note="Rooms, stream quality, the sleep timer and the lyrics, when you open them from the bar. At the side they take turns with the queue, and on an ultrawide window both fit.">
+        <Pictured<Raised> label="Pop-outs" value={raised} options={RAISED} onChange={(v) => save("raised", v)} />
       </Part>
       <Part title="Background" note="Takes its colours from the cover that's playing, or always stays the same. Black is fully black, which on an OLED screen means off.">
         <Pictured label="Background" value={glass} options={[["cover", "From the cover"], ...Object.entries(GROUNDS).map(([k, g]): [string, string] => [k, g.name])]} onChange={(v) => save("glass", v)} picture={(v) => <Ground id={v} />} />
@@ -268,12 +287,15 @@ function Playing() {
 // ---- Sound ----
 
 function Sound() {
-  const quality = useSetting("quality", false);
+  const quality = useSetting("quality", false), marked = use((s) => s.mqa.length);
   return (
     <>
       <section className="part">
         <Toggle on={quality} label="Show what Roon is sending" note={ABOUT_QUALITY} onChange={(v) => save("quality", v)} />
       </section>
+      <Part title="MQA" note="TIDAL no longer says which songs are MQA, and sends them as ordinary FLAC. Roon notices when one plays, so with the switch above on, hum gives those songs the label MQA from then on, and the rest of their album too until it has played.">
+        <Line title="Songs you haven't played yet" note="Make a playlist named MQA in Roon and put the songs in that Roon lists as MQA. hum labels everything in it. Roon's list can be behind, so a song that plays without MQA loses the label">{marked > 0 ? `${marked.toLocaleString()} songs` : null}</Line>
+      </Part>
       <Part title="The colours">
         <dl className="colours">{(["lossless", "enhanced", "high", "low"] as const).map((q) => <div key={q} className={`q-${q}`}><QualityMark q={q} /><dt>{qualityName(q)}</dt><dd>{MEANS[q]}</dd></div>)}</dl>
       </Part>
@@ -344,16 +366,21 @@ function LibraryPage() {
 
 /** Where TIDAL sends the browser back to: the same as in tidal.rs. */
 const BACK = "http://127.0.0.1:47863/tidal";
+/** All that hum asks for, also in tidal.rs. */
+const SCOPES = ["collection.read", "collection.write", "playlists.read", "playlists.write", "recommendations.read", "search.read"];
 /** Roon knows when things were added but doesn't tell. TIDAL does, to an app of one's own. */
 function TidalDates() {
   const t = use((s) => s.tidal), saved = useSetting("tidal.id", "");
-  const [id, setId] = useState(saved), [mixes, setMixes] = useState(true);
-  const connect = () => call<string>("tidal_connect", { id, mixes }).then(visit, (e) => say(String(e), true));
+  const [id, setId] = useState(saved);
+  const connect = () => call<string>("tidal_connect", { id }).then(visit, (e) => say(String(e), true));
+  // A sign-in from before hum could do these, or with a scope left out.
+  const lacks = t?.on && [!t.adds && "add songs from hum", !t.recommends && "see TIDAL's mixes"].filter(Boolean).join(" and to ");
   const hold = useHold(), read = t && (hold ? `TIDAL asked for a break. hum goes on by itself in ${span(hold)}` : t.reading ? `Reading ${t.reading.kind}${t.reading.done ? `, ${t.reading.done.toLocaleString()} so far` : ""}…` : `Has dates for ${t.albums.toLocaleString()} albums${t.albums > t.saved ? ` (${t.saved.toLocaleString()} you saved, the rest from songs you saved)` : ""}, ${t.tracks.toLocaleString()} songs and ${t.playlists.toLocaleString()} playlists`);
   return (
-    <Part title="TIDAL" note={<>Lets you sort albums, songs, playlists and what's in them by when you added them on <button className="link" onClick={() => visit("https://tidal.com")}>TIDAL</button>, and adds TIDAL's own mixes to the TIDAL page. hum can only look, not change anything, and keeps the dates on this PC until you disconnect.</>}>
+    <Part title="TIDAL" note={<>Lets you sort albums, songs, playlists and what's in them by when you added them on <button className="link" onClick={() => visit("https://tidal.com")}>TIDAL</button>, and adds TIDAL's own mixes to the TIDAL page and what's popular to the pages of artists. It also lets hum add songs and albums to your library and playlists. hum never removes anything, and keeps the dates on this PC until you disconnect.</>}>
       {t?.on ? (
-        <Line title="Connected to TIDAL" note={<>{t.error ?? read}{!t.recommends && !t.reading && !t.error && ". TIDAL's mixes aren't included. For those, disconnect and connect again with recommendations.read switched on in your app"}</>}>
+        <Line title="Connected to TIDAL" note={<>{t.error ?? read}{lacks && !t.reading && !t.error && `. Sign in again to ${lacks}`}</>}>
+          {lacks && <SignInAgain />}
           <button className="btn" disabled={!!t.reading} onClick={() => ask("refresh", { kind: "albums" })}>Check now</button>
           <button className="btn" onClick={() => ask("tidal_disconnect")}>Disconnect</button>
         </Line>
@@ -361,10 +388,9 @@ function TidalDates() {
         <>
           <ol className="guide">
             <li><b>Make an app on TIDAL</b><p><button className="btn" onClick={() => visit("https://developer.tidal.com/dashboard")}>Open TIDAL's developer dashboard</button> Sign in with your usual account and create an app. It's free.</p></li>
-            <li><b>Set it up</b><p>In the app's settings, add the redirect URI <code>{BACK}</code> <button className="link" onClick={() => navigator.clipboard.writeText(BACK).then(() => say("Copied"), () => say("Couldn't copy that.", true))}>Copy</button> and switch on the scopes <code>collection.read</code>, <code>playlists.read</code> and, for the mixes, <code>recommendations.read</code>. Save.</p></li>
+            <li><b>Set it up</b><p>In the app's settings, add the redirect URI <code>{BACK}</code> <button className="link" onClick={() => navigator.clipboard.writeText(BACK).then(() => say("Copied"), () => say("Couldn't copy that.", true))}>Copy</button> and switch on these scopes: {SCOPES.map((x, n) => <Fragment key={x}>{n > 0 && ", "}<code>{x}</code></Fragment>)}. Save.</p></li>
             <li><b>Paste its Client ID here</b><p>Not the Client Secret, which hum doesn't need.</p></li>
           </ol>
-          <Toggle on={mixes} label="Include TIDAL's mixes" note="Turn this off if you left out recommendations.read" onChange={setMixes} />
           <form className="line" onSubmit={(e) => (e.preventDefault(), connect())}>
             <span><b>Client ID</b><small role="status">{t?.waiting ? "Waiting for you to sign in, in your browser" : (t?.error ?? "Your browser opens, for you to sign in to TIDAL there")}</small></span>
             <span className="field"><input aria-label="TIDAL Client ID" value={id} spellCheck={false} autoComplete="off" onChange={(e) => setId(e.target.value)} /></span>
@@ -396,7 +422,7 @@ function Server() {
 
 function Keys() {
   const skip = useSetting("skip", "10");
-  const KEYS = [["Space", "Play or pause"], ["Ctrl + ← →", "Previous, next"], ["Shift + ← →", `Back or on ${skip} seconds`], ["Ctrl + ↑ ↓", "Louder, quieter"], ["Ctrl + K", "Search all of Roon"], ["Ctrl + F or /", "Filter this list"], ["N", "Now playing"], ["D", "Drift"], ["Q", "Queue"], ["Alt + ←", "Back"], ["1 to 6", "Albums, Artists, Playlists, Tracks, Genres, Radio"], ["F11", "Full screen"]];
+  const KEYS = [["Space", "Play or pause"], ["Ctrl + ← →", "Previous, next"], ["Shift + ← →", `Back or on ${skip} seconds`], ["Ctrl + ↑ ↓", "Louder, quieter"], ["Ctrl + K", "Search all of Roon"], ["Ctrl + F or /", "Filter this list"], ["N", "Now playing"], ["D", "Drift"], ["Q", "Queue"], ["L", "Lyrics"], ["Alt + ←", "Back"], ["1 to 6", "Albums, Artists, Playlists, Tracks, Genres, Radio"], ["F11", "Full screen"]];
   return <section className="part"><dl className="keys">{KEYS.map(([k, t]) => <div key={k}><dt>{k}</dt><dd>{t}</dd></div>)}</dl></section>;
 }
 
@@ -444,12 +470,6 @@ function answer(u: UpdateState) {
     case "failed": return `The update didn't install: ${u.message}`;
   }
 }
-function copyDetails(version: string) {
-  const { status, zones, quality, settings, lists, tidal } = get();
-  // The server's address and the names of songs stay out of it.
-  const details = { hum: version, roon: status.core?.version, status: status.status, albums: lists.albums?.total, rooms: zones.map((z) => ({ state: z.state, outputs: z.outputs.length })), quality: { note: quality.note, paths: Object.values(quality.paths) }, tidal: tidal?.on ? { reading: tidal.reading, error: tidal.error, hold: tidal.hold, tracks: tidal.tracks } : null, settings: { ...settings, host: settings.host ? "set" : "", "tidal.id": settings["tidal.id"] ? "set" : "" } };
-  navigator.clipboard.writeText(JSON.stringify(details, null, 2)).then(() => say("Copied"), () => say("Couldn't copy that.", true));
-}
 function Updates({ version }: { version: string }) {
   const u = useUpdates();
   useEffect(() => clearAnswer, []);
@@ -461,7 +481,7 @@ function Updates({ version }: { version: string }) {
       ) : (
         <button className="btn" disabled={u.kind === "checking" || u.kind === "downloading" || !inApp} onClick={() => checkForUpdates(true)}>Check for updates</button>
       )}
-      {version && <button className="link" title="Copies your versions and what is playing, to go with a question or a problem" onClick={() => copyDetails(version)}>hum {version} · Copy details</button>}
+      {version && <button className="link" title="Copies what hum did and what went wrong lately, to go with a question or a problem. No names of songs, and no sign-ins" onClick={copyDetails}>hum {version} · Copy details</button>}
     </div>
   );
 }

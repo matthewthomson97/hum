@@ -10,9 +10,11 @@ It controls a Roon Server on the same network through Roon's extension API.
 - `browse.rs` walks Roon's lists. Roon's item keys expire, so the app keeps the way to an item instead and walks there again.
 - `quality.rs` reads the signal path from the connection Roon's own apps use. It's unofficial, read-only, and off until switched on in Settings.
 - `lineup.rs` moves songs in the queue, takes them out and clears it, over that same connection. The extension API can't. Off until switched on in Settings, and it changes nothing if the queue it reads there isn't the one hum shows.
-- `tidal.rs` reads when things were added on TIDAL, through its official API and read-only, and matches them to Roon's lists by name. TIDAL's developer terms don't allow using any of it with AI, or keeping it for good. `vault.rs` locks the sign-in to the Windows account.
+- `lyrics.rs` asks for the words of the playing song over the same unofficial connection. It opens one per song, only while the Lyrics view is up.
+- `tidal.rs` reads when things were added on TIDAL, through its official API, and matches them to Roon's lists by name. With permission, `tidal/add.rs` adds songs and albums to the library and playlists there, as the extension API can't; Roon follows when it next syncs. TIDAL's developer terms don't allow using any of it with AI, or keeping it for good. `vault.rs` locks the sign-in to the Windows account.
 - `mood.rs` fetches, checks and runs the language model behind mood playlists, and `hub/moods.rs` asks it things. It's off until switched on in Settings, runs on the PC, and gets only names and genres as Roon lists them.
 - `desktop.rs` has the tray, the mini player and Windows' media controls.
+- `log.rs` notes what somebody did, what Roon was slow with and what went wrong, in `log.txt` in the data folder, for Copy details in Settings. Names in quotes, addresses and keys are taken out before anything is written, so put names in “quotes” in any error text.
 - `src/` holds the screens. `store.ts` is everything they show; `logic.ts` the sorting and sums.
 
 Sound on the PC itself comes from Roon Bridge, Roon's own program, because the extension API only controls playback.

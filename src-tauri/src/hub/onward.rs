@@ -12,6 +12,8 @@ const AHEAD: usize = 50;
 const LOST: usize = 20;
 /// What comes within this time is one change to the queue.
 const MOMENT: Duration = Duration::from_millis(700);
+/// A song that isn't playing after this long may never do.
+const STARTS: Duration = Duration::from_secs(12);
 
 #[derive(Clone, Serialize, Deserialize)]
 pub(super) struct Onward {
@@ -29,13 +31,15 @@ pub(super) struct Onward {
     wake: Arc<Notify>,
 }
 
-fn title(s: &str) -> String {
-    // On its album's page a song has its number in front: "3. " or "1-3. ".
-    let name = match s.split_once(". ") {
+/// On its album's page a song has its number in front: "3. " or "1-3. ".
+pub(super) fn unnumbered(s: &str) -> &str {
+    match s.split_once(". ") {
         Some((n, t)) if !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit() || b == b'-') => t,
         _ => s,
-    };
-    name.trim().to_lowercase()
+    }
+}
+pub(super) fn title(s: &str) -> String {
+    unnumbered(s).trim().to_lowercase()
 }
 fn titles(q: &[Value]) -> Vec<String> {
     q.iter().map(|i| title(&crate::browse::clean(i["three_line"]["line1"].as_str().unwrap_or("")))).collect()
@@ -156,45 +160,99 @@ impl Hub {
         self.onward.lock().unwrap().iter_mut().find(|o| o.id == id).map(f)
     }
 
-    /// Adds the next `n` to the end of the queue. False when it's over.
-    async fn onward_add(&self, conn: &Conn, id: u64, n: usize) -> bool {
+    /// Waits for what was just put on to really play. Until then Roon can say yes to what's queued
+    /// behind it and add nothing. Not when it's no longer wanted.
+    pub(super) async fn begun(&self, zone: &str, song: Option<&str>, still: impl Fn() -> bool) {
+        let since = Instant::now();
+        while since.elapsed() < STARTS && still() {
+            // What's known of the room is a moment old.
+            tokio::time::sleep(Duration::from_millis(250)).await;
+            let Some(z) = self.room_of(zone).or_else(|| Some(zone.into())).and_then(|z| self.zone(&z)) else { return };
+            let on = z["now_playing"]["three_line"]["line1"].as_str().map(|t| title(&crate::browse::clean(t)));
+            if z["state"] == "playing" && song.is_none_or(|s| on == Some(title(s))) {
+                return;
+            }
+        }
+    }
+
+    /// Adds the next `n` to the end of the queue, each once the one before it is there: Roon's yes
+    /// doesn't mean that it is.
+    async fn onward_add(&self, conn: &Conn, id: u64, output: &str, line: &mut Line, was: &mut Vec<u64>, n: usize) -> Added {
+        let Some(wake) = self.onward_get(id, |o| o.wake.clone()) else { return Added::Over };
         let (mut added, mut missed) = (0, 0);
         while added < n {
             // A lot that's being added goes in as one.
             let _one = self.adding.lock().await;
-            let Some((next, output)) = self.onward_get(id, |o| (o.rest.pop_front(), o.output.clone())) else { return false };
-            let Some(r) = next else { break };
-            match self.act(conn, &r, Act::Queue, &output, &|| {}).await {
-                Ok(_) => {
-                    (added, missed) = (added + 1, 0);
-                    self.onward_get(id, |o| o.line.extend(r.path.last().map(|s| title(&s.t))));
+            while let Heard::Change = line.hear(Duration::ZERO).await {}
+            if self.onward_get(id, |o| o.output == output) != Some(true) {
+                return Added::Again;
+            }
+            let now = ids(&line.q);
+            if !goes_on(was, &now) {
+                self.onward_drop(|o| o.id == id);
+                return Added::Over;
+            }
+            *was = now;
+            let Some(r) = self.onward_get(id, |o| o.rest.pop_front()).flatten() else { break };
+            let mut there = false;
+            // A second time only where the song before it did go in, or a whole album that's gone
+            // takes minutes.
+            for _ in 0..if missed == 0 { 2 } else { 1 } {
+                match self.act(conn, &r, Act::Queue, output, &|| {}).await {
+                    Ok(answer) => match tokio::select! { h = line.gains(was) => h, _ = wake.notified() => Heard::Over } {
+                        Heard::Change => {
+                            *was = ids(&line.q);
+                            there = true;
+                            break;
+                        }
+                        Heard::Quiet => {
+                            if let Some(t) = unplayable::song_of(&answer) {
+                                self.doubt(t);
+                            }
+                        }
+                        Heard::Over => return Added::Again,
+                    },
+                    Err(_) if conn.is_closed() => {
+                        self.onward_get(id, |o| o.rest.push_front(r));
+                        return Added::Over;
+                    }
+                    // It wasn't even asked to add it, so it still can be.
+                    Err(e) if e == NO_ANSWER => {}
+                    Err(_) => break,
                 }
-                Err(_) if conn.is_closed() => {
-                    self.onward_get(id, |o| o.rest.push_front(r));
-                    return false;
+            }
+            if there {
+                (added, missed) = (added + 1, 0);
+                self.onward_get(id, |o| o.line.extend(r.path.last().map(|s| title(&s.t))));
+                if added % 10 == 0 {
+                    self.onward_changed();
                 }
-                Err(_) => missed += 1,
+            } else {
+                missed += 1;
             }
             if missed == LOST {
                 self.onward_drop(|o| o.id == id);
-                return false;
+                return Added::Over;
             }
         }
         if self.onward_get(id, |o| o.rest.is_empty()) == Some(true) {
             self.onward_drop(|o| o.id == id);
-            return false;
+            return Added::Over;
         }
         self.onward_changed();
-        true
+        Added::All
     }
 
     /// Keeps the queue filled until the list is through, something else is put on, or the connection
     /// goes. `new` ones have only their first song in the queue.
     async fn onward_run(self: Arc<Self>, conn: Arc<Conn>, id: u64, new: bool) {
         let Some(wake) = self.onward_get(id, |o| o.wake.clone()) else { return };
-        if new && !self.onward_add(&conn, id, AHEAD).await {
-            return;
+        if new {
+            let Some((output, first)) = self.onward_get(id, |o| (o.output.clone(), o.line.first().cloned())) else { return };
+            self.begun(&output, first.as_deref(), || self.onward_get(id, |_| ()).is_some()).await;
         }
+        // Its queue was only just replaced, so there's nothing to know it by.
+        let mut fresh = new;
         while !conn.is_closed() {
             let Some(output) = self.onward_get(id, |o| o.output.clone()) else { return };
             // Its speaker can be off for now.
@@ -205,56 +263,92 @@ impl Hub {
             // Well away from those of the queue on screen.
             let key = 1_000_000_000 + self.watching.fetch_add(1, Ordering::SeqCst);
             let body = json!({ "zone_or_output_id": zone, "max_item_count": QUEUE_MAX, "subscription_key": key });
-            let Ok((sub, mut rx)) = conn.subscribe(&format!("{TRANSPORT}/subscribe_queue"), body) else { return };
-            let (mut q, mut was): (Vec<Value>, Option<Vec<u64>>) = (vec![], None);
-            let mut ended = false;
-            while !ended {
-                let mut next = tokio::select! {
-                    m = rx.recv() => { if m.is_none() { return } m }
+            let Ok((sub, rx)) = conn.subscribe(&format!("{TRANSPORT}/subscribe_queue"), body) else { return };
+            let (mut line, mut was): (Line, Option<Vec<u64>>) = (Line { rx, q: vec![] }, None);
+            loop {
+                let mut heard = tokio::select! {
+                    h = line.hear(Duration::from_secs(60)) => h,
                     _ = wake.notified() => break,
-                    _ = tokio::time::sleep(Duration::from_secs(60)) => {
-                        if self.room_of(&output).as_ref() == Some(&zone) { continue }
-                        break
-                    }
                 };
-                while let Some(m) = next {
-                    if m.verb == "COMPLETE" {
-                        ended = true;
-                        break;
-                    }
-                    if m.name == "Subscribed" {
-                        q = m.body["items"].as_array().cloned().unwrap_or_default();
-                    } else {
-                        apply_queue(&mut q, &m.body);
-                    }
-                    next = match tokio::time::timeout(MOMENT, rx.recv()).await {
-                        Ok(None) => return,
-                        Ok(m) => m,
-                        Err(_) => None,
-                    };
-                }
-                // The music has gone to another room, which is why this one is empty.
-                if ended || self.onward_get(id, |o| o.output == output) != Some(true) {
+                if let Heard::Quiet = heard {
+                    if self.room_of(&output).as_ref() == Some(&zone) { continue }
                     break;
                 }
-                let (now, line) = (ids(&q), titles(&q));
-                let Some(same) = self.onward_get(id, |o| was.as_ref().map_or_else(|| known(&o.line, &line), |w| goes_on(w, &now))) else { break };
+                while let Heard::Change = heard {
+                    heard = line.hear(MOMENT).await;
+                }
+                // The music has gone to another room, which is why this one is empty.
+                if matches!(heard, Heard::Over) || self.onward_get(id, |o| o.output == output) != Some(true) {
+                    break;
+                }
+                let (now, names) = (ids(&line.q), titles(&line.q));
+                let Some(same) = self.onward_get(id, |o| was.as_ref().map_or_else(|| fresh || known(&o.line, &names), |w| goes_on(w, &now))) else { break };
                 if !same {
                     self.onward_drop(|o| o.id == id);
                     break;
                 }
-                self.onward_get(id, |o| o.line = line);
-                was = Some(now);
+                fresh = false;
+                self.onward_get(id, |o| o.line = names);
                 // The first one is playing.
-                let short = (AHEAD + 1).saturating_sub(q.len());
-                if short > 0 && !self.onward_add(&conn, id, short).await {
+                let short = (AHEAD + 1).saturating_sub(line.q.len());
+                let mut now = now;
+                if short > 0 && !matches!(self.onward_add(&conn, id, &output, &mut line, &mut now, short).await, Added::All) {
                     break;
                 }
+                was = Some(now);
             }
             conn.forget(sub);
             let _ = conn.ask(&format!("{TRANSPORT}/unsubscribe_queue"), Some(json!({ "subscription_key": key })), Some(Duration::from_secs(3))).await;
             // A room that was just grouped or given the music takes a moment.
             tokio::time::sleep(Duration::from_secs(1)).await;
+        }
+    }
+}
+
+enum Added {
+    All,
+    /// The room or its queue is another now, so it's looked at again.
+    Again,
+    Over,
+}
+enum Heard {
+    Change,
+    Quiet,
+    Over,
+}
+
+/// A room's queue, as Roon keeps telling it.
+struct Line {
+    rx: tokio::sync::mpsc::UnboundedReceiver<crate::moo::Msg>,
+    q: Vec<Value>,
+}
+impl Line {
+    async fn hear(&mut self, wait: Duration) -> Heard {
+        match tokio::time::timeout(wait, self.rx.recv()).await {
+            Err(_) => return Heard::Quiet,
+            Ok(Some(m)) if m.verb != "COMPLETE" => {
+                if m.name == "Subscribed" {
+                    self.q = m.body["items"].as_array().cloned().unwrap_or_default();
+                } else {
+                    apply_queue(&mut self.q, &m.body);
+                }
+            }
+            Ok(_) => return Heard::Over,
+        }
+        Heard::Change
+    }
+
+    /// Whether anything comes in that wasn't there.
+    async fn gains(&mut self, was: &[u64]) -> Heard {
+        let until = Instant::now() + SHOWS_UP;
+        loop {
+            if ids(&self.q).iter().any(|i| !was.contains(i)) {
+                return Heard::Change;
+            }
+            match self.hear(until.saturating_duration_since(Instant::now())).await {
+                Heard::Change => {}
+                h => return h,
+            }
         }
     }
 }

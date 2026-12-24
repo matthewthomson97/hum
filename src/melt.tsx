@@ -112,7 +112,7 @@ export class Melting extends Component<{ k: string; box: () => Element | null | 
 type Line = { id: string; el: HTMLElement; r: DOMRect; copy?: HTMLElement };
 /** Keeps a list moving in one piece: songs that are over leave at the top and the others come up,
  *  however many are skipped. Lines are told apart by `data-id`. */
-export class Gliding extends Component<{ k: string; box: () => HTMLElement | null }> {
+export class Gliding extends Component<{ k: string; box: () => HTMLElement | null; /** Where the top of the list is, or nothing while something above it is being read. */ top?: () => number | undefined }> {
   getSnapshotBeforeUpdate(was: { k: string }) {
     const box = this.props.box();
     if (was.k === this.props.k || !box || still() || document.hidden) return null;
@@ -127,7 +127,8 @@ export class Gliding extends Component<{ k: string; box: () => HTMLElement | nul
     if (!was?.length || !box) return;
     const now = [...box.querySelectorAll<HTMLElement>(":scope > [data-id]")], first = now[0], from = was.findIndex((l) => l.id === first?.dataset.id);
     // One that was picked further down comes to the top; the rest is left where it's being read.
-    if (from > 0 && was[from].copy) box.scrollTop = 0;
+    const top = this.props.top ? this.props.top() : 0;
+    if (from > 0 && was[from].copy && top !== undefined) box.scrollTop = top;
     now.forEach(settle);
     const b = box.getBoundingClientRect(), most = Math.min(b.height, innerHeight), at = new Map(was.map((l) => [l.id, l.r.top]));
     const cap = (n: number) => Math.max(-most, Math.min(most, n));
