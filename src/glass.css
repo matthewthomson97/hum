@@ -233,8 +233,15 @@ option { background: #272727; color: #fff; }
 
 /* ---- Down the side ---- */
 .side { grid-area: side; display: flex; flex-direction: column; padding: 6px 8px 0 18px; gap: 12px; overflow: hidden; }
-.side .field { flex: none; height: 44px; }
-.side nav { display: flex; flex-direction: column; gap: 2px; }
+.side .field { flex: none; height: var(--find); }
+/* The menu's entries (--n of them) are as high as fits, so that Settings is there in the lowest window too. */
+.side { --find: 44px; --usual: 40px; --entry: clamp(23px, (100vh - var(--foot) - 67px - var(--find)) / var(--n), var(--usual)); }
+@media (max-height: 1060px) { .side { --usual: 32px; } }
+@media (max-height: 920px) { .side { --usual: 30px; } }
+@media (max-height: 640px) { .side { --find: 34px; } }
+/* The room at the end is for the wave under the last one. */
+.side nav { display: flex; flex-direction: column; padding-bottom: 4px; }
+.side nav .navb { height: var(--entry); }
 .navb { display: flex; align-items: center; gap: 12px; height: 38px; padding: 0 12px; border-radius: 5px; }
 .navb:hover { background: rgba(255, 255, 255, 0.1); }
 .navb.on { font-weight: 600; }
@@ -246,22 +253,18 @@ option { background: #272727; color: #fff; }
 :is(.navb.on:not(.inside), .it[aria-current]) .under svg { stroke-dashoffset: 0; opacity: 1; }
 .playingnow { display: block; position: relative; }
 /* As wide as the menu, until that leaves the menu too little of the window's height. */
-.side > .playingnow { margin: auto auto 0; width: min(100%, 27vh, 100vh - 496px - var(--foot)); }
+.side > .playingnow { margin: auto auto 0; width: min(100%, 27vh, 100vh - var(--foot) - 79px - var(--find) - var(--entry) * var(--n)); }
 .side .big { display: block; width: 100%; }
 .side .big .cover, .player .playingnow .cover { border-radius: 8px; box-shadow: 0 10px 34px rgba(0, 0, 0, 0.34); }
 .sizes { position: absolute; right: 8px; top: 8px; display: flex; gap: 6px; opacity: 0; transition: opacity 0.18s ease-out; }
 .playingnow:hover .sizes, .sizes:focus-within { opacity: 1; }
 .sizes .ib { border-radius: 50%; background: rgba(21, 23, 28, 0.86); }
 .sizes .ib:hover { background: #15171c; }
-@media (max-height: 1060px) { .side nav { gap: 0; } .navb { height: 32px; } }
-@media (max-height: 920px) { .side nav .navb { height: 30px; } }
-@media (max-height: 640px) { .side nav .navb { height: 27px; } }
+@media (max-height: 1060px) { .navb { height: 32px; } }
 
 /* With lists unfolded the menu can outgrow its place. It then scrolls, and fades where there's more. */
 .side nav { flex: 0 1 auto; min-height: 0; overflow: hidden auto; scrollbar-width: none; }
 .side nav > * { flex: none; }
-.lately { margin-top: -2px; }
-@media (max-height: 1060px) { .lately { margin-top: 0; } }
 .playingnow { flex: none; }
 .folds-out { position: relative; padding: 0; }
 .folds-out .to { flex: 1; min-width: 0; height: 100%; display: flex; align-items: center; gap: 12px; padding: 0 12px; border-radius: 5px; }

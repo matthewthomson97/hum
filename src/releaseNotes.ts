@@ -22,6 +22,7 @@ export const RELEASES: Release[] = [
       "Pages open with whole rows only: covers get the size that fits your window, on any monitor, and nothing is cut off until you scroll. A small arrow says there's more",
       "Songs in columns read down each column, under headings that follow the order, such as Last 7 days, November 2026 or a letter. That goes for Tracks, playlists, History, Stats, search and artists as a list",
       "In Rediscover, the line that says where an album is from lights up along with its cover, and opens it too",
+      "In a low window the entries of the left menu move closer together, so Settings stays in sight",
       "Scroll bars stay hidden until you scroll, or point at where they are",
       "Move songs in the queue: drag them, or use the right-click menu. Take them out with the cross or Delete, select several with Ctrl+click, or clear all that's still to come. It's off until you switch it on under Settings, Playing, because Roon has no official way for it",
       "The queue sits on the window like the menu on the left, without a box around it",
