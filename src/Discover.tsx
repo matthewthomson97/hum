@@ -11,8 +11,8 @@ import { DeepCuts, MoreLikeThis, Together, Unfinished, useShared } from "./Insid
 import { NewArtists, NewReleases, Online, StartFrom } from "./Outside";
 import { FEATURES } from "./places";
 import { LostAlbums, OldPlaylists } from "./Rediscover";
-import { go, openArtist, play, save, use, useSetting } from "./store";
-import { menuFor, openItem } from "./things";
+import { go, play, save, use, useSetting } from "./store";
+import { AlbumArtists, menuFor, openItem } from "./things";
 import type { Item, Step, Way } from "./types";
 import { AlbumGrid, albumRef, none, radio, useScroll, useSorted } from "./ways";
 import { useVisit } from "./visit";
@@ -135,7 +135,7 @@ export function Dig() {
         </div>
         <div className="about">
           <h2 title={cur.t}>{cur.t}</h2>
-          {cur.s && <button className="link big" onClick={() => openArtist(cur.s!, cur.t)}>{cur.s}</button>}
+          {cur.s && <AlbumArtists className="big" line={cur.s} album={cur.t} />}
           <p className="note">{[mine.slice(0, 2).join(", "), played.has(cur.i) ? "Played before" : "Not played yet"].filter(Boolean).join(". ")}.</p>
           <p className="acts">
             <button className="btn main" onClick={() => play([albumRef(cur)])}><Icon name="play" size={18} />Play</button>

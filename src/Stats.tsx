@@ -15,7 +15,7 @@ import { Speaker, useRooms } from "./Speaker";
 import { lookFor, outName } from "./speakers";
 import { back, get, go, openArtist, play, use, type MenuItem } from "./store";
 import { albumsIn, always, amounts, artistCut, artistKey, artistsIn, byMonth, byTime, calendar, dayName, clock, coversIn, finished, hoursText, moments, mostly, over, shares, songsIn, sums, waiting, within, type Bar, type Cell, type Cut, type Share, type Span, type Sums, type Told, type Top, type What } from "./tally";
-import { Append, playSong, songMenu } from "./things";
+import { albumBy, Append, Artists, performing, playSong, songMenu, toArtists } from "./things";
 import { toneOf, useFaces, useNarrowed, useTold } from "./told";
 import type { Play } from "./types";
 import { albumRef, Albums, useScroll } from "./ways";
@@ -185,8 +185,8 @@ function Figures({ s, l, since, skips, drilled, dated, song, album, see }: { s: 
 }
 
 function menuOf(t: Top): MenuItem[] {
-  const song: MenuItem[] = t.cut.by === "song" ? [...songMenu(t.play), null] : [], who = t.cut.by === "artist" ? t.t : (t.s ?? t.play.a);
-  return [...song, ...(t.cut.by === "artist" ? [] : [{ label: "Go to album", more: t.play.al, run: () => void openAlbum(t.cut.by === "song" ? t.play : { ...t.play, t: "" }) }]), { label: `Go to ${who}`, run: () => openArtist(who, t.play.al) }];
+  const song: MenuItem[] = t.cut.by === "song" ? [...songMenu(t.play), null] : [], who = t.cut.by === "artist" ? [t.t] : t.cut.by === "song" ? performing(t.play) : albumBy(t.s ?? t.play.a);
+  return [...song, ...(t.cut.by === "artist" ? [] : [{ label: "Go to album", more: t.play.al, run: () => void openAlbum(t.cut.by === "song" ? t.play : { ...t.play, t: "" }) }]), ...toArtists(who, t.play.al)];
 }
 
 const MOST = 6;
@@ -486,9 +486,9 @@ function Log({ l, more, song }: { l: Told[]; more: (...c: Cut[]) => void; song: 
 function Line({ e: told, more }: { e: Told; more: (...c: Cut[]) => void }) {
   const { p, who } = told;
   return (
-    <div className="row" onDoubleClick={() => void playSong(p)} onContextMenu={(e: MouseEvent) => menuAt(e, [...songMenu(p), null, { label: "Go to album", more: p.al, run: () => void openAlbum(p) }, { label: `Go to ${who[0] ?? p.a}`, run: () => openArtist(who[0] ?? p.a, p.al) }])}>
+    <div className="row" onDoubleClick={() => void playSong(p)} onContextMenu={(e: MouseEvent) => menuAt(e, [...songMenu(p), null, { label: "Go to album", more: p.al, run: () => void openAlbum(p) }, ...toArtists(who.length ? who : [p.a], p.al)])}>
       <button className="lead" aria-label={`Play ${p.t}`} onClick={() => void playSong(p)}><Cover k={p.k} size={40} /><Icon name="play" size={16} /></button>
-      <span className="name"><button className="link title" title={`Stats of ${p.t}`} onClick={() => more({ by: "song", name: p.t, a: p.a })}>{p.t}</button>{who[0] && <button className="link" title={`Stats of ${who[0]}`} onClick={() => more(artistCut(told, 0))}>{who.join(", ")}</button>}</span>
+      <span className="name"><button className="link title" title={`Stats of ${p.t}`} onClick={() => more({ by: "song", name: p.t, a: p.a })}>{p.t}</button><Artists names={who} title={`Stats of ${who.join(", ")}`} to={(n) => more(artistCut(told, n))} /></span>
       <span className="from">{p.al && <button className="link" title={`Stats of ${p.al}`} onClick={() => more({ by: "album", name: p.al, a: p.a })}>{p.al}</button>}</span>
       <small className="meta" title={`${dayName(p.at)}, ${clock(p.at)}`}>{new Date(p.at * 1000).toLocaleDateString(undefined, { day: "numeric", month: "short" })}, {clock(p.at)}, {roomCalled(p.z)}</small>
       <Append what={p.t} add={() => playSong(p, "queue")} />
