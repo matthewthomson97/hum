@@ -15,12 +15,14 @@ export let digging: { mix: Mix; at: number } = { mix: PLAIN, at: 0 };
 export const dig = (mix: Mix, at = 0) => (digging = { mix, at });
 
 type Genres = { names: string[]; up?: (number | null)[]; of: number[][] };
+/** The last answers: coming back to a page, everything stands where it was at once. */
+const read = new Map<boolean, { albums: Item[]; r: Genres }>();
 /** With `all`, also the smaller ones with only an album or two. */
 export function useGenres(albums: Item[], all = false) {
-  const [g, set] = useState<Genres>({ names: [], of: [] }), n = use((s) => s.genresRead);
+  const [g, set] = useState<Genres>(() => { const was = read.get(all); return was?.albums === albums ? was.r : { names: [], of: [] }; }), n = use((s) => s.genresRead);
   useEffect(() => {
     let stop = false;
-    call<Genres>("genremap", { all }).then((r) => !stop && set(r), () => {});
+    call<Genres>("genremap", { all }).then((r) => !stop && (read.set(all, { albums, r }), set(r)), () => {});
     return () => void (stop = true);
   }, [n, albums]);
   return useMemo(() => {
