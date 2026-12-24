@@ -427,7 +427,9 @@ function databases(u) {
 // Strict where TIDAL is: 20 to a page, a sign-in code works once and only with its verifier, and
 // access tokens run out. Two in three albums are there, the last in the list added most recently.
 const TIDAL_LIFE = Number(process.env.FAKE_TIDAL_LIFE ?? 86400);
-let scope = "collection.read playlists.read recommendations.read";
+let scope = "collection.read playlists.read recommendations.read collection.write playlists.write search.read";
+/** What search has shown, by id, for when it's added. */
+const made = new Map();
 const codes = new Map(), tokens = new Map();
 let busy = 1, busyFor = "1", signedIn = process.env.FAKE_TIDAL_REVOKED ? null : "refresh-1";
 const day = (n) => new Date(Date.UTC(2026, 11, 20) - n * 864e5).toISOString();
@@ -492,6 +494,8 @@ function tidal(req, u, body) {
   if (u.pathname === "/authorize") {
     const code = crypto.randomUUID();
     const scopes = q.get("scope").split(" ");
+    // An app without the scopes for adding: FAKE_TIDAL_LOOK=1.
+    if (process.env.FAKE_TIDAL_LOOK && scopes.includes("search.read")) return [302, {}, { Location: `${q.get("redirect_uri")}?error=invalid_scope&state=${q.get("state")}` }];
     if (process.env.FAKE_TIDAL_NO_MIXES && scopes.includes("recommendations.read")) return [302, {}, { Location: `${q.get("redirect_uri")}?error=invalid_scope&state=${q.get("state")}` }];
     codes.set(code, { scope: q.get("scope"), challenge: q.get("code_challenge"), id: q.get("client_id"), back: q.get("redirect_uri") });
     return [302, {}, { Location: `${q.get("redirect_uri")}?code=${code}&state=${q.get("state")}` }];
@@ -509,6 +513,39 @@ function tidal(req, u, body) {
   if ((tokens.get(req.headers.authorization?.slice(7)) ?? 0) < Date.now()) return [401, { errors: [{ status: "401" }] }];
   if (busy > 0) return busy--, [429, { errors: [{ status: "429" }] }, { "Retry-After": busyFor }];
   const path = u.pathname.slice(3), page = (all, doc) => [200, tidalPage(u, all, path, doc)];
+  const no = (status, code) => [status, { errors: [{ status: String(status), code }] }];
+  // Search: everything that has one of the words, under one result. Some songs aren't there: FAKE_TIDAL_LACKS="Title".
+  if (path === "/searchResults") {
+    if (!scope.includes("search.read")) return no(403);
+    const words = (q.get("filter[query]") ?? "").toLowerCase().split(" "), fits = (x) => words.filter((w) => `${x.title} ${x.artist}`.toLowerCase().includes(w)).length, lacks = (process.env.FAKE_TIDAL_LACKS ?? "").split(",");
+    const kind = q.get("include").startsWith("albums") ? "albums" : "tracks", all = [...albums, ...beyond];
+    const some = (kind === "albums" ? all.map((a) => ({ type: kind, id: `a-${a.key}`, title: a.title, artist: a.artist })) : all.flatMap((a) => a.tracks.map((t, n) => ({ type: kind, id: `x-${a.key}-${n}`, title: t.title, artist: t.artist, album: { id: `a-${a.key}`, title: a.title, artist: a.artist } })))).filter((x) => !lacks.includes(x.title));
+    const best = some.map((x) => [fits(x), x]).sort((a, b) => b[0] - a[0]).slice(0, 20).map((x) => x[1]), p = kind === "albums" ? named(best) : withAlbums(best);
+    for (const x of best) made.set(x.id, x);
+    return [200, { data: [{ type: "searchResults", id: "one", attributes: { query: q.get("filter[query]") }, relationships: { [kind]: { data: p.data.map(({ type, id }) => ({ type, id })) } } }], included: p.included }];
+  }
+  if (req.method === "POST") {
+    if (req.headers["content-type"] !== "application/vnd.api+json" || !req.headers["idempotency-key"]) return no(400);
+    const b = JSON.parse(body), at = new Date().toISOString();
+    if (path === "/playlists") {
+      if (!scope.includes("playlists.write")) return no(403);
+      if (b.data.type !== "playlists" || !["PUBLIC", "UNLISTED"].includes(b.data.attributes.accessType)) return no(400);
+      const id = crypto.randomUUID();
+      tLists.push({ type: "playlists", id, p: { title: b.data.attributes.name, tracks: [] }, at, edited: at, items: [] });
+      return [201, { data: { type: "playlists", id, attributes: { name: b.data.attributes.name } } }];
+    }
+    const kind = /^\/userCollection(Albums|Tracks)\/me\/relationships\/items$/.exec(path)?.[1], l = tLists.slice(6).find((x) => path === `/playlists/${x.id}/relationships/items`);
+    if (!kind && !l) return no(404);
+    if (!scope.includes(kind ? "collection.write" : "playlists.write")) return no(403);
+    if (b.data.length > 20 || b.data.some((x) => x.type !== (kind ?? "Tracks").toLowerCase())) return no(400);
+    const into = l ? l.items : kind === "Albums" ? tAlbums : tTracks, had = new Set(into.map((x) => x.id)), again = b.data.filter((x) => had.has(x.id));
+    if (kind && again.length) return no(409, "DUPLICATE_ITEMS_IN_COLLECTION");
+    const known = [...into, ...tTracks, ...tLists.flatMap((x) => x.items)];
+    const fresh = b.data.filter((x) => l && b.meta?.onDuplicates !== "SKIP" ? true : !had.has(x.id)).map((x) => ({ ...(made.get(x.id) ?? known.find((k) => k.id === x.id) ?? { type: x.type, title: "Something", artist: "Somebody", album: { id: "none", title: "None", artist: "Somebody" } }), id: x.id, at }));
+    if (l) into.push(...fresh), (l.edited = at);
+    else into.unshift(...fresh);
+    return [200, { data: fresh.map(({ type, id }) => ({ type, id, meta: { addedAt: at } })), meta: { skipped: again.map(({ type, id }) => ({ type, id, reason: "ALREADY_PRESENT" })) } }];
+  }
   if (path === "/userCollectionAlbums/me/relationships/items") return page(tAlbums, q.get("include").includes("coverArt") ? (l) => illustrated(named(l)) : named);
   if (path === "/userCollectionTracks/me/relationships/items") {
     const more = q.get("include").split(",").includes("items.albums.artists");
@@ -523,6 +560,8 @@ function tidal(req, u, body) {
   }
   const of = [...tAlbums, ...tTracks.map((x) => x.album)].find((x) => path === `/albums/${x.id}/relationships/items`), songsOf = of && albums.find((a) => a.title === of.title && a.artist === of.artist);
   if (songsOf) return page(songsOf.tracks.map((t, n) => ({ type: "tracks", id: `${of.id}-${n}`, title: t.title, artist: songsOf.artist })), named);
+  const other = [...albums, ...beyond].find((a) => path === `/albums/a-${a.key}/relationships/items`);
+  if (other) return page(other.tracks.map((t, n) => ({ type: "tracks", id: `x-${other.key}-${n}`, title: t.title, artist: t.artist })), named);
   // An artist's page: their songs in no particular order, and some of what the library doesn't have.
   const star = /^\/artists\/([^/]+)\/relationships\/(tracks|albums|similarArtists)$/.exec(path), who = star && decodeURIComponent(star[1]).replace(/^ar-/, "");
   if (star) {

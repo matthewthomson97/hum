@@ -279,7 +279,7 @@ async fn dates_from_tidal() {
     hub.call("tidal_cancel", json!({})).await.unwrap();
     let url = hub.call("tidal_connect", json!({ "id": " abc123 " })).await.unwrap();
     let url = url.as_str().unwrap();
-    assert!(url.contains("scope=collection.read%20playlists.read%20recommendations.read&") && url.contains("client_id=abc123&"));
+    assert!(url.contains("scope=collection.read%20playlists.read%20recommendations.read%20collection.write%20playlists.write%20search.read&") && url.contains("client_id=abc123&"));
     let web = reqwest::Client::new();
     let wrong = web.get("http://127.0.0.1:47863/tidal?code=x&state=y").send().await.unwrap();
     assert_eq!(wrong.status(), 404);
@@ -463,8 +463,37 @@ async fn dates_from_tidal() {
     assert!(hub.cover(k, 300).await.is_some());
     assert!(hub.call("tidal_top", json!({ "artist": artist, "titles": ["Never Made"] })).await.unwrap().is_null());
 
+    // Adding. A song of a saved album, one that's nowhere, and the first once more.
+    let own = hub.call("tidal_lists", json!({})).await.unwrap();
+    let mine = own.as_array().unwrap().iter().find(|l| l["n"].as_u64().unwrap() < 200).unwrap().clone();
+    let (song, albums) = (json!({ "t": top[0]["t"], "s": top[0]["s"] }), l["items"].as_array().unwrap());
+    let wish = json!([song, { "t": "Never Made", "s": "Nobody" }, song]);
+    let ask = json!({ "items": wish, "to": { "list": mine["id"] } });
+    let r = hub.call("tidal_add", ask.clone()).await.unwrap();
+    assert_eq!(r["missing"], json!(["Never Made"]), "{r}");
+    assert_eq!(r["added"].as_u64().unwrap() + r["already"].as_u64().unwrap(), 1, "{r}");
+    assert_eq!(hub.call("tidal_add", ask).await.unwrap()["already"], 1);
+    // A whole album on a new playlist, which is there from then on.
+    let album = json!([{ "t": albums[3]["t"], "s": albums[3]["s"] }]);
+    let r = hub.call("tidal_add", json!({ "items": album, "albums": true, "to": { "new": "Fresh" } })).await.unwrap();
+    assert!(r["added"].as_u64().unwrap() > 1, "{r}");
+    let own = hub.call("tidal_lists", json!({})).await.unwrap();
+    assert!(own.as_array().unwrap().iter().any(|l| l["t"] == "Fresh" && l["n"] == r["added"]), "{own}");
+    // Nothing found, nothing made.
+    let r = hub.call("tidal_add", json!({ "items": [{ "t": "Never Made", "s": "Nobody" }], "to": { "new": "Empty" } })).await.unwrap();
+    assert_eq!(r, json!({ "added": 0, "already": 0, "missing": ["Never Made"] }));
+    assert!(!hub.call("tidal_lists", json!({})).await.unwrap().as_array().unwrap().iter().any(|l| l["t"] == "Empty"));
+    // To the library, and again: TIDAL turns down the lot when one of them is there already.
+    let two = json!([{ "t": albums[5]["t"], "s": albums[5]["s"] }, { "t": albums[6]["t"], "s": albums[6]["s"] }]);
+    let r = hub.call("tidal_add", json!({ "items": [two[0]], "albums": true, "to": "library" })).await.unwrap();
+    assert_eq!(r["added"], 1);
+    let r = hub.call("tidal_add", json!({ "items": two, "albums": true, "to": "library" })).await.unwrap();
+    assert_eq!((&r["added"], &r["already"]), (&json!(1), &json!(1)));
+    assert!(hub.call("tidal_add", json!({ "items": two, "to": { "list": "../me" } })).await.is_err());
+
     // Signing out takes everything with it.
     hub.call("tidal_disconnect", json!({})).await.unwrap();
+    assert!(hub.call("tidal_lists", json!({})).await.is_err());
     assert!(hub.call("tidal_top", json!({ "artist": artist })).await.unwrap().is_null());
     assert!(hub.call("list", json!({ "kind": "albums" })).await.unwrap()["added"].is_null());
     assert!(!dir.join("tidal.json").exists() && !dir.join("tidal.key").exists());
@@ -482,12 +511,12 @@ async fn dates_from_tidal() {
     }
     tokio::time::sleep(Duration::from_millis(800)).await;
     let t = hum_lib::tidal::Tidal::new(&dir);
-    let w = t.begin("abc123", true).await.unwrap();
+    let w = t.begin("abc123", true, true).await.unwrap();
     let url = w.url.clone();
     let page = tokio::spawn(async move { web.get(url).send().await.unwrap().text().await.unwrap() });
     t.finish(w).await.unwrap();
     assert!(page.await.unwrap().contains("TIDAL is connected"));
-    assert_eq!(t.summary()["recommends"], false);
+    assert_eq!((&t.summary()["recommends"], &t.summary()["adds"]), (&json!(false), &json!(true)));
     t.sync("abc123", 1_800_000_000, |_, _| {}).await.unwrap();
     // It wouldn't say which albums the songs are on either, and the rest is still there.
     assert!(t.summary()["albums"].as_u64().unwrap() > 0 && t.summary()["albums"] == t.summary()["saved"] && t.summary()["tracks"] == 5);

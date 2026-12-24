@@ -2,6 +2,8 @@
 // many there are and what can be done with them. A list hands over what can be selected in it with
 // `usePicks`, and wraps its rows or covers in what it gets back. Those needn't know about any of it.
 import { useEffect, useLayoutEffect, useState, useSyncExternalStore, type MouseEvent, type ReactNode } from "react";
+import { AddButtons, addLines } from "./Adding";
+import { isMine, wishOf } from "./wishes";
 import { IconButton, menuAt } from "./bits";
 import { Icon } from "./Icon";
 import { all, clicked, inOrder, NONE, type Entry, type Key, type Picked } from "./picked";
@@ -35,6 +37,14 @@ export function pickAll() {
 function chosen() {
   const { l = [], whole } = lists.get(now.list) ?? {}, { refs, hidden } = inOrder(now, l);
   return { refs: whole && refs.length === l.length && !hidden ? [whole] : refs, hidden };
+}
+/** The same for adding them to the library or a playlist, with every song by name. Not what the model
+ *  picked for a mood: TIDAL wants its service kept apart from that. */
+function wishes() {
+  const { l = [], one } = lists.get(now.list) ?? {}, { refs } = inOrder(now, l), album = one === "album", was = now;
+  if ((one !== "song" && !album) || now.list.startsWith("mood|")) return { l: [], one: "song" as const, mine: true, done: undefined };
+  const w = refs.slice(0, MOST).flatMap((r) => wishOf(r) ?? []).map((x) => (album ? { t: x.t, s: x.s } : x));
+  return { l: w, one: album ? ("album" as const) : ("song" as const), mine: refs.every(isMine), done: () => now === was && clearPicked() };
 }
 async function run(act: Act) {
   const was = now;
@@ -80,7 +90,8 @@ function Pick({ list, k, children }: { list: string; k: Key; children: ReactNode
     if (!on) return;
     const them = count(now.on.size, lists.get(list)?.one ?? "song"), said: Partial<Record<Act, string>> = { now: `Play ${them} now`, next: `Play ${them} next`, queue: `Add ${them} to end of queue` };
     const items: MenuItem[] = ACTS.map(([act, label]) => ({ label: said[act] ?? label, run: () => void run(act) }));
-    menuAt(e, [...items, null, { label: "Clear selection", run: clearPicked }]);
+    const w = wishes(), more = addLines(w.l, w.one, w.mine, w.done);
+    menuAt(e, [...items, null, ...more, ...(more.length ? [null] : []), { label: "Clear selection", run: clearPicked }]);
   };
   // Before the row itself hears of it, so that a click to select doesn't play or open anything.
   return <div className={`sel ${on ? "on" : ""}`} onClickCapture={click} onDoubleClickCapture={(e) => (e.ctrlKey || e.metaKey || e.shiftKey) && e.stopPropagation()} onContextMenuCapture={menu}>{children}</div>;
@@ -104,6 +115,7 @@ export function PickBar() {
           <button className="btn main" onClick={() => run("now")}><Icon name="play" size={16} />Play now</button>
           <button className="btn" onClick={() => run("next")}>Play next</button>
           <button className="btn" onClick={() => run("queue")}>Add to end of queue</button>
+          {n > 0 && <AddButtons {...wishes()} />}
           <IconButton icon="close" label="Clear selection (Esc)" size={17} onClick={clearPicked} />
         </p>
       </div>

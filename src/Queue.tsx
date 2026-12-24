@@ -6,7 +6,8 @@ import { carry, type Spot } from "./carry";
 import { Icon } from "./Icon";
 import { moveTo } from "./moving";
 import { Lined } from "./Lined";
-import { queueLength, roughly, time } from "./logic";
+import { queueLength, roughly, song, time } from "./logic";
+import { addLines } from "./Adding";
 import { Gliding } from "./melt";
 import { clearPicked, usePick, usePicked } from "./select";
 import { showSettings } from "./Settings";
@@ -92,7 +93,8 @@ export function QueueList({ limit }: { limit?: number }) {
       ...(more ? [] : [clearLine(q.length - 1)]),
     ];
     // Those that add it once more would only look like the ones that move it.
-    return more ? [...own, null, { label: "Clear selection", run: clearPicked }] : [...own, null, ...lines.filter((l) => l?.label !== "Play next" && l?.label !== "Add to end of queue")];
+    const wishes = q.filter((x) => ids.includes(x.queue_item_id) && x.three_line.line2).map((x) => ({ t: song(x.three_line.line1).t, s: x.three_line.line2!, al: x.three_line.line3 }));
+    return more ? [...own, null, ...addLines(wishes, "song"), null, { label: "Clear selection", run: clearPicked }] : [...own, null, ...lines.filter((l) => l?.label !== "Play next" && l?.label !== "Add to end of queue")];
   };
 
   // What's playing is the first in the queue.

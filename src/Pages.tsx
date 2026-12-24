@@ -9,7 +9,9 @@ import { once as oneEach, peopleIn, told } from "./artists";
 import { Columns, Cover, Dot, Field, IconButton, menuAt, Rows, Segments, SONGS } from "./bits";
 import { AlbumPage, Facts, FewAlbums } from "./AlbumPage";
 import { AboutButton } from "./Artist";
+import { AddButtons } from "./Adding";
 import { Copies } from "./Copies";
+import { isMine } from "./wishes";
 import { mixed, today } from "./finding";
 import { useGenres } from "./Genres";
 import { Namesakes } from "./People";
@@ -145,6 +147,7 @@ export function Page({ route }: { route: Extract<Route, { at: "page" }> }) {
               <button className="btn" onClick={() => start("next")}>Play next</button>
               <button className="btn" onClick={() => start("queue")}>Add to end of queue</button>
               {!own && <button className="btn" onClick={() => play([whole], "radio")}>Start radio</button>}
+              {album && !self && sub && !isMine(at) && <AddButtons one="album" l={[{ t: title, s: sub }]} />}
               {full && <button className="btn" title={`You have ${full.less!.tracks.length} of its ${full.tracks.length} songs`} onClick={() => play(full.whole, "now", false, title)}>Play all {full.tracks.length} songs</button>}
               {who && <AboutButton a={who} />}
             </p>
