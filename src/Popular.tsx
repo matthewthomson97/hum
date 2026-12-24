@@ -106,6 +106,12 @@ export function Popular({ id, a, top, of, whole, titles, header, between }: { id
   );
 }
 
+/** Who else the listeners of an artist play, for those who aren't in the library. Nothing without TIDAL. */
+export function AlsoLiked({ name }: { name: string }) {
+  const works = useStar<Works>("tidal_works", name), artists = use((s) => s.lists.artists?.items) ?? none, people = peopleIn(artists), l = (works.got?.like ?? []).filter((x) => !people.who(x.t));
+  return l.length > 0 && <><Alike l={l} name={name} /><p className="note source">These artists come from <button className="link" onClick={() => visit("https://tidal.com")}>TIDAL</button>. They play through Roon.</p></>;
+}
+
 function Waiting({ name, top }: { name: string; top: Asked<Hit[]> }) {
   const hold = useHold();
   if (top.error) return <p className="acts wrap offline"><span>{top.error}</span><button className="btn" onClick={top.again}>Try again</button></p>;

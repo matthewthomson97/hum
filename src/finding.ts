@@ -158,6 +158,17 @@ export function alike(from: string[], of: Map<number, string[]>, size: Map<strin
   return out;
 }
 
+/** How close each album is to those genres and to the artists in `near`, by name. Being played by the
+ *  same people says more than any genre, so those come first. After them, sharing a rare genre counts
+ *  for much more than sharing one that half the library is in. */
+export function closest(albums: Item[], from: string[], of: Map<number, string[]>, size: Map<string, number>, near: Near[], known: Names): { a: Item; w: number }[] {
+  const says = (g: string) => Math.log((albums.length + 1) / (size.get(g) ?? 1)), all = from.reduce((n, g) => n + says(g), 0) || 1;
+  const by = new Map(near.map((x) => [plain(x.name), x.score]));
+  const l = albums.map((a) => ({ a, same: (of.get(a.i) ?? []).reduce((n, g) => n + (from.includes(g) ? says(g) : 0), 0) / all, near: Math.max(0, ...credits(a.s ?? "", known).map((x) => by.get(plain(x)) ?? 0)) }));
+  const top = l.reduce((n, x) => Math.max(n, x.same), 0);
+  return l.filter((x) => x.near > 0 || (x.same > 0 && x.same > top * 0.2)).map((x) => ({ a: x.a, w: x.near ? 1 + x.near + x.same * 0.2 : x.same })).sort((x, y) => y.w - x.w);
+}
+
 /** Genres there's a fair amount of, by how little of it was played. The order among equals changes daily. */
 export function rare(of: Map<number, string[]>, played: Set<number>, seed: number, least = 6): string[] {
   const m = new Map<string, { n: number; p: number }>();

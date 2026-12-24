@@ -8,8 +8,10 @@ import { nowEras, readDiary, useDiary } from "./diary";
 import { credits, day, ideas, mixed, seeds, remember, since, suited, taste, today, type Idea } from "./finding";
 import { isNow } from "./eras";
 import { Icon } from "./Icon";
+import { useWho } from "./Inside";
 import { plain } from "./logic";
 import { Wave } from "./Mark";
+import { AlsoLiked } from "./Popular";
 import { get, play, save, set, setting, use, useSetting } from "./store";
 import { Append, menuFor, openItem, step, Tile } from "./things";
 import type { Item, Near, Page, Ref, Release, Step } from "./types";
@@ -204,6 +206,71 @@ export function NewReleases() {
     </>
   );
 }
+// ---- Close to what's playing ----
+
+type Beyond = { l: (Found & { name: string })[]; busy: boolean; error: string };
+/** An album by each artist like this one who isn't in the library, the closest first. */
+const beyond = new Map<string, Beyond>();
+/** Whose page is open: a search for anyone else stops. */
+let after = "";
+async function seekLike(who: string) {
+  const had = beyond.get(who);
+  if (had && (had.busy || !had.error)) return;
+  const b: Beyond = { l: [], busy: true, error: "" }, say = (p: Partial<Beyond>) => (Object.assign(b, p), heard.forEach((h) => h()));
+  beyond.set(who, b);
+  const slow = <T,>(ask: () => Promise<T>) => slowly(`like ${who}`, ask), own = peopleIn(get().lists.artists?.items ?? none), not = new Set(setting<string[]>("notforme", []).map(plain));
+  try {
+    const near = (await slow(() => call<Near[]>("near", { artist: who }))).filter((n) => !own.who(n.name) && !not.has(plain(n.name)));
+    let failed = "", misses = 0;
+    for (const n of near.slice(0, 45)) {
+      if (b.l.length >= 24 || after !== who) break;
+      const f = await slow(() => lookUp(n)).catch((e) => ((failed = String(e)), misses++, null));
+      if (f) say({ l: [...b.l, { ...f, name: n.name }] });
+      // One that fails is left out, but not when none of them work.
+      if (misses > 2 && !b.l.length) throw failed;
+    }
+  } catch (e) {
+    say({ error: String(e) });
+  } finally {
+    say({ busy: false });
+    // Left halfway: begin again the next time. What was read about each artist is kept, so that's quick.
+    if (after !== who && b.l.length < 24) beyond.delete(who);
+  }
+}
+
+/** Music from outside the library around the artist that's playing. */
+export function LikeNew() {
+  const { who, now } = useWho(), [from, setFrom] = useVisit("like", who), [, redraw] = useState(0), connected = use((s) => s.status.status === "connected");
+  // Playing something from here leaves the page as it is, rather than swapping it for others.
+  const stays = from !== who && !!beyond.get(from)?.l.some((x) => plain(x.name) === plain(who)), of = stays ? from : who;
+  useEffect(() => void (of !== from && setFrom(of)), [of, from]);
+  useEffect(() => {
+    const h = () => redraw((n) => n + 1);
+    heard.add(h);
+    return () => void heard.delete(h);
+  }, []);
+  useEffect(() => {
+    if (!of || !connected) return;
+    after = of;
+    void seekLike(of);
+    return () => void (after = "");
+  }, [of, connected]);
+  useHurry(`like ${of}`);
+  const { l, busy, error } = beyond.get(of) ?? { l: [], busy: true, error: "" }, refs = l.slice(0, 12).map((x) => x.at);
+  if (!of) return <p className="note">Play something, and new music like it shows up here.</p>;
+  return (
+    <>
+      <p className="acts wrap offline"><span>{stays ? `Like ${of}.` : now ? `Because ${of} is playing.` : `Because you played ${of} last.`}</span>{stays && <button className="btn small" onClick={() => setFrom(who)}>More like {who}</button>}</p>
+      {l.length > 0 && <Grid id="beyond" n={l.length} fill={24}>{(i, w) => <Tile key={l[i].name} item={l[i].item} at={l[i].at} w={w} />}</Grid>}
+      {error ? <p className="acts wrap offline"><span>{error}</span><button className="btn" onClick={() => void seekLike(of)}>Try again</button></p>
+        : busy ? <p className="note looking" role="status">{!l.length && <Wave on />}{l.length ? "Still looking." : `Looking for artists like ${of}. The first time takes up to a minute.`}</p>
+        : !l.length && <p className="note looking">Found nobody new like {of} that Roon can play. This needs TIDAL or Qobuz in Roon.</p>}
+      {l.length > 1 && <p className="acts"><button className="btn main" onClick={() => play(refs)}>Play these</button><button className="btn" onClick={() => play(refs, "queue")}>Add to end of queue</button></p>}
+      <AlsoLiked name={of} />
+    </>
+  );
+}
+
 // ---- Outward from one artist ----
 
 const around = new Map<string, { name: string; item: Item; at: Ref; mine: boolean }[]>();

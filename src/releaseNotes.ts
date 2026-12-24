@@ -15,6 +15,7 @@ export const RELEASES: Release[] = [
     date: "Dec 2026",
     headline: "Sharper names in the scroller, and lyrics that glide",
     notes: [
+      "More like this has a tab for music that's new to you: albums by artists you don't have, close to what's playing. In your library, the closest artists now come before those that only share a genre",
       "The large names in the scroller at the side of long lists are sharp",
       "Lyrics glide up to the next line, full screen and in the panel. They used to jump",
       "Songs without lyrics say so. Some showed \"Roon wouldn't do that (NotFound)\" instead",

@@ -5,7 +5,7 @@ import { peopleIn } from "./artists";
 import { useHurry } from "./background";
 import { Cover } from "./bits";
 import { againCuts, dealCuts, moreCuts, named, tracks, useCuts } from "./cuts";
-import { alike, begun, credits, lastOn, mixed, today, together } from "./finding";
+import { begun, closest, credits, lastOn, mixed, today, together } from "./finding";
 import { useGenres } from "./Genres";
 import { Icon } from "./Icon";
 import { plain } from "./logic";
@@ -14,31 +14,33 @@ import { AlbumArtists, Append, menuFor, openItem, Tile } from "./things";
 import type { Item, Near, Ref } from "./types";
 import { AlbumGrid, albumRef, Grid, none, SongGrid } from "./ways";
 
+/** Who and what is playing. With nothing on, what was played last. */
+export function useWho(): { who: string; album: string; now: boolean } {
+  const line = use((s) => s.zone?.now_playing?.three_line), last = use((s) => s.history[s.history.length - 1]), artists = use((s) => s.lists.artists?.items) ?? none;
+  const n = line ?? (last && { line2: last.a, line3: last.al });
+  return { who: credits(n?.line2 ?? "", peopleIn(artists).names)[0] ?? "", album: n?.line3 ?? "", now: !!line };
+}
+
 /** Around the artist that's playing, within the library: those played by the same people first,
  *  then the ones in the same genres. Without `look`, nothing is looked up online for it. */
-export function useLike(albums: Item[], look: boolean): { who: string; now: boolean; l: Item[] } {
-  const line = use((s) => s.zone?.now_playing?.three_line), last = use((s) => s.history[s.history.length - 1]);
-  // With nothing on, it goes by what was played last.
-  const n = line ?? (last && { line2: last.a, line3: last.al }), artists = use((s) => s.lists.artists?.items) ?? none, online = useSetting("newmusic", true) && look;
-  const genres = useGenres(albums), [near, setNear] = useState<{ of: string; l: Near[] }>({ of: "", l: [] });
-  const people = peopleIn(artists), known = people.names, who = credits(n?.line2 ?? "", known)[0] ?? "";
+export function useLike(albums: Item[], look: boolean): { who: string; now: boolean; l: Item[]; /** Why it goes by genre alone. */ error: string; again: () => void } {
+  const { who, album, now } = useWho(), artists = use((s) => s.lists.artists?.items) ?? none, online = useSetting("newmusic", true) && look;
+  const genres = useGenres(albums), [near, setNear] = useState<{ of: string; l: Near[]; error?: string }>({ of: "", l: [] }), [n, setN] = useState(0);
+  const people = peopleIn(artists), known = people.names;
   useEffect(() => {
     let stop = false;
-    if (who && online) call<Near[]>("near", { artist: who }).then((l) => !stop && setNear({ of: who, l }), () => {});
+    if (who && online) call<Near[]>("near", { artist: who }).then((l) => !stop && setNear({ of: who, l }), (e) => !stop && setNear({ of: who, l: [], error: String(e) }));
     return () => void (stop = true);
-  }, [who, online]);
-  const album = n?.line3 ?? "";
+  }, [who, online, n]);
   const l = useMemo(() => {
     if (!who) return none;
     // Not those of somebody else with the same name.
     const me = people.who(who, album), his = albums.filter((a) => credits(a.s ?? "", known).some((x) => plain(x) === plain(who) && people.who(x, a.t) === me));
     const here = his.find((a) => plain(a.t) === plain(album));
-    const from = (here ? [here] : his).flatMap((a) => genres.of.get(a.i) ?? []), same = alike([...new Set(from)], genres.of, genres.n), top = Math.max(1e-9, ...same.values());
-    const by = new Map((near.of === who ? near.l : []).map((x) => [plain(x.name), x.score]));
-    const score = (a: Item) => (same.get(a.i) ?? 0) / top + 2 * Math.max(0, ...credits(a.s ?? "", known).map((x) => by.get(plain(x)) ?? 0));
+    const from = [...new Set((here ? [here] : his).flatMap((a) => genres.of.get(a.i) ?? []))];
     // One album from each artist, or a favourite would fill the row.
     const seen = new Set([plain(who)]), out: Item[] = [];
-    for (const { a } of mixed(albums, today()).map((a) => ({ a, w: score(a) })).filter((x) => x.w > 0.2).sort((x, y) => y.w - x.w)) {
+    for (const { a } of closest(mixed(albums, today()), from, genres.of, genres.n, near.of === who ? near.l : [], known)) {
       const by = credits(a.s ?? "", known).map(plain);
       if (by.some((x) => seen.has(x))) continue;
       by.forEach((x) => seen.add(x));
@@ -46,15 +48,16 @@ export function useLike(albums: Item[], look: boolean): { who: string; now: bool
     }
     return out;
   }, [who, album, albums, genres, near, known]);
-  return { who, now: !!line, l };
+  return { who, now, l, error: (online && near.of === who && near.error) || "", again: () => setN(n + 1) };
 }
 
 export function MoreLikeThis({ albums }: { albums: Item[] }) {
-  const { who, now, l } = useLike(albums, true);
+  const { who, now, l, error, again } = useLike(albums, true);
   if (!who) return <p className="note">Play something, and albums like it show up here.</p>;
   return (
     <>
       <p className="note">{now ? `Because ${who} is playing.` : `Because you played ${who} last.`}</p>
+      {error && <p className="acts wrap offline"><span>Couldn’t look up who’s played by the same people, so this goes by genre only.</span><button className="btn" onClick={again}>Try again</button></p>}
       {l.length ? <AlbumGrid id="like" l={l} fill={l.length} /> : <p className="acts wrap offline"><span>Nothing else in your library is close to this.</span><button className="btn" onClick={() => go({ at: "discover", way: "artists" })}>Look for new artists</button><button className="btn" onClick={() => go({ at: "discover", way: "unplayed" })}>Albums you haven’t played</button></p>}
       {l.length > 1 && <p className="acts"><button className="btn main" onClick={() => play(l.slice(0, 12).map(albumRef))}>Play these</button><button className="btn" onClick={() => play(l.slice(0, 12).map(albumRef), "queue")}>Add to end of queue</button></p>}
     </>
