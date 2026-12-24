@@ -303,6 +303,7 @@ option { background: #272727; color: #fff; }
 /* All on one line in a small window, where there's room for it. */
 @media (max-width: 1080px) { .lib > .tools { gap: 6px; } .lib > .tools .field { flex-basis: 104px; } }
 .tools.sub { padding-top: 0; }
+.tools.sub > .segments { margin-right: 10px; }
 .tools:has(#search) .field { max-width: 420px; }
 .rows { flex: 1; min-height: 0; overflow: hidden auto; }
 .run { position: relative; }

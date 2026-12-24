@@ -1,6 +1,6 @@
 // The library: covers, a shelf of spines or a plain list, filtered and sorted any way you like.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { art, call } from "./api";
+import { art } from "./api";
 import { Cover, Dot, Field, IconButton, Leaving, Rows, Segments, SONGS, menuAt, useSize } from "./bits";
 import { useGenreCovers, useGenres } from "./Genres";
 import { heardBy } from "./artists";
@@ -8,7 +8,7 @@ import { signs, skips } from "./groups";
 import { Icon } from "./Icon";
 import { settle, still } from "./motion";
 import { ago, filter, heard, heardKey, plain, sort, song, SORTS, type Sort } from "./logic";
-import { cached, go, loadList, open, play, refresh, save, say, use, useSetting, useTiles } from "./store";
+import { cached, go, need, open, play, refresh, save, say, use, useSetting, useTiles } from "./store";
 import { oncePerAlbum } from "./versions";
 import { isOn, itemMenu, openItem, playable, Row, step, Tile } from "./things";
 import { usePicks } from "./select";
@@ -42,10 +42,7 @@ export function Library({ kind }: { kind: Kind }) {
   const [genre, setGenre] = useState<{ name: string; keep: Set<string> | null }>();
   const [inside, setInside] = useState(false);
   useEffect(() => void filters.set(kind, q), [kind, q]);
-  // Lists too long to keep on disk are read when first opened.
-  useEffect(() => {
-    if ((kind === "tracks" || kind === "composers") && !list?.items.length) loadList(kind).then(() => call("list", { kind }).then((l) => !(l as { at: number }).at && refresh(kind)));
-  }, [kind]);
+  useEffect(() => void ((kind === "tracks" || kind === "composers") && need(kind)), [kind]);
 
   const plays = useMemo(() => (kind === "artists" ? heardBy(history, list?.items ?? []) : heard(history, kind)), [history, kind, kind === "artists" && list]);
   // Roon has no covers for genres.
@@ -134,7 +131,7 @@ export function Library({ kind }: { kind: Kind }) {
 }
 
 /** What a list is sorted by, shown at the end of the row. */
-function meta(i: Item, kind: Kind, by: Sort, seen: number[] | undefined, dates: number[] | undefined, plays: ReturnType<typeof heard>) {
+export function meta(i: Item, kind: Kind, by: Sort, seen: number[] | undefined, dates: number[] | undefined, plays: ReturnType<typeof heard>) {
   const h = plays.get(heardKey(i, kind));
   if (by === "most" && h) return `${h.n} play${h.n === 1 ? "" : "s"}`;
   if (by === "last" && h) return ago(h.last);

@@ -486,6 +486,8 @@ export function sayArtists(a: Item, b: Item, same: boolean) {
   refoldArtists();
 }
 export const refresh = (kind: Kind) => ask("refresh", { kind });
+/** Lists too long to keep on disk are read when they're first needed. */
+export const need = (kind: Kind) => void (state.lists[kind]?.items.length || loadList(kind).then(() => call<{ at: number }>("list", { kind }).then((l) => !l.at && refresh(kind))));
 
 /** Tells the playhead what Roon last said about the room on screen. */
 function heard() {

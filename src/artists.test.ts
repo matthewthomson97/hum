@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { fold, heardBy, inLine, judge, likeness, namesakes, NOGENRES, once, peopleIn, pictures, together, whoIs, type Genres, type Said, type Verdicts } from "./artists";
+import { fold, heardBy, inLine, judge, likeness, named, namesakes, NOGENRES, once, peopleIn, pictures, songsBy, together, whoIs, type Genres, type Said, type Verdicts } from "./artists";
 import { credits, onlyOnes } from "./finding";
 import { artistsIn, fitting, kindsOf, tell, waiting } from "./tally";
 import type { Item, Play } from "./types";
@@ -105,4 +105,45 @@ test("quick with thousands of artists", () => {
   expect(l.length).toBe(11900);
   console.log(`12,000 artists and 20,000 plays: ${Math.round(performance.now() - from)} ms`);
   expect(performance.now() - from).toBeLessThan(1500);
+});
+
+test("the people in a line, however they're put together", () => {
+  const known = { has: (n: string) => ["tyler, the creator", "simon & garfunkel", "gracie abrams"].includes(n) };
+  expect(named("Selena Gomez/Benny Blanco/Gracie Abrams", known)).toEqual(["Selena Gomez", "Benny Blanco", "Gracie Abrams"]);
+  expect(named("Noah Kahan (with Gracie Abrams)", known)).toEqual(["Noah Kahan", "Gracie Abrams"]);
+  expect(named("Tyler, The Creator, Simon & Garfunkel", known)).toEqual(["Tyler, The Creator", "Simon & Garfunkel"]);
+});
+
+test("the songs of an artist: their own and as a guest, but not what they only wrote or produced", () => {
+  const people = [artist(0, "Gracie Abrams", 9), artist(1, "Noah Kahan"), artist(2, "Aaron Dessner"), artist(3, "Grac"), artist(4, "Taylor Swift")], p = peopleIn(people);
+  const albums: Record<string, string> = { own: "Gracie Abrams", noah: "Noah Kahan (with Gracie Abrams)", taylor: "Taylor Swift", mix: "Various Artists" };
+  const track = (t: string, s: string | undefined, k?: string): Item => ({ i: 0, t, s, k, h: "action_list" });
+  const l = [
+    track("Risk", "Aaron Dessner, Gracie Abrams", "own"),
+    track("Everywhere, Everything", "Noah Kahan, Gracie Abrams", "noah"),
+    track("us. (feat. Taylor Swift)", "Aaron Dessner, Gracie Abrams, Taylor Swift", "own"),
+    track("Duet (with Gracie Abrams)", "Taylor Swift", "taylor"),
+    track("Written for her", "Gracie Abrams, Taylor Swift", "taylor"),
+    track("On a compilation", "Someone, Gracie Abrams", "mix"),
+    track("On no album we know", "Gracie Abrams"),
+    track("Cruel Summer", "Taylor Swift", "taylor"),
+    track("Song (Gracie Abrams Remix)", "Taylor Swift, Gracie Abrams", "taylor"),
+  ].map((x, i) => ({ ...x, i }));
+  const by = (n: number) => ((r) => [r.songs.map((x) => x.i), r.also.map((x) => x.i)])(songsBy(people[n], l, p, (i) => (i.k ? album(i.k, albums[i.k]) : undefined)));
+  expect(by(0)).toEqual([[0, 1, 2, 3, 5, 6, 8], [4]]);
+  expect(by(2)).toEqual([[], [0, 2]]);
+  expect(by(3)).toEqual([[], []]);
+  expect(by(4)).toEqual([[2, 3, 4, 7, 8], []]);
+});
+
+test("songs go to the right one of two people with the same name", () => {
+  const people = [{ ...artist(0, "Dan Smith", 2), al: ["Porch"] }, { ...artist(1, "Dan Smith"), al: ["Warehouse"] }], p = peopleIn(people);
+  const l: Item[] = [{ i: 0, t: "x", s: "Dan Smith", k: "Porch" }, { i: 1, t: "y", s: "Dan Smith", k: "Warehouse" }];
+  expect(people.map((a) => songsBy(a, l, p, (i) => album(i.k!, "Dan Smith")).songs.map((x) => x.i))).toEqual([[0], [1]]);
+});
+
+test("an artist Roon has twice gets the songs of both", () => {
+  const a: Item = { ...artist(0, "The Night Owls"), same: [artist(0, "The Night Owls"), artist(1, "Night Owls")] };
+  const l: Item[] = [{ i: 0, t: "x", s: "The Night Owls" }, { i: 1, t: "y", s: "Night Owls" }];
+  expect(songsBy(a, l, peopleIn([a]), () => undefined).songs).toHaveLength(2);
 });
