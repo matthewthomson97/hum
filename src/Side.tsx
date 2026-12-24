@@ -10,7 +10,7 @@ import { still } from "./motion";
 import { usePlaces } from "./places";
 import { putCover, useCoverAt } from "./Player";
 import { FOLDS, lately, type Recent } from "./recent";
-import { go, play, save, setting, showNow, use, useRoute, useSetting, type MenuItem } from "./store";
+import { go, openSettings, play, save, setting, showNow, use, useRoute, useSetting, type MenuItem } from "./store";
 import { idOf, useShown } from "./scene";
 import { inService, linesOf, NO_NAMES, serviceOf } from "./offer";
 import { itemMenu, lineMenu, openItem, under } from "./things";
@@ -111,7 +111,7 @@ export function Side() {
         {services.map((t) => <Folding key={t} {...folds(`service ${t}`)} name={t} icon="cloud" on={serviceOf(route) === t} to={() => go({ at: "service", t })} />)}
         <Nav icon="clock" on={route.at === "history"} to={() => go({ at: "history" })}>History</Nav>
         <Nav icon="bars" on={route.at === "stats"} to={() => go({ at: "stats" })}>Stats</Nav>
-        <Nav icon="settings" on={route.at === "settings"} to={() => go({ at: "settings" })}>Settings</Nav>
+        <Nav icon="settings" on={route.at === "settings"} to={() => openSettings("general")}>Settings</Nav>
       </nav>
       {n && at === "side" && (
         <div className="playingnow" ref={cover} onContextMenu={(e) => lineMenu(e, n.three_line, n.image_key)}>

@@ -13,13 +13,13 @@ import { isOn, itemMenu, KeepPlaying, openItem, playable, playOn, Row, step, Til
 import { usePicks } from "./select";
 import { useTheirs } from "./theirs";
 import type { Item, Kind, Page, Ref } from "./types";
+import { useVisit } from "./visit";
 
 export const TITLES: Record<Kind, string> = { albums: "Albums", artists: "Artists", playlists: "Playlists", tracks: "Tracks", genres: "Genres", composers: "Composers", radio: "Live radio" };
 export const rootOf = (kind: Kind): Ref =>
   kind === "tracks" ? { h: "browse", path: [{ t: "Library" }, { t: "Tracks" }] } : { h: kind === "radio" ? "internet_radio" : kind, path: [] };
 const at = (kind: Kind, i: Item): Ref => ({ ...rootOf(kind), path: [...rootOf(kind).path, step(i)] });
 
-const filters = new Map<Kind, string>();
 let seed = Math.floor(Math.random() * 1e9);
 
 const none: Item[] = [];
@@ -37,11 +37,10 @@ export function Library({ kind }: { kind: Kind }) {
   const by = (want === "added" && !when) || (want === "released" && !dates) ? "roon" : want;
   const back = useSetting(`back.${kind}`, false);
   const tiles = useTiles();
-  const [q, setQ] = useState(filters.get(kind) ?? "");
+  const [q, setQ] = useVisit("q", "");
   const [round, setRound] = useState(seed);
   const [genre, setGenre] = useState<{ name: string; keep: Set<string> | null }>();
   const [inside, setInside] = useState(false);
-  useEffect(() => void filters.set(kind, q), [kind, q]);
   useEffect(() => void ((kind === "tracks" || kind === "composers") && need(kind)), [kind]);
 
   const plays = useMemo(() => (kind === "artists" ? heardBy(history, list?.items ?? []) : heard(history, kind)), [history, kind, kind === "artists" && list]);

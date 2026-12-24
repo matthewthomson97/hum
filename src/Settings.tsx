@@ -25,6 +25,7 @@ import type { Kind } from "./types";
 import { useRooms } from "./Speaker";
 import { ask, clearHistory, get, pick, refresh, save, say, settingsAt, use, useSetting, useTiles } from "./store";
 import { checkForUpdates, clearAnswer, installUpdate, useUpdates, type UpdateState } from "./updates";
+import { useVisit } from "./visit";
 
 export const visit = (url: string) => (inApp ? openUrl(url).catch((e) => say(String(e), true)) : void window.open(url));
 
@@ -46,7 +47,7 @@ const TABS: [Tab, string, string][] = [
 export const showSettings = (t: Tab) => void (settingsAt.tab = t);
 
 export function Settings() {
-  const [tab, setTab] = useState(settingsAt.tab as Tab);
+  const [tab, setTab] = useVisit("tab", settingsAt.tab as Tab);
   const [version, setVersion] = useState("");
   const seen = useSetting("seen.notes", ""), list = useGlide(tab);
   const [, name, lead] = TABS.find(([t]) => t === tab)!;
@@ -54,7 +55,7 @@ export function Settings() {
     if (inApp) getVersion().then(setVersion);
   }, []);
   const choose = (t: Tab) => {
-    setTab((settingsAt.tab = t));
+    setTab(t);
     if (t === "notes" && seen !== RELEASES[0].version) save("seen.notes", RELEASES[0].version);
   };
   const Page = PAGES[tab];

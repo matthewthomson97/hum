@@ -9,6 +9,7 @@ import { blocks, rowOf, rowsIn, songAt, type Block, type Sign } from "./groups";
 import { Icon, type IconName } from "./Icon";
 import { EASE, still } from "./motion";
 import { set, use, type MenuItem } from "./store";
+import { depth } from "./visit";
 
 const bad = new Set<string>();
 export function Cover({ k, size, className = "", now, children }: { k?: string; size: number; className?: string; children?: ReactNode; /** It shows what's playing, and melts into the next one. */ now?: boolean }) {
@@ -295,7 +296,6 @@ export function Columns({ n, min = SONGS.min, sign, children }: { n: number; min
   );
 }
 
-const scrolls = new Map<string, number>();
 /** Draws only the rows on screen. `min` is the narrowest a column may get; 0 means one column.
  *  `top` scrolls along above the rows. `id` remembers how far down it was. `down` fills one column
  *  after the other, for a short list with an order, and only as many as it's long enough for. */
@@ -318,7 +318,7 @@ export function Rows(p: { id: string; n: number; height: (w: number) => number; 
   const rows = parts ? rowsIn(parts) : Math.ceil(p.n / cols);
   useLayoutEffect(() => {
     if (!h || !ref.current) return;
-    ref.current.scrollTop = scrolls.get(p.id) ?? 0;
+    ref.current.scrollTop = depth.get(p.id);
     setY(ref.current.scrollTop);
   }, [p.id, h > 0]);
   // With another size, what was on top stays there.
@@ -354,7 +354,7 @@ export function Rows(p: { id: string; n: number; height: (w: number) => number; 
     }
   }
   return (<>
-    <div className={`rows ${p.className ?? ""} ${p.n ? "" : "bare"}`} ref={ref} tabIndex={-1} onScroll={(e) => (setY(e.currentTarget.scrollTop), scrolls.set(p.id, e.currentTarget.scrollTop))}>
+    <div className={`rows ${p.className ?? ""} ${p.n ? "" : "bare"}`} ref={ref} tabIndex={-1} onScroll={(e) => (setY(e.currentTarget.scrollTop), depth.set(p.id, e.currentTarget.scrollTop))}>
       <div ref={head}>{p.top}</div>
       {p.n ? <div className="run" style={{ height: rows * rh + pad }}>{cells}</div> : p.empty}
       <Lined at={lined || (!tiles && room > rh * 3) ? tall - FOOT : undefined} />

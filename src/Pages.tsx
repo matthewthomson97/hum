@@ -25,11 +25,9 @@ import { Offered } from "./Service";
 import { above, serviceOf } from "./offer";
 import { once } from "./versions";
 import { Grid, Strip, Up } from "./ways";
+import { useVisit } from "./visit";
 
 const none: Item[] = [];
-
-/** The artists whose songs were on screen last, and not their albums. */
-const looks = new Map<string, "albums" | "songs">();
 
 export function Page({ route }: { route: Extract<Route, { at: "page" }> }) {
   const albums = use((s) => s.lists.albums?.items) ?? none;
@@ -42,12 +40,12 @@ export function Page({ route }: { route: Extract<Route, { at: "page" }> }) {
   const connected = use((s) => s.status.status === "connected");
   // What search found can be an artist of the library too, as long as only one has that name.
   const found = route.ref.h === "search" && !person && page?.items.some((i) => /^play artist$/i.test(i.t)) ? artists.filter((a) => plain(a.t) === plain(page.title)) : none;
-  const theirs = person ?? (found.length === 1 ? found[0] : undefined), [look, setLook] = useState(looks.get(JSON.stringify(route.ref)) ?? "albums"), asSongs = !!theirs && look === "songs", every = useTheirs(!!theirs);
+  const theirs = person ?? (found.length === 1 ? found[0] : undefined), [look, setLook] = useVisit<"albums" | "songs">("look", "albums"), asSongs = !!theirs && look === "songs", every = useTheirs(!!theirs);
   const tiles = useTiles();
-  const [q, setQ] = useState("");
-  const [picked, setBy] = useState<Sort>();
-  const [back, setBack] = useState(false);
-  const [seed, setSeed] = useState(1);
+  const [q, setQ] = useVisit("q", "");
+  const [picked, setBy] = useVisit<Sort | undefined>("by", undefined);
+  const [back, setBack] = useVisit("back", false);
+  const [seed, setSeed] = useVisit("seed", 1);
   const load = () => {
     setError("");
     (several ? openAlbumPage(several) : joined ? openArtistPage(joined) : open(route.ref, false, (p) => setPage((was) => (was && was.items.length > p.items.length ? was : p)))).then(setPage, (e) => setError(String(e)));
@@ -106,7 +104,7 @@ export function Page({ route }: { route: Extract<Route, { at: "page" }> }) {
   const albumsHere = covers && ((at.h === "artists" && at.path.length === 1) || /^albums$/i.test(at.path[at.path.length - 1]?.t ?? ""));
   const pick = usePicks(JSON.stringify(route.ref), useMemo(() => (page && !asSongs && (songs || albumsHere) ? shown.filter((i) => (songs ? playable(i) : i.h === "list")).map((i) => ({ k: i.i, at: under(page.ref, i) })) : []), [shown, page, songs, albumsHere, asSongs]), { one: songs ? "song" : "album", whole: songs && !own && !more ? whole : undefined });
 
-  const between = theirs && <Segments label="Show" value={look} onChange={(v) => (looks.set(JSON.stringify(route.ref), v), setLook(v))} options={[["albums", "Albums"], ["songs", "Songs"]]} />;
+  const between = theirs && <Segments label="Show" value={look} onChange={(v) => setLook(v)} options={[["albums", "Albums"], ["songs", "Songs"]]} />;
   const header = (acts: ReactNode) => (
     <>
       {service && <Up to={above(route)}>{at.path[at.path.length - 2].t}</Up>}
@@ -284,8 +282,8 @@ export function Search({ q }: { q: string }) {
 
 export function History() {
   const history = use((s) => s.history), artists = use((s) => s.lists.artists?.items) ?? none, tiles = useTiles();
-  const [q, setQ] = useState("");
-  const [look, setLook] = useState<"recent" | "songs" | "albums" | "artists">("recent");
+  const [q, setQ] = useVisit("q", "");
+  const [look, setLook] = useVisit<"recent" | "songs" | "albums" | "artists">("look", "recent");
   const rows = useMemo(() => {
     const items = [...history].reverse().map((p) => ({ ...p, s: p.a, n: 0 }));
     if (look === "recent") return filter(items, q);

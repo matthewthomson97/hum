@@ -263,7 +263,8 @@ export function go(to: Route) {
   const rest = { now: false, menu: null, popup: null };
   if (same(here, to) && !state.now) return set(rest);
   // Deeper into something comes from the side; the places in the menu are all just there.
-  turn((to.at === "page" && to.ref.path.length) || (to.at === "stats" && (to.cuts?.length || to.list)) ? "on" : "to", () => set(same(here, to) ? rest : { ...rest, routes: [...state.routes.slice(-60), to], forward: [] }));
+  // Each visit has its own object, as what it remembers hangs on that (visit.ts).
+  turn((to.at === "page" && to.ref.path.length) || (to.at === "stats" && (to.cuts?.length || to.list)) ? "on" : "to", () => set(same(here, to) ? rest : { ...rest, routes: [...state.routes.slice(-60), { ...to }], forward: [] }));
 }
 /** The page Settings is on, or opens with. */
 export const settingsAt = { tab: "general" };

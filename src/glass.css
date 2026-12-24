@@ -132,7 +132,6 @@ button, .btn, select, .field, .row, .tile, .navb, .lately li, .quick, .ib, .link
 /* The full stop takes its colour from the cover that's playing. */
 .brand i { display: inline-block; width: 0.19em; height: 0.19em; margin-left: 0.06em; border-radius: 50%; background: var(--glow); pointer-events: none; }
 .tb { width: 44px; height: 44px; display: grid; place-items: center; }
-.tb.nav { width: 32px; height: 28px; border-radius: 5px; }
 .tb:hover:not(:disabled) { background: rgba(255, 255, 255, 0.14); }
 .tb.close:hover { background: #c42b1c; }
 .tb > svg:not(.icon) { fill: none; stroke: currentColor; }
@@ -295,6 +294,20 @@ option { background: #272727; color: #fff; }
 .tools { display: flex; align-items: center; gap: 8px; padding: 14px 16px 12px 20px; flex-wrap: wrap; }
 /* The name of the page, larger in a larger window. */
 :is(.tools, .feature, .fronthead, .mood) h1 { font-size: clamp(40px, 5vw, 104px); letter-spacing: -0.045em; line-height: 0.95; padding-bottom: 3px; }
+/* Back and forward lie on the page's corner, level with its title, and what's at the top of the page
+   makes room for them. They're dark enough to be seen on any cover that scrolls under them. */
+main.lib { position: relative; --backs: 0px; }
+main.lib[data-backs="1"] { --backs: 52px; }
+main.lib[data-backs="2"] { --backs: 98px; }
+.backs { position: absolute; z-index: 4; left: 16px; top: calc(clamp(40px, 5vw, 104px) * 0.475 - 5px); display: flex; gap: 6px; }
+.backs button { width: 40px; height: 40px; display: grid; place-items: center; border-radius: 50%; background: rgba(20, 20, 20, 0.6); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.2); transition: background-color 0.15s, transform 0.15s var(--ease); }
+.backs button:hover { background: rgba(70, 70, 70, 0.92); }
+.backs button:active { transform: scale(0.94); }
+:is(.lib > .tools, .rows > .tools:not(.sub), .rows > div > .tools:not(.sub), .dig > .tools, .mixer > .tools, .fronthead, .feature > header, .home > h1, .mood > h1, .hero) { margin-left: var(--backs); }
+.lib[data-backs] :is(.dig, .mixer) > .up, .lib[data-backs] .up:has(+ .hero) { margin-left: calc(var(--backs) + var(--edged, 0px)); }
+/* Its title has a narrow column to itself, so there they go above it. */
+.lib:is([data-backs="1"], [data-backs="2"]) .setside { padding-top: calc(clamp(40px, 5vw, 104px) * 0.475 + 47px); }
+.stats .hero { margin-left: 0; }
 .tools h1 { margin-right: 6px; }
 .tools .count { padding-left: 4px; }
 .tools .end { margin-left: auto; display: flex; align-items: center; gap: 8px; }
@@ -336,7 +349,7 @@ option { background: #272727; color: #fff; }
 .note { color: var(--soft); max-width: 640px; }
 .lib > .note { padding: 0 20px 10px; }
 .found:has(+ .rows.bare) { max-height: none; }
-.found { max-height: 46%; flex: none; overflow: auto; padding: 0 12px 8px; border-bottom: 1px solid var(--edge); margin-bottom: 8px; }
+.found { max-height: 46%; flex: none; overflow: auto; padding: 0 12px 8px; margin-bottom: 8px; }
 .found h3 { padding: 2px 8px 6px; }
 
 .tile { position: relative; height: 100%; border-radius: 8px; }
@@ -768,7 +781,7 @@ div.side > .listed { flex: 0 1 auto; align-self: stretch; min-height: 158px; dis
 
 /* ---- Settings, and the first start ---- */
 .settings { position: relative; flex: 1; min-height: 0; display: flex; }
-.setside { flex: 0 0 212px; display: flex; flex-direction: column; gap: 12px; padding: 14px 12px; border-right: 1px solid; border-image: linear-gradient(var(--edge) calc(100% - 60px), transparent) 1; overflow: hidden auto; }
+.setside { flex: 0 0 212px; display: flex; flex-direction: column; gap: 12px; padding: 14px 12px; overflow: hidden auto; }
 .setside h1 { font-size: 38px; padding: 0 8px 6px; white-space: nowrap; }
 .settabs { flex: 1; display: flex; flex-direction: column; gap: 2px; }
 .settabs .on { color: var(--ink); }
@@ -966,9 +979,9 @@ div.side > .listed { flex: 0 1 auto; align-self: stretch; min-height: 158px; dis
 
 /* A page behind Discover */
 /* In front, because the letters of a big heading reach over it and take the clicks. */
-.up { position: relative; z-index: 1; align-self: flex-start; display: inline-flex; align-items: center; gap: 4px; margin-left: -4px; padding: 3px 8px 3px 0; color: var(--soft); border-radius: 5px; }
+.up { position: relative; z-index: 1; align-self: flex-start; display: inline-flex; align-items: center; gap: 4px; padding: 3px 8px 3px 0; color: var(--soft); border-radius: 5px; }
 .up:hover { color: #fff; }
-.dig > .up { margin: 10px 0 -12px 16px; }
+.dig > .up { --edged: 20px; margin: 10px 0 -12px 16px; }
 .mixer > .up { margin: 12px 0 -24px -4px; }
 .feature { gap: 18px; padding-top: 12px; }
 .feature > header { display: flex; flex-direction: column; align-items: stretch; }
@@ -1025,7 +1038,7 @@ div.side > .listed { flex: 0 1 auto; align-self: stretch; min-height: 158px; dis
 .others button { min-width: 0; text-align: left; border-radius: 5px; }
 .others :is(b, small) { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .others b { margin-top: 8px; font: 700 15px/1.3 var(--display); }
-.others { flex: none; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px 14px; padding-top: 16px; border-top: 1px solid var(--edge); }
+.others { flex: none; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px 14px; padding-top: 16px; }
 @container discover (max-width: 480px) { .now-pick { gap: 16px; padding: 16px; } .front-of { width: 104px; } .now-pick h2 { font-size: 22px; } }
 .door.small .cap { padding: 30px 16px 12px; }
 .door.small .cap b { font-size: 17px; }
@@ -1387,7 +1400,7 @@ progress::-webkit-progress-value { background: var(--accent); border-radius: 3px
 .service h2 button:hover { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 4px; }
 .coming { pointer-events: none; }
 .coming .cover { background: rgba(255, 255, 255, 0.07); }
-.up:has(+ .hero) { margin: 14px 0 -10px 16px; }
+.up:has(+ .hero) { --edged: 20px; margin: 14px 0 -10px 16px; }
 
 /* ---- Selecting several ---- */
 /* The wrapper takes no part in the layout. What's selected has a tick in white on its cover or number
@@ -1404,7 +1417,7 @@ progress::-webkit-progress-value { background: var(--accent); border-radius: 3px
 .sel.on > .tile { background: rgba(255, 255, 255, 0.16); box-shadow: inset 0 0 0 2px var(--accent); }
 .sel.on > .tile::after { left: 18px; top: 18px; width: 26px; height: 26px; }
 .selbar { flex: none; }
-.selbar p { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 14px 12px 20px; border-top: 1px solid var(--edge); }
+.selbar p { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 14px 12px 20px; }
 .selbar > div { container-type: inline-size; }
 .selbar span { flex: 0 1 auto; min-width: 0; margin-right: 12px; display: flex; flex-direction: column; }
 /* With the queue open in a small window: what it says on one line, the buttons on the next. */
