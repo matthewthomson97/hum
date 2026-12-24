@@ -52,6 +52,8 @@ type State = {
   /** Goes up each time the genres of the albums have been read. */
   genresRead: number;
   job: { done: number; total: number } | null;
+  /** What follows by itself in a room once its queue gets shorter: how many songs, and of which list. */
+  onward: { output: string; from: string; left: number }[];
   sleep: { zone: string; /** Seconds since 1970, or nothing when it waits for the song to end. */ until: number | null } | null;
   toast: { text: string; bad: boolean; n: number } | null;
   routes: Route[];
@@ -75,7 +77,7 @@ type State = {
 
 let state: State = {
   ready: false, status: { status: "searching" }, zones: [], queue: [], quality: { paths: {} }, line: [], back: false, waves: {}, settings: {}, lists: {}, indexing: {}, listError: {},
-  history: [], tidal: null, roon: null, reading: null, mood: null, moodStep: "", moods: [], moodOpen: "", moodReady: "", genresRead: 0, job: null, sleep: null, toast: null, routes: [{ at: "list", kind: "albums" }], forward: [], starting: null, glow: "#dfe6f2", drift: "", screens: [], now: false, queueOpen: false, popup: null, menu: null,
+  history: [], tidal: null, roon: null, reading: null, mood: null, moodStep: "", moods: [], moodOpen: "", moodReady: "", genresRead: 0, job: null, onward: [], sleep: null, toast: null, routes: [{ at: "list", kind: "albums" }], forward: [], starting: null, glow: "#dfe6f2", drift: "", screens: [], now: false, queueOpen: false, popup: null, menu: null,
 };
 const listeners = new Set<() => void>();
 export const get = () => state;
@@ -194,19 +196,21 @@ export const MOST = 500;
 const DONE: Record<Act, string> = { now: "", next: "Playing next", queue: "Added to end of queue", shuffle: "", radio: "Radio started" };
 /** Goes up whenever something else is put on, so that nothing is added behind the wrong thing. */
 export const putOn = { n: 0 };
-export async function play(refs: Ref[], act: Act = "now", quiet = false): Promise<boolean> {
+/** With `from`, the name of a list, the first song plays and the others follow for as long as nothing
+ *  else is put on, however many there are. */
+export async function play(refs: Ref[], act: Act = "now", quiet = false, from?: string): Promise<boolean> {
   const z = state.zone;
   if (!z) return say("Pick a room to play in first.", true), false;
   if (!refs.length) return false;
   if (act !== "next" && act !== "queue") (begin(z), putOn.n++);
   // If the copies can't be read, the one that was asked for still plays.
-  const all = await spread(refs, act).catch(() => refs);
+  const all = from === undefined ? await spread(refs, act).catch(() => refs) : refs;
   called = false;
-  const r = await ask<{ missed?: number; stopped?: boolean; played?: number }>("play", { refs: all, act, zone: z.zone_id });
+  const r = await ask<{ missed?: number; stopped?: boolean; played?: number }>("play", { refs: all, act, zone: z.zone_id, onward: from });
   if (!r) set({ starting: null });
   if (r?.stopped && called && r.played) say(`Stopped. ${r.played} of ${Math.min(MOST, all.length)} were added`);
   if (!r || r.stopped) return false;
-  const was = setting<Recent>("recent", {}), now = remember(was, refs, Math.floor(Date.now() / 1000));
+  const was = setting<Recent>("recent", {}), now = remember(was, from === undefined ? refs : refs.slice(0, 1), Math.floor(Date.now() / 1000));
   if (now !== was) save("recent", now);
   if (r.missed) say(`${r.missed} couldn't be added.`, true);
   else if (quiet) return !r.missed;
@@ -540,6 +544,7 @@ export async function start() {
     set({ settings: { ...state.settings, [key]: value } });
     if (key === "output") zones(state.zones);
   });
+  if (!small) on<State["onward"]>("onward", (onward) => set({ onward }));
   on<State["job"]>("job", (job) => set({ job }));
   on<State["sleep"]>("sleep", (sleep) => set({ sleep }));
   if (!small) on<Tidal>("tidal", (tidal) => set({ tidal }));
@@ -549,9 +554,9 @@ export async function start() {
   if (!small) on<string>("moodstep", (moodStep) => state.moodStep && set({ moodStep }));
   on("genremap", () => (set({ genresRead: state.genresRead + 1 }), !small && compareArtists()));
   if (!small) on("history", async () => set({ history: (await ask<Play[]>("history")) ?? [] }));
-  const s = await ask<{ status: Status; sleep: State["sleep"]; settings: State["settings"]; zones: Zone[]; queue: { items: QueueItem[] }; quality: State["quality"]; waves: State["waves"] }>("state");
+  const s = await ask<{ status: Status; sleep: State["sleep"]; settings: State["settings"]; zones: Zone[]; queue: { items: QueueItem[] }; quality: State["quality"]; waves: State["waves"]; onward: State["onward"] }>("state");
   if (!s) return;
-  set({ status: s.status, sleep: s.sleep, settings: s.settings, queue: s.queue.items, quality: s.quality, waves: s.waves });
+  set({ status: s.status, sleep: s.sleep, settings: s.settings, queue: s.queue.items, quality: s.quality, waves: s.waves, onward: s.onward });
   // Settings can name a room and a page to open with; otherwise it's the room used last, and Home.
   const room = setting("room.first", "");
   if (s.zones.some((z) => z.outputs.some((o) => o.output_id === room))) set({ settings: { ...s.settings, output: room } });

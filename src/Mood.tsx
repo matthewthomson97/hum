@@ -185,7 +185,7 @@ export function MoodPage() {
     <Rows id="mood" n={songs.length} {...SONGS} height={() => 56} top={top}>
       {(i) => {
         const s = songs[i];
-        return tick(keyOf(s), <Row item={{ i, t: s.t, s: s.s, k: s.k, h: "action_list" }} at={s.ref} al={s.al || undefined} by={s.of.split("\u0001")[1]} cover fresh={s.new === undefined ? undefined : s.new ? `New to you, like ${s.new}` : "New to you, something different"} extra={[...(s.new !== undefined && list!.spare?.length ? [{ label: "Swap for another new one", run: () => put(swapped(list!, s)) }] : []), { label: "Play from here", run: () => play(refs.slice(i)) }, { label: "Take it out", run: () => drop(s) }]} />);
+        return tick(keyOf(s), <Row item={{ i, t: s.t, s: s.s, k: s.k, h: "action_list" }} at={s.ref} al={s.al || undefined} by={s.of.split("\u0001")[1]} cover onPlay={() => (setting("playon", true) && setting("tap", "now") === "now" ? play(refs.slice(i), "now", false, list!.q) : play([s.ref], setting<"now" | "next" | "queue">("tap", "now")))} fresh={s.new === undefined ? undefined : s.new ? `New to you, like ${s.new}` : "New to you, something different"} extra={[...(s.new !== undefined && list!.spare?.length ? [{ label: "Swap for another new one", run: () => put(swapped(list!, s)) }] : []), { label: "Play from here", run: () => play(refs.slice(i), "now", false, list!.q) }, { label: "Take it out", run: () => drop(s) }]} />);
       }}
     </Rows>
   );

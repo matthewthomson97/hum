@@ -16,7 +16,7 @@ import { span, useHold, useListed } from "./listed";
 import { ago, filter, four, heard, heardKey, isPlayAll, plain, song, sort, SORTS, type Sort } from "./logic";
 import { clearHistory, artistOf, go, cached, cachedAlbum, cachedArtist, open, openAlbumPage, openArtist, openArtistPage, play, severalOf, save, say, swap, use, useSetting, useTiles } from "./store";
 import { openAlbum, useFull } from "./record";
-import { Append, Best, openItem, playable, playSong, Row, songMenu, SongTile, Tile, under, whoOf } from "./things";
+import { Append, Best, KeepPlaying, openItem, playable, playFromHere, playOn, playSong, Row, songMenu, SongTile, Tile, under, whoOf } from "./things";
 import { usePicks } from "./select";
 import type { Far, Found, Item, Page as PageT, Ref, Route } from "./types";
 import { Offered } from "./Service";
@@ -121,6 +121,7 @@ export function Page({ route }: { route: Extract<Route, { at: "page" }> }) {
           {reading && !more && <Reading far={far} failed={listed.failed} retry={listed.retry} />}
           {reading && !more && about?.some(Boolean) && <small className="count">Until then, the others go by when you saved them on TIDAL.</small>}
           <span className="grow" />
+          {songs && <KeepPlaying />}
           <select aria-label="Sort by" title="Sort by" value={by} onChange={(e) => choose(e.target.value as Sort)}>
             {SORTS.songs.filter(([s]) => (s === "added" ? has : songs || !["last", "most"].includes(s))).map(([v, t]) => <option key={v} value={v}>{v === "roon" ? (isPlaylist ? "Playlist order" : numbered ? "Album order" : t) : t}</option>)}
           </select>
@@ -156,8 +157,8 @@ export function Page({ route }: { route: Extract<Route, { at: "page" }> }) {
         const line = numbered && plain(i.s ?? "") === albumArtist ? { ...i, s: undefined } : i;
         const meta = by === "most" && h ? `${h.n} play${h.n === 1 ? "" : "s"}` : by === "last" && h ? ago(h.last) : by === "added" && dates?.[i.i] ? ago(dates[i.i]) : undefined;
         return pick(i.i,
-          <Row item={line} at={under(page!.ref, i)} cover={!!i.k && !numbered} n={song(i.t).n ?? String(n + 1)} meta={meta} best={best?.[i.i]} by={numbered ? sub : undefined} home={numbered || (at.h === "albums" && at.path.length === 1)} al={numbered ? title : undefined}
-            extra={songs && mine.length > 1 ? [{ label: "Play from here", run: () => play(mine.slice(mine.indexOf(i), mine.indexOf(i) + 500).map((x) => under(page!.ref, x))) }] : []} />,
+          <Row item={line} at={under(page!.ref, i)} cover={!!i.k && !numbered} n={song(i.t).n ?? String(n + 1)} meta={meta} best={best?.[i.i]} by={numbered ? sub : undefined} home={numbered || (at.h === "albums" && at.path.length === 1)} al={numbered ? title : undefined} onPlay={songs && playable(i) ? () => playOn(mine, i, (x) => under(page!.ref, x), title) : undefined}
+            extra={songs && mine.length > 1 ? [{ label: "Play from here", run: () => playFromHere(mine, i, (x) => under(page!.ref, x), title) }] : []} />,
         );
       }}
     </Rows>

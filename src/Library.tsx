@@ -10,7 +10,7 @@ import { settle, still } from "./motion";
 import { ago, filter, heard, heardKey, plain, sort, song, SORTS, type Sort } from "./logic";
 import { cached, go, loadList, open, play, refresh, save, say, use, useSetting, useTiles } from "./store";
 import { oncePerAlbum } from "./versions";
-import { isOn, itemMenu, openItem, playable, Row, step, Tile } from "./things";
+import { isOn, itemMenu, KeepPlaying, openItem, playable, playOn, Row, step, Tile } from "./things";
 import { usePicks } from "./select";
 import type { Item, Kind, Page, Ref } from "./types";
 
@@ -72,6 +72,7 @@ export function Library({ kind }: { kind: Kind }) {
   const id = `${kind}|${look}|${by}|${back}|${q}|${genre?.name}|${round}`;
   const total = list?.items.length ?? 0;
 
+  const onPlay = (i: Item) => (kind === "tracks" ? () => playOn(shown, i, (x) => at(kind, x), TITLES.tracks) : undefined);
   const tools = (
     <header className="tools">
       <h1>{TITLES[kind]}<Dot /></h1>
@@ -90,6 +91,7 @@ export function Library({ kind }: { kind: Kind }) {
         ) : (
           <IconButton icon="up" label={back ? "Reversed: click for the usual order" : "Reverse the order"} on={back} className={back ? "down" : ""} onClick={() => save(`back.${kind}`, !back)} />
         )}
+        {kind === "tracks" && <KeepPlaying />}
         {kind === "tracks" && by === "added" && shown.length > 0 && <button className="btn" title={`Plays these from the top${shown.length > 500 ? ", the first 500" : ""}`} onClick={() => play(shown.slice(0, 500).map((i) => at(kind, i)))}><Icon name="play" size={16} />Play in this order</button>}
         <Segments label="Layout" value={look} onChange={(v) => save(`view.${kind}`, v)} options={[["grid", "Covers", "grid"], ...(kind === "albums" ? [["shelf", "Shelf", "shelf"] as ["shelf", string, "shelf"]] : []), ["list", "List", "list"]]} />
         <IconButton icon="more" label="More" onClick={(e) => menuAt(e, [
@@ -120,11 +122,11 @@ export function Library({ kind }: { kind: Kind }) {
       )}
       {look === "list" ? (
         <Rows key={id} id={id} n={shown.length} {...SONGS} sign={sign} height={() => 56} empty={empty}>
-          {(n) => pick(shown[n].i, <Row item={shown[n]} at={at(kind, shown[n])} cover={kind !== "genres"} meta={meta(shown[n], kind, by, when, plays)} best={list?.best?.[shown[n].i]} />)}
+          {(n) => pick(shown[n].i, <Row item={shown[n]} at={at(kind, shown[n])} cover={kind !== "genres"} meta={meta(shown[n], kind, by, when, plays)} best={list?.best?.[shown[n].i]} onPlay={onPlay(shown[n])} />)}
         </Rows>
       ) : (
         <Rows key={id} id={id} n={shown.length} min={tiles} gap={8} height={(w) => w + 46} empty={empty}>
-          {(n, w) => pick(shown[n].i, <Tile item={shown[n]} at={at(kind, shown[n])} w={w} round={kind === "artists" || kind === "composers"} />)}
+          {(n, w) => pick(shown[n].i, <Tile item={shown[n]} at={at(kind, shown[n])} w={w} round={kind === "artists" || kind === "composers"} onPlay={onPlay(shown[n])} />)}
         </Rows>
       )}
     </>
