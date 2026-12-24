@@ -314,18 +314,13 @@ option { background: #272727; color: #fff; }
 .dock { position: absolute; right: 0; width: 22px; z-index: 3; touch-action: none; user-select: none; }
 .dock.open { width: 84px; cursor: pointer; }
 .dock.open.wordy { width: 116px; }
-.dock::before { content: ""; position: absolute; inset: 0 0 0 auto; width: 320px; pointer-events: none; opacity: 0; transition: opacity 0.16s ease-out; background: rgba(0, 0, 0, 0.3); mask: linear-gradient(to left, #000 20%, rgb(0 0 0 / 0.6) 50%, transparent), linear-gradient(transparent, #000 22% 78%, transparent); mask-composite: intersect; }
-.dock.open::before { opacity: 1; backdrop-filter: blur(14px); }
-.dock > * { position: absolute; top: 0; pointer-events: none; animation: arrive 0.16s ease-out; }
-.mark { right: 22px; height: 0; will-change: transform; color: rgba(255, 255, 255, 0.72); }
-.mark b { position: absolute; right: 0; font: 600 15px/1 var(--display); white-space: nowrap; transform-origin: 100% 50%; text-shadow: 0 1px 6px rgba(0, 0, 0, 0.5); }
-.mark.here, .mark.at { color: #fff; }
-.mark.at b { font-weight: 800; }
-.mark.bare b { visibility: hidden; }
-.mark.bare::after { content: ""; position: absolute; right: 0; top: -1px; width: 6px; height: 2px; border-radius: 1px; background: rgba(255, 255, 255, 0.38); }
-.mark.none::after { display: none; }
-.dock > small { right: 22px; font-size: 13px; color: var(--soft); white-space: nowrap; font-variant-numeric: tabular-nums; }
-.dock > .pill { right: 8px; width: 4px; height: 18px; margin-top: -9px; border-radius: 2px; background: var(--accent); }
+.dock::before { content: ""; position: absolute; inset: 0 0 0 auto; width: 320px; pointer-events: none; opacity: var(--shown, 0); background: rgba(0, 0, 0, 0.3); mask: linear-gradient(to left, #000 20%, rgb(0 0 0 / 0.6) 50%, transparent), linear-gradient(transparent, #000 22% 78%, transparent); mask-composite: intersect; }
+.dock.open::before { backdrop-filter: blur(12px); }
+.dock > * { position: absolute; top: 0; right: 22px; pointer-events: none; white-space: nowrap; }
+.notch { height: 0; font: 700 16px/0 var(--display); transform-origin: 100% 0; will-change: transform, opacity; color: rgba(255, 255, 255, 0.7); text-shadow: 0 1px 6px rgba(0, 0, 0, 0.5); transition: color 0.14s; }
+.notch.here, .notch.at { color: #fff; }
+.dock > small { opacity: var(--shown); font-size: 13px; color: var(--soft); font-variant-numeric: tabular-nums; will-change: transform; text-shadow: 0 1px 6px rgba(0, 0, 0, 0.6); }
+.dock > .pill { right: 8px; opacity: var(--shown); width: 4px; height: 18px; margin-top: -9px; border-radius: 2px; background: var(--accent); }
 .lit > * { animation: lit 1.6s ease-out; }
 @keyframes lit { 0%, 45% { background-color: rgba(255, 255, 255, 0.24); } }
 .cell { position: absolute; left: 0; top: 0; }

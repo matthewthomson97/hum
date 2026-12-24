@@ -24,7 +24,7 @@ export const RELEASES: Release[] = [
       "In Rediscover, the line that says where an album is from lights up along with its cover, and opens it too",
       "In a low window the entries of the left menu move closer together, so Settings stays in sight",
       "The quality labels on songs have a soft colour each: green for CD, yellow for anything better, lilac for Atmos and red for compressed",
-      "A quick way through long lists: move the mouse to the right edge and the letters, months, years or play counts of the list come out, and grow under the mouse. Click one to go there, or drag to run through the list. It follows how the list is sorted, in Tracks, Albums, Artists, playlists, History and more",
+      "A quick way through long lists: move the mouse to the right edge and the letters, years, decades or play counts of the list come out, and grow under the mouse. Hold it still over a year or a decade to open it into months or years. Click one to go there, or drag to run through the list. It follows how the list is sorted, in Tracks, Albums, Artists, playlists, History and more",
       "Albums, Tracks and playlists can be sorted by release date, oldest first, once hum is connected to TIDAL and has read the dates. That takes a few minutes the first time",
       "Settings has a General page: which page and room hum opens with, starting with Windows, closing, the mini player and updates. The size of covers now sits with albums, and the kind of vinyl with now playing",
       "Scroll bars stay hidden until you scroll, or point at where they are",
