@@ -277,9 +277,9 @@ pub struct Hub {
     again: Notify,
     follow: Notify,
     wants_quality: Notify,
-    /// To whoever changes the queue, while it's connected.
     /// One question about lyrics at a time.
     lyrics: tokio::sync::Mutex<()>,
+    /// To whoever changes the queue, while it's connected.
     lineup: Mutex<Option<tokio::sync::mpsc::UnboundedSender<Order>>>,
     job: AtomicU64,
     /// Held by whoever is adding songs, so that a second lot waits for the first.
