@@ -9,8 +9,8 @@ import { meta, rootOf } from "./Library";
 import { filter, heard, song, sort, SORTS, type Sort } from "./logic";
 import { albumOf } from "./record";
 import { usePicks } from "./select";
-import { MOST, need, play, refresh, save, use, useSetting } from "./store";
-import { Row, under } from "./things";
+import { MOST, need, play, refresh, save, shuffle, use, useSetting } from "./store";
+import { KeepPlaying, playFromHere, playOn, Row, under } from "./things";
 import type { Act, Item } from "./types";
 import { oncePerAlbum } from "./versions";
 
@@ -34,11 +34,9 @@ export function Songs({ a, header, between }: { a: Item; /** The top of the page
   const sign = useMemo(() => signs(shown, by, how), [shown, by, how]), skip = useMemo(() => ({ sign: () => skips(shown, by, how), unit: "songs" }), [shown, by, how]);
   const id = `theirs|${a.i}|${a.t}`, pick = usePicks(id, useMemo(() => shown.map((i) => ({ k: i.i, at: under(root, i) })), [shown]));
 
-  const start = (act: Act) => {
-    const l = shown.map((i) => under(root, i));
-    if (act === "shuffle") for (let i = l.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [l[i], l[j]] = [l[j], l[i]]; }
-    return play(l.slice(0, MOST), act === "shuffle" ? "now" : act);
-  };
+  const put = (i: Item) => under(root, i);
+  // Played, they all follow, however many. Roon takes no more than so many in its queue at once.
+  const start = (act: Act) => void (act === "shuffle" ? shuffle(shown, put, a.t) : act === "now" ? play(shown.map(put), act, false, a.t) : play(shown.slice(0, MOST).map(put), act));
   const off = !shown.length, reading = !list?.items.length && !error;
   return (
     <Rows key={`${id}|${q}|${by}|${back}|${wide}`} id={`${id}|${q}|${by}|${back}|${wide}`} n={shown.length} {...SONGS} sign={sign} skip={skip} height={() => 56}
@@ -52,15 +50,16 @@ export function Songs({ a, header, between }: { a: Item; /** The top of the page
                 <button className="btn" disabled={off} onClick={() => start("next")}>Play next</button>
                 <button className="btn" disabled={off} onClick={() => start("queue")}>Add to end of queue</button>
               </p>
-              {shown.length > MOST && <p className="note">Roon takes these one at a time, so {MOST} of them are played.</p>}
+              {shown.length > MOST && <p className="note">Roon takes these one at a time, so Play next and Add to end of queue take the first {MOST}.</p>}
             </>,
           )}
-          <div className="tools sub">
+          <div className="tools sub theirs">
             {between}
             <Field id="filter" value={q} onChange={setQ} label="Filter these songs" />
             {!reading && <small className="count">{shown.length === all.length ? `${all.length.toLocaleString()} ${all.length === 1 ? "song" : "songs"}` : `${shown.length} of ${all.length}`}</small>}
-            {also.length > 0 && <button className={`btn ${wide ? "on" : ""}`} aria-pressed={wide} title={`Songs by others with ${a.t} in Roon's credits. It doesn't say as what: writers and producers are in there too.`} onClick={() => setWide(!wide)}>In the credits of {also.length.toLocaleString()} more</button>}
+            {also.length > 0 && <button className={`btn ${wide ? "on" : ""}`} aria-pressed={wide} title={`Songs by others with ${a.t} in Roon's credits. It doesn't say as what: writers and producers are in there too.`} onClick={() => setWide(!wide)}><span><span className="roomy">In the credits of </span>{also.length.toLocaleString()} more</span></button>}
             <span className="grow" />
+            <KeepPlaying />
             <select aria-label="Sort by" title="Sort by" value={by} onChange={(e) => save("sort.theirs", e.target.value)}>
               {SORTS.tracks.filter(([v]) => (v !== "added" || when) && (v !== "released" || dates)).map(([v, t]) => <option key={v} value={v}>{t}</option>)}
             </select>
@@ -74,7 +73,7 @@ export function Songs({ a, header, between }: { a: Item; /** The top of the page
           {!list?.items.length && error && <button className="btn" onClick={() => refresh("tracks")}>Try again</button>}
         </div>
       }>
-      {(n) => pick(shown[n].i, <Row item={shown[n]} at={under(root, shown[n])} cover meta={meta(shown[n], "tracks", by, when, dates, plays)} best={list?.best?.[shown[n].i]} />)}
+      {(n) => pick(shown[n].i, <Row item={shown[n]} at={under(root, shown[n])} cover onPlay={() => playOn(shown, shown[n], put, a.t)} extra={shown.length > 1 ? [{ label: "Play from here", run: () => playFromHere(shown, shown[n], put, a.t) }] : []} meta={meta(shown[n], "tracks", by, when, dates, plays)} best={list?.best?.[shown[n].i]} />)}
     </Rows>
   );
 }

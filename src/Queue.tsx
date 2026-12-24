@@ -10,7 +10,7 @@ import { Gliding } from "./melt";
 import { clearPicked, usePick, usePicked } from "./select";
 import { showSettings } from "./Settings";
 import { Named } from "./Sounds";
-import { change, control, get, go, playFrom, save, say, set, setting, use, useSetting, type MenuItem } from "./store";
+import { ask, change, control, get, go, playFrom, save, say, set, setting, use, useSetting, type MenuItem } from "./store";
 import { Best, songLines, whoOf } from "./things";
 import type { QueueItem } from "./types";
 
@@ -181,6 +181,7 @@ function Clear({ n }: { n: number }) {
 
 export function Queue() {
   const q = use((s) => s.queue), z = use((s) => s.zone), edit = useSetting("queueedit", false), hint = useSetting("queuehint2", true);
+  const on = use((s) => s.onward.find((o) => s.zone?.outputs.some((x) => x.output_id === o.output)));
   const picked = usePicked(LIST), ids = q.slice(1).map((i) => i.queue_item_id).filter((i) => picked.has(i)), n = ids.length;
   // Keeps what it said while it closes.
   const [last, keep] = useState(n);
@@ -194,6 +195,7 @@ export function Queue() {
         <IconButton icon="close" label="Close the queue" size={16} onClick={() => set({ queueOpen: false })} />
       </header>
       {q.length ? <QueueList /> : <p className="note">Nothing's queued. Right-click anything to add it.</p>}
+      {on && q.length > 0 && !n && <p className="note follows" title="One is added each time a song is over, for as long as hum runs, in its window or by the clock"><span>{on.left.toLocaleString()} more from {on.from} {on.left === 1 ? "follows" : "follow"} after these</span><button className="btn small" onClick={() => void ask("onward_stop", { zone: z!.zone_id })}>Stop there</button></p>}
       <div className={`fold selbar ${n ? "open" : ""}`} inert={!n}>
         <div>
           <p>

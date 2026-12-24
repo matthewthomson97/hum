@@ -298,12 +298,15 @@ option { background: #272727; color: #fff; }
 .tools .end { margin-left: auto; display: flex; align-items: center; gap: 8px; }
 .tools:has(#search) h1 { margin-right: 10px; }
 .tools .field { flex: 1 1 130px; max-width: 240px; }
+.lib > .tools > .end { flex-wrap: wrap; justify-content: flex-end; }
+@media (max-width: 1080px) { .roomy { display: none; } }
 .lib > .tools > .count { margin-right: auto; }
 .lib > .tools > .grow { flex: 0; }
 /* All on one line in a small window, where there's room for it. */
 @media (max-width: 1080px) { .lib > .tools { gap: 6px; } .lib > .tools .field { flex-basis: 104px; } }
 .tools.sub { padding-top: 0; }
 .tools.sub > .segments { margin-right: 10px; }
+@media (max-width: 1080px) { .tools.theirs { gap: 6px; } .tools.theirs > .segments { margin-right: 4px; } .tools.theirs .field { flex-basis: 104px; } .tools.theirs [aria-label="Sort by"] { max-width: 124px; } .tools.theirs > .btn { padding: 0 10px; } .tools.theirs > .grow { flex: 0; } .tools.theirs > .count { display: none; } }
 .tools:has(#search) .field { max-width: 420px; }
 .rows { flex: 1; min-height: 0; overflow: hidden auto; }
 .run { position: relative; }
@@ -534,6 +537,8 @@ button.dup:hover { background: rgba(255, 255, 255, 0.3); }
 .queuebox header { display: flex; align-items: center; gap: 10px; padding: 12px 10px 8px 16px; }
 .queuebox header small { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .queuebox > .note { padding: 8px 16px 14px; font-size: 13px; }
+.queuebox > .follows { display: flex; align-items: center; gap: 10px; }
+.follows span { flex: 1; min-width: 0; }
 .queue { list-style: none; padding: 0 8px 8px; overflow: hidden auto; flex: 1; min-height: 0; }
 .queue button { width: 100%; display: flex; align-items: center; gap: 10px; padding: 6px 8px; border-radius: 5px; }
 .queue button:hover { background: rgba(255, 255, 255, 0.12); }
