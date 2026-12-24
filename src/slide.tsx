@@ -12,15 +12,17 @@ const sizes = new Set<() => void>();
 let sliding = false;
 /** Has `read` called when the page has got another width, without waiting for the browser to say so.
  *  Gives what a ResizeObserver should call instead of it, and the way to stop. */
-export function resizing(read: () => void): [() => void, () => void] {
+export function resizing(read: () => void, /** What to do otherwise, if that's something else. */ usual = read): [() => void, () => void] {
   sizes.add(read);
-  return [() => sliding || read(), () => void sizes.delete(read)];
+  return [() => sliding || usual(), () => void sizes.delete(read)];
 }
 
-type At = { l: number; t: number; w: number; h: number };
-const ITEM = ".cell, .strip > div, .tile, .row, li, .card";
+type At = { l: number; t: number; w: number; h: number; /** The size of a title's letters. */ f?: number; /** What it was in. */ p?: Element };
+const ITEM = ".cell, .strip > div, .tile, .row, li:not(.lines li), .card, .listed, .soon, .nextup";
+/** These grow and shrink on their way. */
+const SCALED = ".cover, .deck", TITLE = ".now h1";
 /** These move in one piece. */
-const WHOLE = ".cover, .btn, .ib, .field, svg, canvas, img, input, select";
+const WHOLE = ".cover, .deck, .now h1, .btn, .ib, .field, svg, canvas, img, input, select";
 const rect = (el: Element): At => {
   const r = el.getBoundingClientRect();
   return { l: r.left, t: r.top, w: r.width, h: r.height };
@@ -32,7 +34,8 @@ function places(main: Element) {
   const look = (el: Element) => {
     const r = rect(el);
     if (r.h && (r.t > bottom || r.t + r.h < top)) return;
-    all.set(el, r);
+    if (el.matches(TITLE)) r.f = parseFloat(getComputedStyle(el).fontSize);
+    all.set(el, { ...r, p: el.parentElement! });
     if (!el.matches(WHOLE)) for (const x of el.children) look(x);
   };
   for (const x of main.children) look(x);
@@ -52,13 +55,24 @@ function settle() {
 
 /** Something going to another row doesn't fly across the page: it goes here and comes there. */
 function leave(el: Element, o: At, main: Element) {
-  const copy = el.cloneNode(true) as HTMLElement, b = main.getBoundingClientRect();
-  Object.assign(copy.style, { position: "absolute", left: `${o.l - b.left}px`, top: `${o.t - b.top}px`, width: `${o.w}px`, height: `${o.h}px`, margin: "0", transform: "none", pointerEvents: "none" });
+  // In the full screen views a lot depends on what it's in.
+  const into = main.matches(".now") && o.p?.isConnected ? o.p : main, copy = el.cloneNode(true) as HTMLElement, b = main.getBoundingClientRect();
+  Object.assign(copy.style, { position: "absolute", left: `${o.l - b.left}px`, top: `${o.t - b.top}px`, width: `${o.w}px`, height: `${o.h}px`, margin: "0", maxWidth: "none", transform: "none", animation: "none", pointerEvents: "none" });
   copy.classList.add("ghost");
   delete copy.dataset.later;
   copy.inert = true;
+  // What it's in can be narrower now. It's only cut off or faded there if there's more to scroll to.
+  if (into !== main && getComputedStyle(into).overflowX !== "visible" && into.scrollHeight <= into.clientHeight + 1) {
+    const box = into as HTMLElement, was = [box.style.overflow, box.style.maskImage];
+    Object.assign(box.style, { overflow: "visible", maskImage: "none" });
+    undo.push(() => void Object.assign(box.style, { overflow: was[0], maskImage: was[1] }));
+  }
   // Behind what glides over its place.
-  main.prepend(copy);
+  into.prepend(copy);
+  if (into !== main) {
+    const at = copy.getBoundingClientRect(), num = parseFloat;
+    Object.assign(copy.style, { left: `${num(copy.style.left) + o.l - at.left}px`, top: `${num(copy.style.top) + o.t - at.top}px` });
+  }
   running.push(copy.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 150, easing: "ease-out", fill: "forwards" }));
   undo.push(() => copy.remove());
 }
@@ -89,7 +103,9 @@ function glide(main: HTMLElement, old: Map<Element, At>) {
       return fade(el);
     }
     let x = o.l - n.l, y = o.t - n.t;
-    const by = el.matches(".cover") && n.w && Math.abs(o.w - n.w) > 0.5 ? o.w / n.w : 1;
+    // With its words on other lines a title can't grow into the new one.
+    if (o.f && n.f && Math.abs(o.h / o.f - n.h / n.f) > 0.3) return leave(el, o, main), fade(el);
+    const by = o.f && n.f ? o.f / n.f : el.matches(SCALED) && n.w && Math.abs(o.w - n.w) > 0.5 ? o.w / n.w : 1;
     if (Math.abs(x - px) > 0.75 || Math.abs(y - py) > 0.75 || by !== 1) {
       const from: Keyframe = { translate: `${x - px}px ${y - py}px` }, to: Keyframe = { translate: "0px 0px" };
       if (by !== 1) Object.assign(from, { scale: by, transformOrigin: "0 0" }), Object.assign(to, { scale: 1, transformOrigin: "0 0" });
@@ -99,19 +115,19 @@ function glide(main: HTMLElement, old: Map<Element, At>) {
     } else (x = px), (y = py);
     if (!el.matches(WHOLE)) for (const c of el.children) go(c, x, y);
   };
-  // There's no copy of these in the new layout, such as the last cover of a row that got shorter.
+  for (const x of [...main.children]) if (!x.matches(".ghost")) go(x, 0, 0);
+  // After the rest, since what these were in has to be back at its old place first. There's no copy of these in the new layout, such as the last cover of a row that got shorter.
   const gone = [...old].filter(([el]) => !el.isConnected && el.matches(ITEM));
   for (const [el, o] of gone) if (ghosts < 24 && !gone.some(([x]) => x !== el && x.contains(el))) ghosts++, leave(el, o, main);
-  for (const x of [...main.children]) if (!x.matches(".ghost")) go(x, 0, 0);
 }
 
 type Was = { app: HTMLElement; main: HTMLElement; width: number; old: Map<Element, At>; side: Map<Element, At> };
-/** Each time `k` changes, with the page itself staying the same. */
-export class Sliding extends Component<{ k: string; /** Not in the full screen views, which grow and shrink as a whole. */ on: boolean; app: () => HTMLElement | null }> {
-  getSnapshotBeforeUpdate(was: { k: string; on: boolean }): Was | null {
+/** Each time `k` changes, in the same view. */
+export class Sliding extends Component<{ k: string; /** The library or the full screen: going from one to the other has a movement of its own. */ view: string; app: () => HTMLElement | null }> {
+  getSnapshotBeforeUpdate(was: { k: string; view: string }): Was | null {
     const app = this.props.app(), main = app?.querySelector<HTMLElement>(":scope > main");
-    if (was.k === this.props.k && was.on === this.props.on) return null;
-    if (!app || !main || !was.on || !this.props.on || still() || document.hidden) return settle(), null;
+    if (was.k === this.props.k && was.view === this.props.view) return null;
+    if (!app || !main || was.view !== this.props.view || still() || document.hidden) return settle(), null;
     // Halfway through, it goes on from where things are.
     const all = { app, main, width: main.getBoundingClientRect().width, old: places(main), side: new Map(panels(app).map((el) => [el, rect(el)] as const)) };
     settle();

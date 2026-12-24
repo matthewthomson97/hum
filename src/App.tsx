@@ -96,7 +96,7 @@ export function App() {
     <>
       <Glass />
       <TitleBar />
-      <Sliding k={`${queue}|${panel}`} on={!now} app={() => app.current} />
+      <Sliding k={`${queue}|${panel}`} view={now ? "now" : "page"} app={() => app.current} />
       <div ref={app} className={`app ${now ? "isnow" : ""} ${queue ? "withqueue" : ""} ${panel ? "withpanel" : ""}`}>
         {!now && <Side />}
         {waiting && !(route.at === "settings") ? <Welcome /> : now ? <Now /> : (

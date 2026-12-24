@@ -8,6 +8,7 @@ import { still } from "./motion";
 import { playhead } from "./playhead";
 import { idOf, settled, useShown } from "./scene";
 import { save, seek, set, showNow, use } from "./store";
+import { resizing } from "./slide";
 import { Credits } from "./things";
 import { usePlayhead } from "./usePlayhead";
 import { Enlarge } from "./Whole";
@@ -149,9 +150,9 @@ function Sung({ lines, by }: { lines: ReturnType<typeof timed>; by: Words }) {
   useEffect(() => {
     const el = ref.current!, size = () => `${el.clientWidth} ${el.clientHeight}`;
     let was = size();
-    const o = new ResizeObserver(() => was !== size() && ((was = size()), latest.current.reading || place(false)));
+    const [resized, off] = resizing(() => was !== size() && ((was = size()), latest.current.reading || place(false))), o = new ResizeObserver(resized);
     o.observe(el);
-    return () => o.disconnect();
+    return () => (off(), o.disconnect());
   }, [place]);
   useEffect(() => () => clearTimeout(timer.current), []);
   const read = () => {
