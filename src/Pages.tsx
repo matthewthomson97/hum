@@ -25,6 +25,7 @@ import { Append, Best, KeepPlaying, openItem, playable, playFromHere, playOn, pl
 import { usePicks } from "./select";
 import type { Far, Found, Item, Page as PageT, Ref, Route } from "./types";
 import { Offered } from "./Service";
+import { Popular, useTop } from "./Popular";
 import { serviceOf } from "./offer";
 import { once } from "./versions";
 import { Grid, Strip } from "./ways";
@@ -43,7 +44,10 @@ export function Page({ route }: { route: Extract<Route, { at: "page" }> }) {
   const connected = use((s) => s.status.status === "connected");
   // What search found can be an artist of the library too, as long as only one has that name.
   const found = route.ref.h === "search" && !person && page?.items.some((i) => /^play artist$/i.test(i.t)) ? artists.filter((a) => plain(a.t) === plain(page.title)) : none;
-  const theirs = person ?? (found.length === 1 ? found[0] : undefined), [look, setLook] = useVisit<"albums" | "songs">("look", "albums"), asSongs = !!theirs && look === "songs", every = useTheirs(!!theirs);
+  const theirs = person ?? (found.length === 1 ? found[0] : undefined), [look, setLook] = useVisit<"popular" | "albums" | "songs" | undefined>("look", undefined), every = useTheirs(!!theirs);
+  // One that's not in the library has a page too, from search. What's popular by them comes first, if TIDAL says.
+  const who = useMemo(() => theirs ?? (route.ref.h === "search" && page?.items.some((i) => /^play artist$/i.test(i.t)) ? { i: -1, t: page.title || route.title } : undefined), [theirs, page, route]);
+  const star = useTop(who?.t ?? "", who?.al), tab = look ?? (star.got === null ? "albums" : "popular"), asSongs = !!theirs && tab === "songs", asTop = !!who && tab === "popular";
   const tiles = useTiles();
   const [q, setQ] = useVisit("q", "");
   const [picked, setBy] = useVisit<Sort | undefined>("by", undefined);
@@ -108,12 +112,11 @@ export function Page({ route }: { route: Extract<Route, { at: "page" }> }) {
   const albumsHere = covers && ((at.h === "artists" && at.path.length === 1) || /^albums$/i.test(at.path[at.path.length - 1]?.t ?? ""));
   // An album's songs and the albums of an artist without that many have a page of their own.
   const album = !!page && songs && numbered && !isPlaylist && !more && items.length <= 300 && items.every(playable), few = !!page && !!theirs && at.h === "artists" && covers && items.length <= 24;
-  const pick = usePicks(JSON.stringify(route.ref), useMemo(() => (page && !asSongs && !album && !few && (songs || albumsHere) ? shown.filter((i) => (songs ? playable(i) : i.h === "list")).map((i) => ({ k: i.i, at: under(page.ref, i) })) : []), [shown, page, songs, albumsHere, asSongs, album, few]), { one: songs ? "song" : "album", whole: songs && !own && !more ? whole : undefined });
+  const pick = usePicks(JSON.stringify(route.ref), useMemo(() => (page && !asSongs && !asTop && !album && !few && (songs || albumsHere) ? shown.filter((i) => (songs ? playable(i) : i.h === "list")).map((i) => ({ k: i.i, at: under(page.ref, i) })) : []), [shown, page, songs, albumsHere, asSongs, asTop, album, few]), { one: songs ? "song" : "album", whole: songs && !own && !more ? whole : undefined });
 
   const here = useMemo(() => (page && few ? shown.filter((i) => i.h === "list").map((a) => ({ a, at: under(page.ref, a) })) : []), [page, few, shown]);
-  const between = theirs && <Segments label="Show" value={look} onChange={(v) => setLook(v)} options={[["albums", "Albums"], ["songs", "Songs"]]} />;
-  // One that's not in the library has a page too, from search.
-  const who = theirs ?? (at.h === "search" && page?.items.some((i) => /^play artist$/i.test(i.t)) ? { i: -1, t: title } : undefined);
+  const tabs: ["popular" | "albums" | "songs", string][] = [...(star.got !== null || look === "popular" ? [["popular", "Popular"] as ["popular", string]] : []), ["albums", "Albums"], ...(theirs ? [["songs", "Songs"] as ["songs", string]] : [])];
+  const between = who && tabs.length > 1 && <Segments label="Show" value={tab} onChange={(v) => setLook(v)} options={tabs} />;
   const theirAlbums = useMemo(() => (theirs ? ((names) => albums.filter((a) => names.has(plain(a.s ?? ""))))(new Set([theirs, ...(theirs.same ?? [])].map((x) => plain(x.t)))) : none), [theirs, albums]);
   const header = (acts: ReactNode, facts?: ReactNode) => (
     <>
@@ -130,6 +133,7 @@ export function Page({ route }: { route: Extract<Route, { at: "page" }> }) {
       </div>
     </>
   );
+  if (asTop) return <Popular key={JSON.stringify(route.ref)} id={`popular ${JSON.stringify(route.ref)}`} a={who} top={star} of={theirAlbums} whole={everything ? whole : undefined} titles={who.al} header={header} between={between} />;
   if (asSongs) return <Songs a={theirs} header={header} between={between} />;
   const headed = (facts?: ReactNode) => (
     <>

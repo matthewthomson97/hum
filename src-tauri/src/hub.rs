@@ -1267,6 +1267,30 @@ impl Hub {
         out.into_iter().filter(|t| !t.is_empty()).collect()
     }
 
+    /// Which artist at TIDAL this is, among those who made something that's saved, or else by the link
+    /// MusicBrainz has. `titles` tells several of the same name apart.
+    async fn star(&self, name: &str, titles: &[String]) -> Result<Option<String>, String> {
+        let l = self.tidal.artists(name);
+        if l.len() > 1 || (l.len() == 1 && !titles.is_empty()) {
+            let all = if titles.is_empty() { self.titles_by(name) } else { titles.to_vec() };
+            for id in l.iter().take(4) {
+                let w = self.tidal.works(&self.tidal_id(), id).await?;
+                if w.has(name, &all) {
+                    return Ok(Some(id.clone()));
+                }
+            }
+            return Ok(None);
+        }
+        if let Some(id) = l.into_iter().next() {
+            return Ok(Some(id));
+        }
+        if self.setting("newmusic") == false {
+            return Ok(None);
+        }
+        let titles = if titles.is_empty() { self.titles_by(name) } else { titles.to_vec() };
+        self.outside.at_tidal(name, &titles, now()).await
+    }
+
     async fn album_by(&self, name: &str, id: &str) -> Result<Option<Value>, String> {
         let own: Vec<_> = self.outside.works(id, now()).await?.into_iter().filter(|w| w.long).collect();
         // Known for singing on somebody else's songs, or for writing them.
@@ -1835,6 +1859,16 @@ impl Hub {
             "tidal_mix" => Ok(json!(self.tidal.mix(&self.tidal_id(), &arg::<String>(&a, "id")?).await?)),
             // Whether slow work that nobody waits for should stay off for now: a game is on.
             "held" => Ok(json!(self.held())),
+            // What's popular by an artist, and what else is on their page. Nothing when TIDAL isn't
+            // connected, or it can't be told which artist there is meant.
+            "tidal_top" | "tidal_works" => {
+                if !self.tidal.on() {
+                    return Ok(Value::Null);
+                }
+                let (name, titles): (String, Vec<String>) = (arg(&a, "artist")?, arg(&a, "titles").unwrap_or_default());
+                let Some(star) = self.star(&name, &titles).await? else { return Ok(Value::Null) };
+                Ok(if cmd == "tidal_top" { json!(self.tidal.top(&self.tidal_id(), &star).await?) } else { json!(self.tidal.works(&self.tidal_id(), &star).await?) })
+            }
             "find_song" => {
                 let (t, s): (String, String) = (arg(&a, "t")?, arg(&a, "s")?);
                 Ok(self.find_song(&*self.conn()?, &crate::tidal::words(&t, &s), &t, &s).await?.map_or(Value::Null, |(item, at)| json!({ "item": item, "at": at })))

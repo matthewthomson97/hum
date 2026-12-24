@@ -31,10 +31,10 @@ export function Facts({ l, of }: { l?: (string | undefined)[]; of: Item[] }) {
 }
 
 /** Songs in as many columns as there's room and reason for, all about as long, read downwards. */
-function Tracks({ n, children }: { n: number; children: (i: number) => ReactNode }) {
+export function Tracks({ n, high = 48, children }: { n: number; /** Of each. */ high?: number; children: (i: number) => ReactNode }) {
   const ref = useRef<HTMLDivElement>(null), { w } = useSize(ref), cols = Math.max(1, Math.min(Math.floor(w / 620), Math.ceil(n / 5))), rows = Math.ceil(n / cols);
   return (
-    <div ref={ref} className="columns tracks" style={{ gridTemplate: `repeat(${rows}, 48px) / repeat(${cols}, minmax(0, 1fr))` }}>
+    <div ref={ref} className="columns tracks" style={{ gridTemplate: `repeat(${rows}, ${high}px) / repeat(${cols}, minmax(0, 1fr))` }}>
       {w > 0 && Array.from({ length: n }, (_, i) => children(i))}
       {Array.from({ length: Math.ceil(n / rows) - 1 }, (_, c) => <i key={`l${c}`} className="between" style={{ left: `${((c + 1) * 100) / cols}%` }} />)}
     </div>
@@ -45,7 +45,7 @@ type Other = { a: Item; at: Ref; out: true };
 /** What search found by each artist, for coming back. Roon is only asked, nothing else. */
 const found = new Map<string, Other[]>();
 /** What Roon has by an artist and the library doesn't. */
-function useOthers(artist: string, had: Item[]): Other[] {
+export function useOthers(artist: string, had: Item[]): Other[] {
   const [l, setL] = useState<Other[]>(found.get(artist) ?? []);
   useEffect(() => {
     setL(found.get(artist) ?? []);
@@ -85,7 +85,7 @@ function Onward({ artist, now, mine, near: from, title }: { artist: string; /** 
     </>
   );
 }
-const Other = ({ a, at, out, w }: { a: Item; at: Ref; out?: boolean; w: number }) => <Tile item={out ? { ...a, s: "Not in your library" } : a} at={at} w={w} />;
+const Other = ({ a, at, out, w }: { a: Item; at: Ref; out?: boolean; w: number }) => <Tile item={a} at={at} w={w} note={out ? "Not in your library" : undefined} />;
 function Near({ l, children }: { l: Item[]; children: ReactNode }) {
   const tiles = useTiles();
   return l.length > 0 && <section className="group"><h3>{children}</h3><Strip n={l.length} min={tiles - 20} most={24}>{(i, w) => <Tile key={l[i].i} item={l[i]} at={albumRef(l[i])} w={w} />}</Strip></section>;

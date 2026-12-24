@@ -363,7 +363,7 @@ function TidalDates() {
   const connect = () => call<string>("tidal_connect", { id, mixes }).then(visit, (e) => say(String(e), true));
   const hold = useHold(), read = t && (hold ? `TIDAL asked for a break. hum goes on by itself in ${span(hold)}` : t.reading ? `Reading ${t.reading.kind}${t.reading.done ? `, ${t.reading.done.toLocaleString()} so far` : ""}…` : `Has dates for ${t.albums.toLocaleString()} albums${t.albums > t.saved ? ` (${t.saved.toLocaleString()} you saved, the rest from songs you saved)` : ""}, ${t.tracks.toLocaleString()} songs and ${t.playlists.toLocaleString()} playlists`);
   return (
-    <Part title="TIDAL" note={<>Lets you sort albums, songs, playlists and what's in them by when you added them on <button className="link" onClick={() => visit("https://tidal.com")}>TIDAL</button>, and adds TIDAL's own mixes to the TIDAL page. hum can only look, not change anything, and keeps the dates on this PC until you disconnect.</>}>
+    <Part title="TIDAL" note={<>Lets you sort albums, songs, playlists and what's in them by when you added them on <button className="link" onClick={() => visit("https://tidal.com")}>TIDAL</button>, and adds TIDAL's own mixes to the TIDAL page and what's popular to the pages of artists. hum can only look, not change anything, and keeps the dates on this PC until you disconnect.</>}>
       {t?.on ? (
         <Line title="Connected to TIDAL" note={<>{t.error ?? read}{!t.recommends && !t.reading && !t.error && ". TIDAL's mixes aren't included. For those, disconnect and connect again with recommendations.read switched on in your app"}</>}>
           <button className="btn" disabled={!!t.reading} onClick={() => ask("refresh", { kind: "albums" })}>Check now</button>

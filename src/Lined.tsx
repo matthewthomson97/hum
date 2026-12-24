@@ -30,8 +30,10 @@ export function Lined({ at, quiet }: { at?: number; /** Without the arrow. */ qu
         let end = at ?? last(`.card, ${PARTS}`);
         // A tall panel can end between two of its lines.
         if (at === undefined && end <= h * 0.66) end = last(PARTS);
-        // With a third of the page empty it's better to see that something is cut.
-        if (end > h * 0.66) el.style.setProperty("--hold", `${Math.max(0, h - end)}px`), (el.dataset.lined = "");
+        // With a third of the page empty it's better to see that something is cut, or with only the top of
+        // it left: who it is, the buttons and the tabs.
+        const from = Math.max(0, ...[...el.querySelectorAll(":scope > .hero, :scope > .hero ~ .tools")].map((x) => spot(x)[1]));
+        if (end > h * 0.66 && end > from + 24) el.style.setProperty("--hold", `${Math.max(0, h - end)}px`), (el.dataset.lined = "");
         else delete el.dataset.lined;
       }
       setMore(long && !bar && el.scrollTop < 24);
