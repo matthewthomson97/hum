@@ -11,9 +11,10 @@ test("a wave made from a number is smooth all the way, lively, and differs from 
     const s = fresh(n), y = places.map((x) => s(x / 1400, x)), top = Math.max(...y.map(Math.abs));
     expect(top).toBeGreaterThan(0.5), expect(top).toBeLessThanOrEqual(1.2);
     // No sharper than a plain sine wave of about 85 pixels.
-    for (let i = 2; i < y.length; i++) expect(Math.abs(y[i] - 2 * y[i - 1] + y[i - 2])).toBeLessThan(0.0055);
-    expect(y).toEqual(places.map((x) => fresh(n)(x / 1400, x)));
-    expect(y).not.toEqual(places.map((x) => fresh(n + 1)(x / 1400, x)));
+    expect(Math.max(...y.slice(2).map((v, i) => Math.abs(v - 2 * y[i + 1] + y[i])))).toBeLessThan(0.0055);
+    const again = fresh(n), other = fresh(n + 1);
+    expect(y).toEqual(places.map((x) => again(x / 1400, x)));
+    expect(y).not.toEqual(places.map((x) => other(x / 1400, x)));
   }
 });
 
