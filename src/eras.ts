@@ -1,4 +1,4 @@
-// What playlists named after a time, like "JUL-DEC 2026", say about what was listened to then: a
+// What playlists named after a time, like "March 2026" or "H1 2026", say about what was listened to then: a
 // record from before hum was there. Kept apart from the screens so it can be tested.
 import type { Names } from "./artists";
 import { credits, mixed } from "./finding";
@@ -16,7 +16,7 @@ const AROUND = /^(to|and|till|until|the|my|playlist|mix|music|songs|tracks)$/;
 
 /** The time a playlist is named after, if it is. */
 export function spanOf(name: string): Span | undefined {
-  // "Jan-Jun26" and "H1 2026" come apart into words too.
+  // "Mar-May26" and "2026mar" come apart into words too.
   const words = plain(name).replace(/([a-z]{3})(\d)/g, "$1 $2").replace(/(\d)([a-z])/g, "$1 $2").split(/[^a-z\d]+/).filter((w) => w && !AROUND.test(w));
   const months: number[] = [], years: number[] = [], short: number[] = [];
   let half = 0;

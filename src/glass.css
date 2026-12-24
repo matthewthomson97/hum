@@ -1136,6 +1136,10 @@ div.side > .listed { flex: 0 1 auto; align-self: stretch; min-height: 158px; dis
 .feature > header { display: flex; flex-direction: column; align-items: stretch; }
 .feature > header > div { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 28px; }
 .feature > header > p { max-width: 68ch; margin-top: 4px; color: var(--soft); font-size: 15px; }
+.because { margin-block: -8px; }
+.feature .group { padding: 4px 0 0; }
+.feature .group h3 { padding: 0 0 6px; }
+.feature .group .strip { margin: 0 -10px; }
 
 /* The way in */
 .fronthead { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 20px; }

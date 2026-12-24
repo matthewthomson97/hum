@@ -142,14 +142,14 @@ if (process.env.FAKE_MQA) playlists.push({ title: "MQA", tracks: albums.flatMap(
 // FAKE_YEARS=1 is an account that goes back years: playlists for every half year since 2018, those
 // up to the middle of 2022 brought in on one day, few saved albums, a saved song of nearly every one, and ten mixes.
 const YEARS = !!process.env.FAKE_YEARS, halves = Array.from({ length: 18 }, (_, i) => ({ y: 2026 - (i >> 1), h: 1 - (i % 2) }));
-const times = (YEARS ? halves.map(({ y, h }) => `${h ? "Jul-Dec" : "Jan-Jun"} ${y % 100}`) : ["JUL-DEC 2026", "JAN-JUN 2026", "JUL-DEC 2025", "JAN-JUN 2025", "Jul - Dec 2023", "JAN-JUN 2021"]).map((title, i) => ({ title, tracks: Array.from({ length: YEARS ? 90 : 24 + i * 6 }, (_, n) => { const a = albums[(i * 397 + n * 53) % albums.length]; return a.tracks[n % a.tracks.length]; }) }));
+const times = (YEARS ? halves.map(({ y, h }) => `H${h + 1} ${y % 100}`) : ["H2 2026", "H1 2026", "H2 2025", "H1 2025", "H2 2023", "H1 2021"]).map((title, i) => ({ title, tracks: Array.from({ length: YEARS ? 90 : 24 + i * 6 }, (_, n) => { const a = albums[(i * 397 + n * 53) % albums.length]; return a.tracks[n % a.tracks.length]; }) }));
 const BROUGHT = Date.UTC(2022, 8, 14, 5), added = (i, n) => { const { y, h } = halves[i % 18]; return new Date(y < 2022 || (y === 2022 && !h) ? BROUGHT + n * 1000 : Date.UTC(y, h * 6 + (n % 6), 1 + (n % 27))).toISOString(); };
 playlists.push(...times);
 // A very long one, with a cover on TIDAL only: FAKE_LONG=6475.
 const LONG = Number(process.env.FAKE_LONG ?? 0);
-if (LONG) playlists.push({ title: "Holy Moly", tracks: Array.from({ length: LONG }, (_, n) => { const a = albums[(n * 7) % albums.length]; return { ...a.tracks[n % a.tracks.length], title: `${a.tracks[n % a.tracks.length].title} ${n}` }; }) });
+if (LONG) playlists.push({ title: "Everything", tracks: Array.from({ length: LONG }, (_, n) => { const a = albums[(n * 7) % albums.length]; return { ...a.tracks[n % a.tracks.length], title: `${a.tracks[n % a.tracks.length].title} ${n}` }; }) });
 // Roon has no picture for these.
-const BARE = ["Dinner", "Late", "Holy Moly"];
+const BARE = ["Dinner", "Late", "Everything"];
 const stations = ["Radio Paradise", "FIP", "KEXP", "Double J", "BBC Radio 6 Music"];
 
 // Every fifth album and every third artist without a picture in Roon: FAKE_BARE=1. TIDAL has the
@@ -208,7 +208,7 @@ const roots = {
     listItem("Genres", () => GENRES.map(genreItem)),
     listItem("My Live Radio", () => stations.map(stationItem)),
     ...(process.env.FAKE_NO_TIDAL ? [] : [listItem("TIDAL", tidalOffer)]),
-    listItem("Settings", () => [listItem("Profile", () => [], "Matt")]),
+    listItem("Settings", () => [listItem("Profile", () => [], "Someone")]),
   ]),
   search: (q = "") => {
     const has = (s) => s.toLowerCase().includes(q.toLowerCase());
@@ -439,7 +439,7 @@ let busy = 1, busyFor = "1", signedIn = process.env.FAKE_TIDAL_REVOKED ? null : 
 const day = (n) => new Date(Date.UTC(2026, 11, 20) - n * 864e5).toISOString();
 const tAlbums = albums.map((a, i) => ({ a, i })).filter(({ i }) => (YEARS ? i % 52 === 1 : i % 3)).reverse().map(({ a, i }, n) => ({ type: "albums", id: `al${i}`, title: a.title.replace(" (Remastered)", ""), artist: a.artist, at: YEARS ? added((n * 7) % 18, n) : day(n) }));
 const tTracks = albums.slice(0, YEARS ? 3600 : 30).map((a, i) => ({ type: "tracks", id: `tr${i}`, title: a.tracks[0].title, artist: a.artist, at: YEARS ? added((i * 5) % 18, i) : day(i * 2), album: { id: `al${i}`, title: a.title, artist: a.artist } }));
-const tLists = [...playlists.slice(0, 10), ...times, ...playlists.filter((p) => p.title === "Holy Moly")].map((p, i) => ({ type: "playlists", id: `pl${i}`, p, at: day(i * 9), edited: YEARS && i > 9 && i < 28 ? added(i - 10, 5) : day(i === 10 ? 2 : i > 10 ? 400 : i * 9), items: p.tracks.map((t, n) => ({ type: "tracks", id: `t${i}-${n}`, title: t.title, artist: t.artist, at: YEARS && i > 9 && i < 28 ? added(i - 10, n) : day(p.tracks.length > 5000 ? (p.tracks.length - n) / 10 : (n * 7) % p.tracks.length) })) }));
+const tLists = [...playlists.slice(0, 10), ...times, ...playlists.filter((p) => p.title === "Everything")].map((p, i) => ({ type: "playlists", id: `pl${i}`, p, at: day(i * 9), edited: YEARS && i > 9 && i < 28 ? added(i - 10, 5) : day(i === 10 ? 2 : i > 10 ? 400 : i * 9), items: p.tracks.map((t, n) => ({ type: "tracks", id: `t${i}-${n}`, title: t.title, artist: t.artist, at: YEARS && i > 9 && i < 28 ? added(i - 10, n) : day(p.tracks.length > 5000 ? (p.tracks.length - n) / 10 : (n * 7) % p.tracks.length) })) }));
 const tMixes = [...Array.from({ length: YEARS ? 8 : 3 }, (_, i) => ["Daily", `My Mix ${i + 1}`]), ["Discovery", "My Daily Discovery"], ["NewRelease", "My New Arrivals"]].map(([of, name], i) => {
   const from = albums.filter((a) => a.tracks[1]).slice(i * 30 + (YEARS ? 700 : 0), i * 30 + (YEARS ? 740 : 24)), items = from.map((a, n) => ({ type: "tracks", id: `m${i}-${n}`, title: n === 2 ? `${a.tracks[1].title} (2011 Remaster)` : a.tracks[1].title, artist: a.artist }));
   items[1] = { type: "tracks", id: `m${i}-x`, title: "Not In Roon", artist: "Nobody At All" };

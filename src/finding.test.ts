@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { alike, begun, counts, dealer, faces, fits, fitting, forgotten, ideas, lastOn, latest, mixName, offers, onlyOnes, pack, PLAIN, playedAlbums, rare, rightNow, sections, seeds, since, suited, taste, today, together, turn } from "./finding";
+import { closest, alike, begun, counts, dealer, faces, fits, fitting, forgotten, ideas, lastOn, latest, mixName, offers, onlyOnes, pack, PLAIN, playedAlbums, rare, rightNow, sections, seeds, since, suited, taste, today, together, turn } from "./finding";
 import type { Item, Play } from "./types";
 
 const albums: Item[] = [["Greatest Hits", "Queen"], ["Greatest Hits", "ABBA"], ["Low", "Bowie"], ["Heroes", "Bowie"]].map(([t, s], i) => ({ i, t, s }));
@@ -198,4 +198,12 @@ test("a genre's cover is typical of it, and nobody's twice", () => {
 test("small genres go under the large one, however deep, and large ones with little inside together", () => {
   const up = new Map([["Indie", "Pop"], ["Shoegaze", "Indie"], ["Synth", "Pop"], ["Teen", "Pop"], ["Bop", "Jazz"]]), names = ["Pop", "Indie", "Synth", "Jazz", "Shoegaze", "Teen", "Bop", "Folk"];
   expect(sections({ names, n: new Map([["Pop", 9]]), up })).toEqual({ large: [{ name: "Pop", n: 9, l: ["Indie", "Synth", "Shoegaze", "Teen"] }], rest: ["Jazz", "Bop", "Folk"] });
+});
+
+test("the closest are those played by the same people, then those in the same rare genre", () => {
+  const l: Item[] = [{ i: 0, t: "Hits", s: "Broad" }, { i: 1, t: "Neon", s: "Rare" }, { i: 2, t: "Night", s: "Near" }, { i: 3, t: "Far", s: "Other" }, ...Array.from({ length: 20 }, (_, n) => ({ i: n + 4, t: `x${n}`, s: `y${n}` }))];
+  const of = new Map([[0, ["Rock"]], [1, ["Synthwave"]], [3, ["Jazz"]], ...l.slice(4, 14).map((a) => [a.i, ["Rock"]] as [number, string[]])]);
+  const got = closest(l, ["Rock", "Synthwave"], of, new Map([["Rock", 11], ["Synthwave", 1], ["Jazz", 1]]), [{ id: "", name: "Near", score: 0.1 }], new Map());
+  expect(got.map((x) => x.a.s).slice(0, 3)).toEqual(["Near", "Rare", "Broad"]);
+  expect(got.some((x) => x.a.s === "Other")).toBe(false);
 });

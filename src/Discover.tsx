@@ -8,7 +8,7 @@ import { dig, digging, useGenres } from "./Genres";
 import { Lined } from "./Lined";
 import { Icon } from "./Icon";
 import { DeepCuts, MoreLikeThis, Together, Unfinished, useShared } from "./Inside";
-import { NewArtists, NewReleases, Online, StartFrom } from "./Outside";
+import { LikeNew, NewArtists, NewReleases, Online, StartFrom } from "./Outside";
 import { FEATURES } from "./places";
 import { LostAlbums, OldPlaylists } from "./Rediscover";
 import { go, play, save, use, useSetting } from "./store";
@@ -43,7 +43,10 @@ type Tab = { name: string; note: string; page: ReactNode };
 function usePages(): Record<Way, Tab[]> {
   const { albums, unplayed } = useSorted(), history = use((s) => s.history), shared = useShared(albums), dated = useDiary(), artists = use((s) => s.lists.artists?.items) ?? none;
   const old = useMemo(() => forgotten(albums, history, Date.now() / 1000), [albums, history]), single = useMemo(() => mixed(onlyOnes(albums, artists), today() + 1), [albums, artists]);
-  const like: Tab[] = [{ name: "What’s playing", note: "Albums in your library close to what’s playing, or was played last", page: <MoreLikeThis albums={albums} /> }];
+  const like: Tab[] = [
+    { name: "In your library", note: "Albums you have, close to what’s playing", page: <MoreLikeThis albums={albums} /> },
+    { name: "New to you", note: "Albums by artists you don’t have, close to what’s playing", page: <Online><LikeNew /></Online> },
+  ];
   if (shared) like.push({ name: "Played together", note: "Hop from one artist to the next through the albums they share", page: <Together albums={albums} /> });
   const again: Tab[] = [{ name: "Lost albums", note: "Not on your newest playlists, not played in hum lately, and in a new order every day. Artists you hear a lot come last.", page: <LostAlbums albums={albums} /> }];
   if (dated.length) again.push({ name: "Old playlists", note: "Songs that didn’t make it onto your newer playlists", page: <OldPlaylists /> });
