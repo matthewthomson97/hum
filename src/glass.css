@@ -765,6 +765,7 @@ div.side > .listed { flex: 0 1 auto; align-self: stretch; min-height: 158px; dis
 @container setbody (min-width: 1500px) {
   .setpage:has(> .part ~ .part) { display: grid; grid-template-columns: repeat(2, minmax(0, 780px)); column-gap: 72px; align-items: start; }
   .setpage:has(> .part ~ .part) > :not(.part) { grid-column: 1 / -1; }
+  .setpage:has(> .part ~ .part) { margin-top: 16px; }
   .setpage > .part { border-top: 1px solid var(--edge); }
 }
 .part h3 { font-size: 17px; }
