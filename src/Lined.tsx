@@ -20,7 +20,7 @@ export function Lined({ at, quiet }: { at?: number; /** Without the arrow. */ qu
     if (!el) return;
     let id = 0;
     const read = () => {
-      const h = el.clientHeight, long = el.scrollHeight > h + 2, bar = selbar() > 1;
+      const h = el.clientHeight, long = el.scrollHeight > h + 2, bar = selbar(el) > 1;
       // The bar for selected songs mustn't hide the very ones that were selected.
       if (bar) delete el.dataset.lined;
       else if (long && el.scrollTop <= 1) {
@@ -42,7 +42,7 @@ export function Lined({ at, quiet }: { at?: number; /** Without the arrow. */ qu
     size.observe(el);
     [...el.children].forEach((c) => size.observe(c));
     kids.observe(el, { childList: true });
-    const scroll = () => setMore(selbar() < 2 && el.scrollTop < 24 && el.scrollHeight > el.clientHeight + 2);
+    const scroll = () => setMore(selbar(el) < 2 && el.scrollTop < 24 && el.scrollHeight > el.clientHeight + 2);
     el.addEventListener("scroll", scroll, { passive: true });
     return () => (cancelAnimationFrame(id), size.disconnect(), kids.disconnect(), el.removeEventListener("scroll", scroll));
   }, [el, at]);

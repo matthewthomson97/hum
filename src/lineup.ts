@@ -55,4 +55,4 @@ export function lastWhole(parts: [number, number][], h: number) {
 }
 
 /** What the bar for selected songs takes from a page. Its rows keep their places when that comes up. */
-export const selbar = () => document.querySelector<HTMLElement>(".selbar")?.offsetHeight ?? 0;
+export const selbar = (el?: Element) => (el?.closest(".queuebox")?.querySelector<HTMLElement>(".selbar") ?? document.querySelector<HTMLElement>("main .selbar"))?.offsetHeight ?? 0;
