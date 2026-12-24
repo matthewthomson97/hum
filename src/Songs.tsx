@@ -1,6 +1,7 @@
 // The songs of an artist, on their page beside their albums: every one in the library they're on,
 // also as a guest on somebody else's album, and from albums that aren't there as a whole.
 import { useMemo, useState, type ReactNode } from "react";
+import { AboutButton } from "./Artist";
 import type { Theirs } from "./artists";
 import { Field, IconButton, Rows, SONGS } from "./bits";
 import { signs, skips } from "./groups";
@@ -47,6 +48,7 @@ export function Songs({ a, header, between }: { a: Item; /** The top of the page
                 <button className="btn" disabled={off} onClick={() => start("shuffle")}>Shuffle</button>
                 <button className="btn" disabled={off} onClick={() => start("next")}>Play next</button>
                 <button className="btn" disabled={off} onClick={() => start("queue")}>Add to end of queue</button>
+                <AboutButton a={a} />
               </p>
               {shown.length > MOST && <p className="note">Roon takes these one at a time, so Play next and Add to end of queue take the first {MOST}.</p>}
             </>,

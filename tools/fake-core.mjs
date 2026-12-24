@@ -377,10 +377,31 @@ const transport = {
 };
 
 // ---- The websocket ----
-/** Stands in for MusicBrainz and ListenBrainz (point HUM_MUSICBRAINZ, HUM_LABS and HUM_LISTENBRAINZ here). */
+const ARTICLE = `NAME are a band from a town by the sea, formed by four friends who met at school. Their songs are known for long endings and quiet beginnings.
+
+They have made albums and toured in many countries.
+
+== History ==
+=== Early years ===
+NAME began in a garage. ${"They played wherever there was a stage, and wrote on the way home. ".repeat(6)}
+
+=== Later ===
+${"The second album took them two winters, in a house without a telephone. ".repeat(6)}
+
+== Musical style ==
+${"Critics heard the sea in it, and the band never said they were wrong. ".repeat(5)}
+
+== Discography ==
+A list of albums`;
+/** Stands in for MusicBrainz and ListenBrainz (point HUM_MUSICBRAINZ, HUM_LABS, HUM_LISTENBRAINZ, HUM_WIKIDATA and HUM_WIKIPEDIA here). */
 function databases(u) {
   const name = /artist:"(.*)"/.exec(u.searchParams.get("query") ?? "")?.[1];
   if (u.pathname === "/ws/2/artist") return { artists: [...artists, ...OUTSIDE].flatMap((a, i) => (a === name ? [{ id: `mb-${i}`, name: a, score: 100 }] : [])) };
+  // Who one is, by way of Wikidata to the article at Wikipedia. The second artist has none.
+  const one = /^\/ws\/2\/artist\/mb-(\d+)$/.exec(u.pathname)?.[1];
+  if (one) return { type: "Group", area: { name: "France" }, "begin-area": { name: "Paris" }, "life-span": { begin: "1993-01", end: "2021-02-22", ended: true }, relations: one === "1" ? [] : [{ type: "wikidata", url: { resource: `https://www.wikidata.org/wiki/Q${+one + 100}` } }] };
+  if (u.pathname === "/w/api.php" && u.searchParams.get("action") === "wbgetentities") return ((q) => ({ entities: { [q]: { sitelinks: { enwiki: { title: `${[...artists, ...OUTSIDE][q.slice(1) - 100]} (band)` } } } } }))(u.searchParams.get("ids"));
+  if (u.pathname === "/w/api.php") return ((t) => ({ query: { pages: [{ title: t, extract: ARTICLE.replaceAll("NAME", t.replace(" (band)", "")) }] } }))(u.searchParams.get("titles"));
   if (u.pathname === "/similar-artists/json") {
     const n = Number(/\d+/.exec(u.searchParams.get("artist_mbids"))[0]);
     const all = [...artists, ...OUTSIDE], id = (a) => `mb-${all.indexOf(a)}`;
@@ -422,7 +443,7 @@ const byArtist = (x) => ({ artists: { data: [{ type: "artists", id: `ar-${x.arti
 const withAlbums = (some) => {
   const p = named(some);
   p.included.forEach((x, i) => some[i] && (x.relationships.albums = { data: [{ type: "albums", id: some[i].album.id }] }));
-  p.included.push(...some.map(({ album: a }) => ({ type: "albums", id: a.id, attributes: { title: a.title, mediaTags: tagsOf(a), releaseDate: outOn(a) }, relationships: byArtist(a) })));
+  p.included.push(...some.map(({ album: a }) => ({ type: "albums", id: a.id, attributes: { title: a.title, mediaTags: tagsOf(a), releaseDate: outOn(a), duration: "PT43M10S" }, relationships: byArtist(a) })));
   return p;
 };
 const picture = (id) => ({ type: "artworks", id, attributes: { mediaType: "IMAGE", files: [160, 320, 640, 1080].map((w) => ({ href: `http://${HERE}/tidal-cover/${id}/${w}.svg`, meta: { width: w, height: w } })) } });
@@ -441,7 +462,7 @@ const illustrated = (p) => {
 };
 const named = (some) => ({
   data: some.map((x) => ({ type: x.type, id: x.id, meta: { addedAt: x.at } })),
-  included: [...some.map((x) => ({ type: x.type, id: x.id, attributes: { title: x.title, mediaTags: tagsOf(x), availability: OFF.includes(x.title) || x.id === process.env.FAKE_OFF_AT ? ["DJ"] : ["STREAM", "DJ"], ...(x.type === "albums" ? { releaseDate: outOn(x) } : {}) }, relationships: byArtist(x) })), ...[...new Set(some.map((x) => x.artist))].map((a) => ({ type: "artists", id: `ar-${a}`, attributes: { name: a } }))],
+  included: [...some.map((x) => ({ type: x.type, id: x.id, attributes: { title: x.title, mediaTags: tagsOf(x), availability: OFF.includes(x.title) || x.id === process.env.FAKE_OFF_AT ? ["DJ"] : ["STREAM", "DJ"], ...(x.type === "albums" ? { releaseDate: outOn(x), duration: "PT43M10S" } : {}) }, relationships: byArtist(x) })), ...[...new Set(some.map((x) => x.artist))].map((a) => ({ type: "artists", id: `ar-${a}`, attributes: { name: a } }))],
 });
 const listed = (l) => ({ type: "playlists", id: l.id, relationships: { coverArt: { data: [{ type: "artworks", id: `art-${l.id}` }] } }, attributes: { name: l.p.title, playlistType: l.id === "pl4" ? "EDITORIAL" : "USER", numberOfItems: l.items.length, createdAt: l.at, lastModifiedAt: l.edited } });
 const artOf = (l) => ({ type: "artworks", id: `art-${l.id}`, attributes: { mediaType: "IMAGE", files: [160, 640, 1080].map((w) => ({ href: `http://${HERE}/tidal-cover/${l.id}/${w}.svg`, meta: { width: w, height: w } })) } });

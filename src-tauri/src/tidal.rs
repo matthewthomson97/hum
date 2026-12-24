@@ -70,6 +70,9 @@ pub struct One {
     /// Of an album, the day it came out as a number, like 20240531, or 0.
     #[serde(default, skip_serializing_if = "nought")]
     out: u32,
+    /// Of an album, how many seconds it takes, or 0.
+    #[serde(default, skip_serializing_if = "nought")]
+    len: u32,
     /// Whether TIDAL says it can be streamed, where it says anything about that.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     on: Option<bool>,
@@ -738,6 +741,12 @@ impl Tidal {
         matched(&ones, items).into_iter().map(|n| n.map_or(0, |n| day(&ones[n]))).collect()
     }
 
+    /// How many seconds each of these albums takes, or 0.
+    pub fn lengths(&self, items: &[(&str, Option<&str>)]) -> Vec<u32> {
+        let ones = self.kept.lock().unwrap().all_albums();
+        matched(&ones, items).into_iter().map(|n| n.map_or(0, |n| ones[n].len)).collect()
+    }
+
     /// When each of these playlists was last edited, for those TIDAL knows.
     pub fn edited(&self, items: &[(&str, Option<&str>)]) -> Vec<Option<u64>> {
         let k = self.kept.lock().unwrap();
@@ -1129,7 +1138,32 @@ fn one(about: &About, x: &Value, at: u64) -> Option<One> {
     let q = x["attributes"]["mediaTags"].as_array().into_iter().flatten().filter_map(|q| q.as_str().map(str::to_string)).collect();
     // To be replaced by its `usageRules` one day; once it's gone nothing is said, and nothing marked.
     let on = x["attributes"]["availability"].as_array().map(|l| l.iter().any(|u| u == "STREAM"));
-    Some(One { on, id: x["id"].as_str()?.into(), t, a, at, q, of: ids("albums").into_iter().map(str::to_string).collect(), art: cover_of(about, x, "coverArt"), out: x["attributes"]["releaseDate"].as_str().map_or(0, day_out) })
+    Some(One { on, id: x["id"].as_str()?.into(), t, a, at, q, of: ids("albums").into_iter().map(str::to_string).collect(), art: cover_of(about, x, "coverArt"), out: x["attributes"]["releaseDate"].as_str().map_or(0, day_out), len: if x["type"] == "albums" { x["attributes"]["duration"].as_str().map_or(0, lasts) } else { 0 } })
+}
+
+/// "PT1H14M23S" in seconds, or 0.
+fn lasts(s: &str) -> u32 {
+    let (mut all, mut n) = (0u32, 0u32);
+    for c in s.trim_start_matches("PT").chars() {
+        let by = match c {
+            '0'..='9' => {
+                n = n.saturating_mul(10).saturating_add(c as u32 - '0' as u32);
+                continue;
+            }
+            'H' => 3600,
+            'M' => 60,
+            'S' => 1,
+            // Parts of a second.
+            '.' => 1,
+            _ => return 0,
+        };
+        all = all.saturating_add(n.saturating_mul(by));
+        n = 0;
+        if c == '.' {
+            break;
+        }
+    }
+    all
 }
 
 /// "2024-05-31" as 20240531. Some only have a year.
@@ -1384,7 +1418,7 @@ mod tests {
     use super::*;
 
     fn one(t: &str, a: &str, at: u64) -> One {
-        One { id: format!("{t}{at}"), t: t.into(), a: a.split('|').map(str::to_string).collect(), at, q: vec![], of: vec![], art: None, out: 0, on: None }
+        One { id: format!("{t}{at}"), t: t.into(), a: a.split('|').map(str::to_string).collect(), at, q: vec![], of: vec![], art: None, out: 0, len: 0, on: None }
     }
 
     #[test]
@@ -1477,6 +1511,11 @@ mod tests {
         let j = Some("J");
         assert_eq!(t.released("tracks", &[("a", j), ("b", j), ("c", j), ("d", j)]), [19_990_101, 20_010_203, 0, 0]);
         assert_eq!(t.released("albums", &[("Saved", j), ("Home", j)]), [20_010_203, 19_990_101]);
+    }
+
+    #[test]
+    fn how_long_an_album_takes() {
+        assert_eq!(["PT46M17S", "PT1H14M23S", "PT2H", "PT59.7S", "", "soon"].map(lasts), [2777, 4463, 7200, 59, 0, 0]);
     }
 
     #[test]

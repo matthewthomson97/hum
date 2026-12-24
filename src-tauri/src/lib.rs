@@ -1,4 +1,5 @@
 pub mod art;
+pub mod bio;
 pub mod browse;
 mod desktop;
 pub mod hub;

@@ -200,7 +200,7 @@ async fn grouping_and_quality() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn genres_time_heard_and_new_music() {
-    for k in ["HUM_MUSICBRAINZ", "HUM_LABS", "HUM_LISTENBRAINZ"] {
+    for k in ["HUM_MUSICBRAINZ", "HUM_LABS", "HUM_LISTENBRAINZ", "HUM_WIKIDATA", "HUM_WIKIPEDIA"] {
         unsafe { std::env::set_var(k, "http://127.0.0.1:19350") };
     }
     let (_core, hub, mut rx, dir) = start(19350).await;
@@ -230,6 +230,13 @@ async fn genres_time_heard_and_new_music() {
     assert_eq!(near.as_array().unwrap().len(), 7);
     assert_eq!(near[0]["score"], 1.0);
     assert_eq!(hub.call("near", json!({ "artist": "Nobody At All" })).await.unwrap(), json!([]));
+    // Who somebody is, by the same name; not everyone has an article, or is there at all.
+    let bio = hub.call("bio", json!({ "artist": artist })).await.unwrap();
+    assert_eq!(bio["facts"], json!(["From Paris, France", "1993 to 2021"]));
+    let heads: Vec<_> = bio["text"].as_array().unwrap().iter().map(|p| p["h"].as_str().unwrap()).collect();
+    assert_eq!((heads[0], heads.contains(&"Musical style"), heads.contains(&"Discography")), ("", true, false), "{bio}");
+    assert!(bio["url"].as_str().unwrap().starts_with("https://en.wikipedia.org/wiki/"));
+    assert!(hub.call("bio", json!({ "artist": "Nobody At All" })).await.unwrap().is_null());
     // Roon finds the album of each by name, but a namesake's isn't it.
     let l = near.as_array().unwrap();
     let whose = |x: &Value| hub.call("album_by", json!({ "name": x["name"], "id": x["id"] }));
