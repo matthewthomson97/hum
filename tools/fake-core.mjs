@@ -159,6 +159,9 @@ const actions = (tracks, extra = []) => ({
   title: "Play",
   items: () => ["Play Now", ...extra, "Add Next", "Queue", "Start Radio"].map((t) => ({ title: t, hint: "action", run: (zone) => act(zone, t, tracks) })),
 });
+// Pictures that are named but can't be had, for every fourth cover: FAKE_BROKEN=1 for an error,
+// FAKE_BROKEN=2 for a fine answer with nothing in it.
+const BROKEN = Number(process.env.FAKE_BROKEN ?? 0);
 const trackItem = (t, n) => ({ title: n ? `${n}. ${t.title}` : t.title, subtitle: `[[1|${t.artist}]]`, image_key: t.key, hint: "action_list", open: () => ({ ...actions([t]), title: t.title }) });
 const albumPage = (a) => ({ title: a.title, subtitle: a.artist, image_key: noArt.has(a) ? null : a.key, items: () => [{ title: "Play Album", hint: "action_list", open: () => actions(a.tracks, ["Shuffle"]) }, ...a.tracks.map((t, i) => trackItem(t, t.n ?? i + 1))] });
 const albumItem = (a, nested) => ({ title: a.title, subtitle: a.artist, image_key: noArt.has(a) ? null : a.key, hint: "list", open: () => (nested ? { title: a.title, items: () => [albumItem(a), ...(a.whole ? [albumItem(a.whole)] : [])] } : albumPage(a)) });
@@ -532,6 +535,7 @@ const server = http.createServer(async (req, res) => {
   }
   const m = /^\/api\/image\/c(\d+)\?.*width=(\d+)/.exec(req.url);
   if (!m) return res.writeHead(404).end();
+  if (BROKEN && m[1] % 4 === 1) return res.writeHead(BROKEN === 2 ? 200 : 404, { "Content-Type": "image/jpeg" }).end();
   // FAKE_COVERS=folder has photos for covers: 0.jpg, 1.jpg and so on.
   if (PHOTOS.length) return res.writeHead(200, { "Content-Type": "image/jpeg" }).end(PHOTOS[Number(m[1]) % PHOTOS.length]);
   res.writeHead(200, { "Content-Type": "image/svg+xml" }).end(cover(Number(m[1]), Number(m[2])));

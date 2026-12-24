@@ -155,7 +155,7 @@ type Pictures = Record<Feature["id"], { bg?: string; note?: string; draw: (wide:
 /** A cover in a picture that's 100 high and `wide` wide. */
 function At({ k, x, y, w, turn = 0, z, dim, round, ring, record, wide, px }: Placed & { wide: number; px: number }) {
   const style: CSSProperties = { left: `${(x / wide) * 100}%`, top: `${y}%`, width: `${(w / wide) * 100}%`, transform: `translate(-50%, -50%) rotate(${turn}deg)`, zIndex: z, filter: dim ? `brightness(${dim})` : undefined };
-  return <span className={`at ${round ? "round" : ""} ${ring ? "ringed" : ""}`} style={style}>{record ? <i className="platter" /> : <Cover k={k} size={(w / 100) * px} />}</span>;
+  return <span className={`piece ${round ? "round" : ""} ${ring ? "ringed" : ""}`} style={style}>{record ? <i className="platter" /> : <Cover k={k} size={(w / 100) * px} />}</span>;
 }
 
 function usePictures(): Pictures {

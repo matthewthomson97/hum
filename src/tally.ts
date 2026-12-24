@@ -28,7 +28,7 @@ export type What = "plays" | "time" | "artists" | "albums" | "songs" | "first" |
 
 /** A play with all that's known about it. */
 export type Told = { p: Play; /** The people on it, by name and as compared. */ who: string[]; keys: string[]; al: string; tune: string; item?: Item; genres: string[]; kinds: string[]; sound: string };
-export type Top = { key: string; t: string; s?: string; k?: string; n: number; /** Seconds heard. */ sec: number; cut: Cut; play: Play };
+export type Top = { key: string; t: string; s?: string; k?: string; /** A few more covers, for when that one can't be shown. */ or: string[]; n: number; /** Seconds heard. */ sec: number; cut: Cut; play: Play };
 export type Bar = { label: string; name: string; v: number; from: number; to: number };
 
 // ---- Genres ----
@@ -135,12 +135,20 @@ function top(l: Told[], keys: (e: Told) => string[], show: (e: Told, i: number) 
     keys(l[n]).forEach((key, i) => {
       if (!key) return;
       const { p } = l[n], o = m.get(key);
-      if (o) (o.n++, (o.sec += p.s ?? 0));
-      else m.set(key, { key, ...show(l[n], i), k: p.k, n: 1, sec: p.s ?? 0, play: p });
+      if (o) {
+        (o.n++, (o.sec += p.s ?? 0));
+        if (p.k && o.or.length < 4 && p.k !== o.k && !o.or.includes(p.k)) o.k ? o.or.push(p.k) : (o.k = p.k);
+      } else m.set(key, { key, ...show(l[n], i), k: p.k, or: [], n: 1, sec: p.s ?? 0, play: p });
     });
   return [...m.values()].sort((a, b) => b.n - a.n || b.sec - a.sec);
 }
 export const artistCut = (e: Told, i: number): Cut => ({ by: "artist", name: e.who[i], ...(e.keys[i].includes("\u0001") && { al: e.p.al }) });
+/** The latest covers, each once. The first is to be shown, the others are for when it can't be. */
+export function coversIn(l: Told[], fits: (e: Told) => boolean = () => true): string[] {
+  const out = new Set<string>();
+  for (let n = l.length - 1; n >= 0 && out.size < 5; n--) if (l[n].p.k && fits(l[n])) out.add(l[n].p.k!);
+  return [...out];
+}
 export const artistsIn = (l: Told[]) => top(l, (e) => e.keys, (e, i) => ({ t: e.who[i], cut: artistCut(e, i) }));
 export const albumsIn = (l: Told[]) => top(l, (e) => [e.al], (e) => ({ t: e.item?.t ?? e.p.al, s: e.item?.s ?? e.who.join(", "), cut: { by: "album", name: e.p.al, a: e.p.a } }));
 export const songsIn = (l: Told[]) => top(l, (e) => [e.tune], (e) => ({ t: e.p.t, s: e.who.join(", ") || e.p.a, cut: { by: "song", name: e.p.t, a: e.p.a } }));
