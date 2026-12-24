@@ -288,6 +288,7 @@ async fn dates_from_tidal() {
     assert!(done["error"].is_null(), "{done}");
 
     let l = hub.call("list", json!({ "kind": "albums" })).await.unwrap();
+    assert!(l["length"].as_array().unwrap().iter().any(|s| *s == 2590), "how long an album takes");
     let (added, seen) = (l["added"].as_array().unwrap(), l["seen"].as_array().unwrap());
     // Every third album isn't saved on TIDAL. The first 30 have a saved song, two days apart, which
     // dates those that aren't saved. Of the ones that are, the last was added last.
