@@ -1,5 +1,5 @@
 // The menu down the side, whose lists unfold to what was played last, and what's playing under it.
-import { useMemo, useRef, useState, type ReactNode } from "react";
+import { useMemo, useRef, useState, type ReactNode, type CSSProperties } from "react";
 import { Cover, Field, Fold, IconButton, menuAt } from "./bits";
 import { entries } from "./artists";
 import { Icon, type IconName } from "./Icon";
@@ -96,7 +96,7 @@ export function Side() {
   }, [lists, history, recent, route, discover, roon, mixes]);
   const folds = (id: string) => ({ id, open: open.includes(id), part: parts.get(id) ?? { lines: [] } });
   return (
-    <aside className="side">
+    <aside className="side" style={{ "--n": 5 + NAV.length + +mood + services.length + (roon?.more.length ?? 0) } as CSSProperties}>
       <Field value={route.at === "search" ? "" : q} onChange={setQ} label="Search Roon" onEnter={() => q.trim() && (go({ at: "search", q: q.trim() }), setQ(""))} id="find" />
       <nav aria-label="Library">
         <Nav icon="home" on={route.at === "home"} to={() => go({ at: "home" })}>Home</Nav>
