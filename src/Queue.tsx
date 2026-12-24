@@ -1,8 +1,10 @@
 // The queue: what's in it, and moving songs or taking them out where that's switched on.
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
+import { before } from "./before";
 import { Cover, IconButton, menuAt } from "./bits";
 import { carry, type Spot } from "./carry";
+import { Past, restOf, Sitting, type Seat } from "./Earlier";
 import { Icon } from "./Icon";
 import { moveTo } from "./moving";
 import { Lined } from "./Lined";
@@ -13,12 +15,14 @@ import { showSettings } from "./Settings";
 import { Named } from "./Sounds";
 import { ask, change, control, get, go, playFrom, save, say, set, setting, use, useSetting, type MenuItem } from "./store";
 import { Best, songLines, whoOf } from "./things";
-import type { QueueItem } from "./types";
+import type { Play, QueueItem } from "./types";
 
 const LIST = "queue";
 /** Roon tells of no more than this many, so what's last here needn't be the end. */
 const SHOWN = 500;
 const songs = (n: number) => `${n.toLocaleString()} song${n === 1 ? "" : "s"}`;
+
+const NONE = "Nothing's queued. Right-click anything to add it.";
 
 /** The buttons show before it's switched on too, and then lead to the switch. */
 const ready = () => {
@@ -54,7 +58,10 @@ const clearLine = (n: number): MenuItem => ({ label: "Clear queue", run: () => {
 
 type Drag = Spot & { ids: number[]; title: string };
 
-export function QueueList({ limit }: { limit?: number }) {
+/** What was played before, with where it belongs: `room` tells when it's about another one. */
+type Above = { past: Play[]; room: string; up: boolean; onUp: (up: boolean) => void; seat: RefObject<Seat | null> };
+
+export function QueueList({ limit, above }: { limit?: number; above?: Above }) {
   const q = use((s) => s.line), playing = use((s) => !!s.shown), edit = useSetting("queueedit", false), ref = useRef<HTMLOListElement>(null), some = q.slice(0, limit ?? SHOWN);
   const [drag, setDrag] = useState<Drag | null>(null), stop = useRef<() => void>(undefined);
   const picked = usePicked(LIST, useMemo(() => (edit ? q.slice(1).map((i) => ({ k: i.queue_item_id, at: { h: "named", path: [{ t: i.three_line.line1, s: i.three_line.line2 }] } })) : []), [q, edit]));
@@ -65,7 +72,7 @@ export function QueueList({ limit }: { limit?: number }) {
   const down = (e: PointerEvent, i: QueueItem, n: number) => {
     if (!edit || !n || e.button || e.pointerType === "touch" || e.ctrlKey || e.metaKey || e.shiftKey) return;
     const ids = meant(i.queue_item_id), title = ids.length > 1 ? songs(ids.length) : i.two_line.line1;
-    stop.current = carry(e, { box: ref.current!, fixed: 1, over: (s) => setDrag(s && { ids, title, ...s }), drop: (to) => {
+    stop.current = carry(e, { box: ref.current!, fixed: 1, top: above && restOf(ref.current!), over: (s) => setDrag(s && { ids, title, ...s }), drop: (to) => {
       // Songs can have begun meanwhile, so it goes by which one it was in front of.
       const line = latest.current, before = q[to]?.queue_item_id, at = line.findIndex((x) => x.queue_item_id === before);
       move(line, ids, before === undefined ? line.length : Math.max(1, at)), clearPicked();
@@ -97,15 +104,19 @@ export function QueueList({ limit }: { limit?: number }) {
 
   // What's playing is the first in the queue.
   return (
-    <ol className={`queue ${edit ? "edits" : ""} ${drag ? "dragging" : ""}`} ref={ref}>
-      <Lined quiet />
-      <Gliding k={some.map((i) => i.queue_item_id).join()} box={() => ref.current} />
+    <ol className={`queue ${edit ? "edits" : ""} ${above?.past.length ? "haspast" : ""} ${drag ? "dragging" : ""}`} ref={ref}>
+      <Lined quiet rest={above && restOf} />
+      {above && <Sitting room={above.room} seat={above.seat} onUp={above.onUp} />}
+      <Gliding k={some.map((i) => i.queue_item_id).join()} box={() => ref.current} top={above && (() => (above.up ? undefined : restOf(ref.current!)))} />
+      {above?.past.map((p) => <Past key={`${p.at}|${p.t}`} p={p} reach={above.up} onPlayed={() => above.seat.current?.home()} />)}
+      {above && !some.length && <li className="note">{NONE}</li>}
       {some.map((i, n) => (
         <Row key={i.queue_item_id} i={i} edit={edit} className={`${n === 0 && playing ? "playing" : ""} ${drag?.ids.includes(i.queue_item_id) ? "held" : ""} ${drag?.at === n ? "dropabove" : drag?.at === some.length && n === some.length - 1 ? "dropbelow" : ""}`}
           onDown={(e) => down(e, i, n)} onKey={(e) => keys(e, i, n)} menu={() => menu(i, n)}>
           <Cover k={i.image_key} size={36} />
         </Row>
       ))}
+      {!!above?.past.length && <li className="spare" aria-hidden="true" />}
       {drag && createPortal(<p className="carried" aria-hidden="true" style={{ left: drag.x + 14, top: drag.y + 10 }}>{drag.title}</p>, document.body)}
     </ol>
   );
@@ -142,18 +153,22 @@ export function Queue() {
   const q = use((s) => s.queue), z = use((s) => s.zone), edit = useSetting("queueedit", false), hint = useSetting("queuehint2", true);
   const on = use((s) => s.onward.find((o) => s.zone?.outputs.some((x) => x.output_id === o.output)));
   const picked = usePicked(LIST), ids = q.slice(1).map((i) => i.queue_item_id).filter((i) => picked.has(i)), n = ids.length;
+  const history = use((s) => s.history), first = q[0]?.three_line, name = z?.display_name ?? "";
+  const past = useMemo(() => before(history, name, first), [history, name, first?.line1, first?.line2, first?.line3]);
+  const seat = useRef<Seat>(null), [up, setUp] = useState(false), above = up && past.length > 0;
   // Keeps what it said while it closes.
   const [last, keep] = useState(n);
   useEffect(() => void (n && keep(n)), [n]);
   return (
     <aside className="queuebox" aria-label="Queue">
       <header>
-        <h2>Queue</h2>
-        <small>{q.length ? `${songs(q.length)}, ${roughly(queueLength(q))}` : ""}</small>
-        {q.length > 0 && <Clear n={q.length - 1} />}
+        <div key={String(above)}><h2>{above ? "Recently played" : "Queue"}</h2><small>{above ? `On ${name}` : q.length ? `${songs(q.length)}, ${roughly(queueLength(q))}` : ""}</small></div>
+        {past.length > 0 && <IconButton icon={above ? "collapse" : "clock"} label={above ? "Back to the queue" : "Recently played"} size={17} onClick={() => (above ? seat.current?.home() : seat.current?.up())} />}
+        {above && <button className="btn small" title="Everything played, in every room" onClick={() => (set({ now: false }), go({ at: "history" }))}>History</button>}
+        {q.length > 0 && !above && <Clear n={q.length - 1} />}
         <IconButton icon="close" label="Close the queue" size={16} onClick={() => set({ queueOpen: false })} />
       </header>
-      {q.length ? <QueueList /> : <p className="note">Nothing's queued. Right-click anything to add it.</p>}
+      {q.length || past.length ? <QueueList above={{ past, room: z?.zone_id ?? "", up: above, onUp: setUp, seat }} /> : <p className="note">{NONE}</p>}
       {on && q.length > 0 && !n && <p className="note follows" title="One is added each time a song is over, for as long as hum runs, in its window or by the clock"><span>{on.left.toLocaleString()} more from {on.from} {on.left === 1 ? "follows" : "follow"} after these</span><button className="btn small" onClick={() => void ask("onward_stop", { zone: z!.zone_id })}>Stop there</button></p>}
       <div className={`fold selbar ${n ? "open" : ""}`} inert={!n}>
         <div>

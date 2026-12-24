@@ -5,7 +5,7 @@ import { call } from "./api";
 import { finder } from "./finding";
 import { plain, song } from "./logic";
 import { get, go, openAlbumPage, playFrom, play, say, use } from "./store";
-import { playable, under } from "./things";
+import { playable, playSong, under } from "./things";
 import type { Found, Item, Page, Ref, Route } from "./types";
 import { bare, combine, kindOf, songsIn } from "./versions";
 
@@ -259,10 +259,13 @@ export const useNext = () => use((s) => s.queue[1]);
 
 /** Plays a song at once and leaves the queue as it is: it goes in next, and is skipped to. Roon's own
  *  "Play now" would empty the queue. */
-export async function playKeeping(ref: Ref, t: string) {
+export const playKeeping = (ref: Ref, t: string) => slipIn(t, () => play([ref]), () => play([ref], "next", true));
+/** The same for a song that's only known by its name. */
+export const playAgain = (p: { t: string; a: string }) => slipIn(p.t, () => playSong(p), async () => (await playSong(p, "next", true)) || (say(`Couldn't play “${p.t}” again.`, true), false));
+async function slipIn(t: string, now: () => Promise<boolean>, next: () => Promise<boolean>) {
   const { queue, zone } = get(), had = new Set(queue.map((q) => q.queue_item_id));
-  if (!zone?.now_playing || queue.length < 2) return play([ref]);
-  if (!(await play([ref], "next", true))) return false;
+  if (!zone?.now_playing || queue.length < 2) return now();
+  if (!(await next())) return false;
   for (let i = 0; i < 40; i++) {
     const s = get();
     if (s.zone?.zone_id !== zone.zone_id) return false;
