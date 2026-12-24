@@ -133,6 +133,9 @@ const playlists = ["Sunday, slowly", "Loud ones", "Driving after dark", "Dinner"
   const tracks = Array.from({ length: 8 + i * 13 }, () => pick(pick(albums).tracks));
   return { title, tracks };
 });
+// Every third album is MQA, though its format doesn't say so, and a playlist has some of it: FAKE_MQA=1.
+const MQA = (t) => !!process.env.FAKE_MQA && [...t.album].reduce((n, c) => n + c.charCodeAt(0), 0) % 3 === 0;
+if (process.env.FAKE_MQA) playlists.push({ title: "MQA", tracks: albums.flatMap((a) => a.tracks.filter(MQA)).slice(0, 60) });
 // Named after a time, and brought into TIDAL together except for the newest.
 // FAKE_YEARS=1 is an account that goes back years: playlists for every half year since 2018, those
 // up to the middle of 2022 brought in on one day, few saved albums, a saved song of nearly every one, and ten mixes.
@@ -609,8 +612,8 @@ const flex = (v) => { const o = []; v = BigInt(v) & 0xffffffffffffffffn; do { o.
 const str = (s) => Buffer.concat([flex(Buffer.byteLength(s)), Buffer.from(s)]);
 const msg = (cmd, ...b) => { const body = Buffer.concat(b); return Buffer.concat([Buffer.from([cmd]), flex(body.length), body]); };
 const T = [["Endpoint", ["Name", 20], ["Zone", 23]], ["Zone", ["State", 9], ["SignalPath", 23], ["WaveformData", 23], ["Queue", 23]], ["SignalPath", ["Quality", 9], ["Elements", 23]], ["DataList<Sooloos.Broker.Api.SignalPathElement>"],
-  ["SignalPathElement", ["Quality", 9], ["Source", 23], ["SampleRateConversion", 23], ["DigitalVolume", 23], ["Output", 23]], ["SourceSignalPathElement", ["Format", 20], ["ContentSource", 9]], ["SampleRateConversionSignalPathElement", ["From", 20], ["To", 20]], ["DigitalVolumeSignalPathElement", ["Gain", 5]], ["OutputSignalPathElement", ["OutputType", 9], ["Name", 20]], ["DataList<int>"],
-  ["Queue", ["CurrentItemIndex", 0]], ["DataList<Sooloos.Broker.Api.TransportTrack>"], ["TransportItem", ["Tracks", 23]], ["TransportTrack", ["Track", 23]], ["Track", ["Title", 20], ["LengthSeconds", 0]]];
+  ["SignalPathElement", ["Quality", 9], ["Source", 23], ["SampleRateConversion", 23], ["DigitalVolume", 23], ["Output", 23], ["MqaAuthentication", 23]], ["SourceSignalPathElement", ["Format", 20], ["ContentSource", 9]], ["SampleRateConversionSignalPathElement", ["From", 20], ["To", 20]], ["DigitalVolumeSignalPathElement", ["Gain", 5]], ["OutputSignalPathElement", ["OutputType", 9], ["Name", 20]], ["DataList<int>"],
+  ["Queue", ["CurrentItemIndex", 0]], ["DataList<Sooloos.Broker.Api.TransportTrack>"], ["TransportItem", ["Tracks", 23]], ["TransportTrack", ["Track", 23]], ["Track", ["Title", 20], ["LengthSeconds", 0]], ["MqaAuthenticationSignalPathElement", ["Format", 20]]];
 const types = T.map(([n, ...m], i) => msg(7, flex(i + 1), str(n.startsWith("DataList") ? `Base.${n}` : `Sooloos.Broker.Api.${n}`), flex(m.length), ...m.flatMap(([a, k]) => [str(`x Sooloos.Broker.Api.${n}::${a}`), flex(k)])));
 const f = (i, v) => Buffer.concat([flex(i), v]);
 const inl = (t, ...fs) => { const b = Buffer.concat([...fs, flex(0)]); return Buffer.concat([flex(1), flex(t), flex(b.length), b]); };
@@ -626,7 +629,7 @@ function pathsNow() {
   zones.forEach((z, zi) => {
     const zo = 1000 + zi * 10, t = z.state === "stopped" ? null : z.queue[0];
     const lossy = t && /MP3|AAC/.test(t.format[0]), up = t && zi === 2;
-    const els = !t ? [] : [inl(5, f(1, flex(lossy ? 1 : 3)), f(2, inl(6, f(1, str(rate(t.format))), f(2, flex(1))))), ...(up ? [inl(5, f(1, flex(4)), f(3, inl(7, f(1, str(`${t.format[1] / 1000}kHz`)), f(2, str("384kHz")))))] : []), inl(5, f(1, flex(3)), f(5, inl(9, f(1, flex([7, 13, 13, 1][zi % 4])), f(2, str(name(z))))))];
+    const els = !t ? [] : [inl(5, f(1, flex(lossy ? 1 : 3)), f(2, inl(6, f(1, str(rate(t.format))), f(2, flex(1))))), ...(t && MQA(t) ? [inl(5, f(1, flex(4)), f(6, inl(16, f(1, str("MQA Studio 44.1kHz")))))] : []), ...(up ? [inl(5, f(1, flex(4)), f(3, inl(7, f(1, str(`${t.format[1] / 1000}kHz`)), f(2, str("384kHz")))))] : []), inl(5, f(1, flex(3)), f(5, inl(9, f(1, flex([7, 13, 13, 1][zi % 4])), f(2, str(name(z))))))];
     m.push(msg(3, flex(zo + 2), flex(4), flex(els.length), ...els), msg(3, flex(zo + 1), flex(3), f(1, flex(lossy ? 1 : up ? 4 : 3)), f(2, flex(zo + 2)), flex(0)), msg(3, flex(zo), flex(2), f(1, flex(0)), f(2, flex(zo + 1)), f(3, flex(t ? zo + 3 : 0)), f(4, flex(zo + 4)), flex(0)), msg(3, flex(zo + 4), flex(11), f(1, flex(z.past?.length ?? 0)), flex(0)));
     if (t) m.push(msg(3, flex(zo + 3), flex(10), flex(2000), ...loudness(t).map(flex)));
     for (const o of z.outs) m.push(msg(3, flex(100 + Number(o.output_id.slice(1))), flex(1), f(1, str(o.display_name)), f(2, flex(zo)), flex(0)));

@@ -5,6 +5,7 @@ import { call, on } from "./api";
 import { draw, lastOn } from "./draw";
 import { dress, learn, type Sleeves } from "./dress";
 import * as people from "./artists";
+import { isMqaList } from "./mqa";
 import { able, type Tune } from "./unplayable";
 import { isPlayAll, pickZone, same, startOf, waitOn } from "./logic";
 import { after, type Change } from "./moving";
@@ -60,6 +61,8 @@ type State = {
   onward: { output: string; from: string; left: number }[];
   /** The songs that most likely can't be played. See unplayable.ts. */
   marks: Tune[];
+  /** The songs in a playlist named "MQA". See mqa.ts. */
+  mqa: Tune[];
   sleep: { zone: string; /** Seconds since 1970, or nothing when it waits for the song to end. */ until: number | null } | null;
   toast: { text: string; bad: boolean; n: number } | null;
   routes: Route[];
@@ -85,7 +88,7 @@ type State = {
 
 let state: State = {
   ready: false, status: { status: "searching" }, zones: [], queue: [], quality: { paths: {} }, line: [], back: false, waves: {}, settings: {}, settingsTab: "general", lists: {}, indexing: {}, listError: {},
-  history: [], tidal: null, roon: null, reading: null, mood: null, moodStep: "", moods: [], moodOpen: "", moodReady: "", genresRead: 0, job: null, onward: [], marks: [], sleep: null, toast: null, routes: [{ at: "list", kind: "albums" }], forward: [], starting: null, glow: "#dfe6f2", drift: "", screens: [], now: false, queueOpen: false, popup: null, menu: null,
+  history: [], tidal: null, roon: null, reading: null, mood: null, moodStep: "", moods: [], moodOpen: "", moodReady: "", genresRead: 0, job: null, onward: [], marks: [], mqa: [], sleep: null, toast: null, routes: [{ at: "list", kind: "albums" }], forward: [], starting: null, glow: "#dfe6f2", drift: "", screens: [], now: false, queueOpen: false, popup: null, menu: null,
 };
 const listeners = new Set<() => void>();
 export const get = () => state;
@@ -421,9 +424,25 @@ export async function loadList(kind: Kind) {
   if (kind === "playlists") {
     undressed = { ...l };
     void study();
+    void readMqa(l.items.filter(isMqaList));
     l.items = dress(l.items, l.own, setting<Sleeves>("sleeves", {}));
   }
   set({ lists: { ...state.lists, [kind]: l } });
+}
+let mqaRead = "";
+/** Reads the playlists of MQA songs, when their number of songs is another one. */
+async function readMqa(l: Item[]) {
+  const key = JSON.stringify(l.map((i) => [i.i, i.t, i.s]));
+  if (small || key === mqaRead) return;
+  mqaRead = key;
+  const all: Tune[] = [];
+  for (const { i, t, s } of l) {
+    const p = await call<Page>("peek", { ref: { h: "playlists", path: [{ i, t, s }] } }).catch(() => null);
+    // It's tried again when the playlists are read the next time.
+    if (!p) return void (mqaRead = "");
+    for (const x of p.items) if (x.s && x.h === "action_list") all.push({ t: x.t, a: x.s, at: 0 });
+  }
+  if (key === mqaRead) set({ mqa: all });
 }
 /** The playlists as they came. */
 let undressed: List | null = null;

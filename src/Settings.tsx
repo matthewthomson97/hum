@@ -277,12 +277,15 @@ function Playing() {
 // ---- Sound ----
 
 function Sound() {
-  const quality = useSetting("quality", false);
+  const quality = useSetting("quality", false), marked = use((s) => s.mqa.length);
   return (
     <>
       <section className="part">
         <Toggle on={quality} label="Show what Roon is sending" note={ABOUT_QUALITY} onChange={(v) => save("quality", v)} />
       </section>
+      <Part title="MQA" note="TIDAL no longer says which songs are MQA, and sends them as ordinary FLAC. Roon notices when one plays, so with the switch above on, hum gives those songs the label MQA from then on, and the rest of their album too until it has played.">
+        <Line title="Songs you haven't played yet" note="Make a playlist named MQA in Roon and put the songs in that Roon lists as MQA. hum labels everything in it. Roon's list can be behind, so a song that plays without MQA loses the label">{marked > 0 ? `${marked.toLocaleString()} songs` : null}</Line>
+      </Part>
       <Part title="The colours">
         <dl className="colours">{(["lossless", "enhanced", "high", "low"] as const).map((q) => <div key={q} className={`q-${q}`}><QualityMark q={q} /><dt>{qualityName(q)}</dt><dd>{MEANS[q]}</dd></div>)}</dl>
       </Part>

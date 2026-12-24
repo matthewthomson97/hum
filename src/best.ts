@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { call } from "./api";
 import { bestOf, plain } from "./logic";
+import { mqaOf } from "./mqa";
 import { people } from "./record";
 import { use } from "./store";
 import type { Play } from "./types";
@@ -65,5 +66,5 @@ function played(history: Play[], l: Line) {
 /** `tidal` is what's known from the list the song is in. */
 export function useBest(l: Line, tidal?: string | null) {
   const found = useTidal(l, !!tidal), last = use((s) => played(s.history, l));
-  return bestOf(tidal ?? found, last);
+  return bestOf(tidal ?? found, last, use((s) => mqaOf(s.history, s.mqa, l)));
 }

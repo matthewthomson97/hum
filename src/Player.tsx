@@ -278,7 +278,7 @@ function usePath(): SignalPath | undefined {
 
 export function Badge() {
   const on = useSetting("quality", false), path = usePath(), playing = use((s) => s.zone?.state === "playing");
-  const src = path && sourceText(path);
+  const src = path && [sourceText(path), path.mqa && !/mqa/i.test(sourceText(path)) && "MQA"].filter(Boolean).join(", ");
   return (
     <button className={`badge q-${on && path ? path.quality : "off"}`} title={src ? `Stream quality: ${src}, ${qualityName(path!.quality)}` : "Stream quality"} onClick={() => set({ popup: "quality" })}>
       <QualityMark q={on && path ? path.quality : undefined} moves />{!on ? <span>Stream quality</span> : path ? <span><b>{src || qualityName(path.quality)}</b>{src && <small>{qualityName(path.quality)}</small>}</span> : <span>{playing ? "Reading quality…" : "Stream quality"}</span>}
@@ -297,6 +297,7 @@ export function Quality() {
       ) : path ? (
         <>
           <p className={`verdict q-${path.quality}`}><QualityMark q={path.quality} /><b>{qualityName(path.quality)}</b> to {rooms.room(z)}</p>
+          {path.mqa && <p className="note">Roon found MQA in this song.</p>}
           {MEANS[String(path.quality)] && <p className="note">{MEANS[String(path.quality)]}</p>}
           <ol className="path">
             {path.steps.map((s, n) => {

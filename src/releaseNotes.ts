@@ -16,6 +16,7 @@ export const RELEASES: Release[] = [
     headline: "A song's list follows right behind it",
     notes: [
       "Double-click a song and the ones right below it follow. Before, hum could skip the first fifty when the song took a moment to start",
+      "Songs that are MQA say so. TIDAL hides it, but Roon notices when one plays, so hum labels it from then on, and shows it with the stream quality. For songs you haven't played, make a playlist named MQA in Roon. More in Settings, under Stream quality",
     ],
   },
   {

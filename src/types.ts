@@ -39,13 +39,13 @@ export type Zone = {
   now_playing?: { seek_position?: number; length?: number; image_key?: string; two_line: Lines; three_line: Lines };
 };
 export type QueueItem = { queue_item_id: number; length: number; image_key?: string; two_line: Lines; three_line: Lines };
-export type Play = { t: string; a: string; al: string; k?: string; z: string; at: number; /** Seconds of it heard. */ s?: number; /** What Roon played it from, such as "FLAC 96kHz 24bit 2ch". */ q?: string; /** How long the song is, once hum has seen how it ended. */ d?: number };
+export type Play = { t: string; a: string; al: string; k?: string; z: string; at: number; /** Seconds of it heard. */ s?: number; /** What Roon played it from, such as "FLAC 96kHz 24bit 2ch". */ q?: string; /** Whether Roon found MQA in it, where that's known. */ m?: boolean; /** How long the song is, once hum has seen how it ended. */ d?: number };
 /** `id` tells artists with the same name apart. */
 export type Near = { id: string; name: string; score: number };
 export type Release = { t: string; a: string; on: string; /** Who made it, by the same ids. */ by: string[] };
 
 export type PathStep = { kind: string; quality?: unknown; details: Record<string, unknown> };
-export type SignalPath = { quality?: unknown; steps: PathStep[] };
+export type SignalPath = { quality?: unknown; /** Roon found MQA in the song. */ mqa?: boolean; steps: PathStep[] };
 /** Waiting for a room to start: which, what it had on, and whether Roon has begun on it. */
 export type Start = { zone: string; title?: string; at: number; moved: boolean; live: boolean };
 export type Status = { status: "searching" | "connecting" | "approve" | "connected"; note?: string; core?: { name: string; version: string }; host?: string };

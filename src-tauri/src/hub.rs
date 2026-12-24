@@ -68,6 +68,9 @@ struct Play {
     /// What Roon was playing it from, such as "FLAC 96kHz 24bit 2ch", while stream quality is on.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     q: Option<String>,
+    /// Whether Roon found MQA in it. Plays from before 0.8, or without stream quality, don't say.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    m: Option<bool>,
     /// How long the song is, in seconds. Only there once it's known how it ended: at its end, or
     /// because another one was put on. Plays from before 0.6 don't have it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -711,7 +714,7 @@ impl Hub {
                 }
                 let h = st.hearing.entry(id).or_insert_with(|| {
                     let k = n["image_key"].as_str().map(str::to_string);
-                    let play = Play { t: title, a, al, k, z: z["display_name"].as_str().unwrap_or("").into(), at: now(), s: None, q: None, d: None };
+                    let play = Play { t: title, a, al, k, z: z["display_name"].as_str().unwrap_or("").into(), at: now(), s: None, q: None, m: None, d: None };
                     Hearing { song, pos, seen: t, heard: 0.0, logged: None, play, len, from: pos, since: t, told: false }
                 });
                 h.look(pos, t);
@@ -723,10 +726,12 @@ impl Hub {
                     let at = now();
                     h.logged = Some(at);
                     let source = z["outputs"].as_array().into_iter().flatten().find_map(|o| {
-                        let steps = st.quality[o["display_name"].as_str()?]["steps"].as_array()?;
-                        steps.iter().find(|s| s["kind"] == "Source")?["details"]["Format"].as_str().map(str::to_string)
+                        let path = &st.quality[o["display_name"].as_str()?];
+                        let format = path["steps"].as_array()?.iter().find(|s| s["kind"] == "Source")?["details"]["Format"].as_str()?;
+                        Some((format.to_string(), path["mqa"] == true))
                     });
-                    add.push(Play { q: source, at, s: Some(h.heard.round() as u64), ..h.play.clone() });
+                    let (q, m) = source.unzip();
+                    add.push(Play { q, m, at, s: Some(h.heard.round() as u64), ..h.play.clone() });
                 }
             }
         }
