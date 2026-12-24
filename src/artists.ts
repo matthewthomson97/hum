@@ -272,3 +272,23 @@ export function told(a: Item, songs?: number): string | undefined {
   const n = count(a), say = (x: number, of: string) => `${x.toLocaleString()} ${of}${x === 1 ? "" : "s"}`;
   return [n && say(n, "album"), songs && say(songs, "song")].filter(Boolean).join(", ") || a.s;
 }
+
+/** By an artist's picture, the covers of what they made: their own albums before shared ones, then
+ *  whatever else was played by them. */
+export function coversBy(artists: Item[], albums: Item[], history: Play[]): Map<string, string[]> {
+  const p = peopleIn(artists), own = new Map<string, Set<string>>(), shared = new Map<string, Set<string>>(), played = new Map<string, Set<string>>();
+  const put = (m: Map<string, Set<string>>, who: Item, k: string) => {
+    if (!who.k || who.k === k) return;
+    const l = m.get(who.k);
+    if (l) l.add(k);
+    else m.set(who.k, new Set([k]));
+  };
+  for (const a of albums) {
+    const l = a.k && a.s ? inLine(p, a.s, a.t) : [];
+    for (const x of l) put(l.length > 1 ? shared : own, x, a.k!);
+  }
+  for (let n = history.length - 1; n >= 0; n--) if (history[n].k) for (const x of inLine(p, history[n].a, history[n].al)) put(played, x, history[n].k!);
+  const out = new Map<string, string[]>();
+  for (const k of new Set([...own.keys(), ...shared.keys(), ...played.keys()])) out.set(k, [...new Set([own, shared, played].flatMap((m) => [...(m.get(k) ?? [])]))].slice(0, 5));
+  return out;
+}

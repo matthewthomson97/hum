@@ -874,6 +874,39 @@ impl Hub {
         l
     }
 
+    /// Plays that Roon had no cover for, with the album's from the library or else TIDAL's.
+    fn covered(&self, mut l: Vec<Play>) -> Vec<Play> {
+        let bare: HashSet<(String, String)> = l.iter().filter(|p| p.k.is_none() && !p.al.is_empty()).map(|p| (p.al.clone(), p.a.clone())).collect();
+        if bare.is_empty() {
+            return l;
+        }
+        let mut here: HashMap<String, Vec<(Vec<String>, String)>> = HashMap::new();
+        for a in self.index.lock().unwrap().get("albums").iter().flat_map(|i| &i.items) {
+            if let (Some(s), Some(k)) = (&a.s, &a.k) {
+                here.entry(crate::tidal::plain(&a.t)).or_default().push((crate::tidal::names(s), k.clone()));
+            }
+        }
+        let own = |(t, a): &(String, String)| {
+            let who = crate::tidal::names(a);
+            here.get(&crate::tidal::plain(t))?.iter().find(|(n, _)| n.iter().any(|n| who.contains(n))).map(|x| x.1.clone())
+        };
+        let (mut found, mut left) = (HashMap::new(), vec![]);
+        for b in bare {
+            match own(&b) {
+                Some(k) => drop(found.insert(b, k)),
+                None => left.push(b),
+            }
+        }
+        if self.tidal.on() && !left.is_empty() {
+            let k = self.tidal.album_covers(&left.iter().map(|(t, a)| (t.as_str(), Some(a.as_str()))).collect::<Vec<_>>());
+            found.extend(left.into_iter().zip(k).filter_map(|(b, k)| Some((b, k?))));
+        }
+        for p in l.iter_mut().filter(|p| p.k.is_none()) {
+            p.k = found.get(&(p.al.clone(), p.a.clone())).cloned();
+        }
+        l
+    }
+
     /// Gives albums and artists without a picture one: TIDAL's, or for an artist else the cover of
     /// one of their albums. Returns which ones only have such a cover.
     fn picture(&self, items: &mut [Item], artists: impl Fn(&Item) -> bool) -> Vec<u64> {
@@ -1902,8 +1935,8 @@ impl Hub {
                 }
                 Ok(Value::Null)
             }
-            "history" => Ok(json!(*self.history.lock().unwrap())),
-            "skips" => Ok(json!(*self.skips.lock().unwrap())),
+            "history" => Ok(json!(self.covered(self.history.lock().unwrap().clone()))),
+            "skips" => Ok(json!(self.covered(self.skips.lock().unwrap().clone()))),
             // The genres of every album, in the order of the album list. `all` has the tiny ones too.
             "genremap" => {
                 let g = self.genres.lock().unwrap();

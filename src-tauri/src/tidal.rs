@@ -955,20 +955,26 @@ impl Tidal {
         // Only the id, which is known by now: the rest of the key is anyone's.
         let key = key.rsplit_once('_')?.1;
         let file = self.covers.join(format!("{key}_{width}"));
-        if let Ok(b) = tokio::fs::read(&file).await {
-            return Some((b.clone(), art::kind(&b)));
+        if let Ok(b) = tokio::fs::read(&file).await
+            && let t = art::kind(&b)
+            && t.starts_with("image/")
+        {
+            return Some((b, t));
         }
         let _slot = self.few.acquire().await.ok()?;
         // The pictures are open to all, so the sign-in stays out of it.
         let r = self.http.get(url).send().await.ok().filter(|r| r.status().is_success())?;
         let b = r.bytes().await.ok()?.to_vec();
+        let t = art::kind(&b);
+        if !t.starts_with("image/") {
+            return None;
+        }
         if self.on() && tokio::fs::create_dir_all(&self.covers).await.is_ok() {
             let part = self.covers.join(format!("{key}_{width}.{}", uuid::Uuid::new_v4()));
             if tokio::fs::write(&part, &b).await.is_ok() {
                 let _ = tokio::fs::rename(&part, &file).await;
             }
         }
-        let t = art::kind(&b);
         Some((b, t))
     }
 

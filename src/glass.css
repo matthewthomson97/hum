@@ -1199,7 +1199,7 @@ progress::-webkit-progress-value { background: var(--accent); border-radius: 3px
 .top .cover { width: 44px; }
 .top button > span:not(.cover) { flex: 1; min-width: 0; }
 .top b, .top small { display: block; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.top i { display: block; height: 5px; margin-top: 5px; border-radius: 0 4px 4px 0; background: var(--accent); }
+.top i:not(.nocover) { display: block; height: 5px; margin-top: 5px; border-radius: 0 4px 4px 0; background: var(--accent); }
 .top em { flex: none; font-style: normal; font-variant-numeric: tabular-nums; text-align: right; }
 /* As high in every panel, so that they line up side by side. */
 .top > li:not(.one) button { height: 60px; }
