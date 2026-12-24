@@ -65,7 +65,7 @@ export function song(t: string): { n?: string; t: string } {
 }
 
 const collator = new Intl.Collator(undefined, { sensitivity: "base", numeric: true });
-const sortable = (s: string) => song(s).t.replace(/^(the|an?) (?=\S)/i, "").replace(/^[^\p{L}\p{N}]+/u, "");
+export const sortable = (s: string) => song(s).t.replace(/^(the|an?) (?=\S)/i, "").replace(/^[^\p{L}\p{N}]+/u, "");
 const byText = (a: string, b: string) => collator.compare(sortable(a), sortable(b));
 export const count = (i: { s?: string }) => Number(/(\d[\d,.]*) (?:track|album)/i.exec(i.s ?? "")?.[1].replace(/\D/g, "") ?? 0);
 

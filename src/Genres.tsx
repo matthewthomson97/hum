@@ -1,4 +1,5 @@
 // The genres as bubbles: add some together, leave others out, and see what's there.
+import { Lined } from "./Lined";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { call } from "./api";
 import { Dot, Field, Segments, useSize } from "./bits";
@@ -90,6 +91,7 @@ export function Mixer() {
   if (!genres.names.length) return <div className="rows mixer" ref={page}><ToDiscover /><div className="empty"><p>{albums.length ? "hum is still reading your genres from Roon. This takes a minute the first time." : "Your albums show up here once hum has read them from Roon."}</p></div></div>;
   return (
     <div className="rows mixer" ref={page}>
+      <Lined />
       <ToDiscover />
       <header className="tools">
         <h1>Mix genres<Dot /></h1><span className="grow" />
