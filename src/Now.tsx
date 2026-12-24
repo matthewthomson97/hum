@@ -20,6 +20,7 @@ import { play, playFrom, save, say, showNow, use, useSetting } from "./store";
 import { resizing } from "./slide";
 import { Best, Credits, itemMenu, lineMenu, Row, whoOf } from "./things";
 import type { Item } from "./types";
+import { Enlarge } from "./Whole";
 
 export type Look = "record" | "title" | "cover" | "lyrics";
 export const LOOKS: [Look, string][] = [["record", "Record"], ["title", "Giant title"], ["cover", "Cover"], ["lyrics", "Lyrics"]];
@@ -119,7 +120,7 @@ function Giant() {
       <div className="titlebox" ref={box}>
         <h1 key={title} data-melt={title} style={{ fontSize: giant(words, space, w, h) }}><span ref={fill}>{title}</span></h1>
       </div>
-      <Cover k={n.image_key} size={700} now />
+      <Cover k={n.image_key} size={700} now><Enlarge /></Cover>
       <Melting k={idOf(n)} box={() => all.current} stay=".giant > *" />
       <div className="credit" data-melt={`${n.three_line.line2} ${n.three_line.line3}`}><Credits t={n.three_line.line1} artist={n.three_line.line2} album={n.three_line.line3} /></div>
       {alone ? null : wide ? <Soon /> : <Next />}
@@ -150,7 +151,7 @@ function Big() {
   return (
     <div className="bigbox" ref={box}><div className="bigcover">
       <Melting k={`${idOf(n)} ${album && rec.title}`} box={() => box.current} stay=".bigcover > div > *" />
-      <Cover k={n.image_key} size={1100} now />
+      <Cover k={n.image_key} size={1100} now><Enlarge /></Cover>
       <div><Fitted title={n.three_line.line1} most={Math.max(38, Math.min(130, innerWidth * 0.042, innerHeight * 0.1))} share={album ? 0.45 : 1} /><Credits melts t={n.three_line.line1} artist={n.three_line.line2} album={n.three_line.line3} />{album ? <Songs rec={rec} t={n.three_line.line1} /> : <Next />}</div>
     </div></div>
   );
@@ -192,7 +193,7 @@ function Record() {
       <Melting k={`${idOf(n)} ${shown?.title} ${what} ${!!rec?.more?.length}`} box={() => box.current} stay=".side > *" />
       <div className="deck">
         <div className={`disc ${spinning ? "out" : ""} ${single ? "seven" : ""}`}><Disc have={less ? undefined : rec?.have} tracks={shown?.tracks ?? none} on={shown ? placeOf(shown.tracks, line.t) : 0} title={line.t} len={n.length} k={n.image_key} spinning={spinning} small={single} album={line.al} artist={shown?.artist || line.a} /></div>
-        <Cover k={n.image_key} size={600} className="sleeve" now />
+        <Cover k={n.image_key} size={600} className="sleeve" now><Enlarge /></Cover>
       </div>
       <div className={`side ${queue ? "steady" : ""}`}>
         <Fitted title={n.three_line.line1} most={Math.max(28, Math.min(46, innerWidth * 0.03))} share={0.5} />
