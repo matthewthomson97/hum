@@ -681,6 +681,36 @@ async fn changing_the_queue() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn the_words_of_a_song() {
+    unsafe { std::env::set_var("HUM_FAKE", "1") };
+    let (_core, hub, mut rx, dir) = start_at(19375, "1").await;
+    until(&mut rx, "albums", |n, v| n == "library" && v["kind"] == "albums").await;
+    assert!(hub.call("lyrics", json!({ "zone": "nowhere" })).await.is_err());
+    let l = hub.call("list", json!({ "kind": "albums" })).await.unwrap()["items"].clone();
+    hub.call("follow", json!({ "zone": "z1" })).await.unwrap();
+    // Songs with timed words, with plain ones and with none, until each has been seen.
+    let (mut timed, mut plain, mut none) = (0, 0, 0);
+    for n in 0..30 {
+        hub.call("play", json!({ "zone": "z1", "act": "now", "refs": [{ "h": "albums", "path": [step(&l[n])] }] })).await.unwrap();
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        let w = hub.call("lyrics", json!({ "zone": "z1" })).await.unwrap();
+        match (w["lrc"].as_str(), w["text"].as_str()) {
+            (Some(l), Some(_)) => {
+                assert!(l.contains("[00:09.00]") && w["author"] == "A. Nobody", "{w}");
+                timed += 1;
+            }
+            (None, Some(_)) => plain += 1,
+            _ => none += w.is_null() as u32,
+        }
+        if timed > 0 && plain > 0 && none > 0 {
+            break;
+        }
+    }
+    assert!(timed > 0 && plain > 0 && none > 0, "{timed} {plain} {none}");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
 /// A Roon that calls it something else, or doesn't do it. hum says so, and doesn't go on trying.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_queue_that_cannot_be_changed() {

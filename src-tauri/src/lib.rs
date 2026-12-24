@@ -4,6 +4,7 @@ pub mod browse;
 mod desktop;
 pub mod hub;
 pub mod lineup;
+mod lyrics;
 pub mod moo;
 mod mood;
 pub mod outside;

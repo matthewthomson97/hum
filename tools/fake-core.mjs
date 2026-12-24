@@ -608,9 +608,10 @@ function cover(n, size) {
 const flex = (v) => { const o = []; v = BigInt(v) & 0xffffffffffffffffn; do { o.unshift(Number(v & 127n) | (o.length ? 128 : 0)); v >>= 7n; } while (v); return Buffer.from(o); };
 const str = (s) => Buffer.concat([flex(Buffer.byteLength(s)), Buffer.from(s)]);
 const msg = (cmd, ...b) => { const body = Buffer.concat(b); return Buffer.concat([Buffer.from([cmd]), flex(body.length), body]); };
-const T = [["Endpoint", ["Name", 20], ["Zone", 23]], ["Zone", ["State", 9], ["SignalPath", 23], ["WaveformData", 23], ["Queue", 23]], ["SignalPath", ["Quality", 9], ["Elements", 23]], ["DataList<Sooloos.Broker.Api.SignalPathElement>"],
+const T = [["Endpoint", ["Name", 20], ["Zone", 23]], ["Zone", ["State", 9], ["SignalPath", 23], ["WaveformData", 23], ["Queue", 23], ["NowPlaying", 23]], ["SignalPath", ["Quality", 9], ["Elements", 23]], ["DataList<Sooloos.Broker.Api.SignalPathElement>"],
   ["SignalPathElement", ["Quality", 9], ["Source", 23], ["SampleRateConversion", 23], ["DigitalVolume", 23], ["Output", 23]], ["SourceSignalPathElement", ["Format", 20], ["ContentSource", 9]], ["SampleRateConversionSignalPathElement", ["From", 20], ["To", 20]], ["DigitalVolumeSignalPathElement", ["Gain", 5]], ["OutputSignalPathElement", ["OutputType", 9], ["Name", 20]], ["DataList<int>"],
-  ["Queue", ["CurrentItemIndex", 0]], ["DataList<Sooloos.Broker.Api.TransportTrack>"], ["TransportItem", ["Tracks", 23]], ["TransportTrack", ["Track", 23]], ["Track", ["Title", 20], ["LengthSeconds", 0]]];
+  ["Queue", ["CurrentItemIndex", 0]], ["DataList<Sooloos.Broker.Api.TransportTrack>"], ["TransportItem", ["Tracks", 23]], ["TransportTrack", ["Track", 23], ["IsCurrent", 2]], ["Track", ["Title", 20], ["LengthSeconds", 0]],
+  ["Library"], ["Lyrics", ["Publisher", 20], ["Text", 20], ["LyricsSooid", 14], ["LRC", 20], ["Author", 20]]];
 const types = T.map(([n, ...m], i) => msg(7, flex(i + 1), str(n.startsWith("DataList") ? `Base.${n}` : `Sooloos.Broker.Api.${n}`), flex(m.length), ...m.flatMap(([a, k]) => [str(`x Sooloos.Broker.Api.${n}::${a}`), flex(k)])));
 const f = (i, v) => Buffer.concat([flex(i), v]);
 const inl = (t, ...fs) => { const b = Buffer.concat([...fs, flex(0)]); return Buffer.concat([flex(1), flex(t), flex(b.length), b]); };
@@ -627,21 +628,47 @@ function pathsNow() {
     const zo = 1000 + zi * 10, t = z.state === "stopped" ? null : z.queue[0];
     const lossy = t && /MP3|AAC/.test(t.format[0]), up = t && zi === 2;
     const els = !t ? [] : [inl(5, f(1, flex(lossy ? 1 : 3)), f(2, inl(6, f(1, str(rate(t.format))), f(2, flex(1))))), ...(up ? [inl(5, f(1, flex(4)), f(3, inl(7, f(1, str(`${t.format[1] / 1000}kHz`)), f(2, str("384kHz")))))] : []), inl(5, f(1, flex(3)), f(5, inl(9, f(1, flex([7, 13, 13, 1][zi % 4])), f(2, str(name(z))))))];
-    m.push(msg(3, flex(zo + 2), flex(4), flex(els.length), ...els), msg(3, flex(zo + 1), flex(3), f(1, flex(lossy ? 1 : up ? 4 : 3)), f(2, flex(zo + 2)), flex(0)), msg(3, flex(zo), flex(2), f(1, flex(0)), f(2, flex(zo + 1)), f(3, flex(t ? zo + 3 : 0)), f(4, flex(zo + 4)), flex(0)), msg(3, flex(zo + 4), flex(11), f(1, flex(z.past?.length ?? 0)), flex(0)));
-    if (t) m.push(msg(3, flex(zo + 3), flex(10), flex(2000), ...loudness(t).map(flex)));
+    m.push(msg(3, flex(zo + 2), flex(4), flex(els.length), ...els), msg(3, flex(zo + 1), flex(3), f(1, flex(lossy ? 1 : up ? 4 : 3)), f(2, flex(zo + 2)), flex(0)), msg(3, flex(zo), flex(2), f(1, flex(0)), f(2, flex(zo + 1)), f(3, flex(t ? zo + 3 : 0)), f(4, flex(zo + 4)), f(5, flex(t ? oid(t) : 0)), flex(0)), msg(3, flex(zo + 4), flex(11), f(1, flex(z.past?.length ?? 0)), flex(0)));
+    if (t) m.push(songOf(t), msg(3, flex(zo + 3), flex(10), flex(2000), ...loudness(t).map(flex)));
     for (const o of z.outs) m.push(msg(3, flex(100 + Number(o.output_id.slice(1))), flex(1), f(1, str(o.display_name)), f(2, flex(zo)), flex(0)));
   });
-  return Buffer.concat(m);
+  return Buffer.concat([msg(4, flex(LIBRARY), flex(16)), ...m]);
 }
 // The queue as Roon's own apps have it: with what was played before, and with numbers of its own.
 const lineup = (z) => [...(z.past ?? []), ...z.queue], oid = (t) => 100000 + t.id * 4;
-const songOf = (t) => Buffer.concat([msg(3, flex(oid(t)), flex(13), f(1, flex(oid(t) + 1)), flex(0)), msg(3, flex(oid(t) + 1), flex(12), flex(1), flex(oid(t) + 2)), msg(3, flex(oid(t) + 2), flex(14), f(1, flex(oid(t) + 3)), flex(0)), msg(3, flex(oid(t) + 3), flex(15), f(1, str(t.title)), f(2, flex(t.len)), flex(0))]);
+const songOf = (t) => Buffer.concat([msg(3, flex(oid(t)), flex(13), f(1, flex(oid(t) + 1)), flex(0)), msg(3, flex(oid(t) + 1), flex(12), flex(1), flex(oid(t) + 2)), msg(3, flex(oid(t) + 2), flex(14), f(1, flex(oid(t) + 3)), f(2, Buffer.from([1])), flex(0)), msg(3, flex(oid(t) + 3), flex(15), f(1, str(t.title)), f(2, flex(t.len)), flex(0))]);
 // FAKE_NO_EDIT=1 is a Roon that calls these something else, and =2 one that does nothing.
 const NO_EDIT = process.env.FAKE_NO_EDIT;
+const LIBRARY = 50;
+// Made-up words. Most songs have them timed, some only have the words, and some have none.
+// FAKE_LYRICS=timed, plain or none is the same for every song, and =missing a Roon without the method.
+const VERSES = [
+  ["I left the kitchen light on", "in case you came back late", "The kettle knows your footsteps", "the gate knows how to wait"],
+  ["And oh, we were slow to begin", "slow as the tide coming in", "Hold on to the rail, love", "and let the morning in"],
+  ["There's rain inside the radio", "there's salt along the sill", "You said that you'd be gone by June and I believe you will, though every postcard says that you are standing still", "and here the clocks are standing still"],
+  ["Count the lamps on the harbour wall", "one for the winter, one for the fall", "One for the name that I never could call", "and one for nothing at all"],
+];
+function wordsOf(t) {
+  const n = [...t.title].reduce((s, c) => (s * 33 + c.charCodeAt(0)) >>> 0, 5), kind = process.env.FAKE_LYRICS ?? ["timed", "timed", "timed", "plain", "none"][n % 5];
+  if (kind === "none") return null;
+  const parts = [0, 1, 2, 1, 3, 1].map((v) => VERSES[(v + (n % 4)) % 4]), text = parts.map((p) => p.join("\n")).join("\n\n");
+  if (kind === "plain") return { text };
+  // A start without words, and a break after the third verse.
+  let at = 9;
+  const stamp = (s) => `[${String(Math.floor(s / 60)).padStart(2, "0")}:${(s % 60).toFixed(2).padStart(5, "0")}]`, step = (t.len - 45) / 26;
+  const lines = parts.flatMap((p, i) => [...p.map((l) => { const s = `${stamp(at)}${l}`; at += step; return s; }), ...(i === 2 ? [stamp(at)] : [])].concat(i === 2 ? ((at += 14), []) : []));
+  return { text, lrc: ["[ar:Somebody]", ...lines, stamp(at)].join("\n") };
+}
 /** What a method does and sends back: its status, and what follows. */
 function called(s, on, method, num) {
   const z = zones[(on - 1004) / 10], is = (m) => method.startsWith(`Sooloos.Broker.Api.Queue::${m}(`);
   const some = () => (num(), Array.from({ length: num() }, num));
+  if (on === LIBRARY && method.startsWith("Sooloos.Broker.Api.Library::GetLyrics(")) {
+    const id = num(), t = zones.flatMap(lineup).find((t) => oid(t) + 3 === id), w = t && wordsOf(t);
+    if (process.env.FAKE_LYRICS === "missing") return [str("MissingMethod")];
+    if (!t) return [str("InvalidTrack")];
+    return [flex(0), w ? inl(17, ...(w.text ? [f(2, str(w.text))] : []), ...(w.lrc ? [f(4, str(w.lrc))] : []), f(5, str("A. Nobody"))) : flex(0)];
+  }
   if (NO_EDIT === "1" || !z) return [str("MissingMethod")];
   if (is("GetItems")) {
     const l = lineup(z), b = Buffer.concat([flex(l.length), ...l.map((t) => flex(oid(t)))]);

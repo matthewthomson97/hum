@@ -1,10 +1,11 @@
-// Now playing, full screen: as a record, as a giant title that fills up, or simply the cover.
+// Now playing, full screen: as a record, as a giant title that fills up, simply the cover, or with its lyrics.
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Cover, IconButton, menuAt, Segments } from "./bits";
 import { Disc } from "./Disc";
 import { openDrift } from "./Drift";
 import { Flow, isWide } from "./flow";
 import { Icon } from "./Icon";
+import { Lyrics } from "./Lyrics";
 import { giant, song, time, untilNext } from "./logic";
 import { QueueList } from "./Queue";
 import { usePlayhead } from "./usePlayhead";
@@ -18,8 +19,8 @@ import { play, playFrom, save, say, showNow, use, useSetting } from "./store";
 import { Best, Credits, itemMenu, lineMenu, Row, whoOf } from "./things";
 import type { Item } from "./types";
 
-export type Look = "record" | "title" | "cover";
-export const LOOKS: [Look, string][] = [["record", "Record"], ["title", "Giant title"], ["cover", "Cover"]];
+export type Look = "record" | "title" | "cover" | "lyrics";
+export const LOOKS: [Look, string][] = [["record", "Record"], ["title", "Giant title"], ["cover", "Cover"], ["lyrics", "Lyrics"]];
 
 export function Now() {
   const z = use((s) => s.zone), n = useShown();
@@ -29,7 +30,7 @@ export function Now() {
   return (
     <main className={`now look-${look}`} aria-label="Now playing" onContextMenu={(e) => lineMenu(e, n.three_line, n.image_key)}>
       <Bar look={look} />
-      {look === "record" ? <Record /> : look === "title" ? <Giant /> : <Big />}
+      {look === "record" ? <Record /> : look === "title" ? <Giant /> : look === "lyrics" ? <Lyrics /> : <Big />}
     </main>
   );
 }

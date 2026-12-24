@@ -111,6 +111,7 @@ pub(crate) struct Graph {
     pub(crate) objects: HashMap<u64, (String, Fields)>,
     /// Keeps the songs as well.
     songs: bool,
+    library: Option<u64>,
 }
 
 /// Library objects arrive by the thousand and play no part in the signal path.
@@ -128,7 +129,12 @@ impl Graph {
         Graph { songs: true, ..Graph::default() }
     }
 
-    fn read(&self, r: &mut Reader, kind: i32, depth: u8) -> R<Val> {
+    /// What the methods about songs and albums are called on.
+    pub(crate) fn library(&self) -> Option<u64> {
+        self.library
+    }
+
+    pub(crate) fn read(&self, r: &mut Reader, kind: i32, depth: u8) -> R<Val> {
         if depth > 12 {
             return Err(Bad);
         }
@@ -224,10 +230,17 @@ impl Graph {
                 self.types.insert(id, Type { name, members });
                 Ok(false)
             }
-            3 | 5 => {
+            // 4 only says that there is one.
+            3..=5 => {
                 let oid = r.long()?;
                 let id = r.int()? as u32;
                 let Some(t) = self.types.get(&id) else { return Ok(false) };
+                if t.name == "Sooloos.Broker.Api.Library" {
+                    self.library = Some(oid);
+                }
+                if cmd == 4 {
+                    return Ok(false);
+                }
                 let name = t.name.rsplit('.').next().unwrap_or("").to_string();
                 if !(t.name.contains("DataList<") || self.songs && name.starts_with("Track")) && SKIP.contains(&name.as_str()) {
                     return Ok(false);

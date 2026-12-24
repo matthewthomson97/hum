@@ -13,8 +13,9 @@ export const RELEASES: Release[] = [
   {
     version: "0.8",
     date: "Dec 2026",
-    headline: "A song's list follows right behind it",
+    headline: "Lyrics that move along with the song",
     notes: [
+      "Lyrics is a new full screen view, next to Record, Giant title and Cover. The line being sung lights up, a click on any line plays from there, and you can scroll ahead. Roon doesn't time every song's words, and has none for some",
       "Double-click a song and the ones right below it follow. Before, hum could skip the first fifty when the song took a moment to start",
     ],
   },

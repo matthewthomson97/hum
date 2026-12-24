@@ -21,7 +21,7 @@ use crate::past::Past;
 use crate::usage::{self, Meter};
 use crate::outside::Outside;
 use crate::tidal::Tidal;
-use crate::{quality, sood, store};
+use crate::{lyrics, quality, sood, store};
 
 mod moods;
 mod onward;
@@ -275,6 +275,8 @@ pub struct Hub {
     follow: Notify,
     wants_quality: Notify,
     /// To whoever changes the queue, while it's connected.
+    /// One question about lyrics at a time.
+    lyrics: tokio::sync::Mutex<()>,
     lineup: Mutex<Option<tokio::sync::mpsc::UnboundedSender<Order>>>,
     job: AtomicU64,
     /// Held by whoever is adding songs, so that a second lot waits for the first.
@@ -379,6 +381,7 @@ impl Hub {
             again: Notify::new(),
             follow: Notify::new(),
             wants_quality: Notify::new(),
+            lyrics: Default::default(),
             lineup: Mutex::default(),
             job: AtomicU64::new(0),
             adding: Default::default(),
@@ -1479,6 +1482,27 @@ impl Hub {
         })
     }
 
+    /// The words of the song a room is playing. See lyrics.rs.
+    async fn lyrics(&self, zone: String) -> Result<Value, String> {
+        let ask = || {
+            let st = self.state.lock().unwrap();
+            let (Some((host, port)), Some(core), "connected") = (&st.host, &st.core, st.status) else { return Err("Not connected to Roon.") };
+            let z = st.zones.iter().find(|z| z["zone_id"] == zone.as_str()).ok_or("That room isn't there any more.")?;
+            let n = &z["now_playing"];
+            let title = n["three_line"]["line1"].as_str().ok_or("Nothing is playing.")?;
+            let outs: Vec<String> = z["outputs"].as_array().into_iter().flatten().filter_map(|o| o["display_name"].as_str().map(str::to_string)).collect();
+            Ok((host.clone(), own_port(*port), core["id"].as_str().unwrap_or("").to_string(), outs, Song { id: 0, title: title.into(), length: n["length"].as_f64() }))
+        };
+        let first = ask()?.4;
+        let _one = self.lyrics.lock().await;
+        let (host, port, core, outs, song) = ask()?;
+        // Someone who skips on and on only wants those of the last.
+        if song.title != first.title || song.length != first.length {
+            return Err("Another song is on.".into());
+        }
+        lyrics::fetch(&host, port, &core, &outs, &song).await.map_err(|f| f.text)
+    }
+
     /// The outputs of a room and what's in its queue, as Roon last said.
     fn lined_up(&self, zone: &str) -> Option<(Vec<String>, Vec<Song>)> {
         let st = self.state.lock().unwrap();
@@ -1769,6 +1793,7 @@ impl Hub {
                 }
                 Ok(Value::Null)
             }
+            "lyrics" => self.lyrics(arg(&a, "zone")?).await,
             "queue_edit" => self.queue_edit(arg(&a, "zone")?, arg(&a, "change")?).await,
             "transport" => {
                 let m: String = arg(&a, "method")?;

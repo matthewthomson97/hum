@@ -165,6 +165,7 @@ const PICTURES: Record<string, ReactNode> = {
   record: <><circle cx="68" cy="34" r="24" opacity="0.28" /><circle cx="68" cy="34" r="17" fill="none" stroke="currentColor" opacity="0.5" /><circle cx="68" cy="34" r="8" opacity="0.8" /><rect x="18" y="10" width="48" height="48" rx="2" opacity="0.92" /></>,
   title: <><rect x="12" y="14" width="86" height="13" rx="2" opacity="0.92" /><rect x="12" y="32" width="38" height="13" rx="2" opacity="0.92" /><rect x="50" y="32" width="30" height="13" rx="2" opacity="0.35" /><rect x="12" y="52" width="9" height="9" rx="1" opacity="0.6" /><rect x="25" y="55" width="30" height="3" rx="1.5" opacity="0.5" /></>,
   cover: <><rect x="12" y="9" width="50" height="50" rx="2" opacity="0.92" /><rect x="70" y="26" width="30" height="7" rx="1.5" opacity="0.8" /><rect x="70" y="38" width="20" height="3" rx="1.5" opacity="0.45" /></>,
+  lyrics: <><rect x="10" y="20" width="28" height="28" rx="2" opacity="0.92" /><rect x="48" y="11" width="40" height="5" rx="2" opacity="0.3" /><rect x="48" y="23" width="52" height="8" rx="2" opacity="0.92" /><rect x="48" y="38" width="44" height="5" rx="2" opacity="0.45" /><rect x="48" y="50" width="32" height="5" rx="2" opacity="0.3" /></>,
 };
 function Pictured<T extends string>({ label, value, options, onChange, picture }: { label: string; value: T; options: [T, string][]; onChange: (v: T) => void; picture?: (v: T) => ReactNode }) {
   return (
