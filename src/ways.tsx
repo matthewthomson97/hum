@@ -7,6 +7,7 @@ import { FOOT, lineup, selbar, stacked, type Lined } from "./lineup";
 import { plain } from "./logic";
 import { get, play, transport, use, useTiles } from "./store";
 import { usePicks } from "./select";
+import { resizing } from "./slide";
 import { SongTile, step, Tile } from "./things";
 import type { Item, Ref } from "./types";
 import { depth, useVisit } from "./visit";
@@ -72,14 +73,14 @@ const WHOLE = {
 };
 /** Calls `read` whenever what's around `el` on its page changes size, or something comes in between. */
 function follow(el: Element, page: Element, read: () => void) {
-  const size = new ResizeObserver(read), all = () => {
+  const [resized, off] = resizing(read), size = new ResizeObserver(resized), all = () => {
     size.observe(page);
     for (let x: Element | null = el; x && x !== page; x = x.parentElement) for (const s of x.parentElement?.children ?? []) if (s !== el) size.observe(s);
   };
   const kids = new MutationObserver(() => (all(), read()));
   all();
   for (let x = el.parentElement; x; x = x === page ? null : x.parentElement) kids.observe(x, { childList: true });
-  return () => (size.disconnect(), kids.disconnect());
+  return () => (off(), size.disconnect(), kids.disconnect());
 }
 /** With several strips on a page, how wide their covers can be for only whole ones to show. */
 function useStacked(ref: RefObject<HTMLElement | null>, want: number, under: number) {

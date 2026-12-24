@@ -4,6 +4,7 @@ import { createPortal } from "react-dom";
 import { Icon } from "./Icon";
 import { FOOT, lastWhole, selbar } from "./lineup";
 import { still } from "./motion";
+import { resizing } from "./slide";
 
 /** What's shown whole or not at all, on pages that have a bit of everything. */
 const PARTS = ".cell, .strip > div, .row, .disc-row > header, .picks > article, .now-pick, .door, .acts, .top > li, .settings :is(.line, .part h3, .part p, .pictured), .queue > li, .homesong, .home .lot, .lost > div";
@@ -66,15 +67,16 @@ export function Lined({ at, marked, quiet, rest }: { at?: number; /** What comes
       }
       setMore(long && !bar && el.scrollTop < 24);
     };
-    const soon = () => (cancelAnimationFrame(id), (id = requestAnimationFrame(read)));
+    const [resized, off] = resizing(read);
+    const soon = () => (cancelAnimationFrame(id), (id = requestAnimationFrame(resized)));
     read();
     const size = new ResizeObserver(soon), kids = new MutationObserver(() => ([...el.children].forEach((c) => size.observe(c)), soon()));
     size.observe(el);
     [...el.children].forEach((c) => size.observe(c));
     kids.observe(el, { childList: true });
-    const scroll = () => setMore(selbar(el) < 2 && el.scrollTop < 24 && el.scrollHeight > el.clientHeight + 2);
+    const scroll = () => setMore(el.scrollTop < 24 && selbar(el) < 2 && el.scrollHeight > el.clientHeight + 2);
     el.addEventListener("scroll", scroll, { passive: true });
-    return () => (drop(), cancelAnimationFrame(id), size.disconnect(), kids.disconnect(), el.removeEventListener("scroll", scroll));
+    return () => (off(), drop(), cancelAnimationFrame(id), size.disconnect(), kids.disconnect(), el.removeEventListener("scroll", scroll));
   }, [el, at, marked]);
   const box = el?.parentElement;
   const mark = <i hidden ref={here} />;

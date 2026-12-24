@@ -131,8 +131,7 @@ button, .btn, select, .field, .row, .tile, .navb, .lately li, .quick, .ib, .link
 .leaving { display: contents; }
 /* The mark behind what's chosen, which slides to the next one. */
 .glide { position: absolute; left: 0; top: 0; width: 0; height: 0; pointer-events: none; border-radius: 5px; background: var(--accent); transition: transform 0.34s var(--ease), width 0.34s var(--ease), height 0.34s var(--ease), opacity 0.18s; }
-:has(> .glide) { position: relative; }
-:has(> .glide) > :is(button, .navb) { position: relative; }
+.glides, .glides > :is(button, .navb) { position: relative; }
 .flying { position: fixed; z-index: 5; transform-origin: 0 0; pointer-events: none; overflow: hidden; }
 .flying > div, .flying > i { position: absolute; inset: 0; border-radius: inherit; }
 .flying > div > * { position: absolute; inset: 0; width: 100%; height: 100%; border-radius: 0; }
@@ -170,12 +169,14 @@ button, .btn, select, .field, .row, .tile, .navb, .lately li, .quick, .ib, .link
   --wave: 84px;
   --foot: calc(var(--wave) + var(--song) * 1.12 + var(--by) * 1.5 + 44px);
 }
-:root:has(.player.covered) { --foot: calc(var(--wave) + var(--thumb) + 16px); }
-:root:has(.player.tall) { --foot: 174px; }
+/* These are told by useOnRoot (onroot.ts). Never look for something with :has() from here, from #root
+   or from .app: each row that comes into a list then restyles the whole page. */
+:root[data-bar-covered] { --foot: calc(var(--wave) + var(--thumb) + 16px); }
+:root[data-bar-tall] { --foot: 174px; }
 
 /* The queue always has its column, with no width while it's shut, so that opening it is one slide. */
 .app { --queue: clamp(260px, 22vw, 340px); --q: 0px; --panel: clamp(290px, 23vw, 400px); --p: 0px; --side: clamp(230px, 15.5vw + 26px, 336px); flex: 1; min-height: 0; display: grid; grid-template: "side main beside queue" minmax(0, 1fr) "foot foot foot foot" var(--foot) / var(--side) minmax(0, 1fr) var(--p) var(--q); transition: grid-template-columns 0.34s var(--ease); }
-.app:has(> .side > .playingnow) { --side: clamp(230px, 15.5vw + 26px, 456px); }
+:root[data-side-cover] .app { --side: clamp(230px, 15.5vw + 26px, 456px); }
 .app.isnow { grid-template: "main beside queue" minmax(0, 1fr) "foot foot foot" var(--foot) / minmax(0, 1fr) var(--p) var(--q); }
 .app.withqueue { --q: calc(var(--queue) + 14px); }
 /* A panel from the bar has the queue's place, or one of its own beside it in an ultrawide window. */
@@ -401,15 +402,20 @@ option { background: #272727; color: #fff; }
 .lead { position: relative; width: 40px; height: 40px; flex: none; display: grid; place-items: center; border-radius: 5px; }
 .lead i { font-style: normal; color: var(--soft); font-variant-numeric: tabular-nums; }
 .lead .cover { width: 40px; }
-.lead > .icon { position: absolute; opacity: 0; }
-.row:hover .lead > .icon, .lead:focus-visible > .icon { opacity: 1; }
+/* What only shows under the mouse is hidden, and covers this small aren't cut round but drawn round:
+   see-through things and cut ones each make every picture of a scrolling list more work. */
+.lead > .icon, .row .append > .icon { opacity: 0; visibility: hidden; transition: opacity 0.18s ease-out, visibility 0.18s; }
+.lead > .icon { position: absolute; }
+.row:hover .lead > .icon, .lead:focus-visible > .icon, .row:hover .append > .icon, .row .append:is(:focus-visible, .busy, .done) > .icon { opacity: 1; visibility: visible; }
+.row .cover:not(.collage) { overflow: visible; }
+.row .cover:not(.collage) > img { border-radius: inherit; }
 .row:hover .lead:has(> .icon) > i { opacity: 0; }
 .row:hover .lead:has(> .icon) .cover img { filter: brightness(0.45); }
 .found .row, .group .row { height: 56px; }
-.row .append { opacity: 0; margin-right: -8px; }
-.row:hover .append, .append:focus-visible, .append.busy, .append.done { opacity: 1; }
+.row .append { margin-right: -8px; }
 .append.done { color: var(--accent); }
-.append .icon { animation: swap 0.2s var(--ease); }
+/* Not for rows that only come into sight: each would start one, unseen. */
+.append.used .icon { animation: swap 0.2s var(--ease); }
 .picks .append { height: 34px; }
 .name { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; }
 .name b, .name small { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -1045,6 +1051,26 @@ div.side > .listed { flex: 0 1 auto; align-self: stretch; min-height: 158px; dis
 .drift.leaving-now > canvas, .drift.leaving-now .adrift { transition-duration: 0.2s; }
 .drift.leaving-now .driftbar { transition-duration: 0.1s; }
 
+/* ---- The cover on the whole screen ---- */
+.enlarge { position: absolute; inset: 0; z-index: 1; border-radius: inherit; cursor: zoom-in; }
+.wholescreen { position: fixed; inset: 0; z-index: 40; overflow: hidden; outline: none !important; cursor: none; }
+.wholescreen.touched { cursor: zoom-out; }
+.wholescreen > .veil { position: absolute; inset: 0; background: #000; opacity: 0; }
+.wholecover { position: absolute; inset: 0; display: grid; place-items: center; visibility: hidden; translate: var(--shift, 0 0); }
+.there > .wholecover { visibility: visible; }
+.wholecover > .cover { width: min(100vw, 100vh); border-radius: 0; background-color: #000; }
+.wholecover > .cover::after { display: none; }
+.wholecover > .cover img { object-fit: contain; }
+.traveller { position: absolute; transform-origin: 0 0; will-change: transform; }
+.traveller > * { position: absolute; inset: 0; overflow: hidden; }
+.traveller > i { overflow: visible; }
+.traveller > div > i { position: absolute; inset: 0; border-radius: inherit; }
+.traveller img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.traveller > :last-child { opacity: 0; background: #000; }
+.traveller > :last-child img { object-fit: contain; }
+:root[data-whole] .now [data-melt^="cover "] { visibility: hidden; }
+:root[data-whole="on"] #root > :is(.app, .titlebar, .glass, .notices) { visibility: hidden; }
+
 /* ---- Nobody there ---- */
 .isnow > :is(main, .queuebox, .player) { translate: var(--shift, 0 0); }
 .queuebox { transition: translate 0.4s var(--ease); }
@@ -1108,6 +1134,10 @@ div.side > .listed { flex: 0 1 auto; align-self: stretch; min-height: 158px; dis
 .feature > header { display: flex; flex-direction: column; align-items: stretch; }
 .feature > header > div { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 28px; }
 .feature > header > p { max-width: 68ch; margin-top: 4px; color: var(--soft); font-size: 15px; }
+.because { margin-block: -8px; }
+.feature .group { padding: 4px 0 0; }
+.feature .group h3 { padding: 0 0 6px; }
+.feature .group .strip { margin: 0 -10px; }
 
 /* The way in */
 .fronthead { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 20px; }
@@ -1545,7 +1575,7 @@ progress::-webkit-progress-value { background: var(--accent); border-radius: 3px
 @container (max-width: 520px) { .selbar span { flex: 1 1 calc(100% - 60px); margin: 0; } .selbar .btn { order: 1; padding-inline: 11px; } }
 .selbar b { font-variant-numeric: tabular-nums; }
 /* Messages stay clear of it. */
-#root:has(.selbar.open) .notices { bottom: calc(var(--foot) + 76px); }
+:root[data-selecting] .notices { bottom: calc(var(--foot) + 76px); }
 
 /* ---- Home ---- */
 .home { padding: 22px 20px 20px; display: flex; flex-direction: column; gap: 24px; container: home / inline-size; }

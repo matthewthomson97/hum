@@ -72,6 +72,14 @@ await wait(1000);
 await js(`window.was = document.querySelector(".now h1").textContent; document.querySelector('.player [aria-label="Next"]').click()`);
 await check("the next song comes on", `!document.querySelector(".now .ghost") && document.querySelector(".now h1").textContent !== window.was`);
 await check("on a record that turns", `document.querySelector(".vinyl .turns")?.getAnimations()[0]?.playState === "running" && document.querySelector(".vinyl .turns").getAnimations()[0].playbackRate > 0.5`);
+await js(`window.before = innerWidth * innerHeight; document.querySelector(".now .enlarge").click()`);
+await check("the cover on the whole screen", `document.documentElement.dataset.whole === "on" && innerWidth === screen.width && innerHeight === screen.height && Math.round(document.querySelector(".wholecover .cover").getBoundingClientRect().height) === Math.min(innerWidth, innerHeight)`);
+await wait(500);
+await shot("whole");
+await js(`document.querySelector(".wholescreen").click()`);
+await check("and back in its place", `!document.querySelector(".wholescreen") && innerWidth * innerHeight === window.before`);
+// A click right after it is taken for one on the way out.
+await wait(1000);
 await js(`window.before = innerWidth * innerHeight; document.querySelector('.now [aria-label="Drift"]').click()`);
 await check("Drift, over the whole screen", `!!document.querySelector(".drift.lit") && innerWidth === screen.width && innerHeight === screen.height`);
 await check("Windows says how long nobody was here", `window.__TAURI_INTERNALS__.invoke("idle").then((n) => Number.isInteger(n) && n < 86400)`);

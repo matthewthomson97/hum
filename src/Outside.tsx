@@ -260,13 +260,12 @@ export function LikeNew() {
   if (!of) return <p className="note">Play something, and new music like it shows up here.</p>;
   return (
     <>
-      <p className="acts wrap offline"><span>{stays ? `Like ${of}.` : now ? `Because ${of} is playing.` : `Because you played ${of} last.`}</span>{stays && <button className="btn small" onClick={() => setFrom(who)}>More like {who}</button>}</p>
+      <p className="acts wrap offline because"><span>{stays ? `Like ${of}.` : now ? `Because ${of} is playing.` : `Because you played ${of} last.`}</span>{stays && <button className="btn small" onClick={() => setFrom(who)}>More like {who}</button>}{l.length > 1 && <><button className="btn small main" onClick={() => play(refs)}>Play these</button><button className="btn small" onClick={() => play(refs, "queue")}>Add to end of queue</button></>}</p>
       {l.length > 0 && <Grid id="beyond" n={l.length} fill={24}>{(i, w) => <Tile key={l[i].name} item={l[i].item} at={l[i].at} w={w} />}</Grid>}
       {error ? <p className="acts wrap offline"><span>{error}</span><button className="btn" onClick={() => void seekLike(of)}>Try again</button></p>
         : busy ? <p className="note looking" role="status">{!l.length && <Wave on />}{l.length ? "Still looking." : `Looking for artists like ${of}. The first time takes up to a minute.`}</p>
         : !l.length && <p className="note looking">Found nobody new like {of} that Roon can play. This needs TIDAL or Qobuz in Roon.</p>}
-      {l.length > 1 && <p className="acts"><button className="btn main" onClick={() => play(refs)}>Play these</button><button className="btn" onClick={() => play(refs, "queue")}>Add to end of queue</button></p>}
-      <AlsoLiked name={of} />
+      {!busy && <AlsoLiked name={of} but={l.map((x) => plain(x.name))} />}
     </>
   );
 }

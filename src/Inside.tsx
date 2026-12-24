@@ -56,10 +56,9 @@ export function MoreLikeThis({ albums }: { albums: Item[] }) {
   if (!who) return <p className="note">Play something, and albums like it show up here.</p>;
   return (
     <>
-      <p className="note">{now ? `Because ${who} is playing.` : `Because you played ${who} last.`}</p>
+      <p className="acts wrap offline because"><span>{now ? `Because ${who} is playing.` : `Because you played ${who} last.`}</span>{l.length > 1 && <><button className="btn small main" onClick={() => play(l.slice(0, 12).map(albumRef))}>Play these</button><button className="btn small" onClick={() => play(l.slice(0, 12).map(albumRef), "queue")}>Add to end of queue</button></>}</p>
       {error && <p className="acts wrap offline"><span>Couldn’t look up who’s played by the same people, so this goes by genre only.</span><button className="btn" onClick={again}>Try again</button></p>}
       {l.length ? <AlbumGrid id="like" l={l} fill={l.length} /> : <p className="acts wrap offline"><span>Nothing else in your library is close to this.</span><button className="btn" onClick={() => go({ at: "discover", way: "artists" })}>Look for new artists</button><button className="btn" onClick={() => go({ at: "discover", way: "unplayed" })}>Albums you haven’t played</button></p>}
-      {l.length > 1 && <p className="acts"><button className="btn main" onClick={() => play(l.slice(0, 12).map(albumRef))}>Play these</button><button className="btn" onClick={() => play(l.slice(0, 12).map(albumRef), "queue")}>Add to end of queue</button></p>}
     </>
   );
 }
