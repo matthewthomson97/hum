@@ -354,9 +354,10 @@ option { background: #272727; color: #fff; }
 .dock::before { content: ""; position: absolute; inset: 0 0 0 auto; width: 320px; pointer-events: none; opacity: var(--shown, 0); background: rgba(0, 0, 0, 0.3); mask: linear-gradient(to left, #000 20%, rgb(0 0 0 / 0.6) 50%, transparent), linear-gradient(transparent, #000 22% 78%, transparent); mask-composite: intersect; }
 .dock.open::before { backdrop-filter: blur(12px); }
 .dock > * { position: absolute; top: 0; right: 22px; pointer-events: none; white-space: nowrap; }
-.notch { height: 0; font: 700 16px/0 var(--display); transform-origin: 100% 0; will-change: transform, opacity; color: rgba(255, 255, 255, 0.7); text-shadow: 0 1px 6px rgba(0, 0, 0, 0.5); transition: color 0.14s; }
+/* Their size is set in Dock.tsx. No will-change or scale here: that stretches a small drawing, and blurs it. */
+.notch { height: 0; font: 700 16px/0 var(--display); line-height: 0; text-rendering: geometricPrecision; color: rgba(255, 255, 255, 0.7); text-shadow: 0 1px 6px rgba(0, 0, 0, 0.5); transition: color 0.14s; }
 .notch.here, .notch.at { color: #fff; }
-.dock > small { opacity: var(--shown); font-size: 13px; color: var(--soft); font-variant-numeric: tabular-nums; will-change: transform; text-shadow: 0 1px 6px rgba(0, 0, 0, 0.6); }
+.dock > small { opacity: var(--shown); font-size: 13px; line-height: 0; color: var(--soft); font-variant-numeric: tabular-nums; text-shadow: 0 1px 6px rgba(0, 0, 0, 0.6); }
 .dock > .pill { right: 8px; opacity: var(--shown); width: 4px; height: 18px; margin-top: -9px; border-radius: 2px; background: var(--accent); }
 .cell.landed > * { animation: landed 1.6s ease-out; }
 @keyframes landed { 0%, 45% { background-color: rgba(255, 255, 255, 0.24); } }

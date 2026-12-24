@@ -97,6 +97,9 @@ export function Dock({ list, n, sign, usual, unit = "", y, h, spot, onGo }: Skip
     const shown: number[] = [], order = named.map((_, j) => j).filter((j) => places[j].there > 0.4).sort((a, b) => Math.abs(places[a].y - s.m) - Math.abs(places[b].y - s.m));
     for (const j of order) if (shown.every((o) => named[o].g === named[j].g && (named[o].k < 0) !== (named[j].k < 0) || Math.abs(places[o].y - places[j].y) > (SMALL + 3) * (places[o].scale + places[j].scale) / 2 * 0.98)) shown.push(j);
     let busy = s.m !== s.mouse || s.out !== s.to || s.list !== null || s.open.some((o, g) => o !== +(g === s.wide));
+    // At rest everything sits on whole pixels of the screen, which keeps letters sharp.
+    const moving = s.m !== s.mouse || s.out !== s.to || s.open.some((o, g) => o !== +(g === s.wide)), dots = devicePixelRatio || 1;
+    const crisp = (x: number) => (moving ? x : Math.round(x * dots) / dots).toFixed(3);
     box.current.style.setProperty("--shown", s.out.toFixed(3));
     box.current.querySelectorAll<HTMLElement>(".notch").forEach((el, j) => {
       const m = named[j], { y, scale, there } = places[j], want = +shown.includes(j);
@@ -105,7 +108,10 @@ export function Dock({ list, n, sign, usual, unit = "", y, h, spot, onGo }: Skip
       const clear = s.names[j] * Math.max(0, Math.min(1, there * 1.6 - 0.6)) * s.out;
       el.style.visibility = clear > 0.01 ? "" : "hidden";
       el.style.opacity = clear.toFixed(3);
-      el.style.transform = `translate(${((1 - s.out) * 22).toFixed(1)}px, ${y.toFixed(2)}px) scale(${scale.toFixed(4)})`;
+      // Really larger letters, not small ones stretched: those can come out blurred.
+      const size = `${+(SMALL * scale).toFixed(2)}px`;
+      if (clear > 0.01 && el.style.fontSize !== size) el.style.fontSize = size;
+      el.style.transform = `translate(${crisp((1 - s.out) * 22)}px, ${crisp(y)}px)`;
       el.classList.toggle("at", isAt(m));
       el.classList.toggle("here", m.g === leaf.g && (m.k < 0 || m.k === leaf.k));
     });
@@ -115,7 +121,7 @@ export function Dock({ list, n, sign, usual, unit = "", y, h, spot, onGo }: Skip
     const text = `${it.more ? `${it.more} · ` : ""}${it.n.toLocaleString()} ${it.n === 1 ? unit.replace(/s$/, "") : unit}`;
     if (tally.current!.textContent !== text) tally.current!.textContent = text;
     const ys = named.filter((m) => m.k < 0 || p.wide).length ? [places[0].y, places[l.length - 1].y] : [0, d.h];
-    tally.current!.style.transform = `translate(${(-s.tally).toFixed(1)}px, ${Math.max(Math.min(...ys), Math.min(Math.max(...ys), s.m)).toFixed(2)}px) translateY(-50%)`;
+    tally.current!.style.transform = `translate(${crisp(-s.tally)}px, ${crisp(Math.max(Math.min(...ys), Math.min(Math.max(...ys), s.m)))}px)`;
     pill.current!.style.transform = `translateY(${moved(d, starts[leaf.g] + ((leaf.k + here.part) / inside[leaf.g]) * hs[leaf.g], s.m, s.out).toFixed(2)}px)`;
     frame.current = busy ? requestAnimationFrame(() => latest.current()) : 0;
   };
@@ -130,7 +136,7 @@ export function Dock({ list, n, sign, usual, unit = "", y, h, spot, onGo }: Skip
     if (!open || !box.current) return;
     const s = at.current;
     Object.assign(s, { m: s.mouse, wide: -1, open: [], names: [], hold: undefined, tally: 0 });
-    widths.current = [...box.current.querySelectorAll<HTMLElement>(".notch")].map((el) => el.offsetWidth);
+    widths.current = [...box.current.querySelectorAll<HTMLElement>(".notch")].map((el) => ((el.style.fontSize = ""), el.offsetWidth));
     cancelAnimationFrame(frame.current);
     s.last = performance.now();
     latest.current();
