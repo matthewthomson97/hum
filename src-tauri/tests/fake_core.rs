@@ -654,6 +654,9 @@ async fn changing_the_queue() {
 
     edit(json!("clear")).await.unwrap();
     until(&mut rx, "cleared", |n, v| n == "queue" && ids(v) == q[..1]).await;
+    // With only that one left, the queue can be emptied too. The music stops.
+    edit(json!("empty")).await.unwrap();
+    until(&mut rx, "emptied", |n, v| n == "queue" && ids(v).is_empty()).await;
     let _ = std::fs::remove_dir_all(dir);
 }
 
