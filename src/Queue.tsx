@@ -1,5 +1,5 @@
 // The queue: what's in it, and moving songs or taking them out where that's switched on.
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode, type RefObject } from "react";
+import { startTransition, useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { before } from "./before";
 import { Cover, IconButton, menuAt } from "./bits";
@@ -21,6 +21,8 @@ import type { Play, QueueItem } from "./types";
 const LIST = "queue";
 /** Roon tells of no more than this many, so what's last here needn't be the end. */
 const SHOWN = 500;
+/** How many it opens with. */
+const FIRST = 32;
 const songs = (n: number) => `${n.toLocaleString()} song${n === 1 ? "" : "s"}`;
 
 const NONE = "Nothing's queued. Right-click anything to add it.";
@@ -63,7 +65,13 @@ type Drag = Spot & { ids: number[]; title: string };
 type Above = { past: Play[]; room: string; up: boolean; onUp: (up: boolean) => void; seat: RefObject<Seat | null> };
 
 export function QueueList({ limit, above }: { limit?: number; above?: Above }) {
-  const q = use((s) => s.line), playing = use((s) => !!s.shown), edit = useSetting("queueedit", false), ref = useRef<HTMLOListElement>(null), some = q.slice(0, limit ?? SHOWN);
+  const q = use((s) => s.line), playing = use((s) => !!s.shown), edit = useSetting("queueedit", false), ref = useRef<HTMLOListElement>(null), [all, setAll] = useState(!above), some = q.slice(0, all ? limit ?? SHOWN : FIRST);
+  // It opens with what can be seen, and the rest follows once it's in place.
+  useEffect(() => {
+    if (all) return;
+    const t = setTimeout(() => startTransition(() => setAll(true)), 500);
+    return () => clearTimeout(t);
+  }, [all]);
   const [drag, setDrag] = useState<Drag | null>(null), stop = useRef<() => void>(undefined);
   const picked = usePicked(LIST, useMemo(() => (edit ? q.slice(1).map((i) => ({ k: i.queue_item_id, at: { h: "named", path: [{ t: i.three_line.line1, s: i.three_line.line2 }] } })) : []), [q, edit]));
   /** The songs meant by one of them: all that are selected if it's one of those. */
@@ -109,8 +117,8 @@ export function QueueList({ limit, above }: { limit?: number; above?: Above }) {
     <ol className={`queue ${edit ? "edits" : ""} ${above?.past.length ? "haspast" : ""} ${drag ? "dragging" : ""}`} ref={ref}>
       <Lined quiet rest={above && restOf} />
       {above && <Sitting room={above.room} seat={above.seat} onUp={above.onUp} />}
-      <Gliding k={some.map((i) => i.queue_item_id).join()} box={() => ref.current} top={above && (() => (above.up ? undefined : restOf(ref.current!)))} />
-      {above?.past.map((p) => <Past key={`${p.at}|${p.t}`} p={p} reach={above.up} onPlayed={() => above.seat.current?.home()} />)}
+      <Gliding k={q.slice(0, limit ?? SHOWN).map((i) => i.queue_item_id).join()} box={() => ref.current} top={above && (() => (above.up ? undefined : restOf(ref.current!)))} />
+      {above && (all ? above.past : above.past.slice(-FIRST)).map((p) => <Past key={`${p.at}|${p.t}`} p={p} reach={above.up} onPlayed={() => above.seat.current?.home()} />)}
       {above && !some.length && <li className="note">{NONE}</li>}
       {some.map((i, n) => (
         <Row key={i.queue_item_id} i={i} edit={edit} className={`${n === 0 && playing ? "playing" : ""} ${drag?.ids.includes(i.queue_item_id) ? "held" : ""} ${drag?.at === n ? "dropabove" : drag?.at === some.length && n === some.length - 1 ? "dropbelow" : ""}`}

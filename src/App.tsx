@@ -43,6 +43,7 @@ import { Service } from "./Service";
 import { readRoon } from "./services";
 import { Settings } from "./Settings";
 import { NAV, Side } from "./Side";
+import { Sliding } from "./slide";
 import { Stats } from "./Stats";
 import { clearPicked, pickAll, PickBar, picking } from "./select";
 import { useGuard } from "./screens";
@@ -50,7 +51,7 @@ import { ahead, back, control, get, go, nudge, save, seek, set, setting, showNow
 import { checkIfDue, installUpdate, useUpdates } from "./updates";
 
 export function App() {
-  const route = useRoute();
+  const route = useRoute(), app = useRef<HTMLDivElement>(null);
   const popup = use((s) => s.popup), now = use((s) => s.now), lyricsOpen = use((s) => s.lyricsOpen), { panel, queue } = useColumns(), status = use((s) => s.status.status), some = use((s) => !!s.lists.albums?.items.length);
   const moves = useSetting("moves", true), looks = useSetting("updates", true), ready = use((s) => s.ready);
   const drift = use((s) => !!s.drift), big = use((s) => s.now || !!s.drift);
@@ -94,7 +95,8 @@ export function App() {
     <>
       <Glass />
       <TitleBar />
-      <div className={`app ${now ? "isnow" : ""} ${queue ? "withqueue" : ""} ${panel ? "withpanel" : ""}`}>
+      <Sliding k={`${queue}|${panel}`} on={!now} app={() => app.current} />
+      <div ref={app} className={`app ${now ? "isnow" : ""} ${queue ? "withqueue" : ""} ${panel ? "withpanel" : ""}`}>
         {!now && <Side />}
         {waiting && !(route.at === "settings") ? <Welcome /> : now ? <Now /> : (
           <main className="lib">

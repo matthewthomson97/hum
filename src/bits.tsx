@@ -9,6 +9,7 @@ import { evenly, FOOT, lineup, selbar } from "./lineup";
 import { blocks, rowOf, rowsIn, songAt, type Block, type Sign } from "./groups";
 import { Icon, type IconName } from "./Icon";
 import { EASE, still } from "./motion";
+import { resizing } from "./slide";
 import { spares } from "./spare";
 import { set, use, type MenuItem } from "./store";
 import { depth } from "./visit";
@@ -281,11 +282,11 @@ export function useSize(ref: RefObject<HTMLElement | null>) {
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
-    const read = () => setSize({ w: el.clientWidth, h: el.clientHeight });
+    const read = () => setSize((s) => (s.w === el.clientWidth && s.h === el.clientHeight ? s : { w: el.clientWidth, h: el.clientHeight }));
     read();
-    const o = new ResizeObserver(read);
+    const [resized, off] = resizing(read), o = new ResizeObserver(resized);
     o.observe(el);
-    return () => o.disconnect();
+    return () => (off(), o.disconnect());
   }, [ref]);
   return size;
 }
