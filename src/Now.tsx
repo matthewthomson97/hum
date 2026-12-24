@@ -17,6 +17,7 @@ import { idOf, settled, useShown } from "./scene";
 import { useGuard } from "./screens";
 import { useRooms } from "./Speaker";
 import { play, playFrom, save, say, showNow, use, useSetting } from "./store";
+import { resizing } from "./slide";
 import { Best, Credits, itemMenu, lineMenu, Row, whoOf } from "./things";
 import type { Item } from "./types";
 
@@ -90,23 +91,26 @@ function Giant() {
   const n = useShown()!, fill = useRef<HTMLSpanElement>(null), all = useRef<HTMLDivElement>(null), box = useRef<HTMLDivElement>(null);
   const title = n.three_line.line1, [words, space] = useMemo(() => measure(title), [title]);
   const queue = useColumns().queue, [alone, setAlone] = useState(queue), [wide, setWide] = useState(false), [{ w, h }, setSize] = useState({ w: 0, h: 0 }), flow = useRef<Flow>(null);
-  const read = () => setSize({ w: box.current!.clientWidth, h: box.current!.clientHeight });
+  const read = () => setSize((s) => ((w, h) => (s.w === w && s.h === h ? s : { w, h }))(box.current!.clientWidth, box.current!.clientHeight));
+  const latest = useRef({ queue, alone });
+  latest.current = { queue, alone };
   useLayoutEffect(read, [wide, alone]);
   useLayoutEffect(() => {
     const el = all.current!, parts = (flow.current = new Flow(el));
     let was = isWide(el.clientWidth, el.clientHeight, false);
     setWide(was);
-    const o = new ResizeObserver(() => {
+    // While the queue comes or goes, all of it takes its new place at once and glides there from outside.
+    const [resized, off] = resizing(() => (setWide((was = isWide(el.clientWidth, el.clientHeight, was))), setAlone(latest.current.queue), read()), () => {
       const now = isWide(el.clientWidth, el.clientHeight, was), swaps = now !== was;
       was = now;
       parts.change(() => (setWide(now), read()), swaps);
-    });
+    }), o = new ResizeObserver(resized);
     o.observe(el);
-    return () => o.disconnect();
+    return () => (off(), o.disconnect());
   }, []);
   // The queue says what's next itself while it's open.
   useLayoutEffect(() => {
-    if (queue !== alone) queueMicrotask(() => flow.current?.change(() => setAlone(queue), true));
+    if (queue !== alone) queueMicrotask(() => latest.current.alone !== queue && flow.current?.change(() => setAlone(queue), true));
   }, [queue, alone]);
   useLayoutEffect(() => flow.current?.remember());
   usePlayhead((at) => settled() && fill.current?.style.setProperty("--at", `${n.length ? Math.min(100, (at / n.length) * 100) : 100}%`), () => (n.length ? (w * 1.5) / n.length : 0));
@@ -133,9 +137,9 @@ function Fitted({ title, most, share = 1 }: { title: string; most: number; share
       setSize(giant(words, space, col.clientWidth - parseFloat(getComputedStyle(col).paddingLeft), Math.min((col.clientHeight - rest - 14) * share, most * 6), most));
     };
     fit();
-    const o = new ResizeObserver(fit);
+    const [resized, off] = resizing(fit), o = new ResizeObserver(resized);
     o.observe(col);
-    return () => o.disconnect();
+    return () => (off(), o.disconnect());
   });
   return <h1 key={title} data-melt={title} ref={ref} style={{ fontSize: size }}>{title}</h1>;
 }
