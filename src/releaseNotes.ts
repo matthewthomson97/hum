@@ -79,7 +79,7 @@ export const RELEASES: Release[] = [
         title: "Home and getting around",
         gist: "A page to start from, a left menu of your own, and a quick way through long lists",
         notes: [
-          "hum opens on Home: albums and playlists to carry on with, the songs you play most, your current half-year playlist, one forgotten album a day and what you added last. Under an album you didn't finish, a wave shows how far you got, and Play goes on from there. If you chose another page to open on in Settings, that stays",
+          "hum opens on Home: albums and playlists to carry on with, the songs you play most, your newest playlist named after a time, like March 2026, one forgotten album a day and what you added last. Under an album you didn't finish, a wave shows how far you got, and Play goes on from there. If you chose another page to open on in Settings, that stays",
           "The left menu can be put in your own order, and what you don't use hidden. It's in Settings, under Left menu. Right-clicking an entry hides it too",
           "A quick way through long lists: move the mouse to the right edge and the letters, years, decades or play counts of the list come out, and grow under the mouse. Hold it still over a year or a decade to open it into months or years. Click one to go there, or drag to run through the list. It follows how the list is sorted, in Tracks, Albums, Artists, playlists, History and more",
           "Back is above the page now, with the name of where it goes, and stays there when you scroll. After going back, the way forward is next to it",
@@ -318,8 +318,8 @@ export const RELEASES: Release[] = [
         notes: [
           "A wall of tiles, or a front page to scroll: switch at the top of Discover. Each tile opens a page of its own, and the same pages unfold under Discover in the left menu",
           "Both start with an album for right now. Something else brings the next one",
-          "Rediscover brings back what you haven't heard in ages: albums you added years ago, and songs from your older half-year playlists that didn't make it onto the newer ones. Time travel plays a few from each",
-          "Playlists named after a time, like JAN-JUN 2026, tell it what you play now. What you hear a lot and what was suggested lately wait their turn",
+          "Rediscover brings back what you haven't heard in ages: albums you added years ago, and songs from your older playlists named after a time that didn't make it onto the newer ones. Time travel plays a few from each",
+          "Playlists named after a time, like March 2026, tell it what you play now. What you hear a lot and what was suggested lately wait their turn",
           "Dig goes through your albums one sleeve at a time, starting with the ones you haven't played",
           "Mix genres: click bubbles to add genres together or leave them out, then dig through the result, shuffle it or save it",
           "More like this follows what's playing. Left halfway, in Rediscover, carries on with albums you didn't finish. Deep cuts finds songs you've missed by the artists you play most",

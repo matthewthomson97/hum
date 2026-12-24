@@ -127,7 +127,7 @@ mod tests {
     #[test]
     fn private_things_stay_out() {
         for (said, kept) in [
-            ("Couldn't find \u{201c}Holy \u{201c}Moly\u{201d} (Live)\u{201d} in Roon.", "Couldn't find \u{201c}…\u{201d} in Roon."),
+            ("Couldn't find \u{201c}Some \u{201c}Song\u{201d} (Live)\u{201d} in Roon.", "Couldn't find \u{201c}…\u{201d} in Roon."),
             ("Couldn't connect to 192.168.1.20:9330 (timed out).", "Couldn't connect to <address> (timed out)."),
             ("Couldn't connect to 192.168.1.20.", "Couldn't connect to <address>."),
             ("error sending request for url (https://musicbrainz.org/ws/2/artist?query=Glades)", "error sending request for url <address>"),
