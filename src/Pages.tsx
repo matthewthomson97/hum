@@ -7,6 +7,7 @@ import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { call } from "./api";
 import { once as oneEach, peopleIn, told } from "./artists";
 import { Columns, Cover, Dot, Field, IconButton, menuAt, Rows, Segments, SONGS } from "./bits";
+import { AlbumPage, Facts, Onward, useAbout } from "./AlbumPage";
 import { Copies } from "./Copies";
 import { mixed, today } from "./finding";
 import { useGenres } from "./Genres";
@@ -107,7 +108,8 @@ export function Page({ route }: { route: Extract<Route, { at: "page" }> }) {
   const pick = usePicks(JSON.stringify(route.ref), useMemo(() => (page && !asSongs && (songs || albumsHere) ? shown.filter((i) => (songs ? playable(i) : i.h === "list")).map((i) => ({ k: i.i, at: under(page.ref, i) })) : []), [shown, page, songs, albumsHere, asSongs]), { one: songs ? "song" : "album", whole: songs && !own && !more ? whole : undefined });
 
   const between = theirs && <Segments label="Show" value={look} onChange={(v) => (looks.set(JSON.stringify(route.ref), v), setLook(v))} options={[["albums", "Albums"], ["songs", "Songs"]]} />;
-  const header = (acts: ReactNode) => (
+  const said = (window as any).__about?.[title], told2 = useAbout(theirs ? said : undefined);
+  const header = (acts: ReactNode, extra: { facts?: ReactNode; short?: ReactNode } = {}) => (
     <>
       {service && <Up to={above(route)}>{at.path[at.path.length - 2].t}</Up>}
       <div className="hero">
@@ -115,15 +117,17 @@ export function Page({ route }: { route: Extract<Route, { at: "page" }> }) {
         <div>
           <h1 title={title}>{title}</h1>
           {sub && (at.h === "albums" || numbered ? <button className="link big" onClick={() => openArtist(sub, title)}>{sub}</button> : <p>{theirs ? told(theirs, every?.get(theirs.i)?.songs.length) : (counted ?? sub)}</p>)}
+          {extra.facts}
           {several && <Copies a={several} />}
           {person && <Namesakes a={person} />}
           {acts}
         </div>
+        {extra.short}
       </div>
     </>
   );
   if (asSongs) return <Songs a={theirs} header={header} between={between} />;
-  const head = (
+  const head = (extra?: { facts?: ReactNode; short?: ReactNode }) => (
     <>
       {header(<>
           {(everything || songs) && (
@@ -133,14 +137,15 @@ export function Page({ route }: { route: Extract<Route, { at: "page" }> }) {
               <button className="btn" onClick={() => start("next")}>Play next</button>
               <button className="btn" onClick={() => start("queue")}>Add to end of queue</button>
               {!own && <button className="btn" onClick={() => play([whole], "radio")}>Start radio</button>}
-              {full && <button className="btn" title={`You have ${full.less!.tracks.length} of its ${full.tracks.length} songs`} onClick={() => go(full.full!)}>Full album</button>}
+              {full && <button className="btn" title={`You have ${full.less!.tracks.length} of its ${full.tracks.length} songs`} onClick={() => go(full.full!)}>Play all {full.tracks.length} songs</button>}
             </p>
           )}
           {wait && <p className="note">You can play in this order once hum knows when {top ? "the newest 500 songs" : "all the songs"} were added.</p>}
           {own && songs && mine.length > 500 && <p className="note">Roon takes these one at a time, so Play next and Add to end of queue take the first 500.</p>}
-      </>)}
+      </>, extra)}
+      {theirs && told2.long}
       {between && items.length <= 8 && !own && <div className="tools sub">{between}</div>}
-      {(items.length > 8 || own) && (
+      {(items.length > 8 || own) && !(at.h === "albums" && at.path.length === 1) && (
         <div className="tools sub">
           {between}
           <Field id="filter" value={q} onChange={setQ} label={isPlaylist ? "Filter this playlist" : "Filter this page"} />
@@ -158,6 +163,9 @@ export function Page({ route }: { route: Extract<Route, { at: "page" }> }) {
       )}
     </>
   );
+  if (at.h === "albums" && at.path.length === 1 && songs && page) return <AlbumPage page={page} items={items.filter(playable)} full={full} header={(x) => head(x)} best={best} about={said} self={several ?? albums.find((a) => a.t === title && a.s === sub)} />;
+  const top2 = head(theirs ? { facts: <Facts l={said?.facts ?? []} of={albums.filter((a) => a.s === title)} />, short: told2.short } : undefined);
+  if (theirs && covers && items.length < 24) { const l = albums.filter((a) => a.s === title); return <div className="rows albumpage"><Lined />{top2}<Onward artist={title} from={l} /></div>; }
   const empty = error ? (
     <div className="empty"><p>{error}</p><button className="btn" onClick={load}>Try again</button></div>
   ) : (
@@ -167,17 +175,17 @@ export function Page({ route }: { route: Extract<Route, { at: "page" }> }) {
   // Roon only says what's in a genre, so its albums are shown right away.
   if (within.length)
     return (
-      <Rows key={id} id={id} n={within.length} min={tiles} gap={8} height={(w) => w + 46} top={<>{head}{shown.length > 0 && <p className="acts wrap finer ways">{shown.map((i) => <button key={i.i} className="btn small" title={i.s} onClick={() => openItem(under(page!.ref, i), i)}><span>{i.t}</span></button>)}</p>}</>}>
+      <Rows key={id} id={id} n={within.length} min={tiles} gap={8} height={(w) => w + 46} top={<>{top2}{shown.length > 0 && <p className="acts wrap finer ways">{shown.map((i) => <button key={i.i} className="btn small" title={i.s} onClick={() => openItem(under(page!.ref, i), i)}><span>{i.t}</span></button>)}</p>}</>}>
         {(n, w) => <Tile item={within[n]} at={{ h: "albums", path: [{ i: within[n].i, t: within[n].t, s: within[n].s }] }} w={w} />}
       </Rows>
     );
   const albumArtist = plain(sub ?? "");
   return covers ? (
-    <Rows key={id} id={id} n={shown.length} min={tiles} gap={8} height={(w) => w + 46} skip={skip} top={head} empty={empty}>
+    <Rows key={id} id={id} n={shown.length} min={tiles} gap={8} height={(w) => w + 46} skip={skip} top={top2} empty={empty}>
       {(n, w) => pick(shown[n].i, service ? <Offered item={shown[n]} at={under(page!.ref, shown[n])} w={w} /> : <Tile item={shown[n]} at={under(page!.ref, shown[n])} w={w} />)}
     </Rows>
   ) : (
-    <Rows key={id} id={id} n={shown.length} {...SONGS} sign={sign} skip={skip} height={() => (isPlaylist || !numbered ? 56 : 48)} top={head} empty={empty}>
+    <Rows key={id} id={id} n={shown.length} {...SONGS} sign={sign} skip={skip} height={() => (isPlaylist || !numbered ? 56 : 48)} top={top2} empty={empty}>
       {(n) => {
         const i = shown[n], h = plays.get(heardKey(i, "songs"));
         if (!i.h || i.h === "header") return <h3 className="divider">{i.t}</h3>;

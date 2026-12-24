@@ -1494,3 +1494,25 @@ progress::-webkit-progress-value { background: var(--accent); border-radius: 3px
 .maker footer { position: sticky; bottom: -16px; margin: 0 -16px -16px; padding: 12px 16px 16px; background: #272727; }
 .genres > .up { margin: 14px 0 -10px; }
 .genres > .hero { padding: 0; }
+/* ---- An album's page, and what's written about somebody or something ---- */
+.hero:has(> .about) > div:not(.cover, .about) { flex: 1 1 36%; }
+.hero .facts { color: var(--soft); font-size: 15px; }
+.about { font-size: 15.5px; line-height: 1.6; color: var(--soft); user-select: text; }
+.hero > .about { flex: 1 1 50%; min-width: 0; align-self: flex-end; gap: 8px; container-type: inline-size; }
+.about h3 { color: #fff; font-size: 17px; }
+.about .first { display: -webkit-box; -webkit-line-clamp: 5; -webkit-box-orient: vertical; overflow: hidden; text-wrap: pretty; }
+/* With room for it, the first lines go on in a second column. */
+@container (min-width: 900px) {
+  .about .first { display: block; width: 100%; max-width: 1240px; height: 8em; columns: 2; column-gap: 40px; column-fill: auto; text-wrap: initial; }
+}
+.about .source { display: flex; align-items: baseline; gap: 14px; }
+.about .source .link { color: #fff; font-weight: 600; }
+.about.whole { padding: 8px 20px 24px; display: grid; gap: 10px; }
+.about.whole .text { columns: 3 60ch; column-gap: 56px; }
+.about.whole .text p { margin-bottom: 0.8em; text-wrap: pretty; }
+.tracks { margin: 4px 12px 26px; }
+.tracks > div { min-width: 0; }
+.absent :is(.lead i, .name b, .name .link) { opacity: 0.56; }
+.absent:hover :is(.lead i, .name b, .name .link) { opacity: 1; }
+.facts { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 9px; color: var(--soft); font-size: 15px; }
+.facts > i { width: 3px; height: 3px; border-radius: 50%; background: currentColor; opacity: 0.7; }
