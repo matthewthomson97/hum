@@ -15,6 +15,7 @@ export const RELEASES: Release[] = [
     date: "Dec 2026",
     headline: "Mood playlists that stay out of the way",
     notes: [
+      "Discover's wall has lower tiles, and pictures that fill them whatever the size of the window. On a wide window there's a row of music from its pages underneath, to play right away",
       "A sign in the title bar shows when a mood playlist is being made, albums are being rated or the model downloads, and when a playlist is ready",
       "The model waits while a game is open, also in the middle of a playlist. Carry on anyway makes it go on. Stop now really stops it",
       "Scroll bars stay hidden until you scroll, or point at where they are",

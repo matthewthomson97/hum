@@ -190,7 +190,7 @@ const NOTHING = "Nothing found that Roon can play. This needs TIDAL or Qobuz in 
 export function useFound() {
   useHurry(keyOf(USUAL));
   const n = useNews("plays", USUAL), covers = (l: Pick[]) => l.flatMap((p) => p.item.k ?? []);
-  return { fresh: covers(n.fresh), picks: covers(n.picks) };
+  return { fresh: n.fresh, picks: covers(n.picks) };
 }
 
 export function NewReleases() {
