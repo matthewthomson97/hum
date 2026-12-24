@@ -26,7 +26,7 @@ function Label({ id, paper, tints, title, artist }: { id: string; paper: Paper; 
 export function Records() {
   const n = useShown(), all = useSetting<Record<string, Chosen>>("pressings", NONE), mixed = useSetting("records", "mixed") === "mixed", dye = useDye(n?.image_key);
   const close = () => set({ popup: null });
-  if (!n) return <Popup title="Pick a record" className="records" onClose={close}><p className="note">Play something first.</p></Popup>;
+  if (!n) return <Popup title="Pick a record" own className="records" onClose={close}><p className="note">Play something first.</p></Popup>;
   const { line1, line2 = "", line3 = "" } = n.three_line, key = albumKey(line3, line1), chosen = all[key], now = pressingOf(key, !!dye?.colourful, chosen, mixed);
   const choose = (c?: Chosen) => {
     const { [key]: _, ...rest } = all;
@@ -35,7 +35,7 @@ export function Records() {
     if (c && !mixed) save("records", "mixed");
   };
   return (
-    <Popup title="Pick a record" className="records" onClose={close}>
+    <Popup title="Pick a record" own className="records" onClose={close}>
       <p className="note">For {line3 || line1}. hum remembers it.</p>
       {dye && <>
         <div className="presses" role="group" aria-label="Vinyl">

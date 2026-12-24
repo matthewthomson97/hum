@@ -89,7 +89,7 @@ export function OldPlaylists() {
 export function EraPicker() {
   const lists = use((s) => s.lists.playlists), off = useNotDated(), l = useMemo(() => dated(lists), [lists]), now = new Date();
   return (
-    <Popup title="Playlists that say what you played when" className="sources" onClose={() => set({ popup: null })}>
+    <Popup title="Playlists that say what you played when" own className="sources" onClose={() => set({ popup: null })}>
       <p className="note">Playlists named after a time, like JAN-JUN 2026. The ones you edited lately count as what you play now. The others are where forgotten music comes from.</p>
       <div className="pick">
         {l.map(({ item, ...e }) => <label key={item.i} className="check"><input type="checkbox" checked={!off.includes(item.t)} onChange={() => save("notdated", off.includes(item.t) ? off.filter((x) => x !== item.t) : [...off, item.t])} /><span>{item.t}</span><small>{isNow(e, now) ? "Now" : "Older"}</small></label>)}

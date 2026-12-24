@@ -147,7 +147,7 @@ export function PlaylistPicker() {
   const same = (s: Step, i: Item) => s.t === i.t, shown = lists.filter((l) => plain(l.t).includes(plain(q)));
   const flip = (i: Item) => save("sources", { ...src, lists: src.lists.some((s) => same(s, i)) ? src.lists.filter((s) => !same(s, i)) : [...src.lists, step(i)] });
   return (
-    <Popup title="Build suggestions from" className="sources" onClose={() => set({ popup: null })}>
+    <Popup title="Build suggestions from" own className="sources" onClose={() => set({ popup: null })}>
       {lists.length > 8 && <Field value={q} onChange={setQ} label="Find a playlist" />}
       <div className="pick">
         {shown.map((l) => <label key={l.i} className="check"><input type="checkbox" checked={src.lists.some((s) => same(s, l))} onChange={() => flip(l)} /><span>{l.t}</span><small>{l.s}</small></label>)}

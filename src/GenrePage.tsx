@@ -141,14 +141,13 @@ export function Maker() {
     done();
   };
   return (
-    <Popup title={was.id ? "Change category" : "New category"} className="maker" onClose={done}>
+    <Popup title={was.id ? "Change category" : "New category"} own className="maker" onClose={done} foot={<p className="acts"><button className="btn main" disabled={!name.trim() || !of.length || taken} onClick={keep}>Save</button>{was.id && <button className="btn" onClick={() => (save("genres.own", own.filter((o) => o.id !== was.id)), done())}>Delete</button>}<small>{taken ? "You already have one by that name." : of.length > 0 && said(n)}</small></p>}>
       <Field value={name} onChange={setName} label="Name" icon="tag" autoFocus />
       <h3>In it</h3>
       <p className="acts wrap finer">{of.length ? of.map((g) => <button key={g} className="btn small main" title="Take it out" onClick={() => setOf(of.filter((x) => x !== g))}><span>{g}</span><Icon name="close" size={12} /></button>) : <span>Click genres below to put them in.</span>}</p>
       <h3>Your genres</h3>
       <Field value={q} onChange={setQ} label="Find a genre" />
       <p className="acts wrap finer left">{left.map((g) => <button key={g} data-g={g} className="btn small" onClick={() => setOf([...of, g])}><span>{g}</span><small>{genres.n.get(g)?.toLocaleString()}</small></button>)}</p>
-      <footer className="acts"><button className="btn main" disabled={!name.trim() || !of.length || taken} onClick={keep}>Save</button>{was.id && <button className="btn" onClick={() => (save("genres.own", own.filter((o) => o.id !== was.id)), done())}>Delete</button>}<small>{taken ? "You already have one by that name." : of.length > 0 && said(n)}</small></footer>
     </Popup>
   );
 }

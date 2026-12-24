@@ -648,7 +648,7 @@ button.dup:hover { background: rgba(255, 255, 255, 0.3); }
   .path li:not(:last-child)::before { left: 18px; top: 41px; bottom: 3px; }
 }
 
-/* What opens from the bar has the window's own background, not a box of another colour. */
+/* What opens over the page has the window's own background, not a box of another colour. */
 .raised h2 { font-size: 30px; font-weight: 800; line-height: 1.1; letter-spacing: -0.04em; }
 .raised.as-tint { isolation: isolate; }
 .popup.raised { padding-top: 18px; }
@@ -1614,7 +1614,7 @@ progress::-webkit-progress-value { background: var(--accent); border-radius: 3px
 .maker h3 { margin: 6px 0 -4px; }
 .maker .left { flex: none; }
 .maker .within { --fade: 0px; }
-.maker footer { position: sticky; bottom: -16px; margin: 0 -16px -16px; padding: 12px 16px 16px; background: #272727; }
+.popup > footer { flex: none; padding: 4px 22px 20px; }
 .genres > .hero { padding: 0; }
 /* ---- An album's page, and that of an artist with a few ---- */
 .facts { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 9px; color: var(--soft); font-size: 15px; }
@@ -1629,8 +1629,7 @@ progress::-webkit-progress-value { background: var(--accent); border-radius: 3px
 .absent:hover :is(.lead i, .name b, .name .link) { opacity: 1; }
 /* Who an artist is: in the middle of the window, in lines of a length that reads well. */
 .popup.bio { left: 0; right: 0; top: 72px; bottom: auto; margin: 0 auto; width: min(720px, calc(100vw - 48px)); max-height: calc(100vh - var(--foot) - 96px); padding-top: 20px; transform-origin: top; }
-.bio h2 { font-size: 26px; letter-spacing: -0.03em; }
-.bio > header { padding: 0 22px 0 26px; }
+.popup.bio > header { padding: 0 22px 0 26px; }
 .bio .within { padding: 3px 26px 24px; gap: 16px; font-size: 15.5px; line-height: 1.62; user-select: text; }
 .bio .facts span { display: inline-flex; align-items: center; gap: 9px; }
 .bio section { display: grid; gap: 10px; }
