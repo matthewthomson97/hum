@@ -30,5 +30,5 @@ export function outcome(r: Added, l: Wish[], one: "song" | "album", where?: stri
   const but = lost ? ` TIDAL doesn’t have ${gone}.` : "";
   if (!r.added) return { text: `${name || (all === 1 ? "That" : `All ${all.toLocaleString()}`)} ${name || all === 1 ? "is" : "are"} ${where ? "on" : "in"} ${to} already.${but}`, bad: !!lost };
   const had = r.already ? ` ${r.already.toLocaleString()} ${r.already === 1 ? "was" : "were"} there already.` : "";
-  return { text: `Added ${name || count(r.added, kind)} to ${to}. Roon shows it after its next TIDAL sync.${had}${but}`, bad: !!lost };
+  return { text: `Added ${name || count(r.added, kind)} to ${to}. Roon shows it once it has synced with TIDAL.${had}${but}`, bad: !!lost };
 }

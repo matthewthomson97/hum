@@ -19,9 +19,9 @@ test("albums, and what's in the library", () => {
 
 test("what came of it", () => {
   const l = [{ t: "One", s: "J" }, { t: "Two", s: "J" }, { t: "Three", s: "J" }], r = (added: number, already = 0, missing: string[] = []) => ({ added, already, missing });
-  expect(outcome(r(1), [l[0]], "song").text).toBe("Added “One” to your library. Roon shows it after its next TIDAL sync.");
-  expect(outcome(r(12), [l[0]], "album", "Late").text).toBe("Added “One” to “Late”. Roon shows it after its next TIDAL sync.");
-  expect(outcome(r(1, 1, ["Three"]), l, "song", "Late")).toEqual({ text: "Added 1 song to “Late”. Roon shows it after its next TIDAL sync. 1 was there already. TIDAL doesn’t have “Three”.", bad: true });
+  expect(outcome(r(1), [l[0]], "song").text).toBe("Added “One” to your library. Roon shows it once it has synced with TIDAL.");
+  expect(outcome(r(12), [l[0]], "album", "Late").text).toBe("Added “One” to “Late”. Roon shows it once it has synced with TIDAL.");
+  expect(outcome(r(1, 1, ["Three"]), l, "song", "Late")).toEqual({ text: "Added 1 song to “Late”. Roon shows it once it has synced with TIDAL. 1 was there already. TIDAL doesn’t have “Three”.", bad: true });
   expect(outcome(r(0, 1), [l[0]], "song").text).toBe("“One” is in your library already.");
   expect(outcome(r(0, 3), l, "song", "Late").text).toBe("All 3 are on “Late” already.");
   expect(outcome(r(0, 0, ["One"]), [l[0]], "song").text).toBe("TIDAL doesn’t have “One”, so hum can’t add it.");

@@ -1,6 +1,6 @@
 // Adding songs and albums to the library or a playlist. Roon lets nobody but its own apps do that, so
 // it's done on TIDAL, which Roon follows. TIDAL has to have been told that hum may: see tidal/add.rs.
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { outcome, type Added, type Wish } from "./wishes";
 import { call } from "./api";
 import { Cover, Field, Popup } from "./bits";
@@ -14,7 +14,7 @@ type Choice = { id: string; t: string; n: number };
 type To = "library" | { list: string } | { new: string };
 
 const may = () => !!get().tidal?.on && !!get().tidal?.adds;
-/** Until hum may add, a panel says how to allow it. */
+/** Until hum may add, a panel asks to sign in for it. */
 const open = (a: Adding) => set({ popup: "adding", adding: a });
 
 async function add(a: Adding, to: To, where?: string) {
@@ -40,19 +40,18 @@ export function AddButtons({ l, one, mine, done }: { l: Wish[]; one: Adding["one
   return <>{addLines(l, one, mine, done).map((x, n) => <button key={n} className="btn" onClick={x!.run}>{x!.label.replace(/^Add .* to /, "Add to ")}</button>)}</>;
 }
 
-/** Signs in to TIDAL once more, for adding as well. */
-export function Allow() {
-  const t = use((s) => s.tidal), [asked, setAsked] = useState(false);
-  const go = () => call<string>("tidal_connect", { id: setting("tidal.id", ""), mixes: t?.recommends, adds: true }).then((u) => (visit(u), setAsked(true)), (e) => say(String(e), true));
-  return (
-    <>
-      <ol className="guide">
-        <li><b>Switch it on at TIDAL</b><p><button className="btn" onClick={() => visit("https://developer.tidal.com/dashboard")}>Open TIDAL's developer dashboard</button> In your app's settings, also switch on the scopes <code>collection.write</code>, <code>playlists.write</code> and <code>search.read</code>. Save.</p></li>
-        <li><b>Sign in again</b><p>{t?.waiting ? <button className="btn" onClick={() => ask("tidal_cancel")}>Cancel</button> : <button className="btn main" onClick={go}>Allow adding</button>} Your browser opens for it. The dates hum has read stay.</p></li>
-      </ol>
-      {(t?.waiting || t?.error || asked) && <p className="note" role="status">{t?.waiting ? "Waiting for you to sign in, in your browser." : (t?.error ?? "TIDAL signed hum in without it. Check that all three scopes are switched on and saved, then try again.")}</p>}
-    </>
-  );
+/** Signs in to TIDAL once more, for all that hum can do with it. What was read stays. */
+export function SignInAgain({ main }: { main?: boolean }) {
+  const waiting = use((s) => s.tidal?.waiting), asked = useRef(false);
+  // Still here after signing in: a scope was left out. Without a word, the button would seem to do nothing.
+  useEffect(() => {
+    if (waiting) return void (asked.current = true);
+    const t = get().tidal;
+    if (asked.current && t?.on && !t.error && !(t.adds && t.recommends)) say("TIDAL left something out. Check that all six scopes are switched on in your TIDAL app.", true);
+    asked.current = false;
+  }, [waiting]);
+  if (waiting) return <button className="btn" onClick={() => ((asked.current = false), ask("tidal_cancel"))}>Cancel sign-in</button>;
+  return <button className={`btn ${main ? "main" : ""}`} onClick={() => call<string>("tidal_connect", { id: setting("tidal.id", "") }).then(visit, (e) => say(String(e), true))}>Sign in again</button>;
 }
 
 /** Chooses the playlist, or says what's needed first. */
@@ -65,11 +64,11 @@ export function AddPanel() {
   if (!a) return null;
   const what = a.l.length === 1 ? `“${a.l[0].t}”` : `${a.l.length.toLocaleString()} ${a.one}s`;
   return (
-    <Popup title={can ? `Add ${what} to` : "Adding needs TIDAL’s permission"} className="sources adder" onClose={close}>
+    <Popup title={can ? `Add ${what} to` : `Add ${what}`} className="sources adder" onClose={close}>
       {can ? <Lists a={a} close={close} /> : (
         <>
-          <p className="note">Roon doesn’t let other apps change your library or playlists. TIDAL does, and Roon takes over what you add there.</p>
-          {t?.on ? <Allow /> : <p className="acts"><button className="btn main" onClick={() => (showSettings("library"), go({ at: "settings" }), close())}>Connect hum to TIDAL</button></p>}
+          <p className="note" role="status">{t?.waiting ? "Waiting for you to sign in, in your browser." : (t?.error ?? (t?.on ? "Sign in to TIDAL once more, so that hum can add to your library and playlists." : "hum adds to your library and playlists through TIDAL."))}</p>
+          <p className="acts">{t?.on ? <SignInAgain main /> : <button className="btn main" onClick={() => (showSettings("library"), go({ at: "settings" }), close())}>Connect hum to TIDAL</button>}</p>
         </>
       )}
     </Popup>

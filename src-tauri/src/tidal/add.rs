@@ -9,7 +9,7 @@ use super::*;
 /// How many go in one request. TIDAL doesn't say how many it takes; this is what it gives at a time.
 const AT_ONCE: usize = 20;
 const FRESH: Duration = Duration::from_secs(5 * 60);
-const NOT_ALLOWED: &str = "hum may only look at your TIDAL library, not add to it. You can change that in Settings, Library.";
+const NOT_ALLOWED: &str = "To add songs, sign in to TIDAL again in Settings, Library.";
 
 /// A song or album by name: its title, who it's by, and for a song the album it's on.
 #[derive(Clone, Deserialize)]
@@ -227,7 +227,7 @@ fn list_path(list: &str) -> Result<String, String> {
 
 fn refusal(code: u16) -> String {
     match code {
-        401 | 403 => "TIDAL won't let hum add that. Check that collection.write and playlists.write are switched on for your app, then allow it again in Settings, Library.".into(),
+        401 | 403 => "TIDAL won't let hum add that. Check that collection.write and playlists.write are switched on for your app, then sign in again in Settings, Library.".into(),
         404 => "That playlist isn't on TIDAL any more.".into(),
         c => format!("TIDAL said no ({c})."),
     }
