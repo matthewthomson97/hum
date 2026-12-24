@@ -21,7 +21,7 @@ fn core(port: u16, speed: &str) -> Core {
     Core(
         Command::new("node")
             .arg(script)
-            .envs([("FAKE_PORT", port.to_string()), ("FAKE_ALBUMS", "250".into()), ("FAKE_SPEED", speed.into()), ("FAKE_APPROVE", "50".into()), ("FAKE_LONG", if port == 19360 { "6475" } else { "0" }.into()), ("FAKE_BARE", if port == 19360 { "1" } else { "" }.into()), ("FAKE_NO_EDIT", if port > 19370 { (port - 19370).to_string() } else { String::new() })])
+            .envs([("FAKE_PORT", port.to_string()), ("FAKE_ALBUMS", "250".into()), ("FAKE_SPEED", speed.into()), ("FAKE_APPROVE", "50".into()), ("FAKE_LONG", if port == 19360 { "6475" } else { "0" }.into()), ("FAKE_BARE", if port == 19360 { "1" } else { "" }.into()), ("FAKE_NO_EDIT", if port > 19400 { (port - 19400).to_string() } else { String::new() })])
             .stdout(Stdio::null())
             .spawn()
             .expect("Node starts"),
@@ -652,7 +652,7 @@ async fn changing_the_queue() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_queue_that_cannot_be_changed() {
     unsafe { std::env::set_var("HUM_FAKE", "1") };
-    for (port, says) in [(19371, "This version of Roon"), (19372, "didn't change the queue")] {
+    for (port, says) in [(19401, "This version of Roon"), (19402, "didn't change the queue")] {
         let (_core, hub, mut rx, dir) = start_at(port, "1").await;
         until(&mut rx, "albums", |n, v| n == "library" && v["kind"] == "albums").await;
         let l = hub.call("list", json!({ "kind": "albums" })).await.unwrap()["items"].clone();

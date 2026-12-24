@@ -3,7 +3,8 @@ import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerE
 import { createPortal } from "react-dom";
 import { Cover, IconButton, menuAt } from "./bits";
 import { Icon } from "./Icon";
-import { moveTo } from "./lineup";
+import { moveTo } from "./moving";
+import { Lined } from "./Lined";
 import { queueLength, roughly, time } from "./logic";
 import { Gliding } from "./melt";
 import { clearPicked, usePick, usePicked } from "./select";
@@ -111,6 +112,7 @@ export function QueueList({ limit }: { limit?: number }) {
   // What's playing is the first in the queue.
   return (
     <ol className={`queue ${edit ? "edits" : ""} ${drag ? "dragging" : ""}`} ref={ref}>
+      <Lined quiet />
       <Gliding k={some.map((i) => i.queue_item_id).join()} box={() => ref.current} />
       {some.map((i, n) => (
         <Row key={i.queue_item_id} i={i} edit={edit && n > 0} className={`${n === 0 && playing ? "playing" : ""} ${drag?.ids.includes(i.queue_item_id) ? "held" : ""} ${drag?.at === n ? "above" : drag?.at === some.length && n === some.length - 1 ? "below" : ""}`}

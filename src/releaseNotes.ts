@@ -13,16 +13,22 @@ export const RELEASES: Release[] = [
   {
     version: "0.7",
     date: "Dec 2026",
-    headline: "Mood playlists that stay out of the way",
+    headline: "A Home page, and mood playlists that stay out of the way",
     notes: [
+      "hum opens on Home: albums and playlists to carry on with, the songs you play most, your current half-year playlist, one forgotten album a day and what you added last. Under an album you didn't finish, a wave shows how far you got, and Play goes on from there. If you chose another page to open on in Settings, that stays",
+      "Discover's wall has lower tiles, and pictures that fill them whatever the size of the window. On a wide window there's a row of music from its pages underneath, to play right away. The front page layout is gone: Home takes over from it",
       "A sign in the title bar shows when a mood playlist is being made, albums are being rated or the model downloads, and when a playlist is ready",
       "The model waits while a game is open, also in the middle of a playlist. Carry on anyway makes it go on. Stop now really stops it",
+      "Pages open with whole rows only: covers get the size that fits your window, on any monitor, and nothing is cut off until you scroll. A small arrow says there's more",
+      "Songs in columns read down each column, under headings that follow the order, such as Last 7 days, November 2026 or a letter. That goes for Tracks, playlists, History, Stats, search and artists as a list",
+      "In Rediscover, the line that says where an album is from lights up along with its cover, and opens it too",
       "Scroll bars stay hidden until you scroll, or point at where they are",
       "Move songs in the queue: drag them, or use the right-click menu. Take them out with the cross or Delete, select several with Ctrl+click, or clear all that's still to come. It's off until you switch it on under Settings, Playing, because Roon has no official way for it",
       "The queue sits on the window like the menu on the left, without a box around it",
       "Playlists with only the default picture of four albums get a cover drawn by hum, different for each and in the colours of the music in it. Right-click a playlist to go back to its original cover",
       "Reading when songs were added to a long playlist no longer seems to get stuck. When TIDAL asks for a break, the page says so and for how long, and hum goes on by itself. The playlist you're looking at is read before the rest of your library, and until its dates are in, its songs go by when you saved them on TIDAL",
       "In the left menu, the entry you're on lights up under the mouse like the others, also with one of its pages open",
+      "The background can stay the same whatever is playing: Violet, Midnight, Deep sea, Forest, Ember, Charcoal or Black. It's under Settings, Look, and following the cover is still how it starts",
     ],
   },
   {

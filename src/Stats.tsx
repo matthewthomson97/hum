@@ -2,8 +2,10 @@
 // clicking on it. All from hum's own history on this PC.
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode } from "react";
 import { call } from "./api";
-import { Cover, Dot, menuAt, Rows, Segments, useSize } from "./bits";
+import { Columns, Cover, Dot, menuAt, Rows, Segments, useSize } from "./bits";
 import { finder, playedAlbums } from "./finding";
+import { Lined } from "./Lined";
+import { day } from "./groups";
 import { Icon } from "./Icon";
 import { ago, plain } from "./logic";
 import { Recap } from "./Recap";
@@ -52,6 +54,7 @@ export function Stats({ cuts = NO_CUTS, list }: { cuts?: Cut[]; list?: What }) {
   return (
     <div className="rows stats" ref={scroll}>
       {head}
+      <Lined />
       {here && <Hero cut={here} cuts={cuts} s={s} l={l} called={called} lib={told.lib} />}
       {!s.songs ? empty : (
         <>
@@ -470,11 +473,11 @@ function Unplayed({ cut, told: { lib } }: { cut: Cut; told: ReturnType<typeof us
 
 /** Each time something was played, the latest first. */
 function Log({ l, more, song }: { l: Told[]; more: (...c: Cut[]) => void; song: boolean }) {
-  const [n, setN] = useState(36), shown = useMemo(() => [...l].reverse().slice(0, n), [l, n]);
+  const [n, setN] = useState(36), shown = useMemo(() => [...l].reverse().slice(0, n), [l, n]), sign = useMemo(() => (i: number) => day(shown[i].p.at), [shown]);
   return (
     <section className="log">
       <header><h2>{song ? "Every time" : "What was played"}</h2></header>
-      {shown.map((e, i) => <Line key={`${e.p.at}|${i}`} e={e} more={more} />)}
+      <Columns n={shown.length} min={620} sign={sign}>{(i) => <Line key={`${shown[i].p.at}|${i}`} e={shown[i]} more={more} />}</Columns>
       {n < l.length && <p className="acts"><button className="btn" onClick={() => setN(n + 60)}>Show more</button><small>{shown.length.toLocaleString()} of {l.length.toLocaleString()}</small></p>}
     </section>
   );
@@ -498,8 +501,9 @@ function Behind({ list, s, l, skips, head, id, more }: { list: What; s: Sums; l:
   const pics = useFaces();
   const rows = useMemo<Top[]>(() => (list === "time" ? byTime(s.tunes) : list === "songs" ? s.tunes : list === "artists" ? artistsIn(l) : list === "albums" ? albumsIn(l) : list === "first" ? s.first : list === "skipped" ? skipped(skips) : list === "finished" ? always(l) : []), [list, s, l, skips]);
   const plays = useMemo(() => (list === "plays" ? [...l].reverse() : []), [list, l]), n = rows.length + plays.length;
+  const sign = useMemo(() => (plays.length ? (i: number) => day(plays[i].p.at) : undefined), [plays]);
   return (
-    <Rows key={id} id={`stats|${id}`} n={n} height={() => 60} min={620} top={<>{head}<div className="behind"><h2>{BEHIND[list]}</h2><small className="count">{n.toLocaleString()}</small>{n > 0 && !["artists", "albums", "first"].includes(list) && <button className="btn small" onClick={() => void replay(plays.length ? [...new Map(plays.map((e) => [e.tune, e.p])).values()] : rows.map((t) => t.play))}><Icon name="play" size={15} />Play {n > REPLAY ? `the first ${REPLAY}` : "these"}</button>}</div></>}
+    <Rows key={id} id={`stats|${id}`} n={n} height={() => 60} min={620} sign={sign} top={<>{head}<div className="behind"><h2>{BEHIND[list]}</h2><small className="count">{n.toLocaleString()}</small>{n > 0 && !["artists", "albums", "first"].includes(list) && <button className="btn small" onClick={() => void replay(plays.length ? [...new Map(plays.map((e) => [e.tune, e.p])).values()] : rows.map((t) => t.play))}><Icon name="play" size={15} />Play {n > REPLAY ? `the first ${REPLAY}` : "these"}</button>}</div></>}
       empty={<div className="empty"><p>Nothing in this time.</p></div>}>
       {(i) => {
         if (plays.length) return <Line e={plays[i]} more={more} />;

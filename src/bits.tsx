@@ -1,7 +1,10 @@
 // Small pieces used all over: covers, buttons, sliders, menus and the list that only draws what's
 // on screen.
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode, type RefObject } from "react";
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode, type RefObject } from "react";
 import { art } from "./api";
+import { Lined } from "./Lined";
+import { evenly, FOOT, lineup, selbar } from "./lineup";
+import { blocks, rowOf, rowsIn, songAt, type Block, type Sign } from "./groups";
 import { Icon, type IconName } from "./Icon";
 import { EASE, still } from "./motion";
 import { set, use, type MenuItem } from "./store";
@@ -264,36 +267,86 @@ export function useSize(ref: RefObject<HTMLElement | null>) {
   return size;
 }
 
+/** Doesn't follow a number for a single pixel: heights that are added up get rounded. */
+function useSteady(n: number) {
+  const was = useRef(n);
+  if (Math.abs(n - was.current) > 1) was.current = n;
+  return was.current;
+}
+
+/** Songs on a page with other things, in as many columns as fit, read down each one. Long ones that
+ *  need their own page are for `Rows`. */
+export function Columns({ n, min = SONGS.min, sign, children }: { n: number; min?: number; sign?: (i: number) => Sign; children: (i: number) => ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null), { w } = useSize(ref), high = Math.max(6, Math.floor(innerHeight / 56) - 5);
+  const cols = Math.max(1, Math.floor(w / min)), parts = blocks(n, cols, !sign && n <= cols * high ? high : 0, high + 1, sign);
+  return (
+    <div ref={ref}>
+      {w > 0 && parts.map((b) => (
+        <Fragment key={b.from}>
+          {b.title && <h3 className="filed">{b.title}</h3>}
+          <div className="columns" style={{ gridTemplate: `repeat(${b.rows}, 56px) / repeat(${cols}, minmax(0, 1fr))` }}>
+            {Array.from({ length: b.n }, (_, i) => children(b.from + i))}
+            {Array.from({ length: Math.ceil(b.n / Math.max(1, b.rows)) - 1 }, (_, c) => <i key={`l${c}`} className="between" style={{ left: `${((c + 1) * 100) / cols}%` }} />)}
+          </div>
+        </Fragment>
+      ))}
+    </div>
+  );
+}
+
 const scrolls = new Map<string, number>();
 /** Draws only the rows on screen. `min` is the narrowest a column may get; 0 means one column.
  *  `top` scrolls along above the rows. `id` remembers how far down it was. `down` fills one column
  *  after the other, for a short list with an order, and only as many as it's long enough for. */
-export function Rows(p: { id: string; n: number; height: (w: number) => number; min?: number; gap?: number; down?: boolean; top?: ReactNode; empty?: ReactNode; className?: string; children: (i: number, w: number) => ReactNode }) {
+export function Rows(p: { id: string; n: number; height: (w: number) => number; min?: number; gap?: number; /** What each song is filed under, for the headings in a list with several columns. */ sign?: (i: number) => Sign; top?: ReactNode; empty?: ReactNode; className?: string; children: (i: number, w: number) => ReactNode }) {
   const ref = useRef<HTMLDivElement>(null), head = useRef<HTMLDivElement>(null);
   const { w, h } = useSize(ref), headH = useSize(head).h;
   const [y, setY] = useState(0);
   const { gap = 0 } = p, pad = 12;
   const inner = Math.max(0, w - pad * 2);
-  const cols = p.min ? Math.max(1, Math.floor((inner + gap) / (p.min + gap))) : 1;
-  const cw = (inner - gap * (cols - 1)) / cols, rh = p.height(cw) + gap;
-  const used = p.down ? Math.min(cols, Math.max(1, Math.ceil(p.n / 6))) : cols, rows = Math.ceil(p.n / used);
+  const usual = p.min ? Math.max(1, Math.floor((inner + gap) / (p.min + gap))) : 1, wide = (inner - gap * (usual - 1)) / usual;
+  // What's above the rows can change while they're scrolled. That's no reason for another size.
+  const above = useRef(headH);
+  if (y <= 1) above.current = headH;
+  const tall = useSteady(h && h + selbar()), room = tall - above.current - FOOT, tiles = gap > 0;
+  const lined = w && h && tiles ? lineup(inner, room, wide, p.min!, p.height(0) + gap, gap) : null;
+  const cols = lined?.cols ?? usual, cw = lined?.cw ?? wide, step = lined?.step ?? cw + gap, rh = lined?.rh ?? (tiles ? p.height(cw) + gap : evenly(room, p.height(cw)));
+  // Songs read down each column, covers from left to right.
+  const first = Math.floor(room / rh + 0.01), most = Math.floor(tall / rh) - 1;
+  const parts = useMemo(() => (tiles ? null : blocks(p.n, cols, first, most, p.sign)), [tiles, p.n, cols, first, most, p.sign]);
+  const rows = parts ? rowsIn(parts) : Math.ceil(p.n / cols);
   useLayoutEffect(() => {
     if (!h || !ref.current) return;
     ref.current.scrollTop = scrolls.get(p.id) ?? 0;
     setY(ref.current.scrollTop);
   }, [p.id, h > 0]);
+  // With another size, what was on top stays there.
+  const was = useRef<{ rh: number; cols: number; parts: Block[] | null }>(null);
+  useLayoutEffect(() => {
+    if (!w || !h) return;
+    const o = was.current, el = ref.current!, down = el.scrollTop - headH;
+    was.current = { rh, cols, parts };
+    if (!o || down <= 0 || !p.n || (o.rh === rh && o.cols === cols)) return;
+    el.scrollTop = headH + rh * (parts && o.parts ? rowOf(parts, songAt(o.parts, Math.round(down / o.rh))) : ((down / o.rh) * o.cols) / cols);
+  });
   const from = Math.max(0, Math.floor((y - headH) / rh) - 2), to = Math.min(rows, Math.ceil((y - headH + h) / rh) + 2);
   const cells = [];
-  for (let r = from; r < to && w; r++)
-    for (let c = 0; c < used; c++) {
-      const i = p.down ? c * rows + r : r * used + c;
-      if (i >= p.n) break;
-      cells.push(<div key={i} className="cell" style={{ transform: `translate(${pad + c * (cw + gap)}px, ${r * rh}px)`, width: cw, height: rh - gap }}>{p.children(i, cw)}</div>);
+  const put = (i: number, c: number, r: number) => cells.push(<div key={i} className="cell" style={{ transform: `translate(${pad + c * step}px, ${r * rh}px)`, width: cw, height: tiles ? p.height(cw) : rh }}>{p.children(i, cw)}</div>);
+  if (w && !parts) for (let i = from * cols; i < Math.min(p.n, to * cols); i++) put(i, i % cols, Math.floor(i / cols));
+  for (const b of (w && parts) || []) {
+    const top = b.row + (b.title ? 1 : 0);
+    if (b.row >= to || top + b.rows <= from) continue;
+    if (b.title) cells.push(<h3 key={`h${b.from}`} className="cell filed" style={{ transform: `translate(${pad}px, ${b.row * rh}px)`, width: inner, height: rh }}>{b.title}</h3>);
+    for (let c = 0; c * b.rows < b.n; c++) {
+      if (c) cells.push(<i key={`l${b.from}|${c}`} className="cell between" style={{ transform: `translate(${pad + c * step}px, ${top * rh}px)`, height: b.rows * rh }} />);
+      for (let r = Math.max(0, from - top); r < Math.min(b.rows, b.n - c * b.rows, to - top); r++) put(b.from + c * b.rows + r, c, top + r);
     }
+  }
   return (
-    <div className={`rows ${p.className ?? ""}`} ref={ref} tabIndex={-1} onScroll={(e) => (setY(e.currentTarget.scrollTop), scrolls.set(p.id, e.currentTarget.scrollTop))}>
+    <div className={`rows ${p.className ?? ""} ${p.n ? "" : "bare"}`} ref={ref} tabIndex={-1} onScroll={(e) => (setY(e.currentTarget.scrollTop), scrolls.set(p.id, e.currentTarget.scrollTop))}>
       <div ref={head}>{p.top}</div>
       {p.n ? <div className="run" style={{ height: rows * rh + pad }}>{cells}</div> : p.empty}
+      <Lined at={lined || (!tiles && room > rh * 3) ? tall - FOOT : undefined} />
     </div>
   );
 }

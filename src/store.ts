@@ -5,7 +5,7 @@ import { call, on } from "./api";
 import { dress, learn, type Sleeves } from "./dress";
 import * as people from "./artists";
 import { isPlayAll, pickZone, same, startOf, waitOn } from "./logic";
-import { after, type Change } from "./lineup";
+import { after, type Change } from "./moving";
 import { nothingYet } from "./doing";
 import { turn } from "./motion";
 import { playhead } from "./playhead";
@@ -93,7 +93,9 @@ export function setting<T>(k: string, or: T): T {
   return (state.settings[k] as T) ?? or;
 }
 /** How wide covers are at least in the library. Until it's been set, a larger window has larger ones. */
-export const useTiles = () => useSetting("tiles", Math.max(150, Math.min(300, Math.round(innerWidth * 0.0112) * 10)));
+export const useTiles = () => useSetting("tiles", useSyncExternalStore(resized, usualTiles));
+const usualTiles = () => Math.max(150, Math.min(300, Math.round(innerWidth * 0.0112) * 10));
+const resized = (f: () => void) => (addEventListener("resize", f), () => removeEventListener("resize", f));
 export const useSetting = <T,>(k: string, or: T): T => use((s) => (s.settings[k] as T) ?? or);
 export function save(key: string, value: unknown) {
   set({ settings: { ...state.settings, [key]: value } });
@@ -204,7 +206,7 @@ export async function play(refs: Ref[], act: Act = "now", quiet = false): Promis
   if (!r) set({ starting: null });
   if (r?.stopped && called && r.played) say(`Stopped. ${r.played} of ${Math.min(MOST, all.length)} were added`);
   if (!r || r.stopped) return false;
-  const was = setting<Recent>("recent", {}), now = remember(was, refs);
+  const was = setting<Recent>("recent", {}), now = remember(was, refs, Math.floor(Date.now() / 1000));
   if (now !== was) save("recent", now);
   if (r.missed) say(`${r.missed} couldn't be added.`, true);
   else if (quiet) return !r.missed;
@@ -550,11 +552,11 @@ export async function start() {
   const s = await ask<{ status: Status; sleep: State["sleep"]; settings: State["settings"]; zones: Zone[]; queue: { items: QueueItem[] }; quality: State["quality"]; waves: State["waves"] }>("state");
   if (!s) return;
   set({ status: s.status, sleep: s.sleep, settings: s.settings, queue: s.queue.items, quality: s.quality, waves: s.waves });
-  // Settings can name a room and a page to open with; otherwise it's the room used last, and albums.
+  // Settings can name a room and a page to open with; otherwise it's the room used last, and Home.
   const room = setting("room.first", "");
   if (s.zones.some((z) => z.outputs.some((o) => o.output_id === room))) set({ settings: { ...s.settings, output: room } });
-  const page = setting<Kind | "history" | "discover" | "stats">("page.first", "albums");
-  set({ routes: [page === "history" || page === "discover" || page === "stats" ? { at: page } : { at: "list", kind: page }] });
+  const page = setting<Kind | "home" | "history" | "discover" | "stats">("page.first", "home");
+  set({ routes: [page === "home" || page === "history" || page === "discover" || page === "stats" ? { at: page } : { at: "list", kind: page }] });
   zones(s.zones);
   // Follow the room even if it's the one followed already: another window may have been in charge.
   if (state.zone) call("follow", { zone: state.zone.zone_id }).catch(() => {});
