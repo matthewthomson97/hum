@@ -10,7 +10,7 @@ import { Gliding } from "./melt";
 import { clearPicked, usePick, usePicked } from "./select";
 import { showSettings } from "./Settings";
 import { Sounds } from "./Sounds";
-import { change, go, playFrom, save, set, use, useSetting, type MenuItem } from "./store";
+import { change, control, get, go, playFrom, save, say, set, setting, use, useSetting, type MenuItem } from "./store";
 import { Best, songLines, whoOf } from "./things";
 import type { QueueItem } from "./types";
 
@@ -19,11 +19,37 @@ const LIST = "queue";
 const SHOWN = 500;
 const songs = (n: number) => `${n.toLocaleString()} song${n === 1 ? "" : "s"}`;
 
-const remove = (ids: number[]) => ids.length > 0 && (clearPicked(), void change({ remove: { ids } }));
+/** The buttons show before it's switched on too, and then lead to the switch. */
+const ready = () => {
+  if (setting("queueedit", false)) return true;
+  showSettings("play");
+  set({ now: false });
+  go({ at: "settings" });
+  say("Switch on \u201cMove songs and take them out\u201d under The queue first");
+  return false;
+};
+/** The song that's playing goes by skipping it. If nothing comes after it, the music stops. */
+function remove(ids: number[]) {
+  const q = get().queue;
+  if (!ids.length || !ready()) return;
+  clearPicked();
+  if (ids[0] !== q[0]?.queue_item_id) void change({ remove: { ids } });
+  else if (q.length > 1) control("next");
+  else void change("empty");
+}
 function move(q: QueueItem[], ids: number[], at: number) {
   const c = moveTo(q, ids, at);
   if (c) void change(c);
 }
+
+/** What Clear does: everything to come, or the playing song too when that's all there is. */
+const clear = (n: number) => (clearPicked(), void change(n ? "clear" : "empty"));
+const sureText = (n: number) => (!n ? "Stop and clear?" : `Clear ${n < SHOWN - 1 ? songs(n) : "all of it"}?`);
+/** Where the menu was opened, as it asks in the same place. */
+let spot = { x: 0, y: 0 };
+const clearLine = (n: number): MenuItem => ({ label: "Clear queue", run: () => {
+  if (ready()) setTimeout(() => set({ menu: { x: spot.x, y: spot.y, items: [{ label: sureText(n), run: () => clear(n) }, { label: "Keep it", run: () => {} }] } }));
+} });
 
 type Drag = { ids: number[]; /** In front of which it would go. */ at: number; x: number; y: number; title: string };
 
@@ -90,20 +116,21 @@ export function QueueList({ limit }: { limit?: number }) {
   latest.current = q;
 
   const keys = (e: KeyboardEvent, i: QueueItem, n: number) => {
-    if (!edit || !n) return;
+    if (!edit) return;
     if (e.key === "Delete") return e.preventDefault(), e.stopPropagation(), remove(meant(i.queue_item_id));
-    if (!e.altKey || (e.key !== "ArrowUp" && e.key !== "ArrowDown")) return;
+    if (!n || !e.altKey || (e.key !== "ArrowUp" && e.key !== "ArrowDown")) return;
     e.preventDefault(), e.stopPropagation();
     move(q, [i.queue_item_id], e.key === "ArrowUp" ? n - 1 : n + 2);
   };
   const menu = (i: QueueItem, n: number): MenuItem[] => {
     const lines = songLines(i.three_line, i.image_key);
-    if (!edit || !n) return lines;
+    if (!edit || !n) return [{ label: "Remove from queue", run: () => remove([i.queue_item_id]) }, clearLine(q.length - 1), null, ...lines];
     const ids = meant(i.queue_item_id), more = ids.length > 1, them = more ? `${songs(ids.length)} ` : "";
     const own: MenuItem[] = [
       { label: `Move ${them}to next`, run: () => (move(q, ids, 1), clearPicked()) },
       ...(q.length < SHOWN ? [{ label: `Move ${them}to the end`, run: () => (move(q, ids, q.length), clearPicked()) }] : []),
       { label: `Remove ${them}from queue`, run: () => remove(ids) },
+      ...(more ? [] : [clearLine(q.length - 1)]),
     ];
     // Those that add it once more would only look like the ones that move it.
     return more ? [...own, null, { label: "Clear selection", run: clearPicked }] : [...own, null, ...lines.filter((l) => l?.label !== "Play next" && l?.label !== "Add to end of queue")];
@@ -115,7 +142,7 @@ export function QueueList({ limit }: { limit?: number }) {
       <Lined quiet />
       <Gliding k={some.map((i) => i.queue_item_id).join()} box={() => ref.current} />
       {some.map((i, n) => (
-        <Row key={i.queue_item_id} i={i} edit={edit && n > 0} className={`${n === 0 && playing ? "playing" : ""} ${drag?.ids.includes(i.queue_item_id) ? "held" : ""} ${drag?.at === n ? "above" : drag?.at === some.length && n === some.length - 1 ? "below" : ""}`}
+        <Row key={i.queue_item_id} i={i} edit={edit} className={`${n === 0 && playing ? "playing" : ""} ${drag?.ids.includes(i.queue_item_id) ? "held" : ""} ${drag?.at === n ? "above" : drag?.at === some.length && n === some.length - 1 ? "below" : ""}`}
           onDown={(e) => down(e, i, n)} onKey={(e) => keys(e, i, n)} menu={() => menu(i, n)}>
           <Cover k={i.image_key} size={36}><Sounds on={n === 0 && playing} /></Cover>
         </Row>
@@ -129,7 +156,7 @@ function Row({ i, edit, className, children, onDown, onKey, menu }: { i: QueueIt
   const id = i.queue_item_id, pick = usePick(LIST, id), l = i.three_line;
   return (
     <li data-id={id} className={`${className} ${pick.on ? "on" : ""}`} onPointerDown={onDown} onKeyDown={onKey} onClickCapture={pick.click} onDragStart={(e) => e.preventDefault()}>
-      <button onClick={() => playFrom(id)} title={`Play from ${i.two_line.line1}`} aria-keyshortcuts={edit ? "Alt+ArrowUp Alt+ArrowDown Delete" : undefined} onContextMenu={(e) => menuAt(e, menu())}>
+      <button onClick={() => playFrom(id)} title={`Play from ${i.two_line.line1}`} aria-keyshortcuts={edit ? "Alt+ArrowUp Alt+ArrowDown Delete" : undefined} onContextMenu={(e) => (menuAt(e, menu()), (spot = get().menu ?? spot))}>
         {children}
         <span><b>{i.two_line.line1}</b><small title={i.two_line.line2}>{whoOf({ t: l.line1, a: l.line2 ?? "", al: l.line3, k: i.image_key })}</small></span>
         <Best t={l.line1} a={l.line2} al={l.line3} />
@@ -140,7 +167,8 @@ function Row({ i, edit, className, children, onDown, onKey, menu }: { i: QueueIt
   );
 }
 
-/** Asks once more before it empties the queue, as there's no way back. */
+/** Asks once more before it empties the queue, as there's no way back. With only the playing song left
+ *  it takes that out too. */
 function Clear({ n }: { n: number }) {
   const [sure, setSure] = useState(false);
   useEffect(() => {
@@ -148,7 +176,7 @@ function Clear({ n }: { n: number }) {
     const t = setTimeout(() => setSure(false), 4000);
     return () => clearTimeout(t);
   }, [sure]);
-  return <button className={`btn small ${sure ? "main" : ""}`} title="Take out everything after the song that's playing" onClick={() => (sure ? (setSure(false), clearPicked(), void change("clear")) : setSure(true))}>{sure ? `Clear ${n < SHOWN - 1 ? songs(n) : "all of it"}?` : "Clear"}</button>;
+  return <button className={`btn small ${sure ? "main" : ""}`} title={n ? "Take out everything after the song that's playing" : "Stop the music and empty the queue"} onClick={() => (sure ? (setSure(false), clear(n)) : ready() && setSure(true))}>{sure ? sureText(n) : "Clear"}</button>;
 }
 
 export function Queue() {
@@ -162,7 +190,7 @@ export function Queue() {
       <header>
         <h2>Queue</h2>
         <small>{q.length ? `${songs(q.length)}, ${roughly(queueLength(q))}` : ""}</small>
-        {edit && q.length > 1 && <Clear n={q.length - 1} />}
+        {q.length > 0 && <Clear n={q.length - 1} />}
         <IconButton icon="close" label="Close the queue" size={16} onClick={() => set({ queueOpen: false })} />
       </header>
       {q.length ? <QueueList /> : <p className="note">Nothing's queued. Right-click anything to add it.</p>}
