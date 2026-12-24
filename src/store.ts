@@ -2,6 +2,7 @@
 // it is in here too.
 import { useSyncExternalStore } from "react";
 import { call, on } from "./api";
+import { dress, learn, type Sleeves } from "./dress";
 import * as people from "./artists";
 import { isPlayAll, pickZone, same, startOf, waitOn } from "./logic";
 import { nothingYet } from "./doing";
@@ -348,7 +349,32 @@ export async function loadList(kind: Kind) {
     l.items = foldArtists();
     compareArtists();
   }
+  if (kind === "playlists") {
+    undressed = { ...l };
+    void study();
+    l.items = dress(l.items, l.own, setting<Sleeves>("sleeves", {}));
+  }
   set({ lists: { ...state.lists, [kind]: l } });
+}
+/** The playlists as they came. */
+let undressed: List | null = null;
+/** Gives the playlists their covers again, after a choice or once their colours are known. */
+function dressAgain() {
+  const l = state.lists.playlists;
+  if (l && undressed) set({ lists: { ...state.lists, playlists: { ...l, items: dress(undressed.items, undressed.own, setting<Sleeves>("sleeves", {})) } } });
+}
+let studying = false;
+/** Finds out the colours for new ones, and goes on when the list was read again meanwhile. */
+async function study() {
+  if (studying) return;
+  studying = true;
+  for (let l: List | null = null; l !== undressed; ) if (await learn((l = undressed!))) dressAgain();
+  studying = false;
+}
+/** Shows a playlist with hum's cover, or with the one it came with. */
+export function chooseSleeve(name: string, mine: boolean) {
+  save("sleeves", { ...setting<Sleeves>("sleeves", {}), [name]: mine });
+  dressAgain();
 }
 
 /** The albums as Roon lists them, each version by itself. */

@@ -19,6 +19,7 @@ export const RELEASES: Release[] = [
       "The model waits while a game is open, also in the middle of a playlist. Carry on anyway makes it go on. Stop now really stops it",
       "Scroll bars stay hidden until you scroll, or point at where they are",
       "The queue sits on the window like the menu on the left, without a box around it",
+      "Playlists with only the default picture of four albums get a cover drawn by hum, different for each and in the colours of the music in it. Right-click a playlist to go back to its original cover",
     ],
   },
   {

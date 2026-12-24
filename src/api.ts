@@ -2,6 +2,7 @@
 // to `cargo run --example bridge` instead.
 import { convertFileSrc, invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { sleeveOf } from "./sleeve";
 
 export const inApp = isTauri();
 
@@ -63,5 +64,6 @@ export function on<T>(event: string, handler: (data: T) => void) {
 
 /** Where a cover can be loaded from. Roon draws them at the size asked for. */
 export function art(key: string, size: number) {
+  if (key.startsWith("own:")) return sleeveOf(key);
   return inApp ? convertFileSrc("", "art").replace(/\/$/, "") + `/${key}/${size}` : `http://127.0.0.1:1423/${key}/${size}`;
 }

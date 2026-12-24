@@ -61,7 +61,7 @@ export function Page({ route }: { route: Extract<Route, { at: "page" }> }) {
   const at = route.ref, isPlaylist = at.h === "playlists";
   const lists = use((s) => s.lists.playlists?.items);
   const sub = page?.subtitle ?? route.sub, title = page?.title || route.title;
-  const image = useMemo(() => page?.image ?? (isList ? lists?.find((i) => i.t === title && i.s === sub)?.k : undefined) ?? route.image ?? (isPlaylist && songs ? four(items) : undefined), [page, lists, items, title, sub]);
+  const image = useMemo(() => (isList ? (lists?.find((i) => i.t === title && i.s === sub) ?? lists?.find((i) => i.t === title))?.k : undefined) ?? page?.image ?? route.image ?? (isPlaylist && songs ? four(items) : undefined), [page, lists, items, title, sub]);
   const ofAlbum = useBest(at, title, sub, items, songs), best = isList ? listed.best : ofAlbum;
   // A playlist opens by date again if that's how it was left.
   const by = picked ?? (kept === "added" && has ? "added" : "roon");

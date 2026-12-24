@@ -85,6 +85,9 @@ struct Playlist {
     changed: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     art: Option<Art>,
+    /// Made by a person, so its picture is most likely the default one of four albums.
+    #[serde(default)]
+    mine: bool,
 }
 /// What's been read of a playlist's songs, the ones added last first.
 #[derive(Clone, Default, Serialize, Deserialize, PartialEq, Debug)]
@@ -817,6 +820,12 @@ impl Tidal {
         items.iter().map(|(t, s)| find(&k.playlists, t, *s).and_then(cover_key)).collect()
     }
 
+    /// Which of these playlists were made by a person, rather than by TIDAL.
+    pub fn homemade(&self, items: &[(&str, Option<&str>)]) -> Vec<bool> {
+        let k = self.kept.lock().unwrap();
+        items.iter().map(|(t, s)| find(&k.playlists, t, *s).is_some_and(|l| l.mine)).collect()
+    }
+
     /// The names of these albums' covers.
     pub fn album_covers(&self, items: &[(&str, Option<&str>)]) -> Vec<Option<String>> {
         let all = self.kept.lock().unwrap().all_albums();
@@ -1082,7 +1091,7 @@ fn lists(page: &Value, own: bool) -> Vec<Playlist> {
     let of = |x: &Value, at: Option<u64>| {
         let a = &x["attributes"];
         let n = a["numberOfTrackItems"].as_u64().or_else(|| a["numberOfItems"].as_u64()).unwrap_or(0);
-        Some(Playlist { id: x["id"].as_str()?.into(), t: a["name"].as_str()?.into(), n, at: at?, changed: a["lastModifiedAt"].as_str().unwrap_or("").into(), art: cover_of(&about, x, "coverArt") })
+        Some(Playlist { id: x["id"].as_str()?.into(), t: a["name"].as_str()?.into(), n, at: at?, changed: a["lastModifiedAt"].as_str().unwrap_or("").into(), art: cover_of(&about, x, "coverArt"), mine: a["playlistType"] == "USER" })
     };
     let data = page["data"].as_array().into_iter().flatten();
     if own {
@@ -1335,7 +1344,7 @@ mod tests {
 
     #[test]
     fn what_changed_in_a_playlist() {
-        let l = |n| Playlist { id: "a".into(), t: "Late".into(), n, at: 1, changed: "b".into(), art: None };
+        let l = |n| Playlist { id: "a".into(), t: "Late".into(), n, at: 1, changed: "b".into(), art: None, mine: false };
         let song = |id: &str, at| One { id: id.into(), ..one("Song", "J", at) };
         let was = Songs { n: 2, read: 1, all: vec![song("x", 20), song("y", 10)], ..Songs::default() };
         let at = |s: &Songs| s.all.iter().map(|o| o.at).collect::<Vec<_>>();
@@ -1369,7 +1378,7 @@ mod tests {
 
     #[test]
     fn the_playlist_with_as_many_songs() {
-        let l = |id: &str, n| Playlist { id: id.into(), t: "Late".into(), n, at: 1, changed: "".into(), art: None };
+        let l = |id: &str, n| Playlist { id: id.into(), t: "Late".into(), n, at: 1, changed: "".into(), art: None, mine: false };
         let all = [l("a", 3), l("b", 1200)];
         assert_eq!(find(&all, "late", Some("1,200 Tracks")).unwrap().id, "b");
         assert_eq!(find(&all, "Late", Some("4 Tracks")).unwrap().id, "a");

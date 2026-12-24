@@ -295,7 +295,7 @@ fn album_key(t: &str, s: Option<&str>) -> String {
     format!("{t}\u{1}{}", s.unwrap_or(""))
 }
 
-/// The first four covers in a list, or one when there aren't that many. Empty for none.
+/// The first four covers in a list. Empty for none.
 fn four(items: &[Item]) -> String {
     let mut out: Vec<&str> = Vec::new();
     for k in items.iter().filter_map(|i| i.k.as_deref()) {
@@ -303,7 +303,7 @@ fn four(items: &[Item]) -> String {
             out.push(k);
         }
     }
-    if out.len() == 4 { out.join("+") } else { out.first().copied().unwrap_or("").into() }
+    out.join("+")
 }
 
 /// Whether the line under something says how many albums: then it's an artist.
@@ -921,14 +921,10 @@ impl Hub {
             }
         }
         if kind == "playlists" {
+            // Those get a cover drawn by hum, in the colours of what's in them.
             let c = self.collages.lock().unwrap();
-            for (n, x) in i.items.iter().enumerate() {
-                if out["items"][n]["k"].is_null()
-                    && let Some(k) = c.get(&album_key(&x.t, x.s.as_deref())).filter(|k| !k.is_empty())
-                {
-                    out["items"][n]["k"] = json!(k);
-                }
-            }
+            let plain = self.plain_ones(&i.items).into_iter().zip(&i.items);
+            out["own"] = plain.map(|(p, x)| c.get(&x.t).filter(|_| p).map_or(Value::Null, |k| json!(k))).collect();
         }
         out
     }
@@ -1202,18 +1198,25 @@ impl Hub {
         r
     }
 
-    /// Playlists without a picture of their own on Roon or TIDAL get four of the covers in them.
+    /// Which playlists have no picture, or most likely only the default one of four albums.
+    fn plain_ones(&self, items: &[Item]) -> Vec<bool> {
+        let names: Vec<_> = items.iter().map(|x| (x.t.as_str(), x.s.as_deref())).collect();
+        let theirs = self.tidal.covers(&names).into_iter().zip(self.tidal.homemade(&names));
+        items.iter().zip(theirs).map(|(i, (cover, homemade))| homemade || i.k.is_none() && cover.is_none()).collect()
+    }
+
+    /// Finds four of the covers in each of those, to take the colours of their own cover from.
     async fn collages(&self) {
         // With TIDAL still to be read, most of them wouldn't be needed.
         if self.tidal.on() && self.tidal.summary()["playlists"] == 0 || !self.busy.lock().unwrap().insert("collages".into()) {
             return;
         }
         let items = self.index.lock().unwrap().get("playlists").map(|i| i.items.clone()).unwrap_or_default();
-        let names: Vec<_> = items.iter().map(|x| (x.t.as_str(), x.s.as_deref())).collect();
-        let theirs = self.tidal.covers(&names);
+        let plain = self.plain_ones(&items);
         let mut new = false;
-        for (i, _) in items.iter().zip(theirs).filter(|(i, c)| i.k.is_none() && c.is_none()) {
-            let key = album_key(&i.t, i.s.as_deref());
+        for (i, _) in items.iter().zip(plain).filter(|(_, p)| *p) {
+            // By name alone: what's under it is the number of songs, which changes.
+            let key = i.t.clone();
             if self.collages.lock().unwrap().contains_key(&key) {
                 continue;
             }
@@ -1226,8 +1229,8 @@ impl Hub {
         if new {
             {
                 let mut c = self.collages.lock().unwrap();
-                let now: HashSet<String> = items.iter().map(|i| album_key(&i.t, i.s.as_deref())).collect();
-                c.retain(|k, _| now.contains(k));
+                let now: HashSet<&str> = items.iter().map(|i| i.t.as_str()).collect();
+                c.retain(|k, _| now.contains(k.as_str()));
                 store::write(&self.dir.join("collages.json"), &*c);
             }
             self.tell("library", json!({ "kind": "playlists", "error": null }));

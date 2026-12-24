@@ -3,7 +3,7 @@ import type { Cut, What } from "./tally";
 export type Step = { i?: number; t: string; s?: string };
 /** The way to something in Roon's lists: which list, and what to open at each level. */
 export type Ref = { h: string; input?: string; path: Step[] };
-export type Item = { i: number; t: string; s?: string; k?: string; h?: string; prompt?: string; /** Every copy of an album that stands for several, itself among them. */ v?: Copy[]; /** Its own address, when it isn't simply inside of what's shown. */ at?: Ref; /** Every entry Roon has of an artist who stands for several, the one in front first. */ same?: Item[]; /** The names of an artist's albums, where more than one entry has a name like theirs. */ al?: string[] };
+export type Item = { i: number; t: string; s?: string; k?: string; h?: string; prompt?: string; /** Every copy of an album that stands for several, itself among them. */ v?: Copy[]; /** Its own address, when it isn't simply inside of what's shown. */ at?: Ref; /** Every entry Roon has of an artist who stands for several, the one in front first. */ same?: Item[]; /** The names of an artist's albums, where more than one entry has a name like theirs. */ al?: string[]; /** The picture a playlist came with, whichever it shows. */ was?: string };
 /** One copy of an album: how many songs it has, and whether the copies that stay have them all. */
 export type Copy = Item & { n: number; spare: boolean };
 export type Page = { ref: Ref; title: string; subtitle?: string; image?: string; total: number; items: Item[] };
@@ -12,7 +12,7 @@ export type Kind = "albums" | "artists" | "playlists" | "tracks" | "genres" | "c
 export type Tidal = { on: boolean; waiting: boolean; reading: { kind: string; done: number } | null; error: string | null; /** With a date: those saved as an album, and those with a saved song. */ albums: number; saved: number; tracks: number; playlists: number; at: number; /** Whether the sign-in covers TIDAL's own mixes. */ recommends: boolean };
 /** How much of a playlist's songs has been read from TIDAL. */
 export type Far = { done: number; total: number; whole: boolean };
-export type List = { items: Item[]; seen?: number[]; /** When TIDAL says each was added, once connected to it. */ added?: number[]; /** When each playlist was last edited, also from TIDAL. */ edited?: number[]; /** What each comes in on TIDAL, such as "HIRES_LOSSLESS DOLBY_ATMOS". */ best?: (string | null)[]; /** Of the artists, the `i` of those with an album cover in place of a picture. */ lent?: number[]; at: number; total: number };
+export type List = { items: Item[]; seen?: number[]; /** When TIDAL says each was added, once connected to it. */ added?: number[]; /** When each playlist was last edited, also from TIDAL. */ edited?: number[]; /** What each comes in on TIDAL, such as "HIRES_LOSSLESS DOLBY_ATMOS". */ best?: (string | null)[]; /** Of the artists, the `i` of those with an album cover in place of a picture. */ lent?: number[]; /** Of the playlists: the covers inside, "one+two+three+four", for those with no picture but a default one. */ own?: (string | null)[]; at: number; total: number };
 
 export type Volume = { type: string; min?: number; max?: number; value?: number; step?: number; is_muted?: boolean; /** The comfortable limit set in Roon. */ soft_limit?: number };
 export type Output = {

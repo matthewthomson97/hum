@@ -9,7 +9,7 @@ import { useBest } from "./best";
 import { performers, plain, song } from "./logic";
 import { Ring } from "./Ring";
 import { albumOf, openAlbum } from "./record";
-import { ask, get, go, openArtist, play, say, set, setting, use, useStarting, type MenuItem } from "./store";
+import { ask, chooseSleeve, get, go, openArtist, play, say, set, setting, use, useStarting, type MenuItem } from "./store";
 import type { Act, Found, Item, Ref } from "./types";
 
 /** For an artist who stands for several, the way to the one in front: Roon only knows that by its own line. */
@@ -41,6 +41,11 @@ export function itemMenu(ref: Ref, i: Item, extra: MenuItem[] = [], al?: string 
   if (i.s && (isSong ? !radio : ref.h === "albums" || /albums/i.test(ref.path[0]?.t ?? ""))) {
     const s = isSong ? whoOf({ t: i.t, a: i.s, al: al || undefined, k: i.k }, by) : i.s;
     more.push({ label: `Go to ${s}`, run: () => openArtist(s, isSong ? al || undefined : i.t) });
+  }
+  const list = ref.h === "playlists" && ref.path.length === 1 ? get().lists.playlists?.items.find((p) => p.t === i.t) : undefined;
+  if (list?.was) {
+    const mine = !!list.k?.startsWith("own:");
+    more.push({ label: mine ? "Use the original cover" : "Use hum’s cover", run: () => chooseSleeve(i.t, !mine) });
   }
   if (isArtist(ref, i)) more.push({ label: "Same as another artist…", run: () => set({ popup: "people", person: get().lists.artists?.items.find((a) => entries(a).some((x) => x.i === step(i).i)) }) });
   return more.length ? [...acts, null, ...more] : acts;

@@ -341,22 +341,25 @@ async fn dates_from_tidal() {
     hub.call("play", json!({ "refs": [{ "h": "albums", "path": [step(&l["items"][1])] }], "act": "now", "zone": state["zones"][0]["zone_id"] })).await.unwrap();
     until(&mut rx, "a cover for what's playing", |n, v| n == "zones" && v[0]["now_playing"]["image_key"] == l["items"][1]["k"]).await;
 
-    // Roon has no picture for this one, so it's TIDAL's, and the other one has covers from inside.
+    // Roon has no picture for this one, so it's TIDAL's.
     let k = p["k"].as_str().unwrap();
     assert!(k.starts_with("tidal_"), "{k}");
     let (small, large) = (hub.cover(k, 120).await.unwrap(), hub.cover(k, 1200).await.unwrap());
     assert!(String::from_utf8(small.0).unwrap().contains("TIDAL 160") && String::from_utf8(large.0).unwrap().contains("TIDAL 1080"));
     assert!(hub.cover("tidal_nope_1", 120).await.is_none());
-    let mut late = Value::Null;
+    // Those that only have the default picture say what's in them, for hum to draw a cover from.
+    let mut own = Value::Null;
     for _ in 0..50 {
         let l = hub.call("list", json!({ "kind": "playlists" })).await.unwrap();
-        late = l["items"].as_array().unwrap().iter().find(|x| x["t"] == "Late").unwrap()["k"].clone();
-        if !late.is_null() {
+        let of = |t: &str| l["own"][l["items"].as_array().unwrap().iter().position(|x| x["t"] == t).unwrap()].clone();
+        own = json!([of("Late"), of(p["t"].as_str().unwrap()), of("Headphones only")]);
+        if !own[0].is_null() && !own[1].is_null() {
             break;
         }
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
-    assert_eq!(late.as_str().unwrap().split('+').count(), 4, "{late}");
+    assert!((0..2).all(|n| own[n].as_str().unwrap().split('+').count() == 4), "{own}");
+    assert!(own[2].is_null(), "TIDAL made that one");
 
     // A very long one is there in two goes.
     let long = lists["items"].as_array().unwrap().last().unwrap();
