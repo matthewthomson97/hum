@@ -11,6 +11,14 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: "0.8",
+    date: "Dec 2026",
+    headline: "A song's list follows right behind it",
+    notes: [
+      "Double-click a song and the ones right below it follow. Before, hum could skip the first fifty when the song took a moment to start",
+    ],
+  },
+  {
     version: "0.7",
     date: "Dec 2026",
     headline: "A Home page, fuller album and artist pages, and lists that play on",
