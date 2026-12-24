@@ -369,7 +369,7 @@ function databases(u) {
 const TIDAL_LIFE = Number(process.env.FAKE_TIDAL_LIFE ?? 86400);
 let scope = "collection.read playlists.read recommendations.read";
 const codes = new Map(), tokens = new Map();
-let busyOnce = true, signedIn = process.env.FAKE_TIDAL_REVOKED ? null : "refresh-1";
+let busy = 1, busyFor = "1", signedIn = process.env.FAKE_TIDAL_REVOKED ? null : "refresh-1";
 const day = (n) => new Date(Date.UTC(2026, 11, 20) - n * 864e5).toISOString();
 const tAlbums = albums.map((a, i) => ({ a, i })).filter(({ i }) => (YEARS ? i % 52 === 1 : i % 3)).reverse().map(({ a, i }, n) => ({ type: "albums", id: `al${i}`, title: a.title.replace(" (Remastered)", ""), artist: a.artist, at: YEARS ? added((n * 7) % 18, n) : day(n) }));
 const tTracks = albums.slice(0, YEARS ? 3600 : 30).map((a, i) => ({ type: "tracks", id: `tr${i}`, title: a.tracks[0].title, artist: a.artist, at: YEARS ? added((i * 5) % 18, i) : day(i * 2), album: { id: `al${i}`, title: a.title, artist: a.artist } }));
@@ -418,6 +418,8 @@ function tidal(req, u, body) {
   HERE = req.headers.host;
   const pic = /^\/tidal-cover\/(\w+)\/(\d+)/.exec(u.pathname);
   if (pic) return [200, `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><rect width="100" height="100" fill="hsl(${pic[1].length * 57} 60% 45%)"/><circle cx="50" cy="50" r="30" fill="#fff8"/><text x="50" y="54" font-size="10" text-anchor="middle">TIDAL ${pic[2]}</text></svg>`, { "Content-Type": "image/svg+xml" }];
+  // TIDAL has had enough, for `n` questions, each time asking for `s` seconds.
+  if (u.pathname === "/fake/busy") return (busy = +u.searchParams.get("n")), (busyFor = u.searchParams.get("s")), [200, {}];
   // Someone adds a song to the last playlist.
   if (u.pathname === "/fake/add") {
     const l = tLists.at(-1), now = new Date(Date.UTC(2026, 11, 22)).toISOString();
@@ -443,7 +445,7 @@ function tidal(req, u, body) {
   }
   if (!u.pathname.startsWith("/v2/")) return;
   if ((tokens.get(req.headers.authorization?.slice(7)) ?? 0) < Date.now()) return [401, { errors: [{ status: "401" }] }];
-  if (busyOnce) return (busyOnce = false), [429, { errors: [{ status: "429" }] }, { "Retry-After": "1" }];
+  if (busy > 0) return busy--, [429, { errors: [{ status: "429" }] }, { "Retry-After": busyFor }];
   const path = u.pathname.slice(3), page = (all, doc) => [200, tidalPage(u, all, path, doc)];
   if (path === "/userCollectionAlbums/me/relationships/items") return page(tAlbums, q.get("include").includes("coverArt") ? (l) => illustrated(named(l)) : named);
   if (path === "/userCollectionTracks/me/relationships/items") {

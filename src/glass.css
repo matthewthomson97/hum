@@ -228,7 +228,7 @@ option { background: #272727; color: #fff; }
 .side nav { display: flex; flex-direction: column; gap: 2px; }
 .navb { display: flex; align-items: center; gap: 12px; height: 38px; padding: 0 12px; border-radius: 5px; }
 .navb:hover { background: rgba(255, 255, 255, 0.1); }
-.navb.on { background: none; font-weight: 600; }
+.navb.on { font-weight: 600; }
 .navb.on .icon { color: var(--accent); }
 /* The chosen one has hum's wave under its name. */
 .under { position: relative; }
