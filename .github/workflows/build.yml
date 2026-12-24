@@ -125,6 +125,7 @@ jobs:
   mac:
     if: (github.event_name != 'pull_request' || !github.event.pull_request.draft) && inputs.only != 'windows'
     runs-on: ${{ inputs.mac_on || 'xcode-27' }}
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
@@ -199,7 +200,8 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
-  # GitHub drops a job that no Mac took, so ask for one again until there is one.
+  # GitHub drops a job that no Mac took, and loses a Mac now and then, so ask again until one got to
+  # the tests.
   again:
     needs: mac
     if: always() && github.event_name == 'workflow_dispatch' && inputs.only == 'mac' && inputs.tries > 0 && needs.mac.result != 'success'
@@ -214,7 +216,7 @@ jobs:
           TRIES: ${{ inputs.tries }}
         run: |
           runs="repos/$GITHUB_REPOSITORY/actions/runs"
-          got=$(gh api "$runs/$GITHUB_RUN_ID/jobs" --jq '[.jobs[] | select(.name == "mac" and (.runner_name // "") != "")] | length')
+          got=$(gh api "$runs/$GITHUB_RUN_ID/jobs" --jq '[.jobs[] | select(.name == "mac") | .steps[]? | select(.name == "Rust tests" and .conclusion != null)] | length')
           if [ "$got" != 0 ]; then echo "There was a Mac this time"; exit 0; fi
           gh api -X POST "repos/$GITHUB_REPOSITORY/actions/workflows/build.yml/dispatches" \
             -f ref="$GITHUB_REF_NAME" -f "inputs[only]=mac" -f "inputs[mac_on]=$MAC_ON" -f "inputs[tries]=$((TRIES - 1))"
