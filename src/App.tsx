@@ -1,6 +1,7 @@
 import { Backs } from "./Backs";
 import { toggleLyrics, toggleQueue, useColumns, washed } from "./Backing";
 import { isOurs, type Raised } from "./raised";
+import { AddPanel } from "./Adding";
 import { AboutArtist } from "./Artist";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
@@ -106,7 +107,7 @@ export function App() {
         <Leaving>{panel === "rooms" ? <Rooms /> : panel === "quality" ? <Quality /> : panel === "sleep" ? <Sleep /> : null}</Leaving>
         <Footer />
       </div>
-      <Leaving>{panel && isOurs(popup) ? null : popup === "rooms" ? <Rooms /> : popup === "quality" ? <Quality /> : popup === "sleep" ? <Sleep /> : popup === "sources" ? <PlaylistPicker /> : popup === "eras" ? <EraPicker /> : popup === "records" ? <Records /> : popup === "people" ? <SamePeople /> : popup === "category" ? <Maker /> : popup === "about" ? <AboutArtist /> : popup === "working" ? <WorkingPanel /> : null}</Leaving>
+      <Leaving>{panel && isOurs(popup) ? null : popup === "rooms" ? <Rooms /> : popup === "quality" ? <Quality /> : popup === "sleep" ? <Sleep /> : popup === "sources" ? <PlaylistPicker /> : popup === "eras" ? <EraPicker /> : popup === "records" ? <Records /> : popup === "people" ? <SamePeople /> : popup === "category" ? <Maker /> : popup === "about" ? <AboutArtist /> : popup === "adding" ? <AddPanel /> : popup === "working" ? <WorkingPanel /> : null}</Leaving>
       <Menu />
       <Notices />
       {drift && <Drift />}

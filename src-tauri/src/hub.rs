@@ -20,7 +20,7 @@ use crate::mood::{Mood, Stage};
 use crate::past::Past;
 use crate::usage::{self, Meter};
 use crate::outside::Outside;
-use crate::tidal::Tidal;
+use crate::tidal::{Tidal, To, Wish};
 use crate::{lyrics, quality, sood, store};
 
 mod moods;
@@ -1450,11 +1450,11 @@ impl Hub {
     }
 
     /// Says which page to open, and waits for the answer behind the scenes.
-    async fn tidal_connect(self: &Arc<Self>, id: String, mixes: bool) -> Result<Value, String> {
+    async fn tidal_connect(self: &Arc<Self>, id: String, mixes: bool, adds: bool) -> Result<Value, String> {
         self.tidal_stop_waiting();
         // The port of a sign-in just called off takes a moment to come free.
         tokio::time::sleep(Duration::from_millis(50)).await;
-        let w = self.tidal.begin(&id, mixes).await?;
+        let w = self.tidal.begin(&id, mixes, adds).await?;
         let url = w.url.clone();
         self.saved.lock().unwrap().settings.insert("tidal.id".into(), json!(id.trim()));
         self.save();
@@ -1864,7 +1864,7 @@ impl Hub {
                 Ok(Value::Null)
             }
             "tidal" => Ok(self.tidal_value()),
-            "tidal_connect" => self.tidal_connect(arg(&a, "id")?, a["mixes"] != false).await,
+            "tidal_connect" => self.tidal_connect(arg(&a, "id")?, a["mixes"] != false, a["adds"] != false).await,
             "tidal_cancel" => {
                 self.tidal_stop_waiting();
                 self.tidal_is(|n| n.waiting = false);
@@ -1879,6 +1879,16 @@ impl Hub {
             }
             // Whether TIDAL has this playlist; and when each of its songs was added to it.
             "tidal_has" => Ok(json!(self.tidal.on() && self.tidal.has_playlist(&arg::<String>(&a, "t")?, a["s"].as_str()))),
+            // The playlists that can be added to; and adding songs or albums to one, to a new one, or to
+            // the library. That's done on TIDAL, and Roon follows when it next syncs.
+            "tidal_lists" => self.signed_out(self.tidal.own_lists(&self.tidal_id()).await.map(|l| json!(l))),
+            "tidal_add" => {
+                let (items, to): (Vec<Wish>, To) = (arg(&a, "items")?, arg(&a, "to")?);
+                let _doing = self.past.during("tidal");
+                let r = self.tidal.add(&self.tidal_id(), &items, a["albums"] == true, to, |done, total| self.tell("adding", json!({ "done": done, "total": total }))).await;
+                self.wants_tidal.notify_one();
+                self.signed_out(r.map(|x| json!(x)))
+            }
             // TIDAL's own mixes, then the names of the songs in one. Each is then found in Roon by "find_song".
             "tidal_mixes" => Ok(json!(self.tidal.mixes(&self.tidal_id()).await?)),
             "tidal_mix" => Ok(json!(self.tidal.mix(&self.tidal_id(), &arg::<String>(&a, "id")?).await?)),

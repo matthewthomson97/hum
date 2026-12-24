@@ -1,5 +1,7 @@
 // Albums, songs and the rest as they appear in lists, and what a click on them does.
 import { Fragment, useEffect, useMemo, useState, type MouseEvent } from "react";
+import { addLines } from "./Adding";
+import { isAlbum, isMine, wishOf } from "./wishes";
 import { Icon, type IconName } from "./Icon";
 import { Cover, menuAt } from "./bits";
 import { entries, peopleIn } from "./artists";
@@ -53,6 +55,8 @@ export function itemMenu(ref: Ref, i: Item, extra: MenuItem[] = [], al?: string 
   const isSong = playable(i), radio = i.h === "action";
   const acts = ACTS.filter(([a]) => (radio ? a === "now" : !(isSong && a === "shuffle"))).map(([a, label]) => ({ label, run: () => void play([ref], a) }));
   const more: MenuItem[] = [...extra];
+  const album = isAlbum(ref, i), wish = (isSong && !radio) || album ? wishOf(ref, by, al || undefined) : undefined;
+  if (wish) more.push(...addLines([album ? { t: i.t, s: wish.s } : wish], album ? "album" : "song", isMine(ref)));
   if (!isSong) more.push({ label: "Open", run: () => openItem(ref, i) });
   if (isSong && !radio && al !== false) more.push(toAlbum({ t: i.t, a: i.s ?? "", al, k: i.k }));
   if (i.s && (isSong ? !radio : ref.h === "albums" || /albums/i.test(ref.path[0]?.t ?? ""))) {
@@ -88,7 +92,7 @@ export async function playSong({ t, a }: Song, act: Act = "now", quiet = false):
 }
 export const songMenu = (p: Song): MenuItem[] => ACTS.filter(([a]) => a === "now" || a === "next" || a === "queue").map(([a, label]) => ({ label, run: () => void playSong(p, a) }));
 /** For what's playing now, or waiting in the queue. */
-export const songLines = (l: { line1: string; line2?: string; line3?: string }, k?: string): MenuItem[] => [...songMenu({ t: l.line1, a: l.line2 ?? "" }), null, toAlbum({ t: l.line1, a: l.line2 ?? "", al: l.line3, k }), ...toArtists(performing({ t: l.line1, a: l.line2 ?? "", al: l.line3, k }), l.line3)];
+export const songLines = (l: { line1: string; line2?: string; line3?: string }, k?: string): MenuItem[] => [...songMenu({ t: l.line1, a: l.line2 ?? "" }), null, ...(l.line2 ? addLines([{ t: song(l.line1).t, s: l.line2, al: l.line3 }], "song") : []), toAlbum({ t: l.line1, a: l.line2 ?? "", al: l.line3, k }), ...toArtists(performing({ t: l.line1, a: l.line2 ?? "", al: l.line3, k }), l.line3)];
 export const lineMenu = (e: MouseEvent, l: { line1: string; line2?: string; line3?: string }, k?: string) => menuAt(e, songLines(l, k));
 
 /** Adds to the end of the queue in one click, and says so where it was clicked. */

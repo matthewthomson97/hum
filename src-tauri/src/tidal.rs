@@ -1,13 +1,17 @@
 //! When things were added on TIDAL, which Roon knows but doesn't tell extensions. Read through
-//! TIDAL's official API with a read-only sign-in, and matched to Roon's lists by title and artist,
-//! as names are all Roon gives.
+//! TIDAL's official API, and matched to Roon's lists by title and artist, as names are all Roon gives.
+//! It only looks, unless the sign-in was also made for adding: then `add.rs` puts songs and albums in
+//! the library or a playlist there, and Roon takes that over when it next syncs.
 //!
 //! TIDAL's developer terms shape this file: what's read is a temporary copy, kept up to date,
 //! dropped after a week without contact and deleted on signing out. They also rule out any use
 //! with AI, so nothing from here may reach a model. TIDAL's own mixes are kept in memory only, and
 //! shown as they are: under TIDAL's name, in its order.
 
-use std::collections::{HashMap, HashSet};
+mod add;
+pub use add::{To, Wish};
+
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -31,6 +35,8 @@ const BACK: &str = "http://127.0.0.1:47863/tidal";
 const SCOPES: &str = "collection.read playlists.read";
 /// For TIDAL's mixes. An app registered without it can still have the dates.
 const MIXES: &str = "recommendations.read";
+/// For adding to the library and playlists: the last is for finding out which song on TIDAL it is.
+const ADDS: &str = "collection.write playlists.write search.read";
 /// Mixes change once a day or less.
 const HOUR: Duration = Duration::from_secs(60 * 60);
 /// What's popular changes slowly.
@@ -314,6 +320,8 @@ pub struct Tidal {
     stars: Mutex<Stars>,
     /// The songs of albums that were opened, by album.
     songs: Mutex<HashMap<String, Vec<One>>>,
+    /// The playlists that can be added to, and when they were read.
+    own: Mutex<Option<(Instant, Vec<Playlist>)>>,
     /// Holding it keeps the questions one at a time.
     pace: tokio::sync::Mutex<Pace>,
     /// Until when TIDAL has asked hum to wait, in seconds since 1970, or 0.
@@ -343,8 +351,8 @@ impl Drop for Wants<'_> {
 /// A sign-in that's waiting for the browser to come back.
 pub struct Waiting {
     pub url: String,
-    /// The same without the mixes, for when TIDAL won't have the first.
-    plainer: Option<String>,
+    /// What to ask for and the page for it: everything first, then less for when TIDAL won't have that.
+    pages: VecDeque<(String, String)>,
     listener: TcpListener,
     id: String,
     verifier: String,
@@ -362,6 +370,7 @@ impl Tidal {
             mixes: Mutex::default(),
             stars: Mutex::default(),
             songs: Mutex::default(),
+            own: Mutex::default(),
             token_file,
             file,
             http: reqwest::Client::builder()
@@ -397,6 +406,7 @@ impl Tidal {
         *self.kept.lock().unwrap() = Kept::default();
         *self.mixes.lock().unwrap() = Mixes::default();
         *self.stars.lock().unwrap() = Stars::default();
+        *self.own.lock().unwrap() = None;
         self.songs.lock().unwrap().clear();
         let _ = std::fs::remove_file(&self.token_file);
         let _ = std::fs::remove_file(&self.file);
@@ -418,7 +428,7 @@ impl Tidal {
     pub fn summary(&self) -> Value {
         let k = self.kept.lock().unwrap();
         let said = |x: Option<bool>| k.tracks.iter().filter(|o| o.on == x).count();
-        json!({ "streams": { "yes": said(Some(true)), "no": said(Some(false)), "unsaid": said(None) }, "albums": k.all_albums().len(), "saved": k.albums.len(), "tracks": k.tracks.len(), "playlists": k.playlists.len(), "at": k.checked, "hold": *self.hold.borrow(), "recommends": k.scope.split(' ').any(|s| s == MIXES) })
+        json!({ "streams": { "yes": said(Some(true)), "no": said(Some(false)), "unsaid": said(None) }, "albums": k.all_albums().len(), "saved": k.albums.len(), "tracks": k.tracks.len(), "playlists": k.playlists.len(), "at": k.checked, "hold": *self.hold.borrow(), "recommends": allows(&k.scope, MIXES), "adds": allows(&k.scope, ADDS) })
     }
 
     /// The saved songs TIDAL says can't be streamed, with their artists.
@@ -432,7 +442,7 @@ impl Tidal {
     // ---- Signing in ----
 
     /// Gets ready for the browser to come back, and says which page to open.
-    pub async fn begin(&self, id: &str, mixes: bool) -> Result<Waiting, String> {
+    pub async fn begin(&self, id: &str, mixes: bool, adds: bool) -> Result<Waiting, String> {
         let id = id.trim();
         if id.is_empty() || !id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_') {
             return Err("That doesn't look like a Client ID. Copy it from your app on TIDAL's developer dashboard.".into());
@@ -455,14 +465,21 @@ impl Tidal {
             // Some sign-in pages take a plus for a plus, not a space.
             Ok::<_, String>(url.to_string().replace('+', "%20"))
         };
-        let (url, plainer) = if mixes { (page(&format!("{SCOPES} {MIXES}"))?, Some(page(SCOPES)?)) } else { (page(SCOPES)?, None) };
-        Ok(Waiting { url, plainer, listener, id: id.into(), verifier, state })
+        let mut pages = VecDeque::new();
+        for (m, a) in [(true, true), (false, true), (true, false), (false, false)] {
+            if (m && !mixes) || (a && !adds) {
+                continue;
+            }
+            let scope = [SCOPES, if m { MIXES } else { "" }, if a { ADDS } else { "" }].iter().filter(|s| !s.is_empty()).copied().collect::<Vec<_>>().join(" ");
+            pages.push_back((scope.clone(), page(&scope)?));
+        }
+        Ok(Waiting { url: pages[0].1.clone(), pages, listener, id: id.into(), verifier, state })
     }
 
     /// Waits for the browser, then trades its code for a sign-in.
     pub async fn finish(&self, w: Waiting) -> Result<(), String> {
-        let mut plainer = w.plainer.clone();
-        let code = tokio::time::timeout(SIGN_IN, answer(&w.listener, &w.state, &mut plainer)).await.map_err(|_| "Signing in to TIDAL took too long. Try again.".to_string())??;
+        let mut pages = w.pages;
+        let code = tokio::time::timeout(SIGN_IN, answer(&w.listener, &w.state, &mut pages)).await.map_err(|_| "Signing in to TIDAL took too long. Try again.".to_string())??;
         drop(w.listener);
         let form = [("grant_type", "authorization_code"), ("client_id", &w.id), ("code", &code), ("redirect_uri", BACK), ("code_verifier", &w.verifier)];
         let r = self.token(&form).await.map_err(|e| match e {
@@ -472,10 +489,18 @@ impl Tidal {
         if r["refresh_token"].as_str().is_none() {
             return Err("TIDAL didn't give a lasting sign-in.".into());
         }
-        // Another account may have been signed in before.
-        self.disconnect();
+        if self.on() {
+            // Signed in again for more. What was read stays, but as it can be another account now,
+            // everything is read once more.
+            self.kept.lock().unwrap().full = 0;
+            *self.mixes.lock().unwrap() = Mixes::default();
+            *self.own.lock().unwrap() = None;
+            *self.grant.lock().unwrap() = Grant::default();
+        } else {
+            self.disconnect();
+        }
         // An answer that doesn't say what was granted means all that was asked.
-        self.kept.lock().unwrap().scope = if plainer.is_some() { format!("{SCOPES} {MIXES}") } else { SCOPES.into() };
+        self.kept.lock().unwrap().scope = pages.front().map(|p| p.0.clone()).unwrap_or_default();
         self.keep(&r)
     }
 
@@ -548,6 +573,20 @@ impl Tidal {
     async fn get(&self, id: &str, path: &str, query: &[(&str, &str)]) -> Result<Value, String> {
         let mut url = reqwest::Url::parse(&format!("{}/v2{path}", self.api)).map_err(|e| e.to_string())?;
         url.query_pairs_mut().extend_pairs(query);
+        match self.send(id, url, None).await? {
+            (200, v) => Ok(v),
+            (401 | 403, _) if path.starts_with("/artists/") => Err("TIDAL won't let hum see artists' pages.".into()),
+            (401 | 403, _) if path.starts_with("/searchResults") => Err("TIDAL won't let hum look up songs. Check that search.read is switched on for your app, then connect again.".into()),
+            (401 | 403, _) => Err("TIDAL won't show your library. Check that collection.read and playlists.read are switched on for your app, then connect again.".into()),
+            (c, _) => Err(format!("TIDAL said no ({c}).")),
+        }
+    }
+
+    /// Asks something, or with a `body` changes something, and gives TIDAL's answer once there is one:
+    /// being busy or having trouble isn't.
+    async fn send(&self, id: &str, url: reqwest::Url, body: Option<&Value>) -> Result<(u16, Value), String> {
+        // By this TIDAL knows a second try from a second wish.
+        let key = uuid::Uuid::new_v4().to_string();
         let (mut renewed, mut tries, mut told, mut waited) = (false, 0u32, 0u32, 0u64);
         while tries < 6 && waited < PATIENCE {
             let token = self.access(id).await?;
@@ -557,7 +596,11 @@ impl Tidal {
                 if let Some(t) = pace.last.map(|t| t + pace.apart).max(pace.until) {
                     tokio::time::sleep_until(t).await;
                 }
-                let r = self.http.get(url.clone()).bearer_auth(&token).header("Accept", "application/vnd.api+json").send().await;
+                let ask = match body {
+                    Some(b) => self.http.post(url.clone()).header("Content-Type", "application/vnd.api+json").header("Idempotency-Key", &key).body(b.to_string()),
+                    None => self.http.get(url.clone()),
+                };
+                let r = ask.bearer_auth(&token).header("Accept", "application/vnd.api+json").send().await;
                 pace.last = Some(Instant::now());
                 pace.until = None;
                 let r = r.map_err(|_| "Couldn't reach TIDAL. Check the internet connection.".to_string())?;
@@ -576,21 +619,23 @@ impl Tidal {
                 r
             };
             match r.status().as_u16() {
-                200 => {
-                    let b = r.bytes().await.map_err(|_| "TIDAL's answer broke off.".to_string())?;
-                    return serde_json::from_slice(&b).map_err(|_| "TIDAL gave an answer hum can't read.".into());
-                }
                 401 if !renewed => {
                     renewed = true;
                     self.grant.lock().unwrap().access = None;
                 }
-                401 | 403 if path.starts_with("/artists/") => return Err("TIDAL won't let hum see artists' pages.".into()),
-                401 | 403 => return Err("TIDAL won't show your library. Check that collection.read and playlists.read are switched on for your app, then connect again.".into()),
                 500..=599 => {
                     tokio::time::sleep(Duration::from_secs(2u64.pow(tries))).await;
                     tries += 1;
                 }
-                c => return Err(format!("TIDAL said no ({c}).")),
+                c => {
+                    let b = r.bytes().await.map_err(|_| "TIDAL's answer broke off.".to_string())?;
+                    return match serde_json::from_slice(&b) {
+                        Ok(v) => Ok((c, v)),
+                        // A change that worked needn't be explained, nor a no.
+                        Err(_) if c != 200 || body.is_some() => Ok((c, Value::Null)),
+                        Err(_) => Err("TIDAL gave an answer hum can't read.".into()),
+                    };
+                }
             }
         }
         Err("TIDAL is busy. hum will try again later.".into())
@@ -1240,6 +1285,11 @@ impl Tidal {
     }
 }
 
+/// Whether a sign-in for `scope` covers all of `wanted`.
+fn allows(scope: &str, wanted: &str) -> bool {
+    wanted.split(' ').all(|w| scope.split(' ').any(|s| s == w))
+}
+
 enum Refused {
     /// The sign-in itself is no good.
     No,
@@ -1247,7 +1297,7 @@ enum Refused {
 }
 
 /// The browser coming back from TIDAL. Anything else that knocks is turned away.
-async fn answer(l: &TcpListener, state: &str, plainer: &mut Option<String>) -> Result<String, String> {
+async fn answer(l: &TcpListener, state: &str, pages: &mut VecDeque<(String, String)>) -> Result<String, String> {
     loop {
         let Ok((mut s, _)) = l.accept().await else { continue };
         let Ok(Some(path)) = tokio::time::timeout(Duration::from_secs(3), request(&mut s)).await else { continue };
@@ -1262,8 +1312,10 @@ async fn answer(l: &TcpListener, state: &str, plainer: &mut Option<String>) -> R
             return Ok(code);
         }
         if of("error").as_deref() != Some("access_denied")
-            && let Some(url) = plainer.take()
+            && pages.len() > 1
         {
+            pages.pop_front();
+            let url = &pages[0].1;
             let _ = s.write_all(format!("HTTP/1.1 302 Found\r\nLocation: {url}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").as_bytes()).await;
             let _ = s.shutdown().await;
             continue;
@@ -1271,7 +1323,7 @@ async fn answer(l: &TcpListener, state: &str, plainer: &mut Option<String>) -> R
         say(&mut s, "200 OK", "TIDAL wasn't connected. You can close this page and go back to hum.").await;
         return Err(match of("error").as_deref() {
             Some("access_denied") => "TIDAL wasn't connected, because the sign-in was turned down.".into(),
-            _ => "TIDAL didn't allow the sign-in. Check the Client ID, and that the redirect address and the two scopes are saved in your app.".into(),
+            _ => "TIDAL didn't allow the sign-in. Check the Client ID, and that the redirect address and the scopes are saved in your app.".into(),
         });
     }
 }

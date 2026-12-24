@@ -5,6 +5,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { disable, enable, isEnabled } from "@tauri-apps/plugin-autostart";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { call, inApp } from "./api";
+import { Allow } from "./Adding";
 import { Lined } from "./Lined";
 import { Icon } from "./Icon";
 import { span, useHold } from "./listed";
@@ -114,7 +115,7 @@ function Part({ title, note, children }: { title: string; note?: ReactNode; chil
     </section>
   );
 }
-function Line({ title, note, children }: { title: string; note?: ReactNode; children: ReactNode }) {
+function Line({ title, note, children }: { title: string; note?: ReactNode; children?: ReactNode }) {
   return <div className="line"><span><b>{title}</b>{note && <small>{note}</small>}</span>{children}</div>;
 }
 
@@ -368,24 +369,28 @@ const BACK = "http://127.0.0.1:47863/tidal";
 /** Roon knows when things were added but doesn't tell. TIDAL does, to an app of one's own. */
 function TidalDates() {
   const t = use((s) => s.tidal), saved = useSetting("tidal.id", "");
-  const [id, setId] = useState(saved), [mixes, setMixes] = useState(true);
-  const connect = () => call<string>("tidal_connect", { id, mixes }).then(visit, (e) => say(String(e), true));
+  const [id, setId] = useState(saved), [mixes, setMixes] = useState(true), [adds, setAdds] = useState(true);
+  const connect = () => call<string>("tidal_connect", { id, mixes, adds }).then(visit, (e) => say(String(e), true));
   const hold = useHold(), read = t && (hold ? `TIDAL asked for a break. hum goes on by itself in ${span(hold)}` : t.reading ? `Reading ${t.reading.kind}${t.reading.done ? `, ${t.reading.done.toLocaleString()} so far` : ""}…` : `Has dates for ${t.albums.toLocaleString()} albums${t.albums > t.saved ? ` (${t.saved.toLocaleString()} you saved, the rest from songs you saved)` : ""}, ${t.tracks.toLocaleString()} songs and ${t.playlists.toLocaleString()} playlists`);
   return (
-    <Part title="TIDAL" note={<>Lets you sort albums, songs, playlists and what's in them by when you added them on <button className="link" onClick={() => visit("https://tidal.com")}>TIDAL</button>, and adds TIDAL's own mixes to the TIDAL page and what's popular to the pages of artists. hum can only look, not change anything, and keeps the dates on this PC until you disconnect.</>}>
+    <Part title="TIDAL" note={<>Lets you sort albums, songs, playlists and what's in them by when you added them on <button className="link" onClick={() => visit("https://tidal.com")}>TIDAL</button>, and adds TIDAL's own mixes to the TIDAL page and what's popular to the pages of artists. With your permission, hum can also add songs and albums to your library and playlists there. It never removes anything, and keeps the dates on this PC until you disconnect.</>}>
       {t?.on ? (
+        <>
         <Line title="Connected to TIDAL" note={<>{t.error ?? read}{!t.recommends && !t.reading && !t.error && ". TIDAL's mixes aren't included. For those, disconnect and connect again with recommendations.read switched on in your app"}</>}>
           <button className="btn" disabled={!!t.reading} onClick={() => ask("refresh", { kind: "albums" })}>Check now</button>
           <button className="btn" onClick={() => ask("tidal_disconnect")}>Disconnect</button>
         </Line>
+        {t.adds ? <Line title="Adding is allowed" note="Right-click a song or album, or select several, to add them to your library or a playlist. It happens on TIDAL, and Roon shows it after its next TIDAL sync. Roon has a button to sync right away, in its own Settings, under Services" /> : <><Line title="Add songs and albums from hum" note="To your library and playlists. hum may only look so far, and this lets it add as well" /><Allow /></>}
+        </>
       ) : (
         <>
           <ol className="guide">
             <li><b>Make an app on TIDAL</b><p><button className="btn" onClick={() => visit("https://developer.tidal.com/dashboard")}>Open TIDAL's developer dashboard</button> Sign in with your usual account and create an app. It's free.</p></li>
-            <li><b>Set it up</b><p>In the app's settings, add the redirect URI <code>{BACK}</code> <button className="link" onClick={() => navigator.clipboard.writeText(BACK).then(() => say("Copied"), () => say("Couldn't copy that.", true))}>Copy</button> and switch on the scopes <code>collection.read</code>, <code>playlists.read</code> and, for the mixes, <code>recommendations.read</code>. Save.</p></li>
+            <li><b>Set it up</b><p>In the app's settings, add the redirect URI <code>{BACK}</code> <button className="link" onClick={() => navigator.clipboard.writeText(BACK).then(() => say("Copied"), () => say("Couldn't copy that.", true))}>Copy</button> and switch on the scopes <code>collection.read</code>, <code>playlists.read</code> and, for the mixes, <code>recommendations.read</code>. To add songs from hum, also <code>collection.write</code>, <code>playlists.write</code> and <code>search.read</code>. Save.</p></li>
             <li><b>Paste its Client ID here</b><p>Not the Client Secret, which hum doesn't need.</p></li>
           </ol>
           <Toggle on={mixes} label="Include TIDAL's mixes" note="Turn this off if you left out recommendations.read" onChange={setMixes} />
+          <Toggle on={adds} label="Let hum add songs and albums" note="To your library and playlists. Turn this off if you left out the last three" onChange={setAdds} />
           <form className="line" onSubmit={(e) => (e.preventDefault(), connect())}>
             <span><b>Client ID</b><small role="status">{t?.waiting ? "Waiting for you to sign in, in your browser" : (t?.error ?? "Your browser opens, for you to sign in to TIDAL there")}</small></span>
             <span className="field"><input aria-label="TIDAL Client ID" value={id} spellCheck={false} autoComplete="off" onChange={(e) => setId(e.target.value)} /></span>

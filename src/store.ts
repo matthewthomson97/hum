@@ -16,10 +16,11 @@ import { playhead } from "./playhead";
 import { remember, type Recent } from "./recent";
 import { combine, complete, doubles, fold, holds, judge, nameOf, type Verdicts } from "./versions";
 import { adopt } from "./moods";
+import type { Adding } from "./Adding";
 import type { Roon } from "./offer";
 import type { Act, Far, Item, Kind, List, MoodList, MoodState, Own, Page, Play, QueueItem, Ref, Route, Screen, SignalPath, Start, Status, Tidal, Zone } from "./types";
 
-export type Popup = "rooms" | "quality" | "sleep" | "sources" | "eras" | "records" | "people" | "category" | "working" | "about" | null;
+export type Popup = "rooms" | "quality" | "sleep" | "sources" | "eras" | "records" | "people" | "category" | "working" | "about" | "adding" | null;
 export type MenuItem = { label: string; /** Said quietly after it. */ more?: string; run: () => void } | null;
 type State = {
   ready: boolean;
@@ -85,6 +86,8 @@ type State = {
   person?: Item;
   /** The one the popup "category" is about. */
   category?: Own;
+  /** What the popup "adding" is to add. */
+  adding?: Adding;
   menu: { x: number; y: number; items: MenuItem[] } | null;
 };
 
@@ -120,10 +123,10 @@ export function save(key: string, value: unknown) {
 // ---- Asking the Rust side ----
 
 let toasts = 0;
-export function say(text: string, bad = false) {
+export function say(text: string, bad = false, ms = bad ? 7000 : 2600) {
   const n = ++toasts;
   set({ toast: { text, bad, n } });
-  setTimeout(() => state.toast?.n === n && set({ toast: null }), bad ? 7000 : 2600);
+  setTimeout(() => state.toast?.n === n && set({ toast: null }), ms);
 }
 /** Like `call`, but a failure is shown at the bottom of the screen instead of thrown. */
 export async function ask<T>(cmd: string, args: object = {}): Promise<T | undefined> {
@@ -614,6 +617,7 @@ export async function start() {
   on<State["job"]>("job", (job) => set({ job }));
   on<State["sleep"]>("sleep", (sleep) => set({ sleep }));
   if (!small) on<Tidal>("tidal", (tidal) => set({ tidal }));
+  if (!small) on<{ done: number; total: number }>("adding", ({ done, total }) => total > 5 && say(done < total ? `Looking up ${done + 1} of ${total} on TIDAL…` : "Adding them on TIDAL…"));
   if (!small) on<State["reading"]>("tidallist", (reading) => set({ reading }));
   if (!small) on<MoodState>("mood", (mood) => set({ mood }));
   // Only while it's waited for: after "Stop" the rest still trickles in.
