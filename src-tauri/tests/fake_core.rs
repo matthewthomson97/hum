@@ -613,7 +613,16 @@ async fn changing_the_queue() {
     let edit = |change: Value| hub.call("queue_edit", json!({ "zone": "z1", "change": change }));
     let state = async || ids(&hub.call("state", json!({})).await.unwrap()["queue"]);
     // What was played before is in Roon's own queue still.
-    let was = state().await;
+    // Roon tells of the last ones a moment after they're added.
+    let mut was = state().await;
+    loop {
+        tokio::time::sleep(Duration::from_millis(400)).await;
+        let now = state().await;
+        if now.len() > 6 && now == was {
+            break;
+        }
+        was = now;
+    }
     hub.call("transport", json!({ "method": "play_from_here", "body": { "zone_or_output_id": "z1", "queue_item_id": was[2] } })).await.unwrap();
     until(&mut rx, "two songs on", |n, v| n == "queue" && ids(v) == was[2..]).await;
     let q = was[2..].to_vec();
