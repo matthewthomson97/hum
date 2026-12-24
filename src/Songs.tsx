@@ -1,28 +1,25 @@
 // The songs of an artist, on their page beside their albums: every one in the library they're on,
 // also as a guest on somebody else's album, and from albums that aren't there as a whole.
-import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { peopleIn, songsBy } from "./artists";
+import { useMemo, useState, type ReactNode } from "react";
+import type { Theirs } from "./artists";
 import { Field, IconButton, Rows, SONGS } from "./bits";
 import { signs, skips } from "./groups";
 import { Icon } from "./Icon";
 import { meta, rootOf } from "./Library";
-import { filter, heard, song, sort, SORTS, type Sort } from "./logic";
-import { albumOf } from "./record";
+import { filter, heard, sort, SORTS, type Sort } from "./logic";
 import { usePicks } from "./select";
-import { MOST, need, play, refresh, save, shuffle, use, useSetting } from "./store";
+import { MOST, play, refresh, save, shuffle, use, useSetting } from "./store";
 import { KeepPlaying, playFromHere, playOn, Row, under } from "./things";
 import type { Act, Item } from "./types";
-import { oncePerAlbum } from "./versions";
+import { useTheirs } from "./theirs";
 
-const none: Item[] = [];
+const nothing: Theirs = { songs: [], also: [] };
 const root = rootOf("tracks");
 
 export function Songs({ a, header, between }: { a: Item; /** The top of the page, around the buttons. */ header: (acts: ReactNode) => ReactNode; /** The switch back to the albums. */ between: ReactNode }) {
   const list = use((s) => s.lists.tracks), busy = use((s) => s.indexing.tracks), error = use((s) => s.listError.tracks), history = use((s) => s.history);
-  const albums = use((s) => s.lists.albums?.items) ?? none, artists = use((s) => s.lists.artists?.items) ?? none;
-  useEffect(() => need("tracks"), []);
   const [q, setQ] = useState(""), [wide, setWide] = useState(false), [seed, setSeed] = useState(1);
-  const { songs, also } = useMemo(() => songsBy(a, oncePerAlbum(list?.items ?? none, albums), peopleIn(artists), (i) => albumOf({ t: song(i.t).t, a: i.s ?? "", k: i.k })), [a, list, albums, artists]);
+  const { songs, also } = useTheirs()?.get(a.i) ?? nothing;
   const all = useMemo(() => (wide ? [...songs, ...also] : songs), [songs, also, wide]);
 
   // The same dates as in Tracks. One order for every artist, as it's a matter of taste.

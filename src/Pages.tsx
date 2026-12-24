@@ -2,9 +2,10 @@
 // Also Roon's own search, and what was played before.
 import { Named } from "./Sounds";
 import { Songs } from "./Songs";
+import { useTheirs } from "./theirs";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { call } from "./api";
-import { once as oneEach, peopleIn } from "./artists";
+import { once as oneEach, peopleIn, told } from "./artists";
 import { Columns, Cover, Dot, Field, IconButton, menuAt, Rows, Segments, SONGS } from "./bits";
 import { Copies } from "./Copies";
 import { mixed, today } from "./finding";
@@ -41,7 +42,7 @@ export function Page({ route }: { route: Extract<Route, { at: "page" }> }) {
   const connected = use((s) => s.status.status === "connected");
   // What search found can be an artist of the library too, as long as only one has that name.
   const found = route.ref.h === "search" && !person && page?.items.some((i) => /^play artist$/i.test(i.t)) ? artists.filter((a) => plain(a.t) === plain(page.title)) : none;
-  const theirs = person ?? (found.length === 1 ? found[0] : undefined), [look, setLook] = useState(looks.get(JSON.stringify(route.ref)) ?? "albums"), asSongs = !!theirs && look === "songs";
+  const theirs = person ?? (found.length === 1 ? found[0] : undefined), [look, setLook] = useState(looks.get(JSON.stringify(route.ref)) ?? "albums"), asSongs = !!theirs && look === "songs", every = useTheirs(!!theirs);
   const tiles = useTiles();
   const [q, setQ] = useState("");
   const [picked, setBy] = useState<Sort>();
@@ -113,7 +114,7 @@ export function Page({ route }: { route: Extract<Route, { at: "page" }> }) {
         {(image || songs) && <Cover k={image} size={220} />}
         <div>
           <h1 title={title}>{title}</h1>
-          {sub && (at.h === "albums" || numbered ? <button className="link big" onClick={() => openArtist(sub, title)}>{sub}</button> : <p>{counted ?? sub}</p>)}
+          {sub && (at.h === "albums" || numbered ? <button className="link big" onClick={() => openArtist(sub, title)}>{sub}</button> : <p>{theirs ? told(theirs, every?.get(theirs.i)?.songs.length) : (counted ?? sub)}</p>)}
           {several && <Copies a={several} />}
           {person && <Namesakes a={person} />}
           {acts}
