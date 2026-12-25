@@ -28,7 +28,7 @@ export const RELEASES: Written<Text>[] = [
   {
     version: "0.10",
     date: "Dec 2026",
-    headline: "An easier Usage page, whole albums on the record, and mood playlists on both computers",
+    headline: "New TIDAL songs right away, whole albums on the record, and an easier Usage page",
     groups: [
       {
         title: "Albums, songs and artists",
@@ -48,8 +48,10 @@ export const RELEASES: Written<Text>[] = [
       },
       {
         title: "TIDAL",
-        gist: "Covers for its playlists, and their songs",
+        gist: "New songs right away, and covers for its playlists",
         notes: [
+          "Songs and albums you save on TIDAL are in Tracks and Albums right away, before Roon has them. They fade in and out while they're on their way, and you can play them already. hum looks when you come back to it, so there's nothing to press",
+          "A button above each list looks for new music on TIDAL and in Roon at once. It replaces Look for changes in Roon in the menu there",
           "TIDAL's own playlists get their covers much sooner: from TIDAL itself if you gave hum search there, and otherwise from the songs inside, three playlists at a time. hum remembers the ones it found inside, and draws one until then",
           "A TIDAL playlist that Roon shows without its songs is no longer called empty. hum asks again, and otherwise shows its songs from TIDAL",
         ],

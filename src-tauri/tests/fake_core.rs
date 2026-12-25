@@ -474,6 +474,24 @@ async fn dates_from_tidal() {
     assert_eq!(r["missing"], json!(["Never Made"]), "{r}");
     assert_eq!(r["added"].as_u64().unwrap() + r["already"].as_u64().unwrap(), 1, "{r}");
     assert_eq!(hub.call("tidal_add", ask).await.unwrap()["already"], 1);
+    // Saved in TIDAL's own app: it's on its way until Roon has it, and then in the list.
+    hub.call("refresh", json!({ "kind": "tracks" })).await.unwrap();
+    until(&mut rx, "the rest of TIDAL", |n, v| n == "tidal" && v["on"] == true && v["reading"].is_null()).await;
+    let ours = |v: &Value| v["tracks"].as_array().unwrap().iter().filter(|c| c["t"] == "Quite New").cloned().collect::<Vec<_>>();
+    assert!(ours(&hub.call("coming", json!({})).await.unwrap()).is_empty());
+    web.get("http://127.0.0.1:19360/fake/save?t=Quite%20New&a=Night%20Ferry&al=Newer&roon=2").send().await.unwrap();
+    let r = hub.call("look", json!({ "kind": "tracks" })).await.unwrap();
+    assert_eq!(r, json!({ "new": 0, "error": null }));
+    let way = ours(&hub.call("coming", json!({})).await.unwrap());
+    assert!(way.len() == 1 && way[0]["al"] == "Newer" && way[0]["s"] == "Night Ferry" && way[0]["k"].is_string(), "{way:?}");
+    let find = hub.call("find_album", json!({ "t": "Newer", "s": "Night Ferry" })).await.unwrap();
+    assert_eq!((&find["item"]["t"], &find["at"]["h"]), (&json!("Newer"), &json!("search")));
+    tokio::time::sleep(Duration::from_millis(2500)).await;
+    // As when somebody comes back to hum.
+    hub.call("look", json!({})).await.unwrap();
+    assert!(ours(&hub.call("coming", json!({})).await.unwrap()).is_empty());
+    let songs = hub.call("list", json!({ "kind": "tracks" })).await.unwrap();
+    assert!(songs["items"].as_array().unwrap().iter().any(|i| i["t"] == "Quite New"));
     // A whole album on a new playlist, which is there from then on.
     let album = json!([{ "t": albums[3]["t"], "s": albums[3]["s"] }]);
     let r = hub.call("tidal_add", json!({ "items": album, "albums": true, "to": { "new": "Fresh" } })).await.unwrap();

@@ -10,6 +10,7 @@ import { isMqaList } from "./mqa";
 import { able, type Tune } from "./unplayable";
 import { isPlayAll, pickZone, same, startOf, waitOn } from "./logic";
 import { after, type Change } from "./moving";
+import { byName, foundNew } from "./coming";
 import { nothingYet } from "./doing";
 import { turn } from "./motion";
 import { playhead } from "./playhead";
@@ -18,7 +19,7 @@ import { combine, complete, doubles, fold, holds, judge, nameOf, type Verdicts }
 import { adopt } from "./moods";
 import type { Adding } from "./Adding";
 import type { Roon } from "./offer";
-import type { Act, Far, Item, Kind, List, MoodList, MoodState, Own, Page, Play, QueueItem, Ref, Route, Screen, SignalPath, Start, Status, Tidal, Together, Zone } from "./types";
+import type { Act, Coming, Far, Item, Kind, List, MoodList, MoodState, Own, Page, Play, QueueItem, Ref, Route, Screen, SignalPath, Start, Status, Tidal, Together, Zone } from "./types";
 
 export type Popup = "rooms" | "quality" | "sleep" | "sources" | "eras" | "records" | "people" | "category" | "working" | "about" | "adding" | null;
 export type MenuItem = { label: string; /** Said quietly after it. */ more?: string; run: () => void } | null;
@@ -44,6 +45,8 @@ type State = {
   listError: Partial<Record<Kind, string>>;
   history: Play[];
   tidal: Tidal | null;
+  /** What Roon has yet to pick up from TIDAL. */
+  coming: { tracks: Coming[]; albums: Coming[] };
   /** What Roon has besides the library's own lists. Nothing until it's been read. */
   roon: Roon | null;
   /** The playlist TIDAL is being asked about, and how far that is. */
@@ -99,7 +102,7 @@ type State = {
 
 let state: State = {
   ready: false, status: { status: "searching" }, zones: [], queue: [], quality: { paths: {} }, line: [], back: false, waves: {}, settings: {}, settingsTab: "general", lists: {}, indexing: {}, listError: {},
-  history: [], tidal: null, roon: null, reading: null, mood: null, together: null, moodStep: "", moods: [], moodOpen: "", moodReady: "", genresRead: 0, job: null, onward: [], marks: [], mqa: [], sleep: null, toast: null, routes: [{ at: "list", kind: "albums" }], forward: [], starting: null, looked: 0, glow: "#dfe6f2", drift: "", screens: [], now: false, whole: false, queueOpen: false, lyricsOpen: false, popup: null, menu: null,
+  history: [], tidal: null, coming: { tracks: [], albums: [] }, roon: null, reading: null, mood: null, together: null, moodStep: "", moods: [], moodOpen: "", moodReady: "", genresRead: 0, job: null, onward: [], marks: [], mqa: [], sleep: null, toast: null, routes: [{ at: "list", kind: "albums" }], forward: [], starting: null, looked: 0, glow: "#dfe6f2", drift: "", screens: [], now: false, whole: false, queueOpen: false, lyricsOpen: false, popup: null, menu: null,
 };
 const listeners = new Set<() => void>();
 export const get = () => state;
@@ -569,6 +572,35 @@ export function sayArtists(a: Item, b: Item, same: boolean) {
   refoldArtists();
 }
 export const refresh = (kind: Kind) => ask("refresh", { kind });
+/** The lists being read, for what must not go before they're there. */
+let loading: Promise<unknown> = Promise.resolve();
+let wayN = 0;
+/** Puts what's on its way from TIDAL in the lists. A song is looked up in Roon's search once it's played.
+ *  An album has a page to open, so that's looked up first, and again later if it isn't found. */
+async function onTheWay(c: State["coming"], late = 0) {
+  const n = ++wayN, key = (x: Coming) => `${x.t}\u0001${x.s}\u0001${x.at}`, had = new Map(state.coming.albums.map((x) => [key(x), x.found]));
+  // What Roon has by now leaves this list as it joins the other one.
+  await loading;
+  if (n !== wayN) return;
+  set({ coming: { tracks: c.tracks.map((x) => ({ ...x, found: byName(x) })), albums: c.albums.map((x) => ({ ...x, found: had.get(key(x)) })) } });
+  let left = false;
+  for (const x of state.coming.albums) {
+    if (x.found) continue;
+    const found = await call<Coming["found"]>("find_album", { t: x.t, s: x.s }).catch(() => null);
+    if (n !== wayN) return;
+    if (found) set({ coming: { ...state.coming, albums: state.coming.albums.map((y) => (key(y) === key(x) ? { ...y, found } : y)) } });
+    else left = true;
+  }
+  if (left && late < 10) setTimeout(() => n === wayN && void onTheWay(c, late + 1), 60e3 * (late + 1));
+}
+/** Looks for new music on TIDAL and in Roon, and says what came of it. */
+export async function lookFor(kind: Kind) {
+  const r = await ask<{ new: number; error: string | null }>("look", { kind });
+  if (!r) return;
+  if (r.error) return say(r.error, true);
+  await loading;
+  say(foundNew(r.new, kind === "tracks" || kind === "albums" ? state.coming[kind].length : 0, kind));
+}
 /** Lists too long to keep on disk are read when they're first needed. */
 export const need = (kind: Kind) => void (state.lists[kind]?.items.length || loadList(kind).then(() => call<{ at: number }>("list", { kind }).then((l) => !l.at && refresh(kind))));
 
@@ -617,7 +649,7 @@ export async function start() {
   on<{ kind: Kind; done: number; total: number }>("indexing", (p) => set({ indexing: { ...state.indexing, [p.kind]: p } }));
   on<{ kind: Kind; error: string | null }>("library", ({ kind, error }) => {
     set({ indexing: { ...state.indexing, [kind]: undefined }, listError: { ...state.listError, [kind]: error ?? undefined } });
-    if (!error) loadList(kind);
+    if (!error) loading = Promise.all([loading, loadList(kind)]);
   });
   // Another window or the menu by the clock changed a setting. The rest the big one sets itself.
   on<{ key: string; value: unknown; /** Changed on the other computer. */ from?: string }>("setting", ({ key, value, from }) => {
@@ -635,6 +667,7 @@ export async function start() {
   if (!small) on<MoodList[]>("moods", (l) => set({ moods: adopt(l, () => crypto.randomUUID()) }));
   if (!small) on<Together>("together", (together) => set({ together }));
   if (!small) on<Tidal>("tidal", (tidal) => set({ tidal }));
+  if (!small) on<State["coming"]>("coming", (c) => void onTheWay(c));
   if (!small) on<{ done: number; total: number }>("adding", ({ done, total }) => total > 5 && say(done < total ? `Looking up ${done + 1} of ${total} on TIDAL…` : "Adding them on TIDAL…"));
   if (!small) on<State["reading"]>("tidallist", (reading) => set({ reading }));
   if (!small) on<MoodState>("mood", (mood) => set({ mood }));
@@ -657,4 +690,9 @@ export async function start() {
   set({ marks: (await ask<Tune[]>("unplayable")) ?? [], history: (await ask<Play[]>("history")) ?? [], tidal: (await ask<Tidal>("tidal")) ?? null, mood: (await ask<MoodState>("mood_state")) ?? null, together: (await ask<Together>("together")) ?? null, moods: adopt((await ask<MoodList[]>("mood_kept")) ?? [], () => crypto.randomUUID()) });
   await Promise.all((["albums", "artists", "playlists", "genres", "radio"] as Kind[]).map(loadList));
   set({ ready: true });
+  void call<State["coming"]>("coming").then(onTheWay, () => {});
+  // Something was saved in TIDAL's app, most likely, if anything: so on coming back from there, and now and then.
+  const look = () => void (document.visibilityState === "visible" && call("look").catch(() => {}));
+  addEventListener("focus", look);
+  setInterval(look, 5 * 60e3);
 }

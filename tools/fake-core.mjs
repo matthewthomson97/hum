@@ -518,7 +518,7 @@ let HERE = "";
 function tidal(req, u, body) {
   HERE = req.headers.host;
   const pic = /^\/tidal-cover\/(\w+)\/(\d+)/.exec(u.pathname);
-  if (pic) return [200, `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><rect width="100" height="100" fill="hsl(${pic[1].length * 57} 60% 45%)"/><circle cx="50" cy="50" r="30" fill="#fff8"/><text x="50" y="54" font-size="10" text-anchor="middle">TIDAL ${pic[2]}</text></svg>`, { "Content-Type": "image/svg+xml" }];
+  if (pic) return [200, `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><rect width="100" height="100" fill="hsl(${[...pic[1]].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 360, 7)} 60% 45%)"/><circle cx="50" cy="50" r="30" fill="#fff8"/><text x="50" y="54" font-size="10" text-anchor="middle">TIDAL ${pic[2]}</text></svg>`, { "Content-Type": "image/svg+xml" }];
   // TIDAL has had enough, for `n` questions, each time asking for `s` seconds.
   if (u.pathname === "/fake/busy") return (busy = +u.searchParams.get("n")), (busyFor = u.searchParams.get("s")), [200, {}];
   // Someone adds a song to the last playlist.
@@ -526,6 +526,17 @@ function tidal(req, u, body) {
     const l = tLists.at(-1), now = new Date(Date.UTC(2026, 11, 22)).toISOString();
     l.items.push({ type: "tracks", id: "added", title: "Brand New", artist: artists[0], at: now });
     return (l.edited = now), [200, {}];
+  }
+  // Someone saves a song in TIDAL's own app, and Roon notices `roon` seconds later: /fake/save?t=Title&a=Artist&roon=60.
+  if (u.pathname === "/fake/save") {
+    const p = u.searchParams, title = p.get("t") ?? "Brand New Morning", artist = p.get("a") ?? artists[0], on = p.get("al") ?? title, id = `new${tTracks.length}`, key = `c${98000 + tTracks.length}`;
+    tTracks.unshift({ type: "tracks", id, title, artist, at: new Date().toISOString(), album: { id: `al${id}`, title: on, artist } });
+    const a = { title: on, artist, key, genre: GENRES[0], genres: [GENRES[0]], format: FORMATS[1], tracks: [] };
+    a.tracks.push({ title, artist, album: on, key, len: 200, format: FORMATS[1] });
+    // Its search has it right away.
+    beyond.push(a);
+    setTimeout(() => (beyond.splice(beyond.indexOf(a), 1), albums.push(a), albums.sort((x, y) => x.title.localeCompare(y.title))), Number(p.get("roon") ?? 60) * 1000);
+    return [200, {}];
   }
   const q = u.searchParams;
   if (u.pathname === "/authorize") {

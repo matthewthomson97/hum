@@ -434,6 +434,12 @@ option { background: #272727; color: #fff; }
 @container (max-width: 760px) { .row:has(> .from) .name { flex-basis: 36%; } }
 @container (max-width: 520px) { .row:has(> .from) .name { flex: 1; } .from { display: none; } .from:has(.newto) { display: flex; } }
 .meta { max-width: 34%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* What Roon has yet to pick up from TIDAL. In steps, small enough not to be seen, as each one is a
+   picture of the window to draw. */
+.onway { animation: onway 3.2s infinite; }
+.onway:is(:hover, :focus-within) { animation: none; }
+@keyframes onway { 0%, 100% { opacity: 1; animation-timing-function: steps(20); } 50% { opacity: 0.4; animation-timing-function: steps(20); } }
+.ib.looking .icon { animation: spin 1s linear infinite; }
 
 .hero { display: flex; align-items: flex-end; gap: 24px; padding: 24px 20px 20px; }
 .hero > .cover { width: clamp(130px, 17vw, 230px); }
@@ -1023,11 +1029,14 @@ div.side > .listed { flex: 0 1 auto; align-self: stretch; min-height: 158px; dis
 
 @media (prefers-reduced-motion: reduce) {
   *, *::after { transition-duration: 0.01s !important; animation-duration: 0.01s !important; }
-  .spin { animation: none; }
+  .spin, .looking .icon { animation: none !important; }
+  .onway { animation: none; }
+  .onway:not(:hover, :focus-within) { opacity: 0.6; }
 }
 /* The same, from Movement in Settings. */
 [data-still="yes"] *, [data-still="yes"] *::after { transition-duration: 0.01s !important; animation-duration: 0.01s !important; }
-[data-still="yes"] .spin { animation: none; }
+[data-still="yes"] :is(.spin, .looking .icon, .onway) { animation: none; }
+[data-still="yes"] .onway:not(:hover, :focus-within) { opacity: 0.6; }
 
 /* ---- The song that's playing, in a list ---- */
 .named { display: flex; align-items: center; min-width: 0; max-width: 100%; }

@@ -75,7 +75,7 @@ export function song(t: string): { n?: string; t: string } {
 
 const collator = new Intl.Collator(undefined, { sensitivity: "base", numeric: true });
 export const sortable = (s: string) => song(s).t.replace(/^(the|an?) (?=\S)/i, "").replace(/^[^\p{L}\p{N}]+/u, "");
-const byText = (a: string, b: string) => collator.compare(sortable(a), sortable(b));
+export const byText = (a: string, b: string) => collator.compare(sortable(a), sortable(b));
 export const count = (i: { s?: string }) => Number(/(\d[\d,.]*) (?:track|album)/i.exec(i.s ?? "")?.[1].replace(/\D/g, "") ?? 0);
 
 export type Sort = "roon" | "title" | "artist" | "added" | "released" | "most" | "last" | "random" | "count";
@@ -120,7 +120,7 @@ export function sort(items: Item[], by: Sort, back: boolean, more: { kind: Kind 
   const { kind, seen, seed = 0 } = more;
   const h = (i: Item) => more.heard?.get(heardKey(i, kind));
   const cmp: Record<Sort, (a: Item, b: Item) => number> = {
-    roon: (a, b) => a.i - b.i,
+    roon: (a, b) => (a.way ?? a.i) - (b.way ?? b.i),
     title: (a, b) => byText(a.t, b.t) || byText(a.s ?? "", b.s ?? ""),
     artist: (a, b) => byText(a.s ?? "", b.s ?? "") || byText(a.t, b.t),
     added: (a, b) => (seen?.[b.i] ?? 0) - (seen?.[a.i] ?? 0),

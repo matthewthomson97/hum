@@ -40,6 +40,9 @@ export function KeepPlaying() {
   return <button className={`btn ${on ? "on" : ""}`} aria-pressed={on} title={on ? "Clicking a song plays it and goes on with the songs below it, in this order. Click to play only the song itself" : "Clicking a song plays only that one. Click to go on with the songs below it"} onClick={() => void save("playon", !on)}>Keep playing</button>;
 }
 
+/** What Roon has yet to pick up from TIDAL fades in and out. */
+const onWay = (i: Item) => (i.way === undefined ? "" : "onway"), wayHint = (i: Item) => (i.way === undefined ? undefined : "On its way from TIDAL to your library in Roon. You can play it already");
+
 /** One of the library's artists, and not something of theirs. */
 const isArtist = (ref: Ref, i: Item) => ref.h === "artists" && ref.path.length === 1 && !playable(i);
 
@@ -55,8 +58,8 @@ export function itemMenu(ref: Ref, i: Item, extra: MenuItem[] = [], al?: string 
   const isSong = playable(i), radio = i.h === "action";
   const acts = ACTS.filter(([a]) => (radio ? a === "now" : !(isSong && a === "shuffle"))).map(([a, label]) => ({ label, run: () => void play([ref], a) }));
   const more: MenuItem[] = [...extra];
-  const album = isAlbum(ref, i), wish = (isSong && !radio) || album ? wishOf(ref, by, al || undefined) : undefined;
-  if (wish) more.push(...addLines([album ? { t: i.t, s: wish.s } : wish], album ? "album" : "song", isMine(ref)));
+  const mine = i.way !== undefined || isMine(ref), album = isAlbum(ref, i), wish = (isSong && !radio) || album ? wishOf(ref, by, al || undefined) : undefined;
+  if (wish) more.push(...addLines([album ? { t: i.t, s: wish.s } : wish], album ? "album" : "song", mine));
   if (!isSong) more.push({ label: "Open", run: () => openItem(ref, i) });
   if (isSong && !radio && al !== false) more.push(toAlbum({ t: i.t, a: i.s ?? "", al, k: i.k }));
   if (i.s && (isSong ? !radio : ref.h === "albums" || /albums/i.test(ref.path[0]?.t ?? ""))) {
@@ -127,7 +130,7 @@ export function Tile({ item, at, w, round, note, onPlay }: { item: Item; at: Ref
   const start = async () => (setBusy(true), setMine(true), await (onPlay ? onPlay() : play([at])), setBusy(false));
   useEffect(() => void (!busy && !starting && setMine(false)), [busy, starting]);
   return (
-    <div className={`tile ${playing ? "playing" : ""} ${round ? "round" : ""}`} onContextMenu={menu}>
+    <div className={`tile ${playing ? "playing" : ""} ${round ? "round" : ""} ${onWay(item)}`} title={wayHint(item)} onContextMenu={menu}>
       <button className="open" onClick={onPlay ?? (() => openItem(at, item))} aria-label={`${item.t}${item.s ? `, ${item.s}` : ""}`}>
         <Cover k={item.k} size={w - 20} />
         <Named on={playing}><b title={item.t}>{item.t}</b></Named>
@@ -226,7 +229,7 @@ export function Row({ item, at, n, cover, extra, onPlay, meta, best, by, al, hom
   const go = onPlay ?? (() => openItem(at, item));
   const menu = (e: MouseEvent) => menuAt(e, itemMenu(at, item, extra, home ? false : al, by));
   return (
-    <div className={`row ${now ? "playing" : ""}`} onContextMenu={menu} onDoubleClick={() => playable(item) && go()}>
+    <div className={`row ${now ? "playing" : ""} ${onWay(item)}`} title={wayHint(item)} onContextMenu={menu} onDoubleClick={() => playable(item) && go()}>
       <button className="lead" aria-label={playable(item) ? `Play ${t}` : `Open ${t}`} onClick={go}>
         {cover ? <Cover k={item.k} size={40} /> : <i>{playable(item) ? n : <Icon name={sign(item, at)} size={18} />}</i>}
         {playable(item) && <Icon name="play" size={16} />}

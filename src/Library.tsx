@@ -5,6 +5,8 @@ import { Cover, Dot, Field, IconButton, Leaving, Rows, Segments, SONGS, menuAt, 
 import { heardBy, told } from "./artists";
 import { signs, skips } from "./groups";
 import { Icon } from "./Icon";
+import { withComing } from "./coming";
+import { LookButton } from "./LookButton";
 import { settle, still } from "./motion";
 import { ago, filter, heard, heardKey, plain, sort, song, SORTS, type Sort } from "./logic";
 import { get, cached, go, need, open, play, refresh, save, say, shuffle, use, useSetting, useTiles } from "./store";
@@ -20,7 +22,7 @@ import { useVisit } from "./visit";
 export const TITLES: Record<Kind, string> = { albums: "Albums", artists: "Artists", playlists: "Playlists", tracks: "Tracks", genres: "Genres", composers: "Composers", radio: "Live radio" };
 export const rootOf = (kind: Kind): Ref =>
   kind === "tracks" ? { h: "browse", path: [{ t: "Library" }, { t: "Tracks" }] } : { h: kind === "radio" ? "internet_radio" : kind, path: [] };
-const at = (kind: Kind, i: Item): Ref => ({ ...rootOf(kind), path: [...rootOf(kind).path, step(i)] });
+const at = (kind: Kind, i: Item): Ref => i.at ?? ({ ...rootOf(kind), path: [...rootOf(kind).path, step(i)] });
 
 let seed = Math.floor(Math.random() * 1e9);
 
@@ -28,7 +30,9 @@ const none: Item[] = [];
 export function Library({ kind }: { kind: Kind }) {
   const all = use((s) => s.lists[kind]), albums = use((s) => s.lists.albums?.items) ?? none;
   // With an album there twice, its songs are too.
-  const list = useMemo(() => (all && kind === "tracks" ? { ...all, items: oncePerAlbum(all.items, albums) } : all), [all, kind === "tracks" && albums]);
+  const mine = useMemo(() => (all && kind === "tracks" ? { ...all, items: oncePerAlbum(all.items, albums) } : all), [all, kind === "tracks" && albums]);
+  // And what Roon has yet to pick up from TIDAL.
+  const coming = use((s) => (kind === "tracks" || kind === "albums" ? s.coming[kind] : undefined)), list = useMemo(() => (mine && coming ? withComing(mine, coming) : mine), [mine, coming]);
   const busy = use((s) => s.indexing[kind]);
   const error = use((s) => s.listError[kind]);
   const history = use((s) => s.history), composers = use((s) => !!s.roon?.composers);
@@ -92,11 +96,11 @@ export function Library({ kind }: { kind: Kind }) {
         {kind === "tracks" && <KeepPlaying />}
         {kind === "tracks" && shown.length > 0 && <><button className="btn" title="From the top to the end of the list" onClick={() => void play(able(shown, get().marks).map((i) => at(kind, i)), "now", false, TITLES.tracks)}><Icon name="play" size={16} />{by === "roon" && !back && shown.length === total ? "Play" : <span>Play<span className="roomy"> in this order</span></span>}</button><button className="btn" title="All of these in a random order. Songs you heard or skipped in the last four weeks are less likely to come soon" onClick={() => void shuffle(shown, (i) => at(kind, i), TITLES.tracks)}>Shuffle</button></>}
         <Segments label="Layout" value={look} onChange={(v) => save(`view.${kind}`, v)} options={[["grid", "Covers", "grid"], ...(kind === "albums" ? [["shelf", "Shelf", "shelf"] as ["shelf", string, "shelf"]] : []), ["list", "List", "list"]]} />
+        <LookButton kind={kind} />
         <IconButton icon="more" label="More" onClick={(e) => menuAt(e, [
           { label: kind === "albums" ? "Play a random album" : "Play something random", run: () => shown.length && play([at(kind, shown[Math.floor(Math.random() * shown.length)])]) },
           ...(kind === "albums" && list?.items.some((i) => i.v) ? [{ label: "Albums you have more than once", run: () => go({ at: "copies" }) }] : []),
           ...(kind === "artists" && list?.items.some((i) => i.al) ? [{ label: "Artists with the same name", run: () => go({ at: "namesakes" }) }] : []),
-          { label: "Look for changes in Roon", run: () => refresh(kind).then(() => say("Up to date")) },
         ])} />
       </span>
     </header>
@@ -119,7 +123,7 @@ export function Library({ kind }: { kind: Kind }) {
       )}
       {look === "list" ? (
         <Rows key={id} id={id} n={shown.length} {...SONGS} sign={sign} skip={skip} height={() => 56} empty={empty}>
-          {(n) => pick(shown[n].i, <Row item={named(shown[n])} at={at(kind, shown[n])} cover meta={meta(shown[n], kind, by, when, dates, plays)} best={list?.best?.[shown[n].i]} onPlay={onPlay(shown[n])} />)}
+          {(n) => pick(shown[n].i, <Row item={named(shown[n])} at={at(kind, shown[n])} al={shown[n].on} cover meta={meta(shown[n], kind, by, when, dates, plays)} best={list?.best?.[shown[n].i]} onPlay={onPlay(shown[n])} />)}
         </Rows>
       ) : (
         <Rows key={id} id={id} n={shown.length} min={tiles} gap={8} height={(w) => w + 46} skip={skip} empty={empty}>
