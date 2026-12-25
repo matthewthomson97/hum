@@ -1,5 +1,5 @@
 // The sums and sorting behind the screens, kept apart from them so they can be tested.
-import type { Item, Kind, PathStep, Play, QueueItem, Route, SignalPath, Start, Volume, Zone } from "./types";
+import type { Item, Kind, PathStep, QueueItem, Route, SignalPath, Start, Volume, Zone } from "./types";
 
 export function time(s: number | undefined | null) {
   if (s == null || !isFinite(s) || s < 0) return "";
@@ -79,7 +79,8 @@ export const byText = (a: string, b: string) => collator.compare(sortable(a), so
 export const count = (i: { s?: string }) => Number(/(\d[\d,.]*) (?:track|album)/i.exec(i.s ?? "")?.[1].replace(/\D/g, "") ?? 0);
 
 export type Sort = "roon" | "title" | "artist" | "added" | "released" | "most" | "last" | "random" | "count";
-export type Heard = Map<string, { n: number; last: number }>;
+/** How often, and when last, something in a list was played: from `heardSongs`, `heardAlbums` or `heardBy` for artists. */
+export type Heard = { of(i: Item): { n: number; last: number; /** The last time it was this very copy of it, from this album. */ own?: number } | undefined };
 
 export const SORTS: Record<Kind | "songs", [Sort, string][]> = {
   albums: [["roon", "Roon's order"], ["title", "Title"], ["artist", "Artist"], ["added", "Recently added"], ["released", "Release date"], ["last", "Recently played"], ["most", "Most played"], ["random", "Random"]],
@@ -92,22 +93,6 @@ export const SORTS: Record<Kind | "songs", [Sort, string][]> = {
   songs: [["roon", "Roon's order"], ["title", "Title"], ["artist", "Artist"], ["added", "Recently added"], ["released", "Release date"], ["last", "Recently played"], ["most", "Most played"], ["random", "Random"]],
 };
 
-/** How often, and when last, each title was played, for lists of one kind of thing. For artists there's `heardBy`. */
-export function heard(history: Play[], kind: Kind | "songs"): Heard {
-  const out: Heard = new Map();
-  for (const p of history) {
-    const keys = kind === "albums" ? [plain(p.al)] : [`${plain(p.t)}\u0001${plain(p.a)}`];
-    for (const k of keys) {
-      if (!k) continue;
-      const o = out.get(k);
-      if (o) (o.n++, (o.last = Math.max(o.last, p.at)));
-      else out.set(k, { n: 1, last: p.at });
-    }
-  }
-  return out;
-}
-export const heardKey = (i: Item, kind: Kind | "songs") => (kind === "artists" ? String(i.i) : kind === "albums" ? plain(i.t) : `${plain(song(i.t).t)}\u0001${plain(i.s ?? "")}`);
-
 /** The same shuffle for the same seed, so the list holds still while it's on screen. */
 export function scatter(i: number, seed: number) {
   let x = Math.imul(i + 1, 0x9e3779b1) ^ Math.imul(seed + 1, 0x85ebca6b);
@@ -117,8 +102,8 @@ export function scatter(i: number, seed: number) {
 }
 
 export function sort(items: Item[], by: Sort, back: boolean, more: { kind: Kind | "songs"; seen?: number[]; /** Without a date means unknown, so those go last either way. */ dated?: boolean; /** The day each came out, like 20240531. Oldest first, and unknown ones last either way. */ released?: number[]; /** About when, for those without a date: they go after the ones with one. */ about?: number[]; heard?: Heard; seed?: number }): Item[] {
-  const { kind, seen, seed = 0 } = more;
-  const h = (i: Item) => more.heard?.get(heardKey(i, kind));
+  const { seen, seed = 0 } = more;
+  const h = (i: Item) => more.heard?.of(i);
   const cmp: Record<Sort, (a: Item, b: Item) => number> = {
     roon: (a, b) => (a.way ?? a.i) - (b.way ?? b.i),
     title: (a, b) => byText(a.t, b.t) || byText(a.s ?? "", b.s ?? ""),
@@ -126,7 +111,7 @@ export function sort(items: Item[], by: Sort, back: boolean, more: { kind: Kind 
     added: (a, b) => (seen?.[b.i] ?? 0) - (seen?.[a.i] ?? 0),
     released: (a, b) => (more.released?.[a.i] ?? 0) - (more.released?.[b.i] ?? 0),
     most: (a, b) => (h(b)?.n ?? 0) - (h(a)?.n ?? 0),
-    last: (a, b) => (h(b)?.last ?? 0) - (h(a)?.last ?? 0),
+    last: (a, b) => (h(b)?.last ?? 0) - (h(a)?.last ?? 0) || (h(b)?.own ?? 0) - (h(a)?.own ?? 0),
     random: (a, b) => scatter(a.i, seed) - scatter(b.i, seed),
     count: (a, b) => count(b) - count(a),
   };

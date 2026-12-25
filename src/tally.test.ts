@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { always, byMonth, calendar, fitting, from, hoursText, kindsOf, moments, over, shares, sittings, soundOf, streaks, sums, tell, tonesFor, within, type Cut, type Genres } from "./tally";
+import { always, byMonth, calendar, fitting, from, hoursText, kindsOf, minutesOf, moments, over, shares, sittings, soundOf, streaks, sums, tell, tonesFor, within, type Cut, type Genres } from "./tally";
 import type { Item, Play } from "./types";
 
 const albums: Item[] = [["Greatest Hits", "Queen"], ["Greatest Hits", "ABBA"], ["Low", "Bowie"], ["Heroes", "Bowie"]].map(([t, s], i) => ({ i, t, s }));
@@ -20,6 +20,7 @@ test("the sums of a month", () => {
   expect(s.tunes[0]).toMatchObject({ t: "b", n: 2, sec: 360 });
   expect(s.hours[9]).toBe(3);
   expect(sums([], []).songs).toBe(0);
+  expect([minutesOf(1500), minutesOf(40000)]).toEqual([25, 667]);
   expect([hoursText(1500), hoursText(5400), hoursText(40000)]).toEqual(["25 min", "1 hr 30 min", "11 hr"]);
 });
 

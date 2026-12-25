@@ -14,7 +14,7 @@ import { REPLAY, replay } from "./replay";
 import { Speaker, useRooms } from "./Speaker";
 import { lookFor, outName } from "./speakers";
 import { back, get, go, openArtist, play, use, type MenuItem } from "./store";
-import { albumsIn, always, amounts, artistCut, artistKey, artistsIn, byMonth, byTime, calendar, dayName, clock, coversIn, finished, hoursText, moments, mostly, over, shares, songsIn, sums, waiting, within, type Bar, type Cell, type Cut, type Share, type Span, type Sums, type Told, type Top, type What } from "./tally";
+import { albumsIn, always, amounts, artistCut, artistKey, artistsIn, byMonth, byTime, calendar, dayName, clock, coversIn, finished, hoursText, minutesOf, moments, mostly, over, shares, songsIn, sums, waiting, within, type Bar, type Cell, type Cut, type Share, type Span, type Sums, type Told, type Top, type What } from "./tally";
 import { albumBy, Append, Artists, performing, playSong, songMenu, toArtists } from "./things";
 import { toneOf, useFaces, useNarrowed, useTold } from "./told";
 import type { Play } from "./types";
@@ -170,7 +170,7 @@ function Figures({ s, l, since, skips, drilled, dated, song, album, see }: { s: 
   const first = since.p.at, last = l[l.length - 1]?.p.at, ends = song ? l.filter((e) => e.p.d) : [];
   return (
     <div className="figures">
-      {one(hoursText(s.seconds), "listened", song ? undefined : "time")}
+      {one(minutesOf(s.seconds).toLocaleString(), minutesOf(s.seconds) < 60 ? `${minutesOf(s.seconds) === 1 ? "minute" : "minutes"} listened` : `minutes, or ${hoursText(s.seconds)}`, song ? undefined : "time")}
       {one(s.songs.toLocaleString(), s.songs === 1 ? "play" : "plays", "plays")}
       {!song && one(s.tunes.length.toLocaleString(), s.tunes.length === 1 ? "song" : "different songs", "songs")}
       {!song && !album && s.artists.length > 1 && one(s.artists.length.toLocaleString(), s.artists.length === 1 ? "artist" : "artists", "artists")}

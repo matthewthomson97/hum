@@ -1,4 +1,5 @@
 // Music that has been out of sight: albums not heard in ages, and what was on older playlists.
+import { useHeardSongs } from "./useplays";
 import { useMemo, useState } from "react";
 import { useHurry } from "./background";
 import { Popup } from "./bits";
@@ -60,11 +61,11 @@ export function LostAlbums({ albums }: { albums: Item[] }) {
 
 export function OldPlaylists() {
   useHurry("again");
-  const eras = useDiary(), fam = useFamiliar(), known = useKnown(), history = use((s) => s.history), [name, setName] = useVisit("playlist", ""), [deal, again] = useState(0);
+  const eras = useDiary(), fam = useFamiliar(), known = useKnown(), heard = useHeardSongs(), [name, setName] = useVisit("playlist", ""), [deal, again] = useState(0);
   const old = useMemo(() => {
     const now = new Date();
-    return eras.filter((e) => !isNow(e, now)).map((e) => ({ ...e, songs: gone(e, eras, history, fam, known, now, today() + deal) as Kept[] })).filter((e) => e.songs.length);
-  }, [eras, history, fam, known, deal]);
+    return eras.filter((e) => !isNow(e, now)).map((e) => ({ ...e, songs: gone(e, eras, heard, fam, known, now, today() + deal) as Kept[] })).filter((e) => e.songs.length);
+  }, [eras, heard, fam, known, deal]);
   // A different one every day, until one is chosen.
   const e = old.find((x) => x.name === name) ?? mixed(old.map((x, i) => ({ i, t: x.name, x })), today())[0]?.x;
   const l = useMemo(() => (e?.songs ?? []).slice(0, 30).map((s) => ({ item: s, at: s.at, note: s.added && addedIn(s.added) })), [e]), refs = l.map((s) => s.at);

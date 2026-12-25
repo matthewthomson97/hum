@@ -28,12 +28,37 @@ export const RELEASES: Written<Text>[] = [
   {
     version: "0.11",
     date: "Dec 2026",
-    headline: "Smoother here and there",
+    headline: "More release dates, listening time in minutes, and sync for more than two computers",
     groups: [
       {
         title: "Looks and movement",
         gist: "Small things that move more smoothly",
-        notes: ["The small ring at the top, beside Rating albums or Making a playlist, turns smoothly"],
+        notes: [
+          "The queue reaches further down, and fades out before the progress bar",
+          "Tracks by Recently played goes the way your history does. Songs with writers or guests in their credits used to count as never played there, and in Most played, Shuffle and Rediscover too",
+          "Selecting the last song in the queue no longer hides it under the buttons",
+          "The small ring at the top, beside Rating albums or Making a playlist, turns smoothly",
+          "The button that looks for new music no longer misses a song you just saved when hum was already reading TIDAL at that moment",
+          "Covers of TIDAL's own playlists come in quicker, and hum finds them ahead of time while nothing else is going on, so they're mostly there when you open the page",
+        ],
+      },
+      {
+        title: "Release dates",
+        gist: "Fewer songs without one",
+        notes: ["Many songs under \"Release date not known\" get their date: from their album in your library, or by asking TIDAL about them again. That happens by itself in the background, some time after hum opens"],
+      },
+      {
+        title: "Stats",
+        gist: "Your listening time in minutes too",
+        notes: ["Stats says how many minutes you listened, with the hours beside it. So do the pages behind an artist, an album or a song, and the look back on your week, month or year"],
+      },
+      {
+        title: "Sync",
+        gist: "More than two computers, and PCs without a Mac",
+        notes: [
+          "Settings, Sync can keep more than two computers alike. Add another there with a code, and it syncs with all of them. The ones you've already paired stay paired",
+          "Two PCs can be paired too, without a Mac. One of them then has to let the other in, so Windows' firewall may ask you about hum. It never does for a PC and a Mac",
+        ],
       },
     ],
   },
