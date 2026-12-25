@@ -1,7 +1,8 @@
 import { useSyncExternalStore } from "react";
-import { isTauri } from "@tauri-apps/api/core";
+import { invoke, isTauri } from "@tauri-apps/api/core";
 import { check, type Update } from "@tauri-apps/plugin-updater";
 import { relaunch } from "@tauri-apps/plugin-process";
+import { mac } from "./platform";
 
 /** Where updating is up to, shared by the button in the toolbar and the one in Settings. */
 export type UpdateState =
@@ -77,7 +78,8 @@ export async function installUpdate(u: Update) {
         set({ kind: "downloading", pct: total ? Math.round((got / total) * 100) : null });
       }
     });
-    await relaunch();
+    // On a Mac the new one waits for this one to be gone, see `reopen` in desktop.rs.
+    await (mac ? invoke("reopen") : relaunch());
   } catch (e) {
     set({ kind: "failed", message: String(e), update: u });
   }

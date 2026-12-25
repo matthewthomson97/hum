@@ -445,6 +445,31 @@ pub async fn by_lights(window: tauri::WebviewWindow) {
     }
 }
 
+/// Closes hum and opens it again, for an update on a Mac. Tauri's own way opens the new one beside the
+/// old one. The Dock then takes it for a second app, next to the icon somebody keeps there, and holds on
+/// to both. So something small waits until this one is gone. tools/dock-mac.sh tries it.
+#[tauri::command]
+pub fn reopen(app: AppHandle) {
+    #[cfg(target_os = "macos")]
+    if let Some(bundle) = std::env::current_exe().ok().and_then(|p| p.ancestors().nth(3).map(|p| p.to_owned())).filter(|p| p.extension().is_some_and(|e| e == "app")) {
+        use std::os::unix::process::CommandExt;
+        use std::process::{Command, Stdio};
+        let waits = Command::new("/bin/sh")
+            .args(["-c", "while kill -0 $0 2>/dev/null; do sleep 0.1; done; exec /usr/bin/open \"$1\"", &std::process::id().to_string()])
+            .arg(bundle)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            // macOS ends what an app leaves behind in its own group.
+            .process_group(0)
+            .spawn();
+        if waits.is_ok() {
+            return app.exit(0);
+        }
+    }
+    app.request_restart();
+}
+
 /// Opens or closes the popout. Async for the same reason as `mini`.
 #[tauri::command]
 pub async fn popout(app: AppHandle, on: bool) -> Result<(), String> {

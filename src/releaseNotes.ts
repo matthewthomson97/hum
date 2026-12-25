@@ -71,6 +71,7 @@ export const RELEASES: Written<Text>[] = [
           { mac: "Home no longer flickers while you scroll, and the queue opens without empty covers" },
           { mac: "The cover grows to the whole screen from where it is, smoothly, wherever the window stands" },
           { mac: "The name in the top left corner lines up with what's below it. The round window buttons take its place while your pointer is there" },
+          { mac: "An icon of hum that you keep in the Dock stays the only one after an update." },
           { mac: "The background and Drift no longer show rings on a separate monitor, and stay sharp when the window goes from one screen to another" },
         ],
       },

@@ -9,6 +9,19 @@ let a = NSApplication.shared
 a.setActivationPolicy(.regular)
 let w = NSWindow(contentRect: NSRect(x: 200, y: 300, width: 300, height: 200), styleMask: [.titled], backing: .buffered, defer: false)
 w.makeKeyAndOrderFront(nil)
+// On its way out it opens itself again, as `reopen` in desktop.rs does.
+signal(SIGUSR1, SIG_IGN)
+let s = DispatchSource.makeSignalSource(signal: SIGUSR1, queue: .main)
+s.setEventHandler {
+  var attr: posix_spawnattr_t?
+  posix_spawnattr_init(&attr)
+  posix_spawnattr_setflags(&attr, Int16(POSIX_SPAWN_SETPGROUP))
+  let args = ["/bin/sh", "-c", "while kill -0 $0 2>/dev/null; do sleep 0.1; done; exec /usr/bin/open \"$1\"", String(getpid()), Bundle.main.bundlePath].map { strdup($0) } + [nil]
+  var pid: pid_t = 0
+  posix_spawn(&pid, "/bin/sh", nil, &attr, args, environ)
+  a.terminate(nil)
+}
+s.resume()
 a.run()
 S
 swiftc stand/main.swift -o stand/hum || exit 1
@@ -41,12 +54,16 @@ look() {
   screencapture -x "$out/dock$n.png"
 }
 quit() { pkill -x hum; sleep 3; }
-# As tauri-plugin-updater does it, and Tauri's own restart after that.
-update() {
+# As tauri-plugin-updater does it.
+swap() {
   t=$(mktemp -d "${TMPDIR:-/tmp/}tauri_updated_app.XXXX"); make "$1" "$t"; chmod 755 "$t"
   osascript -l JavaScript -e 'function run(v) { ObjC.import("stdio"); return $.renamex_np(v[0], v[1], 2) }' "$t" "$app"
   rm -rf "$t"; touch "$app"
-  old=$(pgrep -x hum); open -n -g "$app"; kill $old; sleep 5
+}
+# Then hum's own way to open again, and Tauri's.
+update() { swap "$1"; pkill -USR1 -x hum; sleep 6; }
+beside() {
+  swap "$1"; old=$(pgrep -x hum); open -n -g "$app"; kill $old; sleep 5
 }
 
 make 1.0 "$app"; pin "$app"; open "$app"; sleep 5; look "kept in the Dock, and running"
@@ -56,6 +73,10 @@ update 1.1; look "updated from inside the app"
 update 1.2; look "and once more"
 quit; look "closed"
 open "$app"; look "opened again"
+if [ "${2:-}" = beside ]; then
+  beside 1.21; look "updated, with the new one opened beside the old one"
+  update 1.22; look "updated from inside the app after that"
+fi
 quit; make 1.3 "$app"; open "$app"; look "replaced by hand while closed, and opened"
 make 1.4 "$app"; pkill -x hum; sleep 3; open "$app"; look "replaced by hand while open"
 quit; rm -rf ~/.Trash/Hum.app; mv "$app" ~/.Trash/Hum.app; make 1.5 "$app"; open "$app"; look "the old one put in the Bin first, as the Finder does"
