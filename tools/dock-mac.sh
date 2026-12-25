@@ -29,15 +29,16 @@ pin() {
   for _ in $(seq 20); do sleep 3; osascript -e 'tell application "System Events" to tell process "Dock" to count UI elements of list 1' > /dev/null 2>&1 && break; done
   sleep 30
 }
+ready() { osascript -e 'tell application "System Events" to tell process "Dock" to count UI elements of list 1' > /dev/null 2>&1; }
 look() {
   sleep 5
+  # The first icons take it minutes to draw there, and it says nothing meanwhile.
+  for _ in $(seq 40); do ready && break; sleep 3; done
   n=$((${n:-0} + 1))
   echo "== $1"
   osascript -e 'tell application "System Events" to tell process "Dock" to get {name, value of attribute "AXIsApplicationRunning"} of (UI elements of list 1 whose name is "Hum")' 2>&1
   defaults read com.apple.dock persistent-apps | grep -E '_CFURLString"|bundle-identifier|file-mod-date|file-type' | tr -s ' ' | tr '\n' ' '; echo
   screencapture -x "$out/dock$n.png"
-  # A Dock that hangs says nothing of the steps after it.
-  osascript -e 'tell application "System Events" to tell process "Dock" to count UI elements of list 1' > /dev/null 2>&1 || { echo "the Dock hangs"; sample Dock 1 2> /dev/null | sed -n '/Call graph/,/^$/p' | head -40; killall -9 Dock; sleep 30; }
 }
 quit() { pkill -x hum; sleep 3; }
 # As tauri-plugin-updater does it, and Tauri's own restart after that.
@@ -49,14 +50,17 @@ update() {
 }
 
 make 1.0 "$app"; pin "$app"; open "$app"; sleep 5; look "kept in the Dock, and running"
+quit; look "closed"
+open "$app"; look "opened again"
 update 1.1; look "updated from inside the app"
 update 1.2; look "and once more"
 quit; look "closed"
-open "$app"; sleep 5; look "opened again"
-quit; make 1.3 "$app"; open "$app"; sleep 5; look "replaced by hand while closed, and opened"
-make 1.4 "$app"; pkill -x hum; sleep 3; open "$app"; sleep 5; look "replaced by hand while open"
-quit; mv "$app" ~/.Trash/Hum.app; make 1.5 "$app"; open "$app"; sleep 5; look "the old one put in the Bin first, as the Finder does"
+open "$app"; look "opened again"
+quit; make 1.3 "$app"; open "$app"; look "replaced by hand while closed, and opened"
+make 1.4 "$app"; pkill -x hum; sleep 3; open "$app"; look "replaced by hand while open"
+quit; rm -rf ~/.Trash/Hum.app; mv "$app" ~/.Trash/Hum.app; make 1.5 "$app"; open "$app"; look "the old one put in the Bin first, as the Finder does"
 quit; rm -rf ~/.Trash/Hum.app
 
 mkdir -p image; make 1.0 image/Hum.app; hdiutil create -quiet -volname Hum -srcfolder image hum.dmg; hdiutil attach -quiet hum.dmg
-pin /Volumes/Hum/Hum.app; open "$app"; sleep 5; look "dragged to the Dock from the disk image, running from Applications"
+pin /Volumes/Hum/Hum.app; look "dragged to the Dock from the disk image"
+open "$app"; look "running from Applications"
