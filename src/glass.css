@@ -510,7 +510,6 @@ button.dup:hover { background: rgba(255, 255, 255, 0.3); }
 .string[data-style="bars"] path { stroke-width: 3; stroke-linecap: round; }
 .string[data-style="beads"] path { fill: var(--accent); stroke: none; }
 .string[data-style="beads"] .ahead { fill: rgba(255, 255, 255, 0.42); }
-.string[data-style="dial"] path { stroke-width: 2; stroke-linecap: round; }
 .string:is([data-style="braid"], [data-style="coil"]) path { stroke-width: 2; }
 .string:is([data-style="braid"], [data-style="coil"]) .ahead { stroke-width: 1.5; }
 [data-keys] .string:has(:focus-visible) circle { stroke: #fff; stroke-width: 3; }

@@ -13,8 +13,6 @@ export type Wave = {
   shape: Shape;
   /** How loud it is at a place, from 0 to 1, for the looks made of separate pieces: the number is the piece's. */
   tall: (at: number, i: number) => number;
-  /** How long the song is, in seconds. */
-  len: number;
   /** How strongly it ripples while a room wakes up, and for how long it has. */
   stir: number;
   t: number;

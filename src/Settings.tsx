@@ -24,7 +24,7 @@ import { GROUNDS, laid } from "./grounds";
 import { backdrop, MEANS, qualityName } from "./logic";
 import { pixels, wash } from "./look";
 import { nothing, type Grid } from "./wash";
-import { drawn, rides, STYLES, type Style } from "./along";
+import { drawn, rides, STYLES, answers, type Style } from "./along";
 import { fresh, pieces } from "./shape";
 import { LOOKS, type Look } from "./Now";
 import { ABOUT_QUALITY } from "./Player";
@@ -215,7 +215,7 @@ function Ground({ id }: { id: string }) {
 
 /** A progress bar in small, halfway through a song. */
 function Along({ style }: { style: Style }) {
-  const at = 540, w = { width: 1080, at, high: 13, shape: fresh(3), tall: pieces(3), len: 150, stir: 0, t: 0, ripples: [], pull: { x: 0, y: 0 } };
+  const at = 540, w = { width: 1080, at, high: 13, shape: fresh(3), tall: pieces(3), stir: 0, t: 0, ripples: [], pull: { x: 0, y: 0 } };
   return (
     <span className="string along" data-style={style} aria-hidden="true">
       <svg viewBox="460 0 160 64"><path className="ahead" d={drawn(style, w, at, 720, 32, false)} /><path d={drawn(style, w, 360, at, 32, true)} /><circle cx={at} cy={32 + rides(style, w)} r="8" /></svg>
@@ -238,7 +238,7 @@ function LookPage() {
       </Part>
       <Part title="Progress bar" note="The line above the controls that shows how far the song is.">
         <Pictured<Style> label="Progress bar" value={progress} options={STYLES} onChange={(v) => save("progress", v)} picture={(v) => <Along style={v} />} />
-        {progress !== "plain" && <Toggle on={pull} label="It follows the mouse" note="It bends a little where the mouse rests on it. Clicking and dragging to move through the song work either way" onChange={(v) => save("pull", v)} />}
+        {answers(progress) && <Toggle on={pull} label="It follows the mouse" note="It moves a little where the mouse rests on it. Clicking and dragging to move through the song work either way" onChange={(v) => save("pull", v)} />}
       </Part>
       <Part title="Pop-outs" note="Rooms, stream quality, the sleep timer and the lyrics, when you open them from the bar. At the side they take turns with the queue, and on an ultrawide window both fit.">
         <Pictured<Raised> label="Pop-outs" value={raised} options={RAISED} onChange={(v) => save("raised", v)} />
