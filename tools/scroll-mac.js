@@ -11,6 +11,7 @@ nav(what === "list" || what === "flings" ? "Tracks" : "Home");
 document.head.append(Object.assign(document.createElement("style"), { textContent: style }));
 await wait(2000);
 window.queue = () => document.querySelector('.player [aria-label="Queue"], .player [title="Queue"]').click();
+window.whole = () => dispatchEvent(new KeyboardEvent("keydown", { key: "n", bubbles: true }));
 window.afresh = () => {
   const list = document.querySelector("main .rows"), top = list.scrollTop;
   list.style.display = "none";

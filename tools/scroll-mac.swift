@@ -96,9 +96,10 @@ func fling(_ n: Int) {
     CGWarpMouseCursorPosition(CGPoint(x: window.frame.minX + 700, y: CGDisplayBounds(CGMainDisplayID()).height - window.frame.minY - 420))
     if n > 0 { push(n % 4 == 0 ? 1 : -1, long: 1.5) { fling(n - 1) } }
 }
-/// Opened, closed and opened again. Recording takes a few seconds to start.
+/// Opened, closed and opened again, and then now playing opened and closed. Recording takes a few seconds to start.
 func queue() {
-    record(14)
+    record(17)
+    for t in [12.5, 14.5] { after(t) { view.evaluateJavaScript("window.whole()") { _, _ in } } }
     for t in [7.0, 9.0, 10.5] { after(t) { view.evaluateJavaScript("window.queue()") { _, _ in } } }
 }
 after(9) {

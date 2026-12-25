@@ -3,7 +3,7 @@
 // lay out the whole page again for every picture, with covers a little larger or smaller each time.
 import { Component, type ReactNode } from "react";
 import { flushSync } from "react-dom";
-import { EASE, still } from "./motion";
+import { drawn, EASE, still } from "./motion";
 import { mac } from "./platform";
 
 const TIME = { duration: 340, easing: EASE };
@@ -68,7 +68,7 @@ function settle() {
 /** Something going to another row doesn't fly across the page: it goes here and comes there. */
 function leave(el: Element, o: At, main: Element) {
   // In the full screen views a lot depends on what it's in.
-  const into = main.matches(".now") && o.p?.isConnected ? o.p : main, copy = el.cloneNode(true) as HTMLElement, b = main.getBoundingClientRect();
+  const into = main.matches(".now") && o.p?.isConnected ? o.p : main, copy = drawn(el.cloneNode(true) as HTMLElement, el), b = main.getBoundingClientRect();
   Object.assign(copy.style, { position: "absolute", left: `${o.l - b.left}px`, top: `${o.t - b.top}px`, width: `${o.w}px`, height: `${o.h}px`, margin: "0", maxWidth: "none", transform: "none", animation: "none", pointerEvents: "none" });
   copy.classList.add("ghost");
   delete copy.dataset.later;
