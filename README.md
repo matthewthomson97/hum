@@ -29,6 +29,7 @@ Windows and the Mac share all of this code, so a change is made once and reaches
 - For a key with a letter or an arrow, ask `held(e)`, which is Ctrl on Windows and Cmd on a Mac.
 - Rust that needs one system goes behind `#[cfg(windows)]` or `#[cfg(target_os = "macos")]`, with an answer for the other one too.
 - What the Mac's window and app need differently is in `src-tauri/tauri.macos.conf.json`. It replaces the whole list of windows, so a change to the one in `tauri.conf.json` goes in both.
+- What's new (`src/releaseNotes.ts`) shows each system only its own changes. A note is a text for both, or `{ windows: "…" }` or `{ mac: "…" }` for what changed on one.
 - The build tests both with the same checks (`tools/look-inside.mjs`), and only publishes when both pass.
 
 ## Working on it

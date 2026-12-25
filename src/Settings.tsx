@@ -26,7 +26,7 @@ import { pixels, wash } from "./look";
 import { nothing, type Grid } from "./wash";
 import { LOOKS, type Look } from "./Now";
 import { ABOUT_QUALITY } from "./Player";
-import { RELEASES, type Release } from "./releaseNotes";
+import { releasesOn, type Release } from "./releaseNotes";
 import type { Kind } from "./types";
 import { useRooms } from "./Speaker";
 import { ask, clearHistory, pick, refresh, save, say, set, use, useSetting, useTiles } from "./store";
@@ -35,6 +35,8 @@ import { ALT, CTRL, OTHER, PC, SYSTEM, TRAY, fit, mac } from "./platform";
 import { visit as thisVisit } from "./visit";
 
 export const visit = (url: string) => (inApp ? openUrl(url).catch((e) => say(String(e), true)) : void window.open(url));
+
+const RELEASES = releasesOn(mac ? "mac" : "windows");
 
 type Tab = "general" | "look" | "menu" | "play" | "sound" | "library" | "sync" | "mood" | "pc" | "server" | "usage" | "keys" | "notes";
 const TABS: [Tab, string, string][] = [

@@ -1,15 +1,30 @@
-/** Settings → What's new. Written by hand, newest first; add an entry with each release. */
-export interface Release {
+/** Settings → What's new. Written by hand, newest first; add an entry with each release.
+ *
+ *  Each system shows only what changed there. A note is for both, or for one of them:
+ *  `{ windows: "…" }` or `{ mac: "…" }`. With both of those in one, each gets its own words. The same
+ *  goes for a headline. A subject or a version with nothing for a system isn't shown there. */
+export type Text = string | { windows?: string; mac?: string };
+type Written<T> = {
   version: string;
   date: string;
-  headline: string;
+  headline: T;
   /** A big release, by subject: its gists show, and the notes of each once it's opened. */
-  groups?: { title: string; gist: string; notes: string[] }[];
+  groups?: { title: string; gist: string; notes: T[] }[];
   /** A small one, simply as a list. */
-  notes?: string[];
+  notes?: T[];
+};
+export type Release = Written<string>;
+
+/** What's new as one of the two systems shows it. */
+export function releasesOn(on: "windows" | "mac", all: Written<Text>[] = RELEASES): Release[] {
+  const say = (t: Text) => (typeof t === "string" ? t : t[on]) ?? "", list = (l: Text[]) => l.map(say).filter(Boolean);
+  return all.flatMap((r) => {
+    const groups = r.groups?.map((g) => ({ ...g, notes: list(g.notes) })).filter((g) => g.notes.length), notes = r.notes && list(r.notes);
+    return groups?.length || notes?.length ? [{ ...r, headline: say(r.headline), groups, notes }] : [];
+  });
 }
 
-export const RELEASES: Release[] = [
+export const RELEASES: Written<Text>[] = [
   {
     version: "0.10",
     date: "Dec 2026",
