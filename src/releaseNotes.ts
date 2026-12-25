@@ -28,7 +28,7 @@ export const RELEASES: Written<Text>[] = [
   {
     version: "0.11",
     date: "Dec 2026",
-    headline: "More release dates, listening time in minutes, and sync for more than two computers",
+    headline: "Five looks for the progress bar, sync for more than two computers, and more release dates",
     groups: [
       {
         title: "Looks and movement",
@@ -37,17 +37,25 @@ export const RELEASES: Written<Text>[] = [
           "The progress bar comes in five looks: the wave, a plain bar, bars that show how loud the song is, beads or a braid. Pick one under Settings, Look",
           "The queue reaches further down, and fades out before the progress bar",
           { windows: "The full screen cover no longer flickers as it opens and closes from a maximised window" },
-          "Tracks by Recently played goes the way your history does. Songs with writers or guests in their credits used to count as never played there, and in Most played, Shuffle and Rediscover too",
           "Selecting the last song in the queue no longer hides it under the buttons",
           "The small ring at the top, beside Rating albums or Making a playlist, turns smoothly",
-          "The button that looks for new music no longer misses a song you just saved when hum was already reading TIDAL at that moment",
-          "Covers of TIDAL's own playlists come in quicker, and hum finds them ahead of time while nothing else is going on, so they're mostly there when you open the page",
         ],
       },
       {
-        title: "Release dates",
-        gist: "Fewer songs without one",
-        notes: ["Many songs under \"Release date not known\" get their date: from their album in your library, or by asking TIDAL about them again. That happens by itself in the background, some time after hum opens"],
+        title: "Tracks",
+        gist: "Fewer songs without a date, and orders that follow your history",
+        notes: [
+          "Many songs under \"Release date not known\" get their date: from their album in your library, or by asking TIDAL about them again. That happens by itself in the background, some time after hum opens",
+          "Tracks by Recently played goes the way your history does. Songs with writers or guests in their credits used to count as never played there, and in Most played, Shuffle and Rediscover too",
+        ],
+      },
+      {
+        title: "TIDAL",
+        gist: "Quicker covers for its playlists",
+        notes: [
+          "Covers of TIDAL's own playlists come in quicker, and hum finds them ahead of time while nothing else is going on, so they're mostly there when you open the page",
+          "The button that looks for new music no longer misses a song you just saved when hum was already reading TIDAL at that moment",
+        ],
       },
       {
         title: "Stats",
