@@ -27,7 +27,13 @@ if ! node tools/look-inside.mjs "$out"; then
   exit 1
 fi
 kill -0 $hum || { echo "hum stopped by itself"; exit 1; }
-kill $hum; wait $hum 2>/dev/null || true; hum=
+# As after an update. The new one mustn't come before the old one is gone, or the Dock shows both.
+node -e 'const s = new WebSocket("ws://127.0.0.1:9222"); s.onopen = () => { s.send(JSON.stringify({ id: 1, js: "void window.__TAURI_INTERNALS__.invoke(\"reopen\")" })); setTimeout(() => process.exit(), 1000); }; s.onerror = () => process.exit(1)'
+wait $hum 2>/dev/null || true; old=$hum; hum=
+for _ in $(seq 20); do hum=$(pgrep -f "$inside/Contents/MacOS/hum" || true); [ -n "$hum" ] && break; sleep 1; done
+[ -n "$hum" ] && [ "$hum" != "$old" ] || { echo "It didn't open itself again"; exit 1; }
+sleep 5; kill -0 $hum && echo "ok    closes and opens itself again"
+kill $hum; for _ in $(seq 10); do kill -0 $hum 2>/dev/null || break; sleep 1; done; hum=
 
 lipo -archs "$app/Contents/MacOS/hum"
 if [ "$(uname -m)" != arm64 ]; then echo "This Mac can't open the one to release, which is for Apple's processors"; exit 0; fi
