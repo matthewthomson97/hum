@@ -1,4 +1,5 @@
 import { expect, test } from "vitest";
+import { heardSongs } from "./plays";
 import { familiar, gone, lost, placed, spanOf, sure, travel, type Era } from "./eras";
 import type { Item, Play } from "./types";
 
@@ -30,7 +31,7 @@ test("what's familiar is on the newest playlists or played a few times lately", 
 });
 
 test("songs from back then, without what's still around", () => {
-  expect(gone(eras[1], eras, plays, fam, new Set(), now, 1).map((i) => i.t)).toEqual(["Four", "Three"]);
+  expect(gone(eras[1], eras, heardSongs(plays, { albums: [], artists: [] }), fam, new Set(), now, 1).map((i) => i.t)).toEqual(["Four", "Three"]);
 });
 
 test("albums lost sight of, the ones that say when first", () => {

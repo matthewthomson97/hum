@@ -282,7 +282,7 @@ export async function play(refs: Ref[], act: Act = "now", quiet = false, from?: 
 /** Plays all of these in a random order, those heard or skipped lately less likely to come soon. */
 export async function shuffle(l: Item[], at: (i: Item) => Ref, from: string): Promise<boolean> {
   const n = putOn.n, skips = await call<Play[]>("skips").catch(() => []), now = Date.now() / 1000;
-  return n === putOn.n && play(draw(able(l, state.marks), lastOn(state.history, skips, now), now).map(at), "now", false, from);
+  return n === putOn.n && play(draw(able(l, state.marks), lastOn(state.history, skips, now, { albums: state.lists.albums?.items ?? [], artists: state.lists.artists?.items ?? [] }), now).map(at), "now", false, from);
 }
 
 /** Forgets what was played, and what that was started from. */

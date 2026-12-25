@@ -1,5 +1,6 @@
 import { expect, test } from "vitest";
-import { ago, backdrop, bestOf, colours, count, filter, four, giant, heard, isPlayAll, namesIn, notches, performers, performersIn, pickZone, plain, song, sort, sourceText, startOf, stepText, waitOn, time, volumeAfter, words } from "./logic";
+import { heardAlbums } from "./plays";
+import { ago, backdrop, bestOf, colours, count, filter, four, giant, isPlayAll, namesIn, notches, performers, performersIn, pickZone, plain, song, sort, sourceText, startOf, stepText, waitOn, time, volumeAfter, words } from "./logic";
 import { Playhead, wait } from "./playhead";
 import type { Item, Zone } from "./types";
 
@@ -34,7 +35,7 @@ test("sorting", () => {
 
 test("sorting by plays", () => {
   const p = (al: string, at: number) => ({ t: "x", a: "y", al, z: "", at });
-  const h = heard([p("Aftermath", 1), p("aftermath", 2), p("2 Songs", 9)], "albums");
+  const h = heardAlbums([p("Aftermath", 1), p("aftermath", 2), p("2 Songs", 9)], items);
   expect(names(sort(items, "most", false, { kind: "albums", heard: h })).slice(0, 2)).toEqual(["Aftermath", "2 Songs"]);
   expect(names(sort(items, "last", false, { kind: "albums", heard: h }))[0]).toBe("2 Songs");
 });
