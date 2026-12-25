@@ -832,9 +832,8 @@ impl Tidal {
     }
 
     /// Only what was saved since the last look, albums and songs: two questions, mostly. Says whether
-    /// anything changed. Leaves it to `sync` when that's at it, or still has to read everything.
+    /// anything changed. Leaves it to `sync` when that still has to read everything.
     pub async fn glance(&self, id: &str, now: u64) -> Result<bool, String> {
-        let Ok(_one) = self.saved.try_lock() else { return Ok(false) };
         let had = |k: &Kept| [&k.albums, &k.tracks].map(|l| (l.len(), l.iter().map(|o| o.at).max()));
         let was = {
             let k = self.kept.lock().unwrap();
@@ -843,6 +842,8 @@ impl Tidal {
             }
             had(&k)
         };
+        // If `sync` is at it, it may be past the very thing that was just saved. What it finds counts too.
+        let _one = self.saved.lock().await;
         self.read_saved(id, now, false, |_, _| {}).await?;
         Ok(had(&self.kept.lock().unwrap()) != was)
     }

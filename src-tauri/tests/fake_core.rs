@@ -476,7 +476,7 @@ async fn dates_from_tidal() {
     assert_eq!(hub.call("tidal_add", ask).await.unwrap()["already"], 1);
     // Saved in TIDAL's own app: it's on its way until Roon has it, and then in the list.
     hub.call("refresh", json!({ "kind": "tracks" })).await.unwrap();
-    until(&mut rx, "the rest of TIDAL", |n, v| n == "tidal" && v["on"] == true && v["reading"].is_null()).await;
+    // Not waiting for that reading of TIDAL to be over: what's asked for now has to be found all the same.
     let ours = |v: &Value| v["tracks"].as_array().unwrap().iter().filter(|c| c["t"] == "Quite New").cloned().collect::<Vec<_>>();
     assert!(ours(&hub.call("coming", json!({})).await.unwrap()).is_empty());
     web.get("http://127.0.0.1:19360/fake/save?t=Quite%20New&a=Night%20Ferry&al=Newer&roon=2").send().await.unwrap();

@@ -38,6 +38,7 @@ export const RELEASES: Written<Text>[] = [
           "Tracks by Recently played goes the way your history does. Songs with writers or guests in their credits used to count as never played there, and in Most played, Shuffle and Rediscover too",
           "Selecting the last song in the queue no longer hides it under the buttons",
           "The small ring at the top, beside Rating albums or Making a playlist, turns smoothly",
+          "The button that looks for new music no longer misses a song you just saved when hum was already reading TIDAL at that moment",
           "Covers of TIDAL's own playlists come in quicker, and hum finds them ahead of time while nothing else is going on, so they're mostly there when you open the page",
         ],
       },
