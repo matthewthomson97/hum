@@ -14,11 +14,11 @@ S
 swiftc stand/main.swift -o stand/hum || exit 1
 make() { # make <version> <where>
   rm -rf "$2"; mkdir -p "$2/Contents/MacOS" "$2/Contents/Resources"
-  cp stand/hum "$2/Contents/MacOS/hum"; cp src-tauri/icons/mac.icns "$2/Contents/Resources/icon.icns"
+  cp stand/hum "$2/Contents/MacOS/hum"
   # So that each version has a signature of its own, as the real ones do.
   echo "$1" > "$2/Contents/Resources/version"
   cat > "$2/Contents/Info.plist" <<P
-<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>CFBundleIdentifier</key><string>com.matt.hum</string><key>CFBundleName</key><string>Hum</string><key>CFBundleExecutable</key><string>hum</string><key>CFBundleIconFile</key><string>icon.icns</string><key>CFBundlePackageType</key><string>APPL</string><key>CFBundleShortVersionString</key><string>$1</string><key>CFBundleVersion</key><string>$1</string></dict></plist>
+<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>CFBundleIdentifier</key><string>com.matt.hum</string><key>CFBundleName</key><string>Hum</string><key>CFBundleExecutable</key><string>hum</string><key>CFBundlePackageType</key><string>APPL</string><key>CFBundleShortVersionString</key><string>$1</string><key>CFBundleVersion</key><string>$1</string></dict></plist>
 P
   codesign --force --deep -s - "$2" 2>/dev/null
 }
@@ -26,8 +26,8 @@ pin() {
   defaults write com.apple.dock persistent-apps -array "<dict><key>tile-data</key><dict><key>file-data</key><dict><key>_CFURLString</key><string>file://$1/</string><key>_CFURLStringType</key><integer>15</integer></dict></dict></dict>"
   killall Dock
   # It takes its time there.
-  for _ in $(seq 60); do sleep 2; osascript -e 'tell application "System Events" to tell process "Dock" to count UI elements of list 1' > /dev/null 2>&1 && break; done
-  sleep 10
+  for _ in $(seq 20); do sleep 3; osascript -e 'tell application "System Events" to tell process "Dock" to count UI elements of list 1' > /dev/null 2>&1 && break; done
+  sleep 30
 }
 look() {
   sleep 5
@@ -36,6 +36,8 @@ look() {
   osascript -e 'tell application "System Events" to tell process "Dock" to get {name, value of attribute "AXIsApplicationRunning"} of (UI elements of list 1 whose name is "Hum")' 2>&1
   defaults read com.apple.dock persistent-apps | grep -E '_CFURLString"|bundle-identifier|file-mod-date|file-type' | tr -s ' ' | tr '\n' ' '; echo
   screencapture -x "$out/dock$n.png"
+  # A Dock that hangs says nothing of the steps after it.
+  osascript -e 'tell application "System Events" to tell process "Dock" to count UI elements of list 1' > /dev/null 2>&1 || { echo "the Dock hangs"; sample Dock 1 2> /dev/null | sed -n '/Call graph/,/^$/p' | head -40; killall -9 Dock; sleep 30; }
 }
 quit() { pkill -x hum; sleep 3; }
 # As tauri-plugin-updater does it, and Tauri's own restart after that.
