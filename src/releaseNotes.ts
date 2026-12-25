@@ -28,7 +28,7 @@ export const RELEASES: Written<Text>[] = [
   {
     version: "0.11",
     date: "Dec 2026",
-    headline: "Smoother here and there",
+    headline: "More release dates, listening time in minutes, and a longer queue",
     groups: [
       {
         title: "Looks and movement",
@@ -43,6 +43,11 @@ export const RELEASES: Written<Text>[] = [
         title: "Release dates",
         gist: "Fewer songs without one",
         notes: ["Many songs under \"Release date not known\" get their date: from their album in your library, or by asking TIDAL about them again. That happens by itself in the background, some time after hum opens"],
+      },
+      {
+        title: "Stats",
+        gist: "Your listening time in minutes too",
+        notes: ["Stats says how many minutes you listened, with the hours beside it. So do the pages behind an artist, an album or a song, and the look back on your week, month or year"],
       },
     ],
   },
