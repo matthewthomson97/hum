@@ -1075,7 +1075,16 @@ impl Hub {
             }
             if kind != "playlists" {
                 out["best"] = json!(self.tidal.best_of(kind, &names));
-                out["released"] = json!(self.tidal.released(kind, &names));
+                let mut released = self.tidal.released(kind, &names);
+                if let Some(albums) = ix.get("albums").filter(|_| kind == "tracks") {
+                    // Roon shows a song with the cover of its album, which may have a day where the song hasn't.
+                    let on: Vec<_> = albums.items.iter().map(|x| (x.t.as_str(), x.s.as_deref())).collect();
+                    let days: HashMap<&str, u32> = albums.items.iter().zip(self.tidal.released("albums", &on)).filter(|(_, d)| *d > 0).filter_map(|(x, d)| Some((x.k.as_deref()?, d))).collect();
+                    for (x, d) in i.items.iter().zip(&mut released).filter(|(_, d)| **d == 0) {
+                        *d = x.k.as_deref().and_then(|k| days.get(k).copied()).unwrap_or(0);
+                    }
+                }
+                out["released"] = json!(released);
                 if kind == "tracks" {
                     out["by"] = json!(self.tidal.artists_of(&names));
                 }
@@ -1601,7 +1610,10 @@ impl Hub {
                     if self.tidal.read_albums(&self.tidal_id()).await == Ok(true) {
                         self.redate();
                     }
+                    self.find_days().await;
                     let _ = self.tidal.read_lists(&self.tidal_id(), now()).await;
+                    // Those only known from a playlist.
+                    self.find_days().await;
                 }
                 tokio::time::sleep(Duration::from_secs(60 * 60)).await;
             };
@@ -1610,6 +1622,21 @@ impl Hub {
                 _ = self.wants_tidal.notified() => {}
             }
         }
+    }
+
+    /// Asks TIDAL when the songs came out that still have no day.
+    async fn find_days(&self) {
+        let list = self.bare_list("tracks");
+        let of = |x: &Value| Some((x["t"].as_str()?.to_string(), x["s"].as_str().map(str::to_string)));
+        let days = list["released"].as_array().cloned().unwrap_or_default();
+        let bare: Vec<_> = list["items"].as_array().into_iter().flatten().zip(days).filter(|(_, d)| *d == 0).filter_map(|(x, _)| of(x)).collect();
+        let ask: Vec<_> = bare.iter().map(|(t, s)| (t.as_str(), s.as_deref())).collect();
+        match self.tidal.read_days(&self.tidal_id(), &ask, now()).await {
+            Ok(true) => self.redate(),
+            Err(e) if e != crate::tidal::OFF => self.note(&format!("TIDAL, release dates: {e}")),
+            _ => {}
+        }
+        self.tell("tidal", self.tidal_value());
     }
 
     /// Passes an answer on. If it's that TIDAL ended the sign-in, the screens hear of it.
@@ -2424,7 +2451,7 @@ fn asked(cmd: &str, a: &Value) -> Option<String> {
         "set" if a["value"].is_boolean() && !a["key"].as_str()?.starts_with("sort.in.") => format!("set {} {}", word(&a["key"]), a["value"]),
         "refresh" => format!("refresh {}", word(&a["kind"])),
         "look" if a["kind"].is_string() => format!("look for new {}", word(&a["kind"])),
-        "search" | "reconnect" | "lyrics" | "onward_stop" | "stop_job" | "sleep" | "tidal_connect" | "tidal_disconnect" | "tidal_add" | "mood_make" | "clear_history" | "together_show" | "together_type" | "together_stop" | "together_end" => cmd.into(),
+        "search" | "reconnect" | "lyrics" | "onward_stop" | "stop_job" | "sleep" | "tidal_connect" | "tidal_disconnect" | "tidal_add" | "mood_make" | "clear_history" | "together_show" | "together_type" | "together_stop" | "together_end" | "together_remove" => cmd.into(),
         _ => return None,
     })
 }

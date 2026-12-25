@@ -1,7 +1,8 @@
 // The order for Shuffle. Every song in the list has the same chance, but one that was heard or skipped
 // lately has a smaller one, which grows back over four weeks. It isn't left out, so in a short list
 // it still comes round. After that, songs by the same person are kept apart.
-import { heardKey } from "./logic";
+import type { Heard } from "./logic";
+import { heardSongs, type Library } from "./plays";
 import type { Item, Play } from "./types";
 
 const DAY = 86400, WEEKS = 28 * DAY;
@@ -16,21 +17,14 @@ const LOOK = 200;
  *  after a week, a quarter after two, about half after three. */
 export const chance = (ago: number) => Math.max(LEAST, Math.min(1, Math.max(0, ago) / WEEKS) ** 2);
 
-/** When each song was last put on, by its name: heard or skipped, in whatever room and from wherever. */
-export function lastOn(history: Play[], skips: Play[], now: number): Map<string, number> {
-  const out = new Map<string, number>();
-  for (const p of [...history, ...skips]) if (p.at > now - WEEKS) {
-    const k = heardKey({ i: 0, t: p.t, s: p.a }, "songs");
-    out.set(k, Math.max(out.get(k) ?? 0, p.at));
-  }
-  return out;
-}
+/** When each song was last put on: heard or skipped, in whatever room and from wherever. */
+export const lastOn = (history: Play[], skips: Play[], now: number, lib: Library): Heard => heardSongs([...history, ...skips].filter((p) => p.at > now - WEEKS), lib);
 
 /** All of them once, the likeliest first. */
-export function draw(l: Item[], last: Map<string, number>, now: number, random = Math.random): Item[] {
+export function draw(l: Item[], last: Heard, now: number, random = Math.random): Item[] {
   // Taking them out of a hat one by one, with tickets by their chance, comes down to sorting by this.
   const order = l.map((i) => {
-    const at = last.get(heardKey(i, "songs"));
+    const at = last.of(i)?.last;
     return [Math.log(1 - random()) / (at === undefined ? 1 : chance(now - at)), i] as const;
   }).sort((a, b) => b[0] - a[0]).map((x) => x[1]);
   return apart(order);

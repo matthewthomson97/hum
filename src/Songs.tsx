@@ -7,7 +7,8 @@ import { Field, IconButton, Rows, SONGS } from "./bits";
 import { signs, skips } from "./groups";
 import { Icon } from "./Icon";
 import { meta, rootOf } from "./Library";
-import { filter, heard, sort, SORTS, type Sort } from "./logic";
+import { filter, sort, SORTS, type Sort } from "./logic";
+import { useHeardSongs } from "./useplays";
 import { usePicks } from "./select";
 import { get, MOST, play, refresh, save, shuffle, use, useSetting } from "./store";
 import { able } from "./unplayable";
@@ -20,7 +21,7 @@ const nothing: Theirs = { songs: [], also: [] };
 const root = rootOf("tracks");
 
 export function Songs({ a, header, between }: { a: Item; /** The top of the page, around the buttons. */ header: (acts: ReactNode) => ReactNode; /** The switch back to the albums. */ between: ReactNode }) {
-  const list = use((s) => s.lists.tracks), busy = use((s) => s.indexing.tracks), error = use((s) => s.listError.tracks), history = use((s) => s.history);
+  const list = use((s) => s.lists.tracks), busy = use((s) => s.indexing.tracks), error = use((s) => s.listError.tracks);
   const [q, setQ] = useVisit("songs q", ""), [wide, setWide] = useVisit("wide", false), [seed, setSeed] = useVisit("songs seed", 1);
   const { songs, also } = useTheirs()?.get(a.i) ?? nothing;
   const all = useMemo(() => (wide ? [...songs, ...also] : songs), [songs, also, wide]);
@@ -28,7 +29,7 @@ export function Songs({ a, header, between }: { a: Item; /** The top of the page
   // The same dates as in Tracks. One order for every artist, as it's a matter of taste.
   const want = useSetting<Sort>("sort.theirs", "roon"), back = useSetting("back.theirs", false), when = list?.added ?? list?.seen, dates = list?.released?.some(Boolean) ? list.released : undefined;
   const by = (want === "added" && !when) || (want === "released" && !dates) ? "roon" : want;
-  const plays = useMemo(() => heard(history, "tracks"), [history]);
+  const plays = useHeardSongs();
   const how = useMemo(() => ({ kind: "tracks" as const, seen: when, released: dates, heard: plays }), [when, dates, plays]);
   const shown = useMemo(() => sort(filter(all, q), by, back, { ...how, dated: !!list?.added, seed }), [all, q, by, back, how, seed]);
   const sign = useMemo(() => signs(shown, by, how), [shown, by, how]), skip = useMemo(() => ({ sign: () => skips(shown, by, how), unit: "songs" }), [shown, by, how]);
@@ -74,7 +75,7 @@ export function Songs({ a, header, between }: { a: Item; /** The top of the page
           {!list?.items.length && error && <button className="btn" onClick={() => refresh("tracks")}>Try again</button>}
         </div>
       }>
-      {(n) => pick(shown[n].i, <Row item={shown[n]} at={under(root, shown[n])} cover onPlay={() => playOn(shown, shown[n], put, a.t)} extra={shown.length > 1 ? [{ label: "Play from here", run: () => playFromHere(shown, shown[n], put, a.t) }] : []} meta={meta(shown[n], "tracks", by, when, dates, plays)} best={list?.best?.[shown[n].i]} />)}
+      {(n) => pick(shown[n].i, <Row item={shown[n]} at={under(root, shown[n])} cover onPlay={() => playOn(shown, shown[n], put, a.t)} extra={shown.length > 1 ? [{ label: "Play from here", run: () => playFromHere(shown, shown[n], put, a.t) }] : []} meta={meta(shown[n], by, when, dates, plays)} best={list?.best?.[shown[n].i]} />)}
     </Rows>
   );
 }

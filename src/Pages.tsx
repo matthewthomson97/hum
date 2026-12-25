@@ -19,7 +19,8 @@ import { Lined } from "./Lined";
 import { day, plays as played, signs, skips } from "./groups";
 import { Icon } from "./Icon";
 import { span, useHold, useListed } from "./listed";
-import { ago, filter, four, heard, heardKey, isPlayAll, plain, song, sort, SORTS, type Sort } from "./logic";
+import { useHeardSongs } from "./useplays";
+import { ago, filter, four, isPlayAll, plain, song, sort, SORTS, type Sort } from "./logic";
 import { get, clearHistory, artistOf, cached, cachedAlbum, cachedArtist, open, openAlbumPage, openArtist, openArtistPage, play, severalOf, save, say, shuffle, swap, use, useSetting, useTiles } from "./store";
 import { able } from "./unplayable";
 import { openAlbum, useFull } from "./record";
@@ -47,7 +48,6 @@ export function Page({ route }: { route: Extract<Route, { at: "page" }> }) {
   const names = joined?.same!.map((x) => x.i).join();
   const [page, setPage] = useState<PageT | undefined>(() => (several ? cachedAlbum(several) : joined ? cachedArtist(joined) : cached(route.ref)));
   const [error, setError] = useState("");
-  const history = use((s) => s.history);
   const connected = use((s) => s.status.status === "connected");
   // What search found can be an artist of the library too, as long as only one has that name.
   const found = route.ref.h === "search" && !person && page?.items.some((i) => /^play artist$/i.test(i.t)) ? artists.filter((a) => plain(a.t) === plain(page.title)) : none;
@@ -91,7 +91,6 @@ export function Page({ route }: { route: Extract<Route, { at: "page" }> }) {
   const everything = all.find(isPlayAll);
   const items = useMemo(() => oneEach(once(all.filter((i) => !isPlayAll(i)), albums), artists), [page, albums, artists]);
   const songs = items.length > 0 && items.every((i) => playable(i) || i.h === "header" || !i.h) && items.some(playable);
-  const plays = useMemo(() => heard(history, "songs"), [history]);
   const more = !!page && !joined && page.items.length < page.total;
   const listed = useListed(isList && page ? page.title : "", page?.subtitle, items), { dates, about, has, far, released } = listed;
   const at = route.ref, isPlaylist = at.h === "playlists";
@@ -99,6 +98,7 @@ export function Page({ route }: { route: Extract<Route, { at: "page" }> }) {
   const sub = page?.subtitle ?? route.sub, title = page?.title || route.title;
   const image = useMemo(() => (isList ? (lists?.find((i) => i.t === title && i.s === sub) ?? lists?.find((i) => i.t === title))?.k : undefined) ?? page?.image ?? route.image ?? (isPlaylist && songs ? four(items) : undefined), [page, lists, items, title, sub]);
   const ofAlbum = useBest(at, title, sub, items, songs), best = isList ? listed.best : ofAlbum;
+  const plays = useHeardSongs();
   // A playlist opens by date again if that's how it was left.
   const by = picked ?? (kept === "added" && has ? "added" : "roon");
   const shown = useMemo(() => sort(filter(items, q), by, back, { kind: "songs", seen: dates, dated: true, about, released, heard: plays, seed }), [items, q, by, back, plays, seed, dates, about, released]);
@@ -220,7 +220,7 @@ export function Page({ route }: { route: Extract<Route, { at: "page" }> }) {
   ) : (
     <Rows key={id} id={id} n={shown.length} {...SONGS} sign={sign} skip={skip} height={() => (isPlaylist || !numbered ? 56 : 48)} top={head} empty={empty}>
       {(n) => {
-        const i = shown[n], h = plays.get(heardKey(i, "songs"));
+        const i = shown[n], h = plays.of(i);
         if (!i.h || i.h === "header") return <h3 className="divider">{i.t}</h3>;
         // On an album, the artist is only worth a line when it isn't the album's.
         const line = numbered && plain(i.s ?? "") === albumArtist ? { ...i, s: undefined } : i;
@@ -352,7 +352,7 @@ export function History() {
           <Segments label="Show" value={look} onChange={setLook} options={[["recent", "Recent"], ["songs", "Top songs"], ["albums", "Top albums"], ["artists", "Top artists"]]} />
           <span className="grow" />
           <Field id="filter" value={q} onChange={setQ} label="Filter history" />
-          <IconButton icon="more" label="More" onClick={(e) => menuAt(e, [{ label: get().together?.peer ? "Clear history on both computers" : `Clear history on this ${PC}`, run: () => clearHistory().then(() => say("History cleared")) }])} />
+          <IconButton icon="more" label="More" onClick={(e) => menuAt(e, [{ label: get().together?.peers.length ? `Clear history on ${get().together!.peers.length > 1 ? "all" : "both"} computers` : `Clear history on this ${PC}`, run: () => clearHistory().then(() => say("History cleared")) }])} />
         </header>
       }
       empty={<div className="empty"><p>{history.length ? "Nothing matches." : "What you play from now on shows up here, in every room, while hum is running."}</p></div>}>

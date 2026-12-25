@@ -79,7 +79,8 @@ test("plays go to the right person", () => {
   expect(p.who("Dan Smith")?.i).toBe(3);
   expect(inLine(p, "The Night Owls, Abba").map((a) => a.t)).toEqual(["Night Owls", "Abba"]);
   expect(credits("The Night Owls, Someone", p.names)).toEqual(["Night Owls", "Someone"]);
-  expect([...heardBy(h, shown)].map(([k, x]) => [k, x.n, x.last])).toEqual([["2", 2, 5], ["4", 1, 1], ["3", 2, 1], ["5", 1, 1], ["0", 1, 1]]);
+  const heard = heardBy(h, shown);
+  expect(shown.map((a) => [a.i, heard.of(a)?.n, heard.of(a)?.last]).sort()).toEqual([[0, 1, 1], [2, 2, 5], [3, 2, 1], [4, 1, 1], [5, 1, 1]]);
   // Stats counts all their names together, and keeps two people with one name apart, on their own pages too.
   const none = { of: new Map<number, string[]>(), n: new Map<string, number>(), up: new Map<string, string>(), names: [] };
   const lib = { albums: [album("Porch", "Dan Smith"), album("Warehouse", "Dan Smith")].map((a, i) => ({ ...a, i })), known: p.names, people: p, genres: none, kinds: kindsOf(none) }, all = tell(h, lib), top = artistsIn(all);

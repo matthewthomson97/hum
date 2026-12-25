@@ -188,7 +188,9 @@ const actions = (tracks, extra = []) => ({
 // Pictures that are named but can't be had, for every fourth cover: FAKE_BROKEN=1 for an error,
 // FAKE_BROKEN=2 for a fine answer with nothing in it.
 const BROKEN = Number(process.env.FAKE_BROKEN ?? 0);
-const trackItem = (t, n) => ({ title: n ? `${n}. ${t.title}` : t.title, subtitle: `[[1|${t.artist}]]`, image_key: t.key, hint: "action_list", open: () => ({ ...actions([t]), title: t.title }) });
+// Lists name a song's writers and producers too, as Roon's do, and what's playing doesn't: FAKE_CREDITS=1.
+const CREDITS = !!process.env.FAKE_CREDITS, credited = ({ title: t, artist: a }) => (CREDITS && t.length % 3 ? (t.length % 3 === 1 ? `Jo Writer, ${a}, Al Producer` : `${a}, Jo Writer`) : a);
+const trackItem = (t, n) => ({ title: n ? `${n}. ${t.title}` : t.title, subtitle: `[[1|${credited(t)}]]`, image_key: t.key, hint: "action_list", open: () => ({ ...actions([t]), title: t.title }) });
 const albumPage = (a) => ({ title: a.title, subtitle: a.artist, image_key: noArt.has(a) ? null : a.key, items: () => [{ title: "Play Album", hint: "action_list", open: () => actions(a.tracks, ["Shuffle"]) }, ...a.tracks.map((t, i) => trackItem(t, t.n ?? i + 1))] });
 const albumItem = (a, nested) => ({ title: a.title, subtitle: a.artist, image_key: noArt.has(a) ? null : a.key, hint: "list", open: () => (nested ? { title: a.title, items: () => [albumItem(a), ...(a.whole ? [albumItem(a.whole)] : [])] } : albumPage(a)) });
 const artistItem = (name, entry) => {
@@ -487,11 +489,28 @@ const tagsOf = (x) => { const n = [...x.title].reduce((h, c) => (h * 31 + c.char
 const outOn = (x) => { const n = [...`${x.title}${x.artist}`].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 9973, 7); return `${2026 - Math.floor((n / 9973) ** 2.2 * 68)}-${String(1 + (n % 11)).padStart(2, "0")}-${String(1 + (n % 27)).padStart(2, "0")}`; };
 const on = (x) => x.on ?? [x.artist];
 const byArtist = (x) => ({ artists: { data: on(x).map((a) => ({ type: "artists", id: `ar-${a}` })) } });
+// With FAKE_UNDATED, three in seven of the saved songs come without the day of their album: the album is
+// left out, TIDAL doesn't name it, or it has no day and only another copy of the recording does.
+const lacks = (x) => (process.env.FAKE_UNDATED && x.id.startsWith("tr") ? Number(x.id.slice(2)) % 7 : 0);
+const coded = (x) => `FAKE${x.id}`.toUpperCase();
+// Songs asked for by number or by recording. FAKE_TRACKS_SHUT refuses more than one at a time.
+const lookUp = (ids, codes) => {
+  const some = tTracks.filter((x) => ids.includes(x.id) || codes.includes(coded(x))), p = withAlbums(some), full = p.included.filter((x) => x.type === "tracks");
+  const data = full.map((x) => ({ ...x, id: codes.length ? `again-${x.id}` : x.id, attributes: { ...x.attributes, isrc: coded(x) }, relationships: { ...x.relationships, albums: { data: lacks(x) === 2 && !codes.length ? [] : [{ type: "albums", id: some.find((t) => t.id === x.id).album.id }] } } }));
+  const bare = codes.length ? [] : some.filter((x) => lacks(x) === 3).map((x) => x.album.id);
+  return { data, included: [...p.included.filter((x) => x.type === "artists"), ...some.map(({ album: a }) => ({ type: "albums", id: a.id, attributes: { title: a.title, ...(bare.includes(a.id) ? {} : { releaseDate: outOn(a) }) }, relationships: byArtist(a) }))] };
+};
 // Songs with the albums they're on. The first album isn't saved, but its song is.
 const withAlbums = (some) => {
   const p = named(some);
   p.included.forEach((x, i) => some[i] && (x.relationships.albums = { data: [{ type: "albums", id: some[i].album.id }] }));
   p.included.push(...some.map(({ album: a }) => ({ type: "albums", id: a.id, attributes: { title: a.title, mediaTags: tagsOf(a), releaseDate: outOn(a), duration: "PT43M10S" }, relationships: byArtist(a) })));
+  for (const x of some) {
+    const how = lacks(x), album = p.included.findIndex((i) => i.type === "albums" && i.id === x.album.id);
+    if (how === 1 || how === 2) p.included.splice(album, 1);
+    if (how === 2) p.included.find((i) => i.id === x.id).relationships.albums = { data: [] };
+    if (how === 3) delete p.included[album].attributes.releaseDate;
+  }
   return p;
 };
 const picture = (id) => ({ type: "artworks", id, attributes: { mediaType: "IMAGE", files: [160, 320, 640, 1080].map((w) => ({ href: `http://${HERE}/tidal-cover/${id}/${w}.svg`, meta: { width: w, height: w } })) } });
@@ -597,6 +616,15 @@ function tidal(req, u, body) {
     return [200, { data: fresh.map(({ type, id }) => ({ type, id, meta: { addedAt: at } })), meta: { skipped: again.map(({ type, id }) => ({ type, id, reason: "ALREADY_PRESENT" })) } }];
   }
   if (path === "/userCollectionAlbums/me/relationships/items") return page(tAlbums, q.get("include").includes("coverArt") ? (l) => illustrated(named(l)) : named);
+  if (path === "/tracks") {
+    const ids = q.getAll("filter[id]"), codes = q.getAll("filter[isrc]");
+    if (process.env.FAKE_TRACKS_SHUT) return [403, { errors: [{ status: "403" }] }];
+    return ids.length + codes.length > 20 ? [400, { errors: [{ status: "400" }] }] : [200, lookUp(ids, codes)];
+  }
+  if (path.startsWith("/tracks/")) {
+    const p = lookUp([path.slice(8)], []);
+    return p.data.length ? [200, { ...p, data: p.data[0] }] : [404, { errors: [{ status: "404" }] }];
+  }
   if (path === "/userCollectionTracks/me/relationships/items") {
     const more = q.get("include").split(",").includes("items.albums.artists");
     return more && process.env.FAKE_TIDAL_LITTLE ? [400, { errors: [{ status: "400" }] }] : page(tTracks, more ? (l) => (q.get("include").includes("coverArt") ? illustrated(withAlbums(l)) : withAlbums(l)) : named);

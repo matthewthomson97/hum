@@ -187,16 +187,16 @@ export function inLine(p: People, line: string, album?: string): Item[] {
   return one ? [one] : [...new Set(line.split(/, | \/ | & /).flatMap((n) => p.who(n.trim(), album) ?? []))];
 }
 
-/** How often, and when last, each artist was played, by their number in the list. */
+/** How often, and when last, each artist was played. */
 export function heardBy(history: Play[], artists: Item[]): Heard {
-  const out: Heard = new Map(), p = peopleIn(artists);
+  const out = new Map<number, { n: number; last: number }>(), p = peopleIn(artists);
   for (const h of history)
     for (const a of inLine(p, h.a, h.al)) {
-      const k = String(a.i), o = out.get(k);
+      const o = out.get(a.i);
       if (o) (o.n++, (o.last = Math.max(o.last, h.at)));
-      else out.set(k, { n: 1, last: h.at });
+      else out.set(a.i, { n: 1, last: h.at });
     }
-  return out;
+  return { of: (i) => out.get(i.i) };
 }
 
 /** Another list with artists in it, such as what a search found, with those who have several entries as one. */

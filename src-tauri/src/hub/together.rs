@@ -1,12 +1,17 @@
-//! hum on two computers, kept alike: what was played on either, and the settings that are a matter of
-//! taste. `nearby.rs` is the connection, `twice.rs` how two lists of plays become one.
+//! hum on several computers, kept alike: what was played on any of them, and the settings that are a
+//! matter of taste. `nearby.rs` is the connection, `twice.rs` how several lists of plays become one.
 //!
-//! Each computer writes only its own list of plays, and keeps a copy of the other's beside it. So
-//! nothing can be lost or doubled by sending something again, and what's shown is worked out from the
-//! two. Settings go by the last change to each. What TIDAL said stays out of it (TIDAL's terms).
+//! Each computer writes only its own list of plays, and keeps a copy of everybody else's beside it. So
+//! nothing can be lost or doubled by sending something again, and what's shown is worked out from all
+//! of them. Settings go by the last change to each. What TIDAL said stays out of it (TIDAL's terms).
+//!
+//! Every two that can connect do. Two that never met by a code are brought together by a third one
+//! that knows both: it makes up a key for them (`introduce`). What's new is passed on, so two that
+//! can't connect get it by way of the others.
 
 use std::net::SocketAddr;
 
+use futures_util::future::join_all;
 use sha2::Digest;
 use tokio::net::{TcpListener, TcpStream, UdpSocket};
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
@@ -19,7 +24,11 @@ use crate::vault;
 pub(super) const HISTORY: usize = 0;
 pub(super) const SKIPS: usize = 1;
 const OWN: [&str; 2] = ["history.json", "skips.json"];
-const THEIRS: [&str; 2] = ["history.other.json", "skips.other.json"];
+/// The others' lists are in files with their number in the name.
+const THEIRS: [&str; 2] = ["history", "skips"];
+/// More computers than anybody has, and lists of ones that are no longer there.
+const HUMS_MOST: usize = 20;
+const LISTS_MOST: usize = 64;
 /// So many of the latest go along each time, as how long they were heard is only known later.
 const AGAIN: u64 = 200;
 /// How long a code is good for, and how many wrong guesses it takes.
@@ -31,7 +40,7 @@ const PING: Duration = Duration::from_secs(15);
 const GONE: Duration = Duration::from_secs(45);
 /// Clocks further apart than this get a mention: plays could count twice.
 const CLOCKS: u64 = 25;
-/// Of so many deleted mood playlists it's remembered that they were.
+/// Of so many deleted mood playlists, and computers taken out, it's remembered that they were.
 const GONE_MOST: usize = 1000;
 
 /// The settings that go along. Whatever belongs to a computer, its screen or its connections isn't
@@ -57,25 +66,37 @@ impl Default for Mark {
     }
 }
 
-#[derive(Clone, Serialize, Deserialize, PartialEq, Debug)]
+/// Another computer.
+#[derive(Clone, Serialize, Deserialize, PartialEq, Debug, Default)]
+#[serde(default)]
 struct Peer {
     id: String,
     name: String,
+    /// Whether it can be called.
     listens: bool,
-    #[serde(default)]
     at: Option<SocketAddr>,
+    /// When it came along, in milliseconds.
+    joined: u64,
+    /// Paired, but not yet in step for the first time.
+    first: bool,
+    /// When the two were last in step.
+    last: u64,
 }
 
 #[derive(Serialize, Deserialize)]
 #[serde(default)]
 struct Kept {
-    /// A number made up for this hum, so the other one can find it.
+    /// A number made up for this hum, so the others can find it. A new one each time it's on its own again.
     id: String,
-    peer: Option<Peer>,
-    /// Paired, but not yet in step for the first time.
-    first: bool,
+    peers: Vec<Peer>,
+    /// When this one came along, as the others know it.
+    joined: u64,
+    /// Computers that were taken out, and when.
+    out: HashMap<String, u64>,
+    /// On Windows: this one was asked to answer other PCs.
+    answers: bool,
     marks: [Mark; 2],
-    /// Everything played up to here was cleared, on either.
+    /// Everything played up to here was cleared, on any of them.
     cleared: u64,
     /// When each setting was last changed, in milliseconds.
     stamps: HashMap<String, u64>,
@@ -84,21 +105,60 @@ struct Kept {
     /// When each mood playlist was last changed, and when others were deleted, in milliseconds.
     lists: HashMap<String, u64>,
     gone: HashMap<String, u64>,
-    /// When the two were last in step.
+    /// Up to 0.10 there was only one other.
+    #[serde(skip_serializing)]
+    peer: Option<Peer>,
+    #[serde(skip_serializing)]
+    first: bool,
+    #[serde(skip_serializing)]
     last: u64,
 }
 impl Default for Kept {
     fn default() -> Kept {
-        Kept { id: uuid::Uuid::new_v4().to_string(), peer: None, first: false, marks: Default::default(), cleared: 0, stamps: HashMap::new(), looked: None, lists: HashMap::new(), gone: HashMap::new(), last: 0 }
+        Kept {
+            id: uuid::Uuid::new_v4().to_string(),
+            peers: vec![],
+            joined: 0,
+            out: HashMap::new(),
+            answers: false,
+            marks: Default::default(),
+            cleared: 0,
+            stamps: HashMap::new(),
+            looked: None,
+            lists: HashMap::new(),
+            gone: HashMap::new(),
+            peer: None,
+            first: false,
+            last: 0,
+        }
+    }
+}
+impl Kept {
+    fn peer(&mut self, id: &str) -> Option<&mut Peer> {
+        self.peers.iter_mut().find(|p| p.id == id)
     }
 }
 
-/// The copy of the other computer's list.
+/// The key that this computer and one other have.
+#[derive(Clone, Serialize, Deserialize)]
+struct Secret {
+    key: String,
+    /// When a third one made it up, in milliseconds. The later one counts.
+    made: u64,
+    /// The other side seems to have another one.
+    #[serde(default)]
+    doubt: bool,
+}
+
+/// The copy of another computer's list.
 #[derive(Default, Clone, Serialize, Deserialize)]
 struct Theirs {
     epoch: String,
     base: u64,
     plays: Vec<Play>,
+    /// How new it is, by the clock of the computer it's from, in milliseconds.
+    #[serde(default)]
+    at: u64,
 }
 impl Theirs {
     fn end(&self) -> u64 {
@@ -110,7 +170,7 @@ impl Theirs {
             if start != base {
                 return false;
             }
-            *self = Theirs { epoch, base, plays };
+            *self = Theirs { epoch, base, plays, at: self.at };
             return true;
         }
         if start < self.base || start > self.end() {
@@ -134,6 +194,19 @@ impl Theirs {
 struct Have {
     epoch: String,
     end: u64,
+    #[serde(default)]
+    at: u64,
+}
+
+/// One of the computers, as another one knows it.
+#[derive(Clone, Serialize, Deserialize)]
+struct Member {
+    id: String,
+    name: String,
+    listens: bool,
+    joined: u64,
+    /// Whether the two have a key.
+    key: bool,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -141,16 +214,27 @@ struct Have {
 enum Said {
     Hello { name: String, now: u64, first: bool, plays: u64, have: [Have; 2], cleared: u64, settings: HashMap<String, (u64, Value)>, looked: u64, seen: HashMap<String, u64>,
         // From 0.10 on: which mood playlists there are, and which no longer.
-        #[serde(default)] lists: HashMap<String, u64>, #[serde(default)] gone: HashMap<String, u64> },
+        #[serde(default)] lists: HashMap<String, u64>, #[serde(default)] gone: HashMap<String, u64>,
+        // From 0.11 on, for more than two: who there is and who no longer, and how much of each one's lists is there.
+        #[serde(default)] listens: bool, #[serde(default)] group: Option<Vec<Member>>, #[serde(default)] out: HashMap<String, u64>, #[serde(default)] logs: HashMap<String, [Have; 2]> },
     /// A mood playlist, or that one was deleted.
     List { at: u64, list: Value },
     Gone { id: String, at: u64 },
-    Plays { which: usize, epoch: String, base: u64, start: u64, plays: Vec<Play> },
+    Plays { which: usize, epoch: String, base: u64, start: u64, plays: Vec<Play>, #[serde(default)] at: u64 },
     /// A piece that came didn't join up with what's there.
     Want { which: usize, have: Have },
+    /// The same two for the list of a third computer.
+    Log { of: String, which: usize, epoch: String, base: u64, start: u64, plays: Vec<Play>, at: u64 },
+    Need { of: String, which: usize },
     Set { key: String, at: u64, value: Value },
     Clear { at: u64 },
-    /// The two are no longer a pair.
+    /// Who else there is, once that has changed.
+    Group { group: Vec<Member> },
+    /// Another computer to connect to, and the key for it.
+    Meet { id: String, name: String, listens: bool, joined: u64, key: String, made: u64 },
+    /// A computer was taken out, or left.
+    Out { id: String, at: u64 },
+    /// The two are no longer a pair. Up to 0.10 that was all there was to say.
     Bye,
     Ping,
     /// From a newer hum.
@@ -158,13 +242,15 @@ enum Said {
     Other,
 }
 
-/// What the open connection is told to send.
+/// What an open connection is told to send.
+#[derive(Clone)]
 enum Tell {
     Plays(usize),
+    Log(String, usize),
     Set(String),
     List(String),
-    Clear(u64),
-    Bye,
+    Group,
+    Say(Arc<Said>),
 }
 
 #[derive(Clone)]
@@ -174,59 +260,126 @@ struct Pairing {
     shows: bool,
     until: u64,
     wrong: u8,
+    /// The other one is a PC too, so this one has to answer.
+    answers: bool,
+}
+
+/// An open connection.
+struct Link {
+    n: u64,
+    tx: UnboundedSender<Tell>,
+    /// Whom that computer has a key for. None if its hum only knows about two.
+    knows: Option<HashSet<String>>,
+    /// How many seconds its clock is off.
+    clocks: u64,
 }
 
 #[derive(Default)]
 struct Now {
     pairing: Option<Pairing>,
-    /// To the open connection, and which one that is.
-    link: Option<(u64, UnboundedSender<Tell>)>,
-    links: u64,
+    /// The open connections, by the number of the other computer.
+    links: HashMap<String, Link>,
+    count: u64,
+    /// What went wrong with pairing, and with each of the others.
     error: Option<String>,
-    /// How many seconds the other clock is off.
-    clocks: u64,
+    errors: HashMap<String, String>,
 }
 
 pub(super) struct Together {
     dir: PathBuf,
     kept: Mutex<Kept>,
-    theirs: Mutex<[Theirs; 2]>,
-    /// Both lists as one, once somebody asked. Held while it's worked out, so it can't be out of date.
+    theirs: Mutex<HashMap<String, [Theirs; 2]>>,
+    /// All lists as one, once somebody asked. Held while it's worked out, so it can't be out of date.
     both: Mutex<[Option<Arc<Vec<Play>>>; 2]>,
     now: Mutex<Now>,
-    key: Mutex<Option<Key>>,
+    keys: Mutex<HashMap<String, Secret>>,
     changed: Notify,
     /// One try to pair at a time.
     trying: tokio::sync::Mutex<()>,
+    /// What several computers say is taken in one after the other.
+    hearing: Mutex<()>,
 }
 
 fn ms() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64)
 }
 
+/// A number is part of a file's name, so it has to look like one.
+fn valid(id: &str) -> bool {
+    (1..=40).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+}
+fn file(which: usize, id: &str) -> String {
+    format!("{}.{id}.json", THEIRS[which])
+}
+
 impl Together {
     pub fn new(dir: &std::path::Path) -> Together {
-        let kept: Kept = store::read(&dir.join("together.json"));
-        let theirs = THEIRS.map(|f| if kept.peer.is_some() { store::read(&dir.join(f)) } else { Theirs::default() });
-        let key = kept.peer.is_some().then(|| vault::read(&dir.join("together.key"))).flatten().and_then(|k| from_hex(&k));
-        Together { dir: dir.into(), kept: Mutex::new(kept), theirs: Mutex::new(theirs), both: Mutex::default(), now: Mutex::default(), key: Mutex::new(key), changed: Notify::new(), trying: Default::default() }
+        let mut kept: Kept = store::read(&dir.join("together.json"));
+        if let Some(p) = kept.peer.take().filter(|p| valid(&p.id)) {
+            // From up to 0.10: the one other becomes the first of them.
+            for (which, name) in THEIRS.iter().enumerate() {
+                let _ = std::fs::rename(dir.join(format!("{name}.other.json")), dir.join(file(which, &p.id)));
+            }
+            kept.peers = vec![Peer { first: kept.first, last: kept.last, ..p }];
+            store::write(&dir.join("together.json"), &kept);
+        }
+        let mut theirs: HashMap<String, [Theirs; 2]> = HashMap::new();
+        for f in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+            let name = f.file_name().to_string_lossy().into_owned();
+            for (which, start) in THEIRS.iter().enumerate() {
+                let id = name.strip_prefix(start).and_then(|n| n.strip_prefix('.')?.strip_suffix(".json"));
+                if let Some(id) = id.filter(|i| valid(i) && *i != "other" && !kept.peers.is_empty()) {
+                    theirs.entry(id.into()).or_default()[which] = store::read(&f.path());
+                }
+            }
+        }
+        let keys = kept.peers.first().and_then(|p| keys_in(vault::read(&dir.join("together.key"))?, &p.id));
+        Together { dir: dir.into(), kept: Mutex::new(kept), theirs: Mutex::new(theirs), both: Mutex::default(), now: Mutex::default(), keys: Mutex::new(keys.unwrap_or_default()), changed: Notify::new(), trying: Default::default(), hearing: Mutex::default() }
     }
     fn save(&self) {
         store::write(&self.dir.join("together.json"), &*self.kept.lock().unwrap());
     }
-    fn peer(&self) -> Option<Peer> {
-        self.kept.lock().unwrap().peer.clone()
+    fn save_keys(&self) -> bool {
+        let s = json!(*self.keys.lock().unwrap()).to_string();
+        vault::write(&self.dir.join("together.key"), &s)
     }
-    fn send(&self, t: Tell) {
-        if let Some((_, l)) = &self.now.lock().unwrap().link {
-            let _ = l.send(t);
+    fn me(&self) -> String {
+        self.kept.lock().unwrap().id.clone()
+    }
+    fn peers(&self) -> Vec<Peer> {
+        self.kept.lock().unwrap().peers.clone()
+    }
+    fn peer(&self, id: &str) -> Option<Peer> {
+        self.kept.lock().unwrap().peer(id).cloned()
+    }
+    fn key(&self, id: &str) -> Option<Key> {
+        from_hex(&self.keys.lock().unwrap().get(id)?.key)
+    }
+    /// Tells every open connection, but not the one it came from.
+    fn send(&self, t: Tell, from: &str) {
+        for (id, l) in &self.now.lock().unwrap().links {
+            // A hum that only knows about two has no use for the others' lists.
+            if id != from && !(matches!(t, Tell::Log(..)) && l.knows.is_none()) {
+                let _ = l.tx.send(t.clone());
+            }
+        }
+    }
+    fn say(&self, s: Said, from: &str) {
+        self.send(Tell::Say(Arc::new(s)), from);
+    }
+    fn say_to(&self, id: &str, s: Said) {
+        if let Some(l) = self.now.lock().unwrap().links.get(id) {
+            let _ = l.tx.send(Tell::Say(Arc::new(s)));
         }
     }
     fn pairing(&self) -> Option<Pairing> {
         self.now.lock().unwrap().pairing.clone().filter(|p| p.until > now())
     }
-    fn have(&self) -> [Have; 2] {
-        self.theirs.lock().unwrap().each_ref().map(|t| Have { epoch: t.epoch.clone(), end: t.end() })
+    /// The others, for one of them to know.
+    fn group(&self) -> Vec<Member> {
+        let peers = self.peers();
+        let keys = self.keys.lock().unwrap();
+        peers.into_iter().map(|p| Member { key: keys.get(&p.id).is_some_and(|k| !k.doubt), id: p.id, name: p.name, listens: p.listens, joined: p.joined }).collect()
     }
 }
 
@@ -236,6 +389,11 @@ fn hex(k: &Key) -> String {
 fn from_hex(s: &str) -> Option<Key> {
     let b: Option<Vec<u8>> = (0..s.len() / 2).map(|n| u8::from_str_radix(s.get(n * 2..n * 2 + 2)?, 16).ok()).collect();
     b?.try_into().ok()
+}
+
+/// The keys as they were kept. Up to 0.10 that was only the one, of the first of the others.
+fn keys_in(s: String, first: &str) -> Option<HashMap<String, Secret>> {
+    if from_hex(&s).is_some() { Some(HashMap::from([(first.into(), Secret { key: s, made: 0, doubt: false })])) } else { serde_json::from_str(&s).ok() }
 }
 
 /// The two sides of a greeting, the same for both.
@@ -252,6 +410,16 @@ fn without_tidal(v: &mut Value) {
         }
         Value::Array(l) => l.iter_mut().for_each(without_tidal),
         _ => {}
+    }
+}
+
+/// Leaves only so many of the latest.
+fn latest(l: &mut HashMap<String, u64>) {
+    if l.len() > GONE_MOST {
+        let mut at: Vec<u64> = l.values().copied().collect();
+        at.sort_unstable();
+        let from = at[at.len() - GONE_MOST];
+        l.retain(|_, t| *t >= from);
     }
 }
 
@@ -299,20 +467,25 @@ fn first_seen(a: Option<u64>, fa: u64, b: Option<u64>, fb: u64) -> Option<u64> {
 impl Hub {
     // ---- What the rest of hum asks and tells ----
 
-    /// Everything played, or skipped, on either computer.
+    /// Everything played, or skipped, on any of the computers.
     pub(super) fn plays(&self, which: usize) -> Arc<Vec<Play>> {
         let mut both = self.together.both.lock().unwrap();
         if let Some(l) = &both[which] {
             return l.clone();
         }
         let own = self.own(which).lock().unwrap().clone();
-        let theirs = self.together.theirs.lock().unwrap()[which].plays.clone();
-        let l = Arc::new(if theirs.is_empty() {
+        let mut all: Vec<(String, Vec<Play>)> = self.together.theirs.lock().unwrap().iter().filter(|(_, t)| !t[which].plays.is_empty()).map(|(id, t)| (id.clone(), t[which].plays.clone())).collect();
+        let l = Arc::new(if all.is_empty() {
             own
         } else {
             let from = self.together.kept.lock().unwrap().cleared;
-            let theirs: Vec<Play> = theirs.into_iter().filter(|p| p.at > from).collect();
-            twice::together(&own, &theirs)
+            all.iter_mut().for_each(|(_, l)| l.retain(|p| p.at > from));
+            all.push((self.together.me(), own));
+            // In the same order everywhere, so that everywhere the same comes out.
+            all.sort_by(|a, b| a.0.cmp(&b.0));
+            let mut lists = all.into_iter().map(|(_, l)| l);
+            let first = lists.next().unwrap_or_default();
+            lists.fold(first, |a, b| twice::together(&a, &b))
         });
         both[which] = Some(l.clone());
         l
@@ -334,7 +507,7 @@ impl Hub {
     /// Something new is in one of the lists.
     pub(super) fn noted(&self, which: usize) {
         self.together.both.lock().unwrap()[which] = None;
-        self.together.send(Tell::Plays(which));
+        self.together.send(Tell::Plays(which), "");
     }
     pub(super) fn first_look(&self, t: u64) {
         self.together.kept.lock().unwrap().looked = Some(t);
@@ -351,7 +524,7 @@ impl Hub {
             *at = ms().max(*at + 1);
         }
         self.together.save();
-        self.together.send(Tell::Set(k.into()));
+        self.together.send(Tell::Set(k.into()), "");
     }
 
     /// The page changed these mood playlists, or deleted them.
@@ -363,16 +536,11 @@ impl Hub {
                 let at = ms().max(k.lists.remove(id).max(k.gone.remove(id)).unwrap_or(0) + 1);
                 if there.contains_key(id) { &mut k.lists } else { &mut k.gone }.insert(id.clone(), at);
             }
-            if k.gone.len() > GONE_MOST {
-                let mut l: Vec<u64> = k.gone.values().copied().collect();
-                l.sort_unstable();
-                let from = l[l.len() - GONE_MOST];
-                k.gone.retain(|_, t| *t >= from);
-            }
+            latest(&mut k.gone);
         }
         self.together.save();
         for id in ids {
-            self.together.send(Tell::List(id.clone()));
+            self.together.send(Tell::List(id.clone()), "");
         }
     }
     /// One of them, as it goes to the other computer. TIDAL's covers stay here.
@@ -414,7 +582,7 @@ impl Hub {
 
     pub(super) fn clear_history(&self, at: u64) {
         self.forget_plays(at);
-        self.together.send(Tell::Clear(at));
+        self.together.say(Said::Clear { at }, "");
     }
     /// Forgets everything up to then, here.
     fn forget_plays(&self, at: u64) {
@@ -429,16 +597,13 @@ impl Hub {
             l.retain(|p| p.at > at);
             store::write(&self.dir.join(name), &*l);
         }
-        self.keep_theirs(|t| *t = Default::default());
+        self.forget_theirs();
         self.stale();
         self.tell("history", Value::Null);
     }
-    fn keep_theirs(&self, f: impl FnOnce(&mut [Theirs; 2])) {
-        let mut t = self.together.theirs.lock().unwrap();
-        f(&mut t);
-        for (l, name) in t.iter().zip(THEIRS) {
-            let at = self.dir.join(name);
-            if l.epoch.is_empty() { drop(std::fs::remove_file(at)) } else { store::write(&at, l) }
+    fn forget_theirs(&self) {
+        for (id, _) in self.together.theirs.lock().unwrap().drain() {
+            (0..THEIRS.len()).for_each(|w| drop(std::fs::remove_file(self.dir.join(file(w, &id)))));
         }
     }
 
@@ -447,21 +612,33 @@ impl Hub {
     pub(super) fn together_call(self: &Arc<Self>, cmd: &str, a: &Value) -> Result<Value, String> {
         match cmd {
             "together" => return Ok(self.together_value()),
-            "together_show" => self.pair_with(nearby::code(), true, CODE_FOR),
+            "together_show" => {
+                if self.together.peers().len() >= HUMS_MOST {
+                    return Err("That's as many computers as hum can keep in sync.".into());
+                }
+                self.pair_with(nearby::code(), true, CODE_FOR, a["pc"] == true);
+            }
             "together_type" => {
                 let code: String = arg::<String>(a, "code")?.chars().filter(char::is_ascii_digit).collect();
                 if code.len() != 6 {
                     return Err("The code has six digits.".into());
                 }
-                self.pair_with(code, false, LOOK_FOR);
+                self.pair_with(code, false, LOOK_FOR, false);
             }
             "together_stop" => {
                 let mut n = self.together.now.lock().unwrap();
                 (n.pairing, n.error) = (None, None);
             }
             "together_end" => {
-                self.together.send(Tell::Bye);
+                let _one = self.together.hearing.lock().unwrap();
                 self.part();
+            }
+            "together_remove" => {
+                let _one = self.together.hearing.lock().unwrap();
+                let id: String = arg(a, "id")?;
+                if let Some(p) = self.together.peer(&id) {
+                    self.take_out(&id, ms().max(p.joined + 1), "");
+                }
             }
             _ => return Err(format!("unknown command: {cmd}")),
         }
@@ -469,53 +646,80 @@ impl Hub {
         self.tell_together();
         Ok(Value::Null)
     }
-    fn pair_with(&self, code: String, shows: bool, long: u64) {
+    fn pair_with(&self, code: String, shows: bool, long: u64, answers: bool) {
         let mut n = self.together.now.lock().unwrap();
-        (n.pairing, n.error) = (Some(Pairing { code, shows, until: now() + long, wrong: 0 }), None);
+        (n.pairing, n.error) = (Some(Pairing { code, shows, until: now() + long, wrong: 0, answers }), None);
     }
     fn together_value(&self) -> Value {
-        let pairing = self.together.pairing().map(|p| json!({ "code": p.shows.then_some(p.code), "until": p.until }));
+        let pairing = self.together.pairing().map(|p| json!({ "code": p.shows.then_some(p.code), "until": p.until, "pc": p.answers }));
+        let peers = self.together.group();
+        let listens = self.nearby().1;
         let n = self.together.now.lock().unwrap();
-        let k = self.together.kept.lock().unwrap();
-        json!({ "peer": k.peer.as_ref().map(|p| &p.name), "on": n.link.is_some(), "last": k.last, "pairing": pairing, "error": n.error, "clocks": if n.clocks > CLOCKS { n.clocks } else { 0 } })
+        let mut k = self.together.kept.lock().unwrap();
+        let peers: Vec<Value> = peers
+            .into_iter()
+            .map(|p| {
+                let link = n.links.get(&p.id);
+                let clocks = link.map_or(0, |l| l.clocks);
+                let last = k.peer(&p.id).map_or(0, |p| p.last);
+                // Two that both only call can't connect to each other.
+                let error = n.errors.get(&p.id);
+                json!({ "id": p.id, "name": p.name, "on": n.links.contains_key(&p.id), "last": last, "error": error, "clocks": if clocks > CLOCKS { clocks } else { 0 }, "through": !p.key && !p.listens && !listens, "met": p.key, "old": link.is_some_and(|l| l.knows.is_none()) })
+            })
+            .collect();
+        json!({ "peers": peers, "pairing": pairing, "error": n.error, "answers": k.answers })
     }
     fn tell_together(&self) {
         self.tell("together", self.together_value());
     }
-    fn together_error(&self, e: Option<&str>) {
+    fn peer_error(&self, id: &str, e: Option<&str>) {
         let changed = {
             let mut n = self.together.now.lock().unwrap();
-            let c = n.error.as_deref() != e;
-            n.error = e.map(str::to_string);
-            c
+            let was = n.errors.remove(id);
+            if let Some(e) = e {
+                n.errors.insert(id.into(), e.into());
+            }
+            was.as_deref() != e
         };
         if changed {
             self.tell_together();
         }
     }
 
-    /// No longer a pair. What came from the other computer stays, as if it had been noted here.
+    /// On its own again. What came from the others stays, as if it had been noted here.
     fn part(&self) {
-        for (which, name) in OWN.iter().enumerate() {
-            let all = self.plays(which);
-            let mut l = self.own(which).lock().unwrap();
-            let most = if which == HISTORY { HISTORY_MAX } else { SKIPS_MAX };
-            *l = all[all.len().saturating_sub(most)..].to_vec();
-            store::write(&self.dir.join(name), &*l);
-        }
         {
+            let (me, at) = {
+                let k = self.together.kept.lock().unwrap();
+                (k.id.clone(), ms().max(k.joined + 1))
+            };
+            self.together.say(Said::Out { id: me.clone(), at }, "");
+            self.together.say(Said::Bye, "");
+            for (which, name) in OWN.iter().enumerate() {
+                let all = self.plays(which);
+                let mut l = self.own(which).lock().unwrap();
+                let most = if which == HISTORY { HISTORY_MAX } else { SKIPS_MAX };
+                *l = all[all.len().saturating_sub(most)..].to_vec();
+                store::write(&self.dir.join(name), &*l);
+            }
             let mut k = self.together.kept.lock().unwrap();
-            (k.peer, k.first, k.last, k.marks) = (None, false, 0, Default::default());
+            // As somebody new, if it ever comes back: the others still have the old list.
+            k.out.insert(me, at);
+            latest(&mut k.out);
+            (k.id, k.joined, k.answers, k.marks) = (uuid::Uuid::new_v4().to_string(), 0, false, Default::default());
+            k.peers.clear();
         }
         self.together.save();
-        *self.together.key.lock().unwrap() = None;
+        self.together.keys.lock().unwrap().clear();
         let _ = std::fs::remove_file(self.dir.join("together.key"));
-        self.keep_theirs(|t| *t = Default::default());
+        self.forget_theirs();
         self.stale();
         {
             let mut n = self.together.now.lock().unwrap();
-            // The connection sends what it still has to, and then ends as nobody can tell it more.
-            (n.link, n.error, n.clocks) = (None, None, 0);
+            // The connections send what they still have to, and then end as nobody can tell them more.
+            n.links.clear();
+            n.errors.clear();
+            n.error = None;
         }
         self.note("Sync: no longer paired");
         self.together.changed.notify_one();
@@ -523,24 +727,111 @@ impl Hub {
         self.tell("history", Value::Null);
     }
 
-    fn joined_up(&self, peer: Peer, key: Key) {
-        if self.together.peer().is_some() {
-            self.part();
+    /// Somebody was taken out, or left. Their plays stay, with everybody.
+    fn take_out(&self, id: &str, at: u64, from: &str) {
+        let (me, there) = {
+            let mut k = self.together.kept.lock().unwrap();
+            if !valid(id) || k.out.get(id).is_some_and(|t| *t >= at) {
+                return;
+            }
+            k.out.insert(id.into(), at);
+            latest(&mut k.out);
+            (k.id == id && at > k.joined, k.peer(id).is_some_and(|p| p.joined < at))
+        };
+        if me {
+            return self.part();
         }
-        if !vault::write(&self.dir.join("together.key"), &hex(&key)) {
+        self.together.say(Said::Out { id: id.into(), at }, from);
+        if there {
+            self.together.say_to(id, Said::Bye);
+            self.together.kept.lock().unwrap().peers.retain(|p| p.id != id);
+            {
+                let mut n = self.together.now.lock().unwrap();
+                n.links.remove(id);
+                n.errors.remove(id);
+            }
+            let left = {
+                let mut keys = self.together.keys.lock().unwrap();
+                keys.remove(id);
+                !keys.is_empty()
+            };
+            if !left {
+                return self.part();
+            }
+            self.together.save_keys();
+            self.note("Sync: one computer fewer");
+            self.tell_together();
+        }
+        self.together.save();
+    }
+
+    /// Who else there is, from one of them. True if that's news.
+    fn take_group(&self, group: Vec<Member>, from: &str) -> bool {
+        if let Some(l) = self.together.now.lock().unwrap().links.get_mut(from) {
+            l.knows = Some(group.iter().filter(|m| m.key).map(|m| m.id.clone()).collect());
+        }
+        let mut k = self.together.kept.lock().unwrap();
+        let mut new = false;
+        for m in group {
+            if m.id == k.id {
+                k.joined = k.joined.max(m.joined);
+            } else if !valid(&m.id) || k.out.get(&m.id).is_some_and(|t| *t >= m.joined) {
+                continue;
+            } else if let Some(p) = k.peer(&m.id) {
+                p.joined = p.joined.max(m.joined);
+            } else if k.peers.len() < HUMS_MOST {
+                k.peers.push(Peer { id: m.id, name: m.name.chars().take(60).collect(), listens: m.listens, joined: m.joined, ..Default::default() });
+                new = true;
+            }
+        }
+        new
+    }
+
+    /// Two that are connected to this one but have no key for each other get one.
+    fn introduce(&self) {
+        let peers = self.together.peers();
+        let mut n = self.together.now.lock().unwrap();
+        for (i, x) in peers.iter().enumerate() {
+            for y in &peers[i + 1..] {
+                let knows = |a: &Peer, b: &Peer| n.links.get(&a.id).and_then(|l| Some(l.knows.as_ref()?.contains(&b.id)));
+                let (Some(p), Some(q)) = (knows(x, y), knows(y, x)) else { continue };
+                if (p && q) || !(x.listens || y.listens) {
+                    continue;
+                }
+                let (key, made) = (hex(&nearby::random()), ms());
+                for (to, about) in [(x, y), (y, x)] {
+                    if let Some(l) = n.links.get_mut(&to.id) {
+                        let m = Said::Meet { id: about.id.clone(), name: about.name.clone(), listens: about.listens, joined: about.joined, key: key.clone(), made };
+                        let _ = l.tx.send(Tell::Say(Arc::new(m)));
+                        l.knows.get_or_insert_default().insert(about.id.clone());
+                    }
+                }
+            }
+        }
+    }
+
+    fn joined_up(&self, peer: Peer, key: Key, answers: bool) {
+        let _one = self.together.hearing.lock().unwrap();
+        let id = peer.id.clone();
+        self.together.keys.lock().unwrap().insert(id.clone(), Secret { key: hex(&key), made: ms(), doubt: false });
+        if !self.together.save_keys() {
             self.note("Sync: the key couldn't be kept, so it's only for as long as hum is open");
         }
-        *self.together.key.lock().unwrap() = Some(key);
         {
             let mut k = self.together.kept.lock().unwrap();
-            (k.peer, k.first) = (Some(peer), true);
+            let joined = ms().max(k.out.get(&id).copied().unwrap_or(0) + 1).max(k.peer(&id).map_or(0, |p| p.joined));
+            k.peers.retain(|p| p.id != id);
+            k.peers.push(Peer { joined, first: true, ..peer });
+            k.answers |= answers;
         }
         self.together.save();
         {
             let mut n = self.together.now.lock().unwrap();
             (n.pairing, n.error) = (None, None);
+            n.errors.remove(&id);
         }
         self.note("Sync: paired");
+        self.together.send(Tell::Group, &id);
         self.together.changed.notify_one();
         self.tell_together();
     }
@@ -550,47 +841,62 @@ impl Hub {
     /// Where others find this hum, and whether they can. Only tests have two on one computer.
     fn nearby(&self) -> (u16, bool) {
         let s = self.setting("nearby");
-        (s["port"].as_u64().map_or(nearby::PORT, |p| p as u16), s["listens"].as_bool().unwrap_or(nearby::LISTENS))
+        let asked = self.together.kept.lock().unwrap().answers || self.together.pairing().is_some_and(|p| p.answers);
+        (s["port"].as_u64().map_or(nearby::PORT, |p| p as u16), asked || s["listens"].as_bool().unwrap_or(nearby::LISTENS))
     }
 
     /// Nothing at all goes over the network until a code is shown or typed.
     pub(super) async fn together_loop(self: Arc<Self>) {
         let mut server: Option<tokio::task::JoinHandle<()>> = None;
-        let mut wait = 2;
+        let (mut wait, mut due) = (2, Instant::now());
         loop {
-            let ((port, listens), pairing, peer) = (self.nearby(), self.together.pairing(), self.together.peer());
+            let ((port, listens), pairing) = (self.nearby(), self.together.pairing());
             self.pairing_over();
-            if pairing.is_none() && peer.is_none() {
-                if let Some(s) = server.take() {
-                    s.abort();
-                }
+            let alone = pairing.is_none() && self.together.peers().is_empty();
+            if (alone || !listens)
+                && let Some(s) = server.take()
+            {
+                s.abort();
+            }
+            if alone {
                 self.together.changed.notified().await;
+                due = Instant::now();
                 continue;
             }
             if listens && server.as_ref().is_none_or(|s| s.is_finished()) {
                 server = Some(tokio::spawn(self.clone().serve(port)));
             }
-            let on = self.together.now.lock().unwrap().link.is_some();
-            let every = if let Some(p) = pairing {
-                self.try_to_pair(port, listens, &p).await;
-                wait = 2;
-                1
-            } else if let Some(p) = peer.filter(|p| !on && self.calls(listens, p)) {
-                wait = if self.try_to_call(port, p).await { 2 } else { (wait * 2).min(30) };
-                wait
-            } else {
-                wait = 2;
-                30
-            };
+            if let Some(p) = &pairing {
+                self.try_to_pair(port, listens, p).await;
+            }
+            let away = self.to_call(listens);
+            if away.is_empty() {
+                (wait, due) = (2, Instant::now() + Duration::from_secs(30));
+            } else if due <= Instant::now() {
+                wait = if self.call_all(port, away).await { 2 } else { (wait * 2).min(30) };
+                due = Instant::now() + Duration::from_secs(wait);
+            }
+            let next = if pairing.is_some() { Instant::now() + Duration::from_secs(1) } else { due };
             tokio::select! {
-                _ = self.together.changed.notified() => {}
-                _ = tokio::time::sleep(Duration::from_secs(every)) => {}
+                _ = self.together.changed.notified() => due = Instant::now(),
+                _ = tokio::time::sleep_until(next.into()) => {}
             }
         }
     }
+    /// Those that aren't connected and that this one is to call.
+    fn to_call(&self, listens: bool) -> Vec<(Peer, Key)> {
+        let peers = self.together.peers();
+        if let [p] = &peers[..]
+            && self.together.key(&p.id).is_none()
+        {
+            self.peer_error(&p.id, Some("The key for the other computer is gone. Unpair, and pair the two again."));
+        }
+        let on: HashSet<String> = self.together.now.lock().unwrap().links.keys().cloned().collect();
+        peers.into_iter().filter(|p| !on.contains(&p.id) && self.calls(listens, p)).filter_map(|p| Some((self.together.key(&p.id)?, p))).map(|(k, p)| (p, k)).collect()
+    }
     /// Of two that can both be called, one calls.
     fn calls(&self, listens: bool, p: &Peer) -> bool {
-        p.listens && (!listens || self.together.kept.lock().unwrap().id < p.id)
+        p.listens && (!listens || self.together.me() < p.id)
     }
     /// Takes away a code that's out of date.
     fn pairing_over(&self) {
@@ -609,7 +915,6 @@ impl Hub {
     }
 
     async fn serve(self: Arc<Self>, port: u16) {
-        let id = self.together.kept.lock().unwrap().id.clone();
         let l = match TcpListener::bind(("0.0.0.0", port)).await {
             Ok(l) => l,
             // Something else has that one. The answer to who's looking says which it is.
@@ -621,7 +926,10 @@ impl Hub {
         let mut jobs = tokio::task::JoinSet::new();
         let at = l.local_addr().map_or(port, |a| a.port());
         match UdpSocket::bind(("0.0.0.0", port)).await {
-            Ok(u) => drop(jobs.spawn(nearby::answer(u, id, at))),
+            Ok(u) => {
+                let hub = self.clone();
+                jobs.spawn(nearby::answer(u, move || hub.together.me(), at));
+            }
             Err(e) => self.note(&format!("Sync: can't be found ({e})")),
         }
         // Whoever connects and says nothing can't keep others out for long.
@@ -642,7 +950,7 @@ impl Hub {
                 match hub.called(s).await {
                     Ok(Some((line, id))) => {
                         drop(seat);
-                        hub.in_step(line, id).await;
+                        hub.step_in(line, id);
                     }
                     Ok(None) => {}
                     Err(e) => hub.note(&format!("Sync: a call came to nothing. {e}")),
@@ -655,20 +963,20 @@ impl Hub {
     async fn called(self: &Arc<Self>, mut s: TcpStream) -> Result<Option<(Line, String)>, String> {
         let hi = nearby::receive_json(&mut s).await?;
         let (id, want) = (hi["id"].as_str().unwrap_or("").to_string(), hi["want"].as_str().unwrap_or(""));
-        let me = self.together.kept.lock().unwrap().id.clone();
+        let me = self.together.me();
         let no = |why: &str| json!({ "no": why }).to_string();
         if want == "sync" {
-            let key = self.together.peer().filter(|p| p.id == id).and(*self.together.key.lock().unwrap());
-            let Some(key) = key else {
+            let Some(key) = self.together.key(&id).filter(|_| self.together.peer(&id).is_some()) else {
                 nearby::send(&mut s, no("unknown").as_bytes()).await?;
                 return Ok(None);
             };
             nearby::send(&mut s, b"{}").await?;
-            return Ok(Some((nearby::lock(s, &key, false, &about("sync", &id, &me)).await?, id)));
+            let line = nearby::lock(s, &key, false, &about("sync", &id, &me)).await.inspect_err(|e| self.key_doubt(&id, e))?;
+            return Ok(Some((line, id)));
         }
         let one = self.together.trying.try_lock();
         // The code is shown on one and typed on the other.
-        let p = self.together.pairing().filter(|p| want == "pair" && one.is_ok() && !id.is_empty() && id != me && hi["shows"] == !p.shows);
+        let p = self.together.pairing().filter(|p| want == "pair" && one.is_ok() && valid(&id) && id != me && hi["shows"] == !p.shows);
         let Some(p) = p else {
             nearby::send(&mut s, no("busy").as_bytes()).await?;
             return Ok(None);
@@ -679,9 +987,9 @@ impl Hub {
     }
 
     async fn try_to_pair(self: &Arc<Self>, port: u16, listens: bool, p: &Pairing) {
-        let me = self.together.kept.lock().unwrap().id.clone();
+        let me = self.together.me();
         for (id, at) in nearby::find(port, Duration::from_millis(900)).await {
-            if id == me || (listens && me > id) {
+            if id == me || !valid(&id) || (listens && me > id) {
                 continue;
             }
             let r = async {
@@ -727,12 +1035,12 @@ impl Hub {
             let name: String = them["name"].as_str().unwrap_or("").chars().take(60).collect();
             let (id, listens) = (if calling { called } else { caller }, them["listens"] == true);
             // Where it called from isn't where it can be called.
-            Ok((Peer { id: id.into(), name, listens, at: at.filter(|_| calling) }, key))
+            Ok((Peer { id: id.into(), name, listens, at: at.filter(|_| calling), ..Default::default() }, key))
         }
         .await;
         match r {
             Ok((peer, key)) => {
-                self.joined_up(peer, key);
+                self.joined_up(peer, key, p.answers);
                 Ok(())
             }
             Err(e) => {
@@ -770,65 +1078,81 @@ impl Hub {
 
     // ---- In step ----
 
-    /// True once it's connected.
-    async fn try_to_call(self: &Arc<Self>, port: u16, p: Peer) -> bool {
-        let Some(key) = *self.together.key.lock().unwrap() else {
-            self.together_error(Some("The key for the other computer is gone. Unpair, and pair the two again."));
-            return false;
+    /// True once somebody is connected.
+    async fn call_all(self: &Arc<Self>, port: u16, away: Vec<(Peer, Key)>) -> bool {
+        // Where they were the last time, and only then the whole network.
+        let r = join_all(away.iter().filter_map(|(p, k)| Some(self.try_to_call(p.at?, p, k)))).await;
+        let mut some = r.contains(&true);
+        let left: Vec<&(Peer, Key)> = away.iter().filter(|(p, _)| !self.together.now.lock().unwrap().links.contains_key(&p.id)).collect();
+        if !left.is_empty() {
+            let found = nearby::find(port, Duration::from_millis(1200)).await;
+            let r = join_all(left.iter().filter_map(|(p, k)| Some(self.try_to_call(found.iter().find(|f| f.0 == p.id)?.1, p, k)))).await;
+            some |= r.contains(&true);
+        }
+        some
+    }
+    async fn try_to_call(self: &Arc<Self>, at: SocketAddr, p: &Peer, key: &Key) -> bool {
+        let me = self.together.me();
+        let r = async {
+            let mut s = nearby::call(at).await?;
+            nearby::send(&mut s, json!({ "v": 1, "id": me, "want": "sync" }).to_string().as_bytes()).await?;
+            if nearby::receive_json(&mut s).await?["no"].is_string() {
+                return Ok(None);
+            }
+            nearby::lock(s, key, true, &about("sync", &me, &p.id)).await.map(Some)
         };
-        let me = self.together.kept.lock().unwrap().id.clone();
-        // Where it was the last time, and only then the whole network.
-        for looked in [false, true] {
-            let to: Vec<SocketAddr> = if looked {
-                nearby::find(port, Duration::from_millis(1200)).await.into_iter().filter(|f| f.0 == p.id).map(|f| f.1).collect()
-            } else {
-                p.at.into_iter().collect()
-            };
-            for at in to {
-                let r = async {
-                    let mut s = nearby::call(at).await?;
-                    nearby::send(&mut s, json!({ "v": 1, "id": me, "want": "sync" }).to_string().as_bytes()).await?;
-                    if nearby::receive_json(&mut s).await?["no"].is_string() {
-                        return Ok(None);
-                    }
-                    nearby::lock(s, &key, true, &about("sync", &me, &p.id)).await.map(Some)
-                };
-                match r.await {
-                    Ok(Some(line)) => {
-                        if let Some(p) = &mut self.together.kept.lock().unwrap().peer {
-                            p.at = Some(at);
-                        }
-                        let (hub, id) = (self.clone(), p.id.clone());
-                        tokio::spawn(async move { hub.in_step(line, id).await });
-                        return true;
-                    }
-                    // Anybody could say that, so it's only passed on. Right after pairing it's a moment behind.
-                    Ok(None) if looked => self.together_error(Some("The other computer no longer knows this one. Unpair, and pair the two again.")),
-                    Ok(None) => {}
-                    Err(e) => self.note(&format!("Sync: couldn't connect. {e}")),
+        match r.await {
+            Ok(Some(line)) => {
+                if let Some(p) = self.together.kept.lock().unwrap().peer(&p.id) {
+                    p.at = Some(at);
                 }
+                self.clone().step_in(line, p.id.clone());
+                return true;
+            }
+            // Anybody could say that, so it's only passed on. Right after pairing it's a moment behind.
+            Ok(None) if p.last > 0 => self.peer_error(&p.id, Some("It no longer knows this computer. Take it out here, and pair the two again.")),
+            Ok(None) => {}
+            Err(e) => {
+                self.key_doubt(&p.id, &e);
+                self.note(&format!("Sync: couldn't connect. {e}"));
             }
         }
         false
     }
+    /// The other side has another key, as can happen when two others made one up at the same time. Now
+    /// they get to know that a new one is needed.
+    fn key_doubt(&self, id: &str, e: &str) {
+        if e != WRONG {
+            return;
+        }
+        let new = self.together.keys.lock().unwrap().get_mut(id).is_some_and(|k| !std::mem::replace(&mut k.doubt, true));
+        if new {
+            self.together.send(Tell::Group, "");
+        }
+    }
 
-    /// Runs for as long as both are open.
-    async fn in_step(self: Arc<Self>, mut line: Line, id: String) {
+    fn step_in(self: Arc<Self>, line: Line, id: String) {
+        // Noted right away, so that nobody calls a second time.
         let (tx, rx) = unbounded_channel();
-        let me = {
+        let n = {
             let mut n = self.together.now.lock().unwrap();
-            n.links += 1;
-            n.link = Some((n.links, tx));
-            n.links
+            n.count += 1;
+            let l = Link { n: n.count, tx, knows: None, clocks: 0 };
+            n.links.insert(id.clone(), l);
+            n.count
         };
+        tokio::spawn(self.in_step(line, rx, id, n));
+    }
+    /// Runs for as long as both are open.
+    async fn in_step(self: Arc<Self>, mut line: Line, rx: UnboundedReceiver<Tell>, id: String, me: u64) {
         self.note("Sync: connected");
-        self.together_error(None);
+        self.peer_error(&id, None);
         let r = self.talk(&mut line, rx, &id).await;
         let last = {
             let mut n = self.together.now.lock().unwrap();
-            let mine = n.link.as_ref().is_some_and(|l| l.0 == me);
+            let mine = n.links.get(&id).is_some_and(|l| l.n == me);
             if mine {
-                n.link = None;
+                n.links.remove(&id);
             }
             mine
         };
@@ -841,7 +1165,9 @@ impl Hub {
     }
 
     async fn talk(self: &Arc<Self>, line: &mut Line, mut rx: UnboundedReceiver<Tell>, id: &str) -> Result<(), String> {
-        line.say(&self.hello()).await?;
+        let (hello, count) = self.hello(id);
+        line.say(&hello).await?;
+        drop(hello);
         let mut heard = Instant::now();
         let mut ping = tokio::time::interval(PING);
         loop {
@@ -849,30 +1175,27 @@ impl Hub {
                 // First what's to be said: a goodbye mustn't get lost.
                 biased;
                 t = rx.recv() => match t {
-                    Some(Tell::Plays(w)) => {
-                        let v = self.piece(w, None);
-                        line.say(&v).await?;
+                    Some(Tell::Say(s)) => line.say(&*s).await?,
+                    Some(t) => {
+                        if let Some(v) = self.told(t) {
+                            line.say(&v).await?;
+                        }
                     }
-                    Some(Tell::Set(key)) => {
-                        let (at, value) = (self.together.kept.lock().unwrap().stamps.get(&key).copied().unwrap_or(0), self.setting(&key));
-                        line.say(&Said::Set { key, at, value }).await?;
-                    }
-                    Some(Tell::List(id)) => {
-                        let v = self.list_for(&id);
-                        line.say(&v).await?;
-                    }
-                    Some(Tell::Clear(at)) => line.say(&Said::Clear { at }).await?,
-                    Some(Tell::Bye) => line.say(&Said::Bye).await?,
                     // Unpaired, or there's a newer connection.
                     None => return Ok(()),
                 },
                 m = line.hear::<Said>() => {
                     heard = Instant::now();
-                    // It may have been unpaired here with something still on its way.
-                    if self.together.peer().is_none_or(|p| p.id != id) {
-                        return Ok(());
-                    }
-                    for v in self.heard_from(m?) {
+                    let m = m?;
+                    let answers = {
+                        let _one = self.together.hearing.lock().unwrap();
+                        // It may have been unpaired here with something still on its way.
+                        if self.together.peer(id).is_none() {
+                            return Ok(());
+                        }
+                        self.heard_from(m, id, count)
+                    };
+                    for v in answers {
                         line.say(&v).await?;
                     }
                 }
@@ -886,16 +1209,30 @@ impl Hub {
         }
     }
 
-    fn hello(&self) -> Said {
+    fn told(&self, t: Tell) -> Option<Said> {
+        Some(match t {
+            Tell::Plays(w) => self.piece(w, None),
+            Tell::Log(of, w) => self.piece_of(&of, w, None)?,
+            Tell::Set(key) => Said::Set { at: self.together.kept.lock().unwrap().stamps.get(&key).copied().unwrap_or(0), value: self.setting(&key), key },
+            Tell::List(id) => self.list_for(&id),
+            Tell::Group => Said::Group { group: self.together.group() },
+            Tell::Say(_) => return None,
+        })
+    }
+
+    /// What's said first, and how many plays that mentions.
+    fn hello(&self, id: &str) -> (Said, u64) {
         let settings = self.saved.lock().unwrap().settings.clone();
-        let plays = self.history.lock().unwrap().len() as u64;
+        let plays = self.plays(HISTORY).len() as u64;
         let seen = self.seen.lock().unwrap().clone();
-        let have = self.together.have();
-        let there = self.lists();
-        let k = self.together.kept.lock().unwrap();
+        let mut logs: HashMap<String, [Have; 2]> = self.together.theirs.lock().unwrap().iter().map(|(id, t)| (id.clone(), t.each_ref().map(|t| Have { epoch: t.epoch.clone(), end: t.end(), at: t.at }))).collect();
+        let have = logs.remove(id).unwrap_or_default();
+        let (there, group, listens) = (self.lists(), self.together.group(), self.nearby().1);
+        let mut k = self.together.kept.lock().unwrap();
+        let first = k.peer(id).is_some_and(|p| p.first);
         let settings = settings.into_iter().filter(|(n, _)| shared(n)).map(|(n, v)| (k.stamps.get(&n).copied().unwrap_or(0), n, v)).map(|(at, n, v)| (n, (at, v))).collect();
-        Said::Hello { name: nearby::name(), now: now(), first: k.first, plays, have, cleared: k.cleared, settings, looked: looked(k.looked, &seen), seen,
-            lists: there.into_keys().map(|id| (k.lists.get(&id).copied().unwrap_or(1), id)).map(|(at, id)| (id, at)).collect(), gone: k.gone.clone() }
+        let lists = there.into_keys().map(|id| (k.lists.get(&id).copied().unwrap_or(1), id)).map(|(at, id)| (id, at)).collect();
+        (Said::Hello { name: nearby::name(), now: now(), first, plays, have, cleared: k.cleared, settings, looked: looked(k.looked, &seen), seen, lists, gone: k.gone.clone(), listens, group: Some(group), out: k.out.clone(), logs }, plays)
     }
 
     /// The part of a list that somebody lacks: all of it, or what's new since `have` with the last few
@@ -903,40 +1240,63 @@ impl Hub {
     fn piece(&self, which: usize, have: Option<&Have>) -> Said {
         let l = self.own(which).lock().unwrap();
         let mark = self.together.kept.lock().unwrap().marks[which].clone();
-        let end = mark.base + l.len() as u64;
-        let from = match have {
-            Some(h) if h.epoch != mark.epoch || h.end > end => mark.base,
-            Some(h) => h.end.saturating_sub(AGAIN),
-            None => end.saturating_sub(AGAIN),
-        };
-        let start = from.max(mark.base);
-        Said::Plays { which, epoch: mark.epoch, base: mark.base, start, plays: l[(start - mark.base) as usize..].to_vec() }
+        let start = lacks(&mark.epoch, mark.base, l.len(), have);
+        Said::Plays { which, epoch: mark.epoch, base: mark.base, start, plays: l[(start - mark.base) as usize..].to_vec(), at: ms() }
+    }
+    /// The same of a third computer's list.
+    fn piece_of(&self, of: &str, which: usize, have: Option<&Have>) -> Option<Said> {
+        let l = self.together.theirs.lock().unwrap();
+        let t = l.get(of).map(|t| &t[which]).filter(|t| !t.epoch.is_empty())?;
+        let start = lacks(&t.epoch, t.base, t.plays.len(), have);
+        Some(Said::Log { of: of.into(), which, epoch: t.epoch.clone(), base: t.base, start, plays: t.plays[(start - t.base) as usize..].to_vec(), at: t.at })
     }
 
     /// Takes in what the other one said, and gives what to answer.
-    fn heard_from(&self, m: Said) -> Vec<Said> {
+    fn heard_from(&self, m: Said, from: &str, count: u64) -> Vec<Said> {
         match m {
-            Said::Hello { name, now: theirs, first, plays, have, cleared, settings, looked, seen, lists, gone } => {
-                self.together.now.lock().unwrap().clocks = theirs.abs_diff(now());
+            Said::Hello { name, now: theirs, first, plays, have, cleared, settings, looked, seen, lists, gone, listens, group, out, logs } => {
+                let newer = group.is_some();
+                if let Some(l) = self.together.now.lock().unwrap().links.get_mut(from) {
+                    l.clocks = theirs.abs_diff(now());
+                }
+                let news = group.is_some_and(|g| self.take_group(g, from));
+                for (id, at) in out {
+                    self.take_out(&id, at, from);
+                }
+                if self.together.peer(from).is_none() {
+                    return vec![];
+                }
                 if cleared > self.together.kept.lock().unwrap().cleared {
                     self.forget_plays(cleared);
+                    self.together.say(Said::Clear { at: cleared }, from);
                 }
-                self.take_settings(settings, first, plays);
+                self.take_settings(settings, first, plays, from, count);
                 self.take_seen(looked, seen);
-                {
-                    let mut k = self.together.kept.lock().unwrap();
-                    (k.first, k.last) = (false, now());
-                    if let Some(p) = &mut k.peer {
-                        p.name = name.chars().take(60).collect();
-                    }
+                if let Some(p) = self.together.kept.lock().unwrap().peer(from) {
+                    (p.first, p.last, p.name) = (false, now(), name.chars().take(60).collect());
+                    p.listens = if newer { listens } else { p.listens };
                 }
                 self.together.save();
                 self.tell_together();
-                let went = gone.into_iter().filter(|(id, at)| self.take_list(id, *at, None)).count();
-                if went > 0 {
+                if news {
+                    self.together.send(Tell::Group, from);
+                }
+                self.introduce();
+                let went: Vec<String> = gone.into_iter().filter(|(id, at)| self.take_list(id, *at, None)).map(|(id, _)| id).collect();
+                if !went.is_empty() {
+                    went.into_iter().for_each(|id| self.together.send(Tell::List(id), from));
                     self.tell_lists();
                 }
                 let mut out: Vec<Said> = [HISTORY, SKIPS].map(|w| self.piece(w, Some(&have[w]))).into();
+                if newer {
+                    // And of the others' lists, what's newer here.
+                    let known: Vec<(String, [u64; 2])> = self.together.theirs.lock().unwrap().iter().filter(|(id, _)| *id != from).map(|(id, t)| (id.clone(), t.each_ref().map(|t| t.at))).collect();
+                    let none = <[Have; 2]>::default();
+                    for (id, at) in &known {
+                        let has = logs.get(id).unwrap_or(&none);
+                        out.extend([HISTORY, SKIPS].into_iter().filter(|w| at[*w] > has[*w].at).filter_map(|w| self.piece_of(id, w, Some(&has[w]))));
+                    }
+                }
                 // The playlists it lacks, or has as they were before.
                 let mine = self.lists();
                 let k = self.together.kept.lock().unwrap();
@@ -949,31 +1309,46 @@ impl Hub {
                 let id = list["id"].as_str().unwrap_or("").to_string();
                 if self.take_list(&id, at, Some(list)) {
                     self.tell_lists();
+                    self.together.send(Tell::List(id), from);
                 }
                 vec![]
             }
             Said::Gone { id, at } => {
                 if self.take_list(&id, at, None) {
                     self.tell_lists();
+                    self.together.send(Tell::List(id), from);
                 }
                 vec![]
             }
-            Said::Plays { which: which @ 0..=1, epoch, base, start, plays } => {
-                let mut fits = true;
-                let some = !plays.is_empty();
-                self.keep_one(which, |t| fits = t.take(epoch, base, start, plays));
-                if !fits {
+            Said::Plays { which: which @ 0..=1, epoch, base, start, plays, at } => {
+                // Up to 0.10 they came without the time.
+                let at = if at > 0 { at } else { ms() };
+                if !self.keep_one(from, which, at, |t| t.take(epoch, base, start, plays)) {
                     // All of it, then.
                     return vec![Said::Want { which, have: Have::default() }];
                 }
-                self.together.both.lock().unwrap()[which] = None;
-                self.together.kept.lock().unwrap().last = now();
-                if which == HISTORY && some {
-                    self.tell("history", Value::Null);
+                if let Some(p) = self.together.kept.lock().unwrap().peer(from) {
+                    p.last = now();
                 }
+                self.together.send(Tell::Log(from.into(), which), from);
                 self.tell_together();
                 vec![]
             }
+            Said::Log { of, which: which @ 0..=1, epoch, base, start, plays, at } => {
+                let known = {
+                    let l = self.together.theirs.lock().unwrap();
+                    l.get(&of).map_or(l.len() >= LISTS_MOST, |t| t[which].at >= at)
+                };
+                if known || !valid(&of) || of == from || of == self.together.me() {
+                    return vec![];
+                }
+                if !self.keep_one(&of, which, at, |t| t.take(epoch, base, start, plays)) {
+                    return vec![Said::Need { of, which }];
+                }
+                self.together.send(Tell::Log(of, which), from);
+                vec![]
+            }
+            Said::Need { of, which: which @ 0..=1 } => self.piece_of(&of, which, Some(&Have::default())).into_iter().collect(),
             Said::Want { which: which @ 0..=1, have } => vec![self.piece(which, Some(&have))],
             Said::Set { key, at, value } => {
                 let old = self.together.kept.lock().unwrap().stamps.get(&key).copied().unwrap_or(0);
@@ -981,36 +1356,99 @@ impl Hub {
                     self.take_setting(&key, at, value);
                     self.together.save();
                     self.save();
+                    self.together.send(Tell::Set(key), from);
                 }
                 vec![]
             }
             Said::Clear { at } => {
                 if at > self.together.kept.lock().unwrap().cleared {
                     self.forget_plays(at);
+                    self.together.say(Said::Clear { at }, from);
                 }
                 [HISTORY, SKIPS].map(|w| self.piece(w, Some(&Have::default()))).into()
             }
-            Said::Bye => {
-                self.part();
+            Said::Group { group } => {
+                if self.take_group(group, from) {
+                    self.together.save();
+                    self.together.send(Tell::Group, from);
+                    self.tell_together();
+                }
+                self.introduce();
                 vec![]
             }
-            Said::Plays { .. } | Said::Want { .. } | Said::Ping | Said::Other => vec![],
+            Said::Meet { id, name, listens, joined, key, made } => {
+                let me = Member { id: id.clone(), name, listens, joined, key: false };
+                self.meet(me, key, made);
+                vec![]
+            }
+            Said::Out { id, at } => {
+                self.take_out(&id, at, from);
+                vec![]
+            }
+            Said::Bye => {
+                // From one that only knows about two. Others said before that who's out.
+                if let Some(p) = self.together.peer(from) {
+                    self.take_out(from, ms().max(p.joined + 1), from);
+                }
+                vec![]
+            }
+            Said::Plays { .. } | Said::Want { .. } | Said::Log { .. } | Said::Need { .. } | Said::Ping | Said::Other => vec![],
         }
     }
-    fn keep_one(&self, which: usize, f: impl FnOnce(&mut Theirs)) {
-        let mut t = self.together.theirs.lock().unwrap();
-        f(&mut t[which]);
-        store::write(&self.dir.join(THEIRS[which]), &t[which]);
+    /// Somebody that this one and the other are both connected to made up a key for the two.
+    fn meet(&self, m: Member, key: String, made: u64) {
+        let id = m.id.clone();
+        if !valid(&id) || from_hex(&key).is_none() || id == self.together.me() {
+            return;
+        }
+        {
+            let mut k = self.together.kept.lock().unwrap();
+            if k.out.get(&id).is_some_and(|t| *t >= m.joined) {
+                return;
+            }
+            let room = k.peers.len() < HUMS_MOST;
+            match k.peer(&id) {
+                Some(p) => p.listens = m.listens,
+                None if !room => return,
+                None => k.peers.push(Peer { id: m.id, name: m.name.chars().take(60).collect(), listens: m.listens, joined: m.joined, ..Default::default() }),
+            }
+            let mut keys = self.together.keys.lock().unwrap();
+            // Two may introduce them at the same time. Both sides then settle on the same key.
+            if keys.get(&id).is_some_and(|s| (s.made, &s.key) >= (made, &key)) {
+                return;
+            }
+            keys.insert(id, Secret { key, made, doubt: false });
+        }
+        self.together.save_keys();
+        self.together.save();
+        self.together.send(Tell::Group, "");
+        self.together.changed.notify_one();
+        self.tell_together();
+    }
+    /// Puts a piece into the copy of somebody's list. False if it doesn't join up.
+    fn keep_one(&self, of: &str, which: usize, at: u64, f: impl FnOnce(&mut Theirs) -> bool) -> bool {
+        {
+            let mut l = self.together.theirs.lock().unwrap();
+            let t = &mut l.entry(of.into()).or_default()[which];
+            if !f(t) {
+                return false;
+            }
+            t.at = at;
+            store::write(&self.dir.join(file(which, of)), t);
+        }
+        self.together.both.lock().unwrap()[which] = None;
+        if which == HISTORY {
+            self.tell("history", Value::Null);
+        }
+        true
     }
 
-    fn take_settings(&self, theirs: HashMap<String, (u64, Value)>, first: bool, plays: u64) {
+    fn take_settings(&self, theirs: HashMap<String, (u64, Value)>, first: bool, plays: u64, from: &str, own: u64) {
         let mine = self.saved.lock().unwrap().settings.clone();
-        let own = self.history.lock().unwrap().len() as u64;
         let (first, stamps, wins) = {
-            let k = self.together.kept.lock().unwrap();
-            let id = k.peer.as_ref().map(|p| p.id.clone()).unwrap_or_default();
+            let mut k = self.together.kept.lock().unwrap();
             // The hum that's been in use the longest counts, until there's something to go by.
-            (first || k.first, k.stamps.clone(), (own, &k.id) > (plays, &id))
+            (first || k.peer(from).is_some_and(|p| p.first), k.stamps.clone(), (own, k.id.as_str()) > (plays, from))
         };
         for (key, (at, value)) in theirs {
             let was = stamps.get(&key).copied().unwrap_or(0);
@@ -1020,10 +1458,14 @@ impl Hub {
             }
             if first {
                 let new = if wins { merged(&key, &old, &value) } else { merged(&key, &value, &old) };
-                self.take_setting(&key, at.max(was).max(1), new);
+                // As a new change, so that it counts with the others too.
+                self.take_setting(&key, at.max(was) + 1, new);
             } else if at > was || (at == was && value.to_string() > old.to_string()) {
                 self.take_setting(&key, at, value);
+            } else {
+                continue;
             }
+            self.together.send(Tell::Set(key), from);
         }
         self.save();
     }
@@ -1059,6 +1501,17 @@ impl Hub {
             self.tell("library", json!({ "kind": "albums", "error": null }));
         }
     }
+}
+
+/// Where the part that somebody lacks begins, of a list that has so many after `base`.
+fn lacks(epoch: &str, base: u64, len: usize, have: Option<&Have>) -> u64 {
+    let end = base + len as u64;
+    let from = match have {
+        Some(h) if h.epoch != epoch || h.end > end => base,
+        Some(h) => h.end.saturating_sub(AGAIN),
+        None => end.saturating_sub(AGAIN),
+    };
+    from.max(base)
 }
 
 /// When the first look was. For those from before hum kept that, it was before the first new album.
@@ -1140,5 +1593,14 @@ mod tests {
         assert!(shared("menu.order") && shared("genres.own") && shared("sort.albums"));
         assert_eq!(from_hex(&hex(&[7; 32])), Some([7; 32]));
         assert_eq!(from_hex("07"), None);
+        assert!(valid("2843c645-ec59") && !valid("") && !valid("../x") && !valid("a.b"));
+    }
+
+    #[test]
+    fn keys_from_before() {
+        let one = keys_in(hex(&[7; 32]), "mac").unwrap();
+        assert_eq!((one.len(), one["mac"].made, from_hex(&one["mac"].key)), (1, 0, Some([7; 32])));
+        assert_eq!(keys_in(json!(one).to_string(), "other").unwrap()["mac"].key, one["mac"].key);
+        assert!(keys_in("damaged".into(), "mac").is_none());
     }
 }

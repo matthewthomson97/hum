@@ -11,7 +11,7 @@ export type Act = "now" | "next" | "queue" | "shuffle" | "radio";
 /** A category made of genres. */
 export type Own = { id: string; name: string; of: string[] };
 export type Kind = "albums" | "artists" | "playlists" | "tracks" | "genres" | "composers" | "radio";
-export type Tidal = { on: boolean; waiting: boolean; reading: { kind: string; done: number } | null; error: string | null; /** Until when TIDAL wants hum to wait, in seconds since 1970, or 0. */ hold: number; /** Of the saved songs, how many TIDAL says can be streamed. */ streams?: { yes: number; no: number; unsaid: number }; /** With a date: those saved as an album, and those with a saved song. */ albums: number; saved: number; tracks: number; playlists: number; at: number; /** Whether the sign-in covers TIDAL's own mixes. */ recommends: boolean; /** Whether it covers adding to the library and playlists. */ adds: boolean; /** Whether it covers searching. */ finds?: boolean };
+export type Tidal = { on: boolean; waiting: boolean; reading: { kind: string; done: number } | null; error: string | null; /** Until when TIDAL wants hum to wait, in seconds since 1970, or 0. */ hold: number; /** How many songs have no release date and why, only for "Copy details". */ days?: unknown; /** Of the saved songs, how many TIDAL says can be streamed. */ streams?: { yes: number; no: number; unsaid: number }; /** With a date: those saved as an album, and those with a saved song. */ albums: number; saved: number; tracks: number; playlists: number; at: number; /** Whether the sign-in covers TIDAL's own mixes. */ recommends: boolean; /** Whether it covers adding to the library and playlists. */ adds: boolean; /** Whether it covers searching. */ finds?: boolean };
 /** Saved on TIDAL, and not in Roon yet: a song or an album, and when it was saved. */
 export type Coming = { t: string; s: string; al?: string | null; k?: string | null; best?: string | null; at: number; /** The day it came out, like 20240531, or 0. */ out?: number; /** What it is in the lists, and its address. An album has none until Roon's search has found it. */ found?: { item: Item; at: Ref } | null };
 /** How much of a playlist's songs has been read from TIDAL. */
@@ -101,8 +101,25 @@ export type MoodState = { stage: "missing" | "getting" | "checking" | "ready"; d
 type Takes = { memory?: number | null; cpu?: number | null; card?: number | null; load?: number | null };
 export type Usage = { app: Takes; model: Takes | null; disk: { covers: number; model: number; window: number; rest: number } | null };
 
-/** hum on the other computer: its name once they're paired, and whether it's there now. */
-export type Together = { peer: string | null; on: boolean; /** When they were last in step, in seconds since 1970. */ last: number; /** The code is only there on the one that shows it. */ pairing: { code: string | null; until: number } | null; error: string | null; /** How many seconds their clocks are apart, if that's a lot. */ clocks: number };
+/** Another computer that hum is kept alike with. */
+export type Peer = {
+  id: string;
+  name: string;
+  on: boolean;
+  /** When the two were last in step, in seconds since 1970. */
+  last: number;
+  error: string | null;
+  /** How many seconds its clock is off, if that's a lot. */
+  clocks: number;
+  /** Two that both only call never connect, so the others pass things on. */
+  through: boolean;
+  /** Whether there's a key for it yet. */
+  met: boolean;
+  /** Its hum only knows about two computers. */
+  old: boolean;
+};
+/** The computers hum is kept alike on. `pairing.code` is only there on the one that shows it, `pairing.pc` if that's for another PC. `answers`: this PC can be called by others. */
+export type Together = { peers: Peer[]; pairing: { code: string | null; until: number; pc: boolean } | null; error: string | null; answers: boolean };
 /** A monitor, and whether the window is on it. */
 /** `notch` is the height of the strip beside a Mac's camera, for the one hum is on. */
 export type Screen = { id: string; name: string; here: boolean; notch?: number };
