@@ -73,9 +73,9 @@ type State = {
   forward: Route[];
   /** Play was pressed and nothing is heard yet: speakers can take a while to wake up. */
   starting: Start | null;
-  /** The brightest colour of the cover that's playing. */
   /** Counts up when a record was looked up once more. */
   looked: number;
+  /** The brightest colour of the cover that's playing. */
   glow: string;
   /** The view to leave running, and whether it was asked for or opened by itself. */
   drift: "" | "asked" | "itself";
