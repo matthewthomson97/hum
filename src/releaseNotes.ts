@@ -33,7 +33,7 @@ export const RELEASES: Written<Text>[] = [
       {
         title: "Looks and movement",
         gist: "Small things that move more smoothly",
-        notes: ["The small ring at the top, beside Rating albums or Making a playlist, turns smoothly"],
+        notes: ["The small ring at the top, beside Rating albums or Making a playlist, turns smoothly", "Covers of TIDAL's own playlists come in quicker, and hum finds them ahead of time while nothing else is going on, so they're mostly there when you open the page"],
       },
     ],
   },

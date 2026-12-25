@@ -1,6 +1,7 @@
 // Reads what there is in Roon's Browse, and gives the first few of any list in it.
 import { useEffect, useState } from "react";
 import { call } from "./api";
+import { slowly } from "./background";
 import { four } from "./logic";
 import { folder, inside, into, isTidal, NO_NAMES, serviceRef, songsIn, sorted } from "./offer";
 import { sleeveKey } from "./sleeve";
@@ -20,6 +21,7 @@ export async function readRoon() {
     // One that doesn't answer still has its page, which says so.
     for (const t of services) parts.set(t, await glance(serviceRef(t)).then((p) => p.items.filter(folder), () => []));
     now((t) => parts.get(t) ?? []);
+    void coversAhead();
   } catch { /* offline again: the next connection reads it */ }
 }
 
@@ -97,20 +99,25 @@ function keep(key: string, k: string) {
 const nameOf = (r: Ref) => r.path.map((s) => s.t).join("\u0001");
 
 /** The playlist of TIDAL's own that Roon calls this. */
-export async function offered(i: Item): Promise<{ id: string; k?: string } | undefined> {
+export async function offered(i: Item, known = false): Promise<{ id: string; k?: string } | undefined> {
   const n = songsIn(i), t = get().tidal;
   if (!n || !t?.on || !t.finds) return;
-  const o = await call<[string, string | null] | null>("tidal_offer", { t: i.t, n }).catch(() => null);
+  const o = await call<[string, string | null] | null>("tidal_offer", { t: i.t, n, known }).catch(() => null);
   return o ? { id: o[0], k: o[1] ?? undefined } : undefined;
 }
 
-/** The same for a cover, one after the other. When TIDAL is busy, Roon does. */
-let turn: Promise<unknown> = Promise.resolve();
-function fromTidal(i: Item, still: () => boolean): ReturnType<typeof offered> {
-  const ask = () => (!still() || (get().tidal?.hold ?? 0) * 1000 > Date.now() ? undefined : Promise.race([offered(i), new Promise<undefined>((r) => setTimeout(r, 6000))]));
-  const mine = turn.then(ask);
-  turn = mine.catch(() => {});
-  return mine;
+/** The same for a cover, a few at once, as TIDAL takes a moment to answer. When it's busy, Roon does. */
+const asking = new Set<Promise<unknown>>(), ASK = 4;
+const resting = () => (get().tidal?.hold ?? 0) * 1000 > Date.now();
+async function fromTidal(i: Item, still: () => boolean): ReturnType<typeof offered> {
+  // What's known already doesn't wait for what isn't.
+  const known = await offered(i, true);
+  if (known) return known;
+  while (asking.size >= ASK) await Promise.race(asking);
+  if (!still() || resting()) return;
+  const mine = Promise.race([offered(i), new Promise<undefined>((r) => setTimeout(r, 8000))]);
+  asking.add(mine);
+  return mine.finally(() => asking.delete(mine));
 }
 
 /** How many lists down it looks, and how many of each: the first may be empty. */
@@ -131,6 +138,36 @@ async function coverOf(i: Item, at: Ref, still: () => boolean, deep = 0): Promis
     const k = await coverOf(x, into(at, x), still, deep + 1).catch(() => undefined);
     if (k) return k;
   }
+}
+
+/** Finds TIDAL's covers before their page is opened: a list or a few covers at a time, while there's nothing
+ *  else going on. What's known already takes no asking, so after the first time it's only what's new. */
+const LISTS = 40, COVERS = 300, EVERY = 6 * 3600e3, LATER = 10 * 60e3;
+let ahead = 0, again: ReturnType<typeof setTimeout> | undefined;
+export async function coversAhead() {
+  clearTimeout(again);
+  const mine = ++ahead, on = () => mine === ahead && !!get().tidal?.finds && get().status.status === "connected";
+  const later = (ms: number) => void (again = setTimeout(() => void coversAhead(), ms));
+  const top = get().roon?.services.find((s) => isTidal(s.t));
+  if (!top || !on()) return;
+  const at = serviceRef(top.t), lists = top.parts.map((i) => into(at, i)), had = new Set<string>();
+  try {
+    // The first part whole before the next one: what's new is what's looked at most.
+    for (let n = 0; lists.length && n < LISTS && had.size < COVERS; n++) {
+      const here = lists.shift()!, l = inside(await slowly("covers", () => glance(here)));
+      if (!on()) return;
+      // Albums and artists have pictures, or a line under their name.
+      if (here.path.length < 4) lists.unshift(...l.filter((i) => folder(i) && !i.k && !i.s && !/^(albums|tracks|artists)$/i.test(i.t)).map((i) => into(here, i)));
+      const bare: Item[] = [];
+      for (const i of l) if (songsIn(i) && !had.has(i.t) && had.add(i.t) && !(await offered(i, true))) bare.push(i);
+      for (let k = 0; k < bare.length; k += ASK) {
+        await slowly("covers", () => Promise.all(bare.slice(k, k + ASK).map((i) => fromTidal(i, on))));
+        if (!on()) return;
+        if (resting()) return later(LATER);
+      }
+    }
+    later(EVERY);
+  } catch { /* offline: the next connection begins again */ }
 }
 
 /** When to look again for one that had nothing. */

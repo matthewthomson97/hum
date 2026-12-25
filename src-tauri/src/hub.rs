@@ -2163,7 +2163,7 @@ impl Hub {
             // TIDAL's own mixes, then the names of the songs in one. Each is then found in Roon by "find_song".
             "tidal_mixes" => Ok(json!(self.tidal.mixes(&self.tidal_id()).await?)),
             // A playlist of TIDAL's own, by the name Roon shows it under.
-            "tidal_offer" => Ok(json!(self.tidal.offer(&self.tidal_id(), &arg::<String>(&a, "t")?, arg(&a, "n")?, now()).await?)),
+            "tidal_offer" => Ok(json!(self.tidal.offer(&self.tidal_id(), &arg::<String>(&a, "t")?, arg(&a, "n")?, a["known"] == true, now()).await?)),
             "tidal_mix" => Ok(json!(self.tidal.mix(&self.tidal_id(), &arg::<String>(&a, "id")?).await?)),
             // Whether slow work that nobody waits for should stay off for now: a game is on.
             "held" => Ok(json!(self.held())),
