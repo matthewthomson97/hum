@@ -24,9 +24,13 @@ P
 }
 pin() {
   defaults write com.apple.dock persistent-apps -array "<dict><key>tile-data</key><dict><key>file-data</key><dict><key>_CFURLString</key><string>file://$1/</string><key>_CFURLStringType</key><integer>15</integer></dict></dict></dict>"
-  killall Dock; sleep 5
+  killall Dock
+  # It takes its time there.
+  for _ in $(seq 60); do sleep 2; osascript -e 'tell application "System Events" to tell process "Dock" to count UI elements of list 1' > /dev/null 2>&1 && break; done
+  sleep 10
 }
 look() {
+  sleep 5
   n=$((${n:-0} + 1))
   echo "== $1"
   osascript -e 'tell application "System Events" to tell process "Dock" to get {name, value of attribute "AXIsApplicationRunning"} of (UI elements of list 1 whose name is "Hum")' 2>&1
