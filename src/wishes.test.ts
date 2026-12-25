@@ -4,6 +4,9 @@ import { isAlbum, isMine, outcome, wishOf } from "./wishes";
 test("what to look for on TIDAL", () => {
   expect(wishOf({ h: "albums", path: [{ i: 1, t: "Blue", s: "J" }, { i: 2, t: "3. Song" }] })).toEqual({ t: "Song", s: "J", al: "Blue" });
   expect(wishOf({ h: "browse", path: [{ i: 2, t: "Song", s: "K" }] }, "J", "Blue")).toEqual({ t: "Song", s: "K", al: "Blue" });
+  // A song on a mood playlist that isn't in the library, found by its artist.
+  const found = { h: "search" as const, input: "K", path: [{ t: "Albums" }, { t: "Late", s: "K" }, { t: "Late", s: "K" }, { t: "4. Song", s: "K" }] };
+  expect(wishOf(found, "K", undefined)).toEqual({ t: "Song", s: "K", al: "Late" });
   // Without knowing who it's by, it could be anything.
   expect(wishOf({ h: "playlists", path: [{ i: 1, t: "Mine", s: "3 Tracks" }, { i: 2, t: "Song" }] })).toBeUndefined();
 });
