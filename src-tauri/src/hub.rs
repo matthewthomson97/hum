@@ -1064,6 +1064,9 @@ impl Hub {
             if kind != "playlists" {
                 out["best"] = json!(self.tidal.best_of(kind, &names));
                 out["released"] = json!(self.tidal.released(kind, &names));
+                if kind == "tracks" {
+                    out["by"] = json!(self.tidal.artists_of(&names));
+                }
                 if kind == "albums" {
                     out["length"] = json!(self.tidal.lengths(&names));
                 }
@@ -1461,6 +1464,10 @@ impl Hub {
             let read = async {
                 if self.tidal.on() {
                     let _doing = self.past.during("tidal");
+                    // The albums first: there are fewer of them, and they say who's on the songs.
+                    if self.tidal.read_albums(&self.tidal_id()).await == Ok(true) {
+                        self.redate();
+                    }
                     let _ = self.tidal.read_lists(&self.tidal_id(), now()).await;
                 }
                 tokio::time::sleep(Duration::from_secs(60 * 60)).await;
@@ -2005,6 +2012,8 @@ impl Hub {
             }
             // TIDAL's own mixes, then the names of the songs in one. Each is then found in Roon by "find_song".
             "tidal_mixes" => Ok(json!(self.tidal.mixes(&self.tidal_id()).await?)),
+            // A playlist of TIDAL's own, by the name Roon shows it under.
+            "tidal_offer" => Ok(json!(self.tidal.offer(&self.tidal_id(), &arg::<String>(&a, "t")?, arg(&a, "n")?, now()).await?)),
             "tidal_mix" => Ok(json!(self.tidal.mix(&self.tidal_id(), &arg::<String>(&a, "id")?).await?)),
             // Whether slow work that nobody waits for should stay off for now: a game is on.
             "held" => Ok(json!(self.held())),
@@ -2051,6 +2060,9 @@ impl Hub {
             "open" => {
                 let conn = self.conn()?;
                 let page = self.browser.open(&conn, "hum-view", arg(&a, "ref")?, (0, FIRST), |_, _| {}).await?;
+                if let Some(n) = page.missing {
+                    self.log.note(&format!("Roon says there are {n} songs in this list and gives none"));
+                }
                 Ok(json!(self.pictured(page)))
             }
             // What "open" left out, in a session of its own so that going elsewhere needn't wait for it.
@@ -2063,7 +2075,7 @@ impl Hub {
             // the first few of a list has one of its own, so as not to wait for those.
             "peek" => {
                 let conn = self.conn()?;
-                let (session, most) = a["most"].as_u64().map_or(("hum-peek", ALL), |n| ("hum-glance", n));
+                let (session, most) = a["most"].as_u64().map_or(("hum-peek", ALL), |n| (GLANCES[a["lane"].as_u64().unwrap_or(0) as usize % GLANCES.len()], n));
                 let page = self.browser.open(&conn, session, arg(&a, "ref")?, (0, most), |_, _| {}).await?;
                 Ok(json!(self.pictured(page)))
             }
@@ -2210,6 +2222,8 @@ impl Hub {
     }
 }
 
+/// A glance at several lists at once, each in a session of its own.
+const GLANCES: [&str; 3] = ["hum-glance", "hum-glance-2", "hum-glance-3"];
 /// How much of the log goes along with "Copy details".
 const LINES: usize = 400;
 /// These take their time by nature.
