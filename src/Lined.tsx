@@ -37,19 +37,18 @@ function after(el: Element, end: number, far: number): HTMLElement[] | null {
 /** Goes inside something that scrolls. `at` is where its last whole row ends, where that's known; without
  *  it, it's looked for. Until the first scroll nothing shows below that: what comes next waits under the
  *  edge of the page, and catches up with the rest as it's scrolled in. */
-export function Lined({ at, marked, quiet, rest }: { at?: number; /** What comes after `at` has been marked as such already. */ marked?: boolean; /** Without the arrow. */ quiet?: boolean; /** How far down it is before anybody scrolls, if not at its top. */ rest?: (el: HTMLElement) => number }) {
+export function Lined({ at, marked, quiet }: { at?: number; /** What comes after `at` has been marked as such already. */ marked?: boolean; /** Without the arrow. */ quiet?: boolean }) {
   const here = useRef<HTMLElement>(null), [el, setEl] = useState<HTMLElement | null>(null), [more, setMore] = useState(false);
   useLayoutEffect(() => setEl(here.current!.parentElement), []);
   useLayoutEffect(() => {
     if (!el) return;
-    const base = () => rest?.(el) ?? 0;
     let id = 0, later: HTMLElement[] = [];
     const drop = () => (later.forEach((x) => delete x.dataset.later), (later = []));
     const read = () => {
       const h = el.clientHeight, long = el.scrollHeight > h + 2, bar = selbar(el) > 1;
       // The bar for selected songs mustn't hide the very ones that were selected.
       if (bar) drop(), delete el.dataset.lined;
-      else if (long && Math.abs(el.scrollTop - base()) <= 1) {
+      else if (long && el.scrollTop <= 1) {
         drop();
         const top = el.getBoundingClientRect().top, spot = (x: Element, to = x): [number, number] => [x.getBoundingClientRect().top - top, to.getBoundingClientRect().bottom - top];
         const heads = [...el.querySelectorAll(HEADS)].map((x) => ((next) => spot(x, (next && !next.matches(PARTS) && next.querySelector(PARTS)) || next || x))(x.nextElementSibling));
@@ -61,7 +60,7 @@ export function Lined({ at, marked, quiet, rest }: { at?: number; /** What comes
         // it left: who it is, the buttons and the tabs.
         const from = Math.max(0, ...[...el.querySelectorAll(":scope > .hero, :scope > .hero ~ .tools")].map((x) => spot(x)[1]));
         if (end > h * 0.66 && end > from + 24) {
-          const hold = Math.max(0, h - end), catching = Math.min(hold * 1.5, el.scrollHeight - h - base());
+          const hold = Math.max(0, h - end), catching = Math.min(hold * 1.5, el.scrollHeight - h);
           later = (at === undefined && CATCHES && after(el, top + end, top + h + catching)) || [];
           later.forEach((x) => (x.dataset.later = ""));
           el.style.setProperty("--hold", `${later.length || (marked && CATCHES) ? 0 : hold}px`);

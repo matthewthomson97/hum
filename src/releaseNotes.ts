@@ -33,7 +33,11 @@ export const RELEASES: Written<Text>[] = [
       {
         title: "Looks and movement",
         gist: "Small things that move more smoothly",
-        notes: ["The small ring at the top, beside Rating albums or Making a playlist, turns smoothly"],
+        notes: [
+          "The queue reaches further down, and fades out before the progress bar",
+          "Selecting the last song in the queue no longer hides it under the buttons",
+          "The small ring at the top, beside Rating albums or Making a playlist, turns smoothly",
+        ],
       },
       {
         title: "Release dates",
