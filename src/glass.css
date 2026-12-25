@@ -79,7 +79,7 @@ time, .count, .level { font-variant-numeric: tabular-nums; }
 /* What comes next waits right under the edge, however much is left free above that, and moves up a bit
    faster than the page until it's where it belongs. Nothing appears out of nowhere. */
 @keyframes later { from { translate: 0 var(--wait); } to { translate: 0 0; } }
-[data-later] { animation: later 1ms linear both; animation-timeline: --page; animation-range: var(--sits, 0px) calc(var(--sits, 0px) + var(--catch)); }
+[data-later] { animation: later 1ms linear both; animation-timeline: --page; animation-range: 0px var(--catch); }
 .below { position: absolute; left: 50%; bottom: 1px; width: 64px; height: 24px; margin-left: -32px; display: grid; place-items: center; border-radius: 12px; color: var(--soft); transition: opacity 0.2s ease-out, background 0.15s, color 0.15s; }
 .below:hover { background: rgba(255, 255, 255, 0.12); color: #fff; }
 .below.gone { opacity: 0; pointer-events: none; }
@@ -91,11 +91,8 @@ time, .count, .level { font-variant-numeric: tabular-nums; }
    and it does either way from it. */
 @property --dip { syntax: "<number>"; inherits: false; initial-value: 0; }
 @keyframes dip { 50% { --dip: 1; } }
-@keyframes settled { 50% { --rest: var(--hold); --grown: 0; } }
 .queue.haspast { --rise: calc(var(--over) * (1 - var(--dip))); --start: transparent calc(var(--rise) * 0.12), rgb(0 0 0 / 0.17) calc(var(--rise) * 0.36), rgb(0 0 0 / 0.75) calc(var(--rise) * 0.71), #000 var(--rise); overflow-anchor: none;
   animation: over 1ms linear both, under 1ms linear both, dip 1ms linear both; animation-timeline: scroll(self); animation-range: 0px var(--top), calc(100% - var(--fade)) 100%, calc(var(--sits) - var(--top)) calc(var(--sits) + var(--top)); }
-.queue.haspast[data-lined] { animation: over 1ms linear both, under 1ms linear both, dip 1ms linear both, settled 1ms linear both; animation-timeline: scroll(self);
-  animation-range: 0px var(--top), calc(100% - var(--fade)) 100%, calc(var(--sits) - var(--top)) calc(var(--sits) + var(--top)), calc(var(--sits) - 110px) calc(var(--sits) + 110px); }
 
 /* ---- Behind everything ---- */
 .glass { position: fixed; inset: 0; z-index: -1; overflow: hidden; background: #151516; }
@@ -594,6 +591,12 @@ button.dup:hover { background: rgba(255, 255, 255, 0.3); }
 .queuebox > .follows { display: flex; align-items: center; gap: 10px; }
 .follows span { flex: 1; min-width: 0; }
 .queue { list-style: none; padding: 0 8px 8px; overflow: hidden auto; flex: 1; min-height: 0; }
+/* It goes on under the top of the wave, and is gone before what's drawn there. A taller window has room
+   for a longer fade. Its end keeps off by as much, so the last song is clear once you get there. With
+   something under it, it ends there instead. */
+.queuebox > .queue { --fade: clamp(64px, 9vh, 120px); }
+.queuebox.free { --reach: calc(var(--wave) - 68px + clamp(64px, 9vh, 120px) * 0.12); margin-bottom: calc(-1 * var(--reach)); }
+.queuebox.free > .queue { padding-bottom: calc(var(--reach) + 8px); }
 .queue button { width: 100%; display: flex; align-items: center; gap: 10px; padding: 6px 8px; border-radius: 5px; }
 .queue button:hover { background: rgba(255, 255, 255, 0.12); }
 .queue .playing button { background: var(--chosen); }

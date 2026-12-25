@@ -46,6 +46,8 @@ export const RELEASES: Written<Text>[] = [
         title: "Albums, songs and artists",
         gist: "More of the album on the record, and more of an artist's songs",
         notes: [
+          "The queue reaches further down, and fades out before the progress bar",
+          "Selecting the last song in the queue no longer hides it under the buttons",
           "The record and album pages look harder for the whole album when you only added some of its songs. If Roon still doesn't give the rest, the record says so, and you can have it look again",
           "An artist's songs, and the number under their name, now include songs on somebody else's album that TIDAL lists them as an artist of. Before, those could sit behind the button for songs that only credit them. This needs hum to be connected to TIDAL",
         ],
