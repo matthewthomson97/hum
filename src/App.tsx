@@ -6,7 +6,7 @@ import { AboutArtist } from "./Artist";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { inApp } from "./api";
-import { Dot, fetchAhead, Leaving, Menu } from "./bits";
+import { Dot, fetchAhead, Leaving, Menu, tryAgain } from "./bits";
 import { closeDrift, Drift, openDrift } from "./Drift";
 import { Dig, Discover } from "./Discover";
 import { GenrePage, Maker, OwnPage } from "./GenrePage";
@@ -67,7 +67,7 @@ export function App() {
   const covers = use((s) => [s.zone?.now_playing?.image_key, ...s.queue.slice(0, 3).map((i) => i.image_key)].join("|"));
   useEffect(() => fetchAhead(covers.split("|")), [covers]);
   useEffect(() => {
-    if (status === "connected") void readRoon();
+    if (status === "connected") tryAgain(), void readRoon();
   }, [status]);
   // What the playlists named after a time hold decides what Discover puts forward.
   const dates = use((s) => !!s.tidal?.on), playlists = use((s) => s.lists.playlists), notDated = useNotDated();

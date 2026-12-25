@@ -2,7 +2,7 @@
 // connected to the pretend Roon Server, plays an album, and saves pictures to the folder given.
 // A Mac's web view can't be looked into like that, so there hum itself lets this in, if it's built with
 // the `look` feature (see look.rs). The checks are the same.
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import fs from "node:fs";
 import WebSocket from "ws";
 
@@ -34,13 +34,13 @@ const send = (method, params = {}) =>
     ws.send(JSON.stringify({ id: n, method, params }));
   });
 /** What a script comes to on a Mac. A promise can't be handed over, so it leaves its answer behind. */
-const ask = (js) => new Promise((ok) => {
+const ask = (js, place) => new Promise((ok) => {
   const n = ++id;
   ws.on("message", function hear(m) {
     const d = JSON.parse(m);
     if (d.id === n) (ws.off("message", hear), ok(d.value));
   });
-  ws.send(JSON.stringify({ id: n, window: view, js }));
+  ws.send(JSON.stringify({ id: n, window: view, js, place }));
 });
 async function onMac(expression) {
   let one = true;
@@ -103,6 +103,13 @@ await js(`window.was = document.querySelector(".now h1").textContent; document.q
 await check("the next song comes on", `!document.querySelector(".now .ghost") && document.querySelector(".now h1").textContent !== window.was`);
 // Without the system's animations it lies still.
 if (moves) await check("on a record that turns", `document.querySelector(".vinyl .turns")?.getAnimations()[0]?.playState === "running" && document.querySelector(".vinyl .turns").getAnimations()[0].playbackRate > 0.5`);
+// Away from the middle of the screen, from where the cover has the longest way. The film shows how it goes.
+if (mac) {
+  await ask("", [120, 90, 1000, 640]);
+  await wait(1500);
+  spawn("screencapture", ["-x", "-v", "-V", "9", `${out}/whole.mov`], { stdio: "ignore" });
+  await wait(2500);
+}
 await js(`window.before = innerWidth * innerHeight; document.querySelector(".now .enlarge").click()`);
 await check("the cover on the whole screen", `document.documentElement.dataset.whole === "on" && innerWidth === screen.width && innerHeight === screen.height && Math.round(document.querySelector(".wholecover .cover").getBoundingClientRect().height) === Math.min(innerWidth, innerHeight)`);
 await wait(500);

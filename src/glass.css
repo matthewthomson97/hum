@@ -1076,7 +1076,10 @@ div.side > .listed { flex: 0 1 auto; align-self: stretch; min-height: 158px; dis
 .traveller img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .traveller > :last-child { opacity: 0; background: #000; }
 .traveller > :last-child img { object-fit: contain; }
-:root[data-whole] .now [data-melt^="cover "] { visibility: hidden; }
+:root[data-whole]:not([data-whole="over"]) .now [data-melt^="cover "] { visibility: hidden; }
+/* Its shadow stays while it flies over the window. */
+:root[data-whole="over"] .now [data-melt^="cover "] { background: none !important; }
+:root[data-whole="over"] .now [data-melt^="cover "]::after, :root[data-whole="over"] .now [data-melt^="cover "] > * { visibility: hidden; }
 :root[data-whole="on"] #root > :is(.app, .titlebar, .glass, .notices) { visibility: hidden; }
 
 /* ---- Nobody there ---- */

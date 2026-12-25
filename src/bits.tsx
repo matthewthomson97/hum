@@ -16,12 +16,18 @@ import { set, use, type MenuItem } from "./store";
 import { depth } from "./visit";
 
 /** Pictures that couldn't be loaded. Each is tried again after a while, and then after a longer one. */
-const bad = new Set<string>(), times = new Map<string, number>();
+const bad = new Set<string>(), times = new Map<string, number>(), waiting = new Map<() => void, number>();
 function failed(src: string, again: () => void) {
   const n = times.get(src) ?? 0;
   times.set(src, n + 1);
   bad.add(src);
-  setTimeout(() => (bad.delete(src), again()), Math.min(60000 * 4 ** n, 3600000));
+  const go = () => (clearTimeout(waiting.get(go)), waiting.delete(go), bad.delete(src), again());
+  waiting.set(go, window.setTimeout(go, Math.min(60000 * 4 ** n, 3600000)));
+}
+/** Once there's a connection: until then none could be loaded that wasn't kept from before. */
+export function tryAgain() {
+  times.clear();
+  for (const go of [...waiting.keys()]) go();
 }
 export function Cover({ k: want, or, size, className = "", now, children }: { k?: string; /** Others that will do when it can't be loaded. An artist's has their albums anyway. */ or?: string[]; size: number; className?: string; children?: ReactNode; /** It shows what's playing, and melts into the next one. */ now?: boolean }) {
   const fine = (x: string) => x.includes("+") || !bad.has(sized(x, size));

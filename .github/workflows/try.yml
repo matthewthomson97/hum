@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
     inputs:
       run:
-        description: The build's run id (the number in its address), or "scroll" to see how a page scrolls on a Mac
+        description: The build's run id (the number in its address), "scroll" to see how a page scrolls on a Mac, or "cover" to film the cover going to the whole screen there
         required: true
 
 permissions:
@@ -14,7 +14,7 @@ permissions:
 
 jobs:
   try:
-    if: inputs.run != 'scroll'
+    if: inputs.run != 'scroll' && inputs.run != 'cover'
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -43,7 +43,7 @@ jobs:
 
   # Named like the build's, for its saved work.
   mac:
-    if: inputs.run == 'scroll'
+    if: inputs.run == 'scroll' || inputs.run == 'cover'
     runs-on: macos-26-intel
     timeout-minutes: 40
     steps:
@@ -57,9 +57,17 @@ jobs:
           workspaces: src-tauri -> target
           save-if: false
       - run: npm ci --ignore-scripts
-      - run: cargo build --manifest-path src-tauri/Cargo.toml --example bridge
-      - run: swiftc -O tools/scroll-mac.swift -o scroll
-      - run: |
+      - if: inputs.run == 'cover'
+        run: |
+          npx tauri build --debug --bundles app --features look --config '{"bundle":{"createUpdaterArtifacts":false}}'
+          app=src-tauri/target/debug/bundle/macos/Hum.app
+          tools/test-app.sh $app $app pictures/cover
+      - if: inputs.run == 'scroll'
+        run: cargo build --manifest-path src-tauri/Cargo.toml --example bridge
+      - if: inputs.run == 'scroll'
+        run: swiftc -O tools/scroll-mac.swift -o scroll
+      - if: inputs.run == 'scroll'
+        run: |
           defaults write com.apple.universalaccess reduceMotion -bool false || true
           node tools/fake-core.mjs & npx vite --port 1420 > /dev/null &
           HUM_HOST=127.0.0.1:9330 src-tauri/target/debug/examples/bridge data > /dev/null &
@@ -76,9 +84,10 @@ jobs:
           try list-no-hover list ".row, .row * { transition: none !important; }"
       - if: always()
         run: |
-          for f in pictures/*/*.jpg; do
+          for f in pictures/*/*.jpg pictures/*/*.png; do
+            [ -f "$f" ] || continue
             sips -Z 900 -s formatOptions 45 "$f" --out small.jpg > /dev/null
-            echo "$(echo "$f" | cut -d/ -f2,3 | tr / _ | sed 's/.jpg//').jpg $(base64 -i small.jpg | tr -d '\n')"
+            echo "$(echo "$f" | cut -d/ -f2,3 | tr / _ | sed 's/\.[a-z]*$//').jpg $(base64 -i small.jpg | tr -d '\n')"
           done
-          ls -la pictures/queue
-          base64 -i pictures/queue/queue.mov | fold -w 60000 | sed 's/^/MOV /'
+          ls -la pictures/*/*.mov
+          base64 -i pictures/*/*.mov | fold -w 60000 | sed 's/^/MOV /'

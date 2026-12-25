@@ -1,6 +1,8 @@
 //! The desktop side: tray icon (in the menu bar on a Mac), mini player window, media keys.
 
 use std::sync::Arc;
+#[cfg(target_os = "macos")]
+use std::time::Duration;
 
 use serde_json::Value;
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
@@ -334,6 +336,63 @@ pub fn cover_screen(window: tauri::WebviewWindow, on: bool) -> Result<(), String
         crate::mac::above(window.ns_window().map_err(|e| e.to_string())?, on);
     }
     Ok(())
+}
+
+/// The cover on its way to the whole screen on a Mac, or back: see flight.rs. `to` is "large" (off from
+/// `place`), "there" (it already is), "home" (back to `place`) or "gone". Says whether it's on its way.
+#[allow(unused_variables)]
+#[tauri::command]
+pub async fn fly(window: tauri::WebviewWindow, to: String, place: Option<serde_json::Value>, key: String, sizes: [u32; 2], ms: f64) -> Result<bool, String> {
+    #[cfg(target_os = "macos")]
+    {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static LAST: AtomicU64 = AtomicU64::new(0);
+        let place = place.map(serde_json::from_value).transpose().map_err(|e| e.to_string())?;
+        let mut picture = None;
+        if to == "large" || to == "there" {
+            let hub = window.state::<Arc<Hub>>().inner().clone();
+            // The large one has mostly been fetched by now. If not, the one in the page does until it lands.
+            picture = tokio::time::timeout(Duration::from_millis(250), hub.cover(&key, sizes[0])).await.ok().flatten();
+            if picture.is_none() {
+                picture = hub.cover(&key, sizes[1]).await;
+            }
+            if picture.is_none() {
+                return Ok(false);
+            }
+        }
+        let me = LAST.fetch_add(1, Ordering::Relaxed) + 1;
+        let (tell, told) = tokio::sync::oneshot::channel();
+        let (w, large) = (window.clone(), to == "large");
+        let up = picture.is_some();
+        window
+            .run_on_main_thread(move || {
+                let ok = w.ns_window().is_ok_and(|ns| match (&picture, to.as_str()) {
+                    (Some((b, _)), _) => crate::flight::begin(ns, b, place.filter(|_| large), ms),
+                    (None, "home") => {
+                        crate::flight::home(ns, place, ms);
+                        true
+                    }
+                    _ => {
+                        crate::flight::end();
+                        true
+                    }
+                });
+                let _ = tell.send(ok);
+            })
+            .map_err(|e| e.to_string())?;
+        if up {
+            // It lies over everything, so it never stays if the page doesn't get round to taking it away.
+            tauri::async_runtime::spawn(async move {
+                tokio::time::sleep(Duration::from_secs(6)).await;
+                if LAST.load(Ordering::Relaxed) == me {
+                    let _ = window.run_on_main_thread(crate::flight::end);
+                }
+            });
+        }
+        return told.await.map_err(|e| e.to_string());
+    }
+    #[cfg(not(target_os = "macos"))]
+    Ok(false)
 }
 
 /// Shows or hides the round buttons a Mac has at the top left. Windows' are drawn by the page.
