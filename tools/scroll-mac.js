@@ -2,7 +2,9 @@
 // itself knows is kept for every picture it draws: where it is, how long it is, and where the next part is.
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const { get, set } = await import("/src/store.ts");
-const now = Math.floor(Date.now() / 1000), album = get().lists.albums.items.find((i) => i.t === "Broken Engines");
+const find = () => get().lists.albums?.items.find((i) => i.t === "Broken Engines");
+while (!find()) await wait(200);
+const now = Math.floor(Date.now() / 1000), album = find();
 set({ history: ["Gas Food Nothing", "Arcade Closing"].map((t, i) => ({ t, a: album.s, al: album.t, k: album.k, z: "z1", at: now - 600 + i * 200, s: 200 })) });
 const nav = (name) => [...document.querySelectorAll(".side nav button")].find((b) => b.textContent === name).click();
 nav(what === "list" || what === "flings" ? "Tracks" : "Home");

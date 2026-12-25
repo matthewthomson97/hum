@@ -88,10 +88,8 @@ jobs:
             ./scroll http://localhost:1420/ tools/scroll-mac.js "pictures/$1" "$3" "$2" || true
           }
           try queue queue ""
-          try new flings ""
-          # The way it was, to compare.
-          sed -i "" 's/=> (mac ? { left: x, top: y } : /=> (!mac ? { left: x, top: y } : /' src/bits.tsx
-          try old flings ""
+          try home home ""
+          try list flings ""
       - if: always()
         run: |
           for f in pictures/*/*.jpg pictures/*/*.png; do
