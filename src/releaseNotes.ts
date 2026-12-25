@@ -11,6 +11,14 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: "0.10",
+    date: "Dec 2026",
+    headline: "Mood playlists that go to TIDAL",
+    notes: [
+      "Mood playlists can be saved to TIDAL, as a normal playlist that Roon shows too",
+    ],
+  },
+  {
     version: "0.9",
     date: "Dec 2026",
     headline: "hum on the Mac, in step with your PC, the cover on the whole screen, and lyrics that glide",
