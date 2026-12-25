@@ -4,9 +4,9 @@ import { Lined } from "./Lined";
 import { useMemo, useState } from "react";
 import { Dot } from "./bits";
 import { FromTidal, MixTiles } from "./FromTidal";
-import { four, isPlayAll } from "./logic";
+import { isPlayAll } from "./logic";
 import { inside, isTidal, pageOf, serviceRef } from "./offer";
-import { useGlance } from "./services";
+import { useCoverOf, useGlance } from "./services";
 import { usePicks } from "./select";
 import { showSettings } from "./Settings";
 import { go, use, useTiles } from "./store";
@@ -68,12 +68,8 @@ const Waiting = () => {
   return <Strip n={99} min={tiles - 20}>{() => <div className="tile coming"><span className="open"><span className="cover" /></span></div>}</Strip>;
 };
 
-/** Something a service has. A list without a cover shows a few from inside. */
+/** Something a service has. One without a cover gets one from TIDAL or from inside. */
 export function Offered({ item, at, w }: { item: Item; at: Ref; w: number }) {
-  const bare = !item.k && item.h === "list", { page } = useGlance(bare ? at : undefined);
-  const first = useMemo(() => page && inside(page), [page]), deeper = first?.find((i) => i.h === "list" && !i.k);
-  // A list of lists: the first of those has some.
-  const { page: next } = useGlance(bare && first && !first.some((i) => i.k) && deeper ? under(page!.ref, deeper) : undefined);
-  const k = item.k ?? (first && (four(first) ?? (next && four(inside(next)))));
+  const k = useCoverOf(item, at);
   return <Tile item={k === item.k ? item : { ...item, k }} at={at} w={w} round={/^artists$/i.test(at.path[at.path.length - 2]?.t ?? "")} />;
 }
