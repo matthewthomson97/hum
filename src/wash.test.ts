@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { COARSE, painted, speckle, TILE, washed } from "./wash";
+import { COARSE, painted, REACH, speckle, TILE, washed } from "./wash";
 
 const fine = speckle();
 /** A cover that goes from one colour to another, left to right. */
@@ -42,4 +42,24 @@ test("a dark slope climbs evenly, without steps", () => {
     means.push(s / h / 40);
   }
   for (let i = 1; i < means.length; i++) expect(means[i] - means[i - 1]).toBeGreaterThan(0.02), expect(means[i] - means[i - 1]).toBeLessThan(0.4);
+});
+
+test("the fine pattern lives on where the screen's own colours make one shade of two", () => {
+  // As on a Samsung ultrawide on a Mac: what each dark shade of grey becomes there.
+  const screen = [0, 4, 6, 7, 8, 9, 10, 11, 12, 13, 13, 14, 15, 15, 16, 17, 17, 18, 19, 20, 20, 21, 22, 22, 23, 24, 25, 26, 26, 27, 28, 29, 29, 30, 31, 32, 33, 33, 34, 35, 36, 37, 37, 38];
+  const w = 1200, h = 64, g = washed(cover([8, 30, 26], [14, 38, 34]), plain);
+  const flat = (reach: number) => {
+    const px = painted(g, w, h, 1, fine, 0, h, reach);
+    let none = 0;
+    for (let y = 0; y < h; y += 8) for (let x = 0; x < w; x += 8) {
+      const seen = new Set<number>();
+      for (let i = 0; i < 64; i++) seen.add(screen[px[((y + (i >> 3)) * w + x + (i & 7)) * 4 + 1]]);
+      if (seen.size === 1) none++;
+    }
+    return none / ((w * h) / 64);
+  };
+  expect(flat(REACH.asGiven)).toBeGreaterThan(0.1);
+  expect(flat(REACH.turned)).toBe(0);
+  const black = painted(washed(cover([0, 0, 0], [0, 0, 0]), plain), 200, 100, 1, fine, 0, 100, REACH.turned);
+  expect(black.every((v, i) => v === (i % 4 === 3 ? 255 : 0))).toBe(true);
 });

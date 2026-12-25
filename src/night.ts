@@ -18,9 +18,10 @@ const EVERY = `#version 300 es
 void main() { gl_Position = vec4(gl_VertexID == 1 ? 3. : -1., gl_VertexID == 2 ? 3. : -1., 0, 1); }`;
 const DOT = `#version 300 es
 precision highp float;
-uniform vec2 size; uniform vec3 at[3]; uniform vec3 tint[3]; uniform float band, level; uniform highp sampler2D fine;
+uniform vec2 size; uniform vec3 at[3]; uniform vec3 tint[3]; uniform float band, level, reach; uniform highp sampler2D fine;
 out vec4 colour;
 float pattern(ivec2 p) { return texelFetch(fine, p % ${TILE}, 0).r * 255. / 256. + 1. / 512.; }
+vec3 shade(vec3 v, vec3 u) { return floor(v + .5 + (u - .5) * min(vec3(reach), 1. + 2. * v)); }
 void main() {
   vec2 p = vec2(gl_FragCoord.x, size.y - gl_FragCoord.y);
   vec3 c = vec3(0);
@@ -29,11 +30,11 @@ void main() {
   float b = dot(p - vec2(band * size.x, .5 * size.y), way) / dot(way, way);
   if (abs(b) < .5) c += tint[0] * .065 * (1. + cos(6.2831853 * b));
   ivec2 q = ivec2(gl_FragCoord.xy);
-  colour = vec4(floor(c * level + vec3(pattern(q), pattern(q + ivec2(71, 47)), pattern(q + ivec2(29, 89)))) / 255., 1);
+  colour = vec4(shade(c * level, vec3(pattern(q), pattern(q + ivec2(71, 47)), pattern(q + ivec2(29, 89)))) / 255., 1);
 }`;
 
 /** By the graphics card. Nothing if there isn't one that can: it would keep the processor busy instead. */
-export function night(canvas: HTMLCanvasElement, fine: Float32Array): Night | undefined {
+export function night(canvas: HTMLCanvasElement, fine: Float32Array, reach: number): Night | undefined {
   const g = canvas.getContext("webgl2", { alpha: false, antialias: false, depth: false, failIfMajorPerformanceCaveat: true });
   if (!g) return;
   if (g.isContextLost()) return;
@@ -50,7 +51,7 @@ export function night(canvas: HTMLCanvasElement, fine: Float32Array): Night | un
   g.texImage2D(g.TEXTURE_2D, 0, g.R8, TILE, TILE, 0, g.RED, g.UNSIGNED_BYTE, Uint8Array.from(fine, (v) => v * 256));
   g.texParameteri(g.TEXTURE_2D, g.TEXTURE_MIN_FILTER, g.NEAREST);
   g.texParameteri(g.TEXTURE_2D, g.TEXTURE_MAG_FILTER, g.NEAREST);
-  const [size, at, tint, bar, dim] = ["size", "at", "tint", "band", "level"].map((n) => g.getUniformLocation(program, n));
+  const [size, at, tint, bar, dim, far] = ["size", "at", "tint", "band", "level", "reach"].map((n) => g.getUniformLocation(program, n));
   return (s, tints, level) => {
     const { width: w, height: h } = canvas;
     g.viewport(0, 0, w, h);
@@ -59,6 +60,7 @@ export function night(canvas: HTMLCanvasElement, fine: Float32Array): Night | un
     g.uniform3fv(tint, tints.flat());
     g.uniform1f(bar, band(s));
     g.uniform1f(dim, level);
+    g.uniform1f(far, reach);
     g.drawArrays(g.TRIANGLES, 0, 3);
   };
 }
