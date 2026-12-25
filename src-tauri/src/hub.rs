@@ -2424,7 +2424,7 @@ fn asked(cmd: &str, a: &Value) -> Option<String> {
         "set" if a["value"].is_boolean() && !a["key"].as_str()?.starts_with("sort.in.") => format!("set {} {}", word(&a["key"]), a["value"]),
         "refresh" => format!("refresh {}", word(&a["kind"])),
         "look" if a["kind"].is_string() => format!("look for new {}", word(&a["kind"])),
-        "search" | "reconnect" | "lyrics" | "onward_stop" | "stop_job" | "sleep" | "tidal_connect" | "tidal_disconnect" | "tidal_add" | "mood_make" | "clear_history" | "together_show" | "together_type" | "together_stop" | "together_end" => cmd.into(),
+        "search" | "reconnect" | "lyrics" | "onward_stop" | "stop_job" | "sleep" | "tidal_connect" | "tidal_disconnect" | "tidal_add" | "mood_make" | "clear_history" | "together_show" | "together_type" | "together_stop" | "together_end" | "together_remove" => cmd.into(),
         _ => return None,
     })
 }

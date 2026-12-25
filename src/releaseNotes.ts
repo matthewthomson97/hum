@@ -28,8 +28,16 @@ export const RELEASES: Written<Text>[] = [
   {
     version: "0.11",
     date: "Dec 2026",
-    headline: "Smoother here and there",
+    headline: "Sync between more than two computers",
     groups: [
+      {
+        title: "Sync",
+        gist: "More than two computers, and PCs without a Mac",
+        notes: [
+          "Settings, Sync can keep more than two computers alike. Add another there with a code, and it syncs with all of them. The ones you've already paired stay paired",
+          "Two PCs can be paired too, without a Mac. One of them then has to let the other in, so Windows' firewall may ask you about hum. It never does for a PC and a Mac",
+        ],
+      },
       {
         title: "Looks and movement",
         gist: "Small things that move more smoothly",

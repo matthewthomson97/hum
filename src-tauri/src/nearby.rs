@@ -7,8 +7,8 @@
 //!   code could be guessed from. Every guess takes a try, and there are only a few.
 //! - After that: Noise (NNpsk0) with a key that only these two have, and fresh keys each time.
 //!
-//! On Windows hum never listens, as the firewall would ask about that; it calls instead. So one of the
-//! two has to be a Mac (or Linux, in development).
+//! On Windows hum doesn't listen, as the firewall would ask about that; it calls instead. Only when two
+//! PCs are to be paired does the one that shows the code listen, because somebody asked for that.
 
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::time::Duration;
@@ -23,7 +23,7 @@ use tokio::net::{TcpStream, UdpSocket};
 use tokio::sync::mpsc;
 
 pub const PORT: u16 = 47864;
-/// Whether this computer can be called, or has to do the calling.
+/// Whether this computer can be called without further ado, or has to do the calling.
 pub const LISTENS: bool = !cfg!(windows);
 
 const ASK: &[u8] = b"hum? 1";
@@ -120,12 +120,11 @@ fn answered(b: &[u8]) -> Option<(String, u16)> {
 }
 
 /// Answers whoever asks, for as long as it's left running.
-pub async fn answer(s: UdpSocket, id: String, port: u16) {
+pub async fn answer(s: UdpSocket, id: impl Fn() -> String, port: u16) {
     let mut b = [0; 64];
-    let me = json!({ "hum": id, "port": port }).to_string();
     loop {
         match s.recv_from(&mut b).await {
-            Ok((n, from)) if &b[..n] == ASK && near(from.ip()) => drop(s.send_to(me.as_bytes(), from).await),
+            Ok((n, from)) if &b[..n] == ASK && near(from.ip()) => drop(s.send_to(json!({ "hum": id(), "port": port }).to_string().as_bytes(), from).await),
             Ok(_) => {}
             Err(_) => tokio::time::sleep(Duration::from_millis(200)).await,
         }
