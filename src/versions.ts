@@ -56,6 +56,12 @@ function alike(a: Song[], b: Song[]) {
 /** A song's name without its number, guests and "[Explicit]". */
 export const bare = (name: string) => tidy(song(name).t.replace(/[([](?:feat|ft|featuring|with|explicit|clean)\b[^)\]]*[)\]]/gi, "").replace(/\s(?:feat|ft)\. .*$/i, ""));
 
+/** The same without what only says which copy it's on. A remix or a live take stays another song. */
+export const loosely = (name: string) => {
+  const t = bare(name).replace(/\s*[([][^)\]]*\b(?:album version|original version|remaster(?:ed)?|mono|stereo|bonus track)\b[^)\]]*[)\]]/g, "").replace(/\s+-\s+[^-]*\b(?:album version|original version|remaster(?:ed)?|mono|stereo|bonus track)\b[^-]*$/, "").trim();
+  return t || bare(name);
+};
+
 const people = (s = "") => tidy(s).split(/, | \/ /).filter(Boolean);
 /** Whether a song in a list is the one that's playing, `l` being Roon's three lines for that. Its name
  *  alone doesn't say so: a live take on another album is another song. What isn't known doesn't count against it. */
@@ -65,6 +71,16 @@ export function isSame(l: { line1: string; line2?: string; line3?: string }, w: 
   if (a.length && b.length && !a.some((x) => b.includes(x))) return false;
   const album = (s: string) => bare(s.replace(/\s*[([][^)\]]*\b(?:deluxe|edition|remaster(?:ed)?|expanded|version|anniversary)\b[^)\]]*[)\]]/gi, ""));
   return cover || !w.al || !l.line3 || album(w.al) === album(l.line3);
+}
+
+/** Whether songs are missing in between, going by the numbers Roon gives them. */
+export function gappy(songs: string[]): boolean {
+  const tops = new Map<string, number>();
+  for (const s of songs) {
+    const [, disc = "1", n] = /^(?:(\d+)-)?(\d+)$/.exec(song(s).n ?? "") ?? [];
+    if (n) tops.set(disc, Math.max(tops.get(disc) ?? 0, Number(n)));
+  }
+  return [...tops.values()].reduce((a, b) => a + b, 0) > songs.length || (tops.size > 0 && Math.max(...[...tops.keys()].map(Number)) > tops.size);
 }
 
 /** What the songs found of an album are. Few of them doesn't make it a single: that's named after its

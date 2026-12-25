@@ -865,6 +865,8 @@ button.dup:hover { background: rgba(255, 255, 255, 0.3); }
 .acts.whole.seen { opacity: 1; }
 .whole .btn { max-width: 100%; }
 .whole .btn span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rest { display: flex; flex-wrap: wrap; gap: 2px 10px; flex: none; margin: 10px 0 0; font-size: 13px; color: var(--soft); }
+.rest .link { text-decoration: underline; }
 .moreby { flex: none; align-self: stretch; margin: 0 0 0 -8px; }
 .moreby .row { height: 52px; }
 /* A paper label, pressed in around the hole, under the same still light. */

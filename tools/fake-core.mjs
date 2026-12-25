@@ -116,6 +116,16 @@ if (process.env.FAKE_TWICE) {
   console.log("one song of:", b.title);
   console.log("partly here:", whole.title, "| single:", of.tracks[3].title, "from", of.title);
 }
+// Two songs of an album are in the library, and the whole one looks the same in search, which finds
+// nothing with "(Deluxe)" in it: FAKE_PART=1. With FAKE_PART=2 the whole one isn't there at all.
+const PART = Number(process.env.FAKE_PART ?? 0);
+if (PART) {
+  const a = albums.find((a, i) => i > 60 && a.tracks.length > 11);
+  a.title += " (Deluxe)", a.tracks = a.tracks.map((t, i) => ({ ...t, album: a.title, artist: i === 2 ? `${t.artist}, ${artists[4]}` : t.artist }));
+  if (PART === 1) beyond.push({ ...a });
+  a.tracks = [{ ...a.tracks[0], n: 1 }, { ...a.tracks[2], n: 3 }];
+  console.log("two songs of:", a.title, "by", a.artist);
+}
 // Artists that Roon has twice, and people who only share a name: FAKE_SAME=1. `entry` says whose it is.
 if (process.env.FAKE_SAME) {
   const add = (artist, entry, title, genres) => {
@@ -211,6 +221,7 @@ const roots = {
     listItem("Settings", () => [listItem("Profile", () => [], "Someone")]),
   ]),
   search: (q = "") => {
+    if (PART && q.includes("(Deluxe)")) q = "nothing like it";
     const has = (s) => s.toLowerCase().includes(q.toLowerCase());
     const ar = [...allArtists(), ...OUTSIDE.map((a) => artistItem(a))].filter((a) => has(a.title)), al = [...albums, ...beyond].filter((a) => has(a.title) || has(a.artist) || has(`${a.artist} ${a.title}`) || has(`${a.title} ${a.artist}`)), tr = [...albums, ...beyond].flatMap((a) => a.tracks).filter((t) => has(t.title) || has(t.artist) || has(`${t.title} ${t.artist}`));
     const cat = (t, x) => x.length ? [{ ...listItem(t, () => x), subtitle: `${x.length} Results` }] : [];

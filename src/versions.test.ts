@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import type { Item } from "./types";
-import { combine, complete, doubles, fold, isSame, judge, once, oncePerAlbum, songsOf, kindOf } from "./versions";
+import { combine, complete, doubles, fold, isSame, judge, once, oncePerAlbum, songsOf, kindOf, gappy, loosely } from "./versions";
 
 const album = (i: number, t: string, s: string, k = `k${i}`): Item => ({ i, t, s, k, h: "list" });
 const l = [album(0, "Honest", "Future"), album(1, "Honestly, Nevermind", "Drake"), album(2, "Honestly, Nevermind", "Drake"), album(3, "Honestly,  nevermind", "Drake"), album(4, "Honey", "Robyn"), album(5, "Honey (Remix EP)", "Robyn")];
@@ -85,4 +85,18 @@ test("only the song that's playing is marked, not others by its name", () => {
   // The same cover is the same album, whatever that copy is called, and so is another edition.
   expect([on("Lovely Day", "Bill Withers", "Another name", true), on("Lovely Day", "Bill Withers", "Menagerie (Deluxe Edition)")]).toEqual([true, true]);
   expect([on("Lovely Day", "Alt-J"), on("Lovely Day", "Bill Withers", "Live at Carnegie Hall"), on("Lovely Day (Live)", "Bill Withers"), on("Lovely Days", "Bill Withers")]).toEqual([false, false, false, false]);
+});
+
+test("songs missing from an album, by their numbers", () => {
+  expect(gappy(["1. A", "3. C"])).toBe(true);
+  expect(gappy(["1. A", "2. B"])).toBe(false);
+  expect(gappy(["1-1. A", "1-2. B", "2-1. C"])).toBe(false);
+  expect(gappy(["2-1. C"])).toBe(true);
+  expect(gappy(["A", "B"])).toBe(false);
+});
+test("the same song under a longer name", () => {
+  expect(loosely("3. Boats (Album Version)")).toBe(loosely("Boats"));
+  expect(loosely("Boats - Remastered 2011")).toBe(loosely("Boats"));
+  expect(loosely("Boats (Live)")).not.toBe(loosely("Boats"));
+  expect(loosely("Boats - Night Remix")).not.toBe(loosely("Boats"));
 });

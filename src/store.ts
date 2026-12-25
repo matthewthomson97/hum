@@ -74,6 +74,8 @@ type State = {
   /** Play was pressed and nothing is heard yet: speakers can take a while to wake up. */
   starting: Start | null;
   /** The brightest colour of the cover that's playing. */
+  /** Counts up when a record was looked up once more. */
+  looked: number;
   glow: string;
   /** The view to leave running, and whether it was asked for or opened by itself. */
   drift: "" | "asked" | "itself";
@@ -97,7 +99,7 @@ type State = {
 
 let state: State = {
   ready: false, status: { status: "searching" }, zones: [], queue: [], quality: { paths: {} }, line: [], back: false, waves: {}, settings: {}, settingsTab: "general", lists: {}, indexing: {}, listError: {},
-  history: [], tidal: null, roon: null, reading: null, mood: null, together: null, moodStep: "", moods: [], moodOpen: "", moodReady: "", genresRead: 0, job: null, onward: [], marks: [], mqa: [], sleep: null, toast: null, routes: [{ at: "list", kind: "albums" }], forward: [], starting: null, glow: "#dfe6f2", drift: "", screens: [], now: false, whole: false, queueOpen: false, lyricsOpen: false, popup: null, menu: null,
+  history: [], tidal: null, roon: null, reading: null, mood: null, together: null, moodStep: "", moods: [], moodOpen: "", moodReady: "", genresRead: 0, job: null, onward: [], marks: [], mqa: [], sleep: null, toast: null, routes: [{ at: "list", kind: "albums" }], forward: [], starting: null, looked: 0, glow: "#dfe6f2", drift: "", screens: [], now: false, whole: false, queueOpen: false, lyricsOpen: false, popup: null, menu: null,
 };
 const listeners = new Set<() => void>();
 export const get = () => state;
