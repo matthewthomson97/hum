@@ -28,7 +28,7 @@ export const RELEASES: Written<Text>[] = [
   {
     version: "0.11",
     date: "Dec 2026",
-    headline: "More release dates, listening time in minutes, and a longer queue",
+    headline: "More release dates, listening time in minutes, and sync for more than two computers",
     groups: [
       {
         title: "Looks and movement",
@@ -48,6 +48,14 @@ export const RELEASES: Written<Text>[] = [
         title: "Stats",
         gist: "Your listening time in minutes too",
         notes: ["Stats says how many minutes you listened, with the hours beside it. So do the pages behind an artist, an album or a song, and the look back on your week, month or year"],
+      },
+      {
+        title: "Sync",
+        gist: "More than two computers, and PCs without a Mac",
+        notes: [
+          "Settings, Sync can keep more than two computers alike. Add another there with a code, and it syncs with all of them. The ones you've already paired stay paired",
+          "Two PCs can be paired too, without a Mac. One of them then has to let the other in, so Windows' firewall may ask you about hum. It never does for a PC and a Mac",
+        ],
       },
     ],
   },

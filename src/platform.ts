@@ -7,6 +7,8 @@ const say = (windows: string, macos: string) => (mac ? macos : windows);
 export const PC = say("PC", "Mac");
 /** What the other computer with hum is, most likely. */
 export const OTHER = say("Mac", "PC");
+/** hum on Windows only calls, as listening brings up the firewall's question. */
+export const CALLS = !mac;
 export const CTRL = say("Ctrl", "Cmd");
 export const ALT = say("Alt", "Option");
 export const CARD = say("graphics card", "graphics chip");
