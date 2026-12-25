@@ -23,7 +23,7 @@ on:
         options: [both, windows, mac]
         default: both
       mac_on:
-        description: GitHub's Mac to build on, for when there's no free one of a kind. An Intel one can't open what it makes, so it doesn't publish
+        description: GitHub's Mac to build on, for when there's no free one of a kind. An Intel one runs every check too, but can't open the very copy it makes for Apple's chips
         type: choice
         options: [xcode-27, macos-26, macos-15, macos-26-intel]
         default: xcode-27
@@ -230,7 +230,7 @@ jobs:
 
   publish:
     needs: [build, mac]
-    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.only == 'both' && inputs.mac_on != 'macos-26-intel'
+    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.only == 'both'
     runs-on: ubuntu-latest
     permissions:
       contents: write
