@@ -30,6 +30,8 @@ const until = async (what, seconds = 25) => {
   for (let i = 0; i < seconds * 4; i++) if (await js(what)) return true; else await wait(250);
   console.log("never:", what);
 };
+// Build machines have the animations switched off.
+await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "no-preference" }] });
 if (dist) {
   await send("Fetch.enable", { patterns: [{ urlPattern: "http://tauri.localhost/*" }] });
   await send("Page.reload", { ignoreCache: true });
@@ -40,12 +42,11 @@ if (!(await js(`!!document.querySelector(".playingnow")`))) {
   await js(`[...document.querySelectorAll("main button")].find((b) => b.textContent.trim() === "Play")?.click()`);
   await until(`!!document.querySelector(".playingnow img")`);
 }
-await js(`window.__TAURI_INTERNALS__.invoke("plugin:window|maximize", { label: "main" }).catch(() => 0)`);
 await js(`document.querySelector('.titlebar [aria-label="Maximise"]')?.click()`);
 await wait(1500);
 await js(`dispatchEvent(new KeyboardEvent("keydown", { key: "n", bubbles: true }))`);
 await until(`!!document.querySelector(".now .enlarge")`);
-await js(`[...document.querySelectorAll(".nowbar button")].find((b) => b.textContent === "Cover")?.click()`);
+await js(`document.querySelector('.now .nowbar [aria-label="Cover"]')?.click()`);
 await wait(2500);
 console.log(name, "page", await js(`JSON.stringify([innerWidth, innerHeight, screen.width, screen.height, devicePixelRatio])`));
 await js(`window.seen = []; (function f(t) { const c = document.querySelector(".wholecover .cover")?.getBoundingClientRect(), v = document.querySelector(".traveller")?.getBoundingClientRect(), s = [innerWidth, innerHeight, document.documentElement.dataset.whole ?? "", v ? [v.x, v.y, v.width].map(Math.round).join() : "", c ? [c.x, c.y, c.width].map(Math.round).join() : ""].join(" | "); if (window.seen.at(-1)?.[1] !== s) window.seen.push([Math.round(performance.now()), s]); requestAnimationFrame(f); })()`);
