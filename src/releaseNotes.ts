@@ -26,6 +26,18 @@ export function releasesOn(on: "windows" | "mac", all: Written<Text>[] = RELEASE
 
 export const RELEASES: Written<Text>[] = [
   {
+    version: "0.11",
+    date: "Dec 2026",
+    headline: "Smoother here and there",
+    groups: [
+      {
+        title: "Looks and movement",
+        gist: "Small things that move more smoothly",
+        notes: ["The small ring at the top, beside Rating albums or Making a playlist, turns smoothly"],
+      },
+    ],
+  },
+  {
     version: "0.10",
     date: "Dec 2026",
     headline: "New TIDAL songs right away, whole albums on the record, and an easier Usage page",
