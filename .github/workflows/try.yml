@@ -61,7 +61,13 @@ jobs:
         run: |
           npx tauri build --debug --bundles app --features look --config '{"bundle":{"createUpdaterArtifacts":false}}'
           app=src-tauri/target/debug/bundle/macos/Hum.app
-          tools/test-app.sh $app $app pictures/cover
+          # Roon's covers are pictures, not drawings.
+          mkdir photos; n=0
+          find "/System/Library/Desktop Pictures" -name "*.heic" -size +200k | head -6 | while read -r f; do
+            sips -s format jpeg -Z 1600 "$f" --out big.jpg > /dev/null && sips -c 900 900 big.jpg --out "photos/$n.jpg" > /dev/null && n=$((n + 1))
+          done
+          ls photos
+          FAKE_COVERS=$PWD/photos tools/test-app.sh $app $app pictures/cover
       - if: inputs.run == 'scroll'
         run: cargo build --manifest-path src-tauri/Cargo.toml --example bridge
       - if: inputs.run == 'scroll'

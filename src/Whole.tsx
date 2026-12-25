@@ -145,6 +145,15 @@ export function Whole() {
     };
     box.focus({ preventScroll: true });
 
+    /** The cover is drawn, and no longer fading in. */
+    const ready = async () => {
+      const most = performance.now() + 2500, img = () => cover().querySelector("img");
+      while (!gone && performance.now() < most && img() && !img()!.naturalWidth) await frame();
+      await within(400, img()?.decode() ?? Promise.resolve());
+      await frame();
+      if (!gone) for (const a of frameOf.current!.getAnimations({ subtree: true })) a.finish();
+      for (let n = 0; n < 3; n++) await frame();
+    };
     const open = async () => {
       const h = home(), flies = mac && inApp && !still() && h;
       if (flies) {
@@ -159,11 +168,10 @@ export function Whole() {
           // Unseen under it, the page gets as large as the screen and shows the same.
           void fade(1, 0);
           if (!(await within(250, fillsScreen()))) await resize(true);
-          await within(400, cover().querySelector("img")?.decode() ?? Promise.resolve());
           if (gone || leaving) return;
           setThere(true);
           page.dataset.whole = "on";
-          for (let n = 0; n < 4; n++) await frame();
+          await ready();
           if (!leaving) void fly("gone");
           return;
         }
