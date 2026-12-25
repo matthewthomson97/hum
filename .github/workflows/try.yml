@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
     inputs:
       run:
-        description: The build's run id (the number in its address), "scroll" to see how a page scrolls on a Mac, "cover" to film the cover going to the whole screen there, or "dock" to see whether an icon in the Dock survives an update
+        description: The build's run id (the number in its address), "scroll" to see how a page scrolls on a Mac, "cover" to film the cover going to the whole screen there, "film" and a build's run id to film that on Windows, or "dock" to see whether an icon in the Dock survives an update
         required: true
 
 permissions:
@@ -14,7 +14,7 @@ permissions:
 
 jobs:
   try:
-    if: ${{ !contains(fromJSON('["scroll", "cover", "dock"]'), inputs.run) }}
+    if: ${{ !contains(fromJSON('["scroll", "cover", "dock"]'), inputs.run) && !startsWith(inputs.run, 'film') }}
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -40,6 +40,37 @@ jobs:
           path: pictures/*
           if-no-files-found: ignore
           retention-days: 7
+
+  film:
+    if: startsWith(inputs.run, 'film')
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+      - run: npm ci --ignore-scripts
+      - run: npm run build
+      - run: choco install ffmpeg -y --no-progress | Select-Object -Last 3
+      - run: pip install -q numpy pillow
+      - id: which
+        shell: bash
+        env:
+          RUN: ${{ inputs.run }}
+        run: echo "id=${RUN//[^0-9]/}" >> "$GITHUB_OUTPUT"
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: installer
+          path: out
+          run-id: ${{ steps.which.outputs.id }}
+          github-token: ${{ github.token }}
+      - shell: pwsh
+        run: |
+          Set-DisplayResolution -Width 1920 -Height 1080 -Force
+          $setup = (Get-ChildItem out/*-setup.exe | Select-Object -First 1).FullName
+          ./tools/film-whole.ps1 -Installer $setup -Name before
+          ./tools/film-whole.ps1 -Installer $setup -Name now -Dist dist
 
   dock:
     if: inputs.run == 'dock'
