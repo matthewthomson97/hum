@@ -11,7 +11,8 @@ use windows::Win32::Graphics::Gdi::{ClientToScreen, GetMonitorInfoW, MONITOR_DEF
 use windows::Win32::System::Com::{CLSCTX_ALL, CoCreateInstance};
 use windows::Win32::UI::Shell::{DefSubclassProc, ITaskbarList2, SetWindowSubclass, TaskbarList};
 use windows::Win32::UI::WindowsAndMessaging::{
-    GetClientRect, GetWindowRect, IsIconic, IsZoomed, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOOWNERZORDER, SWP_NOZORDER, SetWindowPos, WM_NCCALCSIZE,
+    GetClientRect, GetWindowRect, IsIconic, IsZoomed, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOSIZE, SWP_NOZORDER, SetWindowPos,
+    WINDOWPOS, WM_NCCALCSIZE, WM_WINDOWPOSCHANGING,
 };
 
 thread_local! {
@@ -19,9 +20,20 @@ thread_local! {
     static WAS: RefCell<Option<RECT>> = const { RefCell::new(None) };
 }
 
-/// While it covers the screen, all of the window is the page. Tauri would keep it off the taskbar.
+/// While it covers the screen, all of the window is the page: Tauri would keep it off the taskbar. And
+/// Windows would put a maximised window back in its usual place, so it's told where it goes here.
 unsafe extern "system" fn whole(h: HWND, msg: u32, w: WPARAM, l: LPARAM, _id: usize, _data: usize) -> LRESULT {
-    if msg == WM_NCCALCSIZE && WAS.with(|x| x.borrow().is_some()) && !unsafe { IsIconic(h) }.as_bool() {
+    if matches!(msg, WM_NCCALCSIZE | WM_WINDOWPOSCHANGING) && WAS.with(|x| x.borrow().is_some()) && !unsafe { IsIconic(h) }.as_bool() {
+        if msg == WM_WINDOWPOSCHANGING
+            && let Some(s) = screen(h)
+        {
+            // Windows keeps what this points at for as long as the message lasts.
+            let to = unsafe { &mut *(l.0 as *mut WINDOWPOS) };
+            if !to.flags.contains(SWP_NOSIZE) {
+                (to.x, to.y, to.cx, to.cy) = (s.left, s.top, s.right - s.left, s.bottom - s.top);
+                to.flags &= !SWP_NOMOVE;
+            }
+        }
         return LRESULT(0);
     }
     unsafe { DefSubclassProc(h, msg, w, l) }
