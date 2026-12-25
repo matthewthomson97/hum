@@ -86,7 +86,7 @@ jobs:
         run: |
           for f in pictures/*/*.jpg pictures/*/*.png; do
             [ -f "$f" ] || continue
-            sips -Z 900 -s formatOptions 45 "$f" --out small.jpg > /dev/null
+            sips -Z 900 -s format jpeg -s formatOptions 45 "$f" --out small.jpg > /dev/null
             echo "$(echo "$f" | cut -d/ -f2,3 | tr / _ | sed 's/\.[a-z]*$//').jpg $(base64 -i small.jpg | tr -d '\n')"
           done
           ls -la pictures/*/*.mov
