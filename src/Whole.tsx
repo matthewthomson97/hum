@@ -77,8 +77,8 @@ function home() {
   const { borderRadius, boxShadow } = getComputedStyle(el);
   return { r: boxOf(el), src: img.currentSrc || img.src, round: borderRadius.includes("%") ? borderRadius : `${((parseFloat(borderRadius) || 0) / el.offsetWidth) * 100}%`, shadow: boxShadow };
 }
-/** Over the whole screen on a Mac: off from the page, there at once, back into it, or away. */
-function fly(to: "large" | "there" | "home" | "gone", h?: Home, ms = 0) {
+/** Over the whole screen on a Mac: on top of the one in the page, off from there, there at once, back, or away. */
+function fly(to: "up" | "large" | "there" | "home" | "gone", h?: Home, ms = 0) {
   const k = get().shown?.image_key ?? "", small = Number(h?.src.split("/").pop()) || 600;
   const place = h && { ...h.r, round: h.round === "50%" ? h.r.w / 2 : (parseFloat(h.round) / 100) * h.r.w };
   return invoke<boolean>("fly", { to, place, key: k, sizes: [dots(), small], ms }).catch(() => false);
@@ -157,12 +157,16 @@ export function Whole() {
     const open = async () => {
       const h = home(), flies = mac && inApp && !still() && h;
       if (flies) {
-        const off = fly("large", h, IN);
-        changing = off;
-        if (await off) {
+        const up = fly("up", h);
+        changing = up;
+        if (await up) {
           flew = true;
           if (gone || leaving) return;
           page.dataset.whole = "over";
+          await frame();
+          await frame();
+          if (gone || leaving) return;
+          void fly("large", undefined, IN);
           await pause(IN + 40);
           if (gone || leaving) return;
           // Unseen under it, the page gets as large as the screen and shows the same.

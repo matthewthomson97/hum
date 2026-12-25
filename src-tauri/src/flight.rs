@@ -153,8 +153,8 @@ unsafe fn page<'a>(window: *mut c_void) -> Option<&'a NSWindow> {
     unsafe { window.cast::<NSWindow>().as_ref() }
 }
 
-/// Puts the cover over the window: at `from`, off to the whole screen, or without that already there.
-pub fn begin(window: *mut c_void, picture: &[u8], from: Option<Place>, ms: f64) -> bool {
+/// Puts the cover over the window: on the one in the page, or without a place on the whole screen.
+pub fn begin(window: *mut c_void, picture: &[u8], from: Option<Place>) -> bool {
     let (Some(main), Some(page)) = (MainThreadMarker::new(), unsafe { page(window) }) else { return false };
     let Some(f) = page.screen().and_then(|s| Flight::new(main, &s, picture)) else { return false };
     end();
@@ -167,13 +167,17 @@ pub fn begin(window: *mut c_void, picture: &[u8], from: Option<Place>, ms: f64) 
         }
     });
     f.window.orderFrontRegardless();
-    if from.is_some() {
-        // What isn't on the screen yet has nowhere to go on from.
-        CATransaction::flush();
-        at_once(|| f.fly((f.middle, 1.0), true, ms));
-    }
     FLIGHT.replace(Some(f));
     true
+}
+
+/// Off to the whole screen.
+pub fn away(ms: f64) {
+    FLIGHT.with_borrow(|f| {
+        if let Some(f) = f {
+            at_once(|| f.fly((f.middle, 1.0), true, ms));
+        }
+    });
 }
 
 /// Back to its place in the page, from wherever it is. Without one it fades.

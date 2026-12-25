@@ -338,8 +338,9 @@ pub fn cover_screen(window: tauri::WebviewWindow, on: bool) -> Result<(), String
     Ok(())
 }
 
-/// The cover on its way to the whole screen on a Mac, or back: see flight.rs. `to` is "large" (off from
-/// `place`), "there" (it already is), "home" (back to `place`) or "gone". Says whether it's on its way.
+/// The cover on its way to the whole screen on a Mac, or back: see flight.rs. `to` is "up" (over
+/// `place`), "there" (as large as the screen), "large" or "home" (on its way there) or "gone". Says
+/// whether it did.
 #[allow(unused_variables)]
 #[tauri::command]
 pub async fn fly(window: tauri::WebviewWindow, to: String, place: Option<serde_json::Value>, key: String, sizes: [u32; 2], ms: f64) -> Result<bool, String> {
@@ -349,7 +350,7 @@ pub async fn fly(window: tauri::WebviewWindow, to: String, place: Option<serde_j
         static LAST: AtomicU64 = AtomicU64::new(0);
         let place = place.map(serde_json::from_value).transpose().map_err(|e| e.to_string())?;
         let mut picture = None;
-        if to == "large" || to == "there" {
+        if to == "up" || to == "there" {
             let hub = window.state::<Arc<Hub>>().inner().clone();
             // The large one has mostly been fetched by now. If not, the one in the page does until it lands.
             picture = tokio::time::timeout(Duration::from_millis(250), hub.cover(&key, sizes[0])).await.ok().flatten();
@@ -362,12 +363,15 @@ pub async fn fly(window: tauri::WebviewWindow, to: String, place: Option<serde_j
         }
         let me = LAST.fetch_add(1, Ordering::Relaxed) + 1;
         let (tell, told) = tokio::sync::oneshot::channel();
-        let (w, large) = (window.clone(), to == "large");
-        let up = picture.is_some();
+        let (w, up) = (window.clone(), picture.is_some());
         window
             .run_on_main_thread(move || {
                 let ok = w.ns_window().is_ok_and(|ns| match (&picture, to.as_str()) {
-                    (Some((b, _)), _) => crate::flight::begin(ns, b, place.filter(|_| large), ms),
+                    (Some((b, _)), _) => crate::flight::begin(ns, b, place),
+                    (None, "large") => {
+                        crate::flight::away(ms);
+                        true
+                    }
                     (None, "home") => {
                         crate::flight::home(ns, place, ms);
                         true
