@@ -79,6 +79,7 @@ if [ "${2:-}" = beside ]; then
   beside 1.21; look "updated, with the new one opened beside the old one"
   update 1.22; look "updated from inside the app after that"
 fi
+[ "${2:-}" = beside ] && exit
 quit; make 1.3 "$app"; open "$app"; look "replaced by hand while closed, and opened"
 make 1.4 "$app"; pkill -x hum; sleep 3; open "$app"; look "replaced by hand while open"
 quit; rm -rf ~/.Trash/Hum.app; mv "$app" ~/.Trash/Hum.app; make 1.5 "$app"; open "$app"; look "the old one put in the Bin first, as the Finder does"
