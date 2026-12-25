@@ -4,7 +4,7 @@ import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type C
 import { art } from "./api";
 import { Backing, useRaised } from "./Backing";
 import { Dock, type Skips } from "./Dock";
-import { Lined } from "./Lined";
+import { CATCHES, Lined } from "./Lined";
 import { evenly, FOOT, lineup, selbar } from "./lineup";
 import { blocks, rowOf, rowsIn, songAt, type Block, type Sign } from "./groups";
 import { Icon, type IconName } from "./Icon";
@@ -391,7 +391,7 @@ export function Rows(p: { id: string; n: number; height: (w: number) => number; 
   useLayoutEffect(() => void (kept.current = { children: p.children, cw, all: keep }));
   const cells: ReactNode[] = [];
   const put = (i: number, c: number, r: number) => {
-    const later = lined && r >= lined.rows && r < lined.rows + 2, x = pad + c * step, y = r * rh, high = tiles ? p.height(cw) : rh, k = `${i}|${x}|${y}|${high}|${i === lit}|${later}`;
+    const later = CATCHES && lined && r >= lined.rows && r < lined.rows + 2, x = pad + c * step, y = r * rh, high = tiles ? p.height(cw) : rh, k = `${i}|${x}|${y}|${high}|${i === lit}|${later}`;
     const cell = old?.get(k) ?? <div key={i} className={i === lit ? "cell landed" : "cell"} data-later={later ? "" : undefined} style={{ transform: `translate(${x}px, ${y}px)`, width: cw, height: high }}>{p.children(i, cw)}</div>;
     keep.set(k, cell);
     cells.push(cell);

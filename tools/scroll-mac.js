@@ -1,12 +1,28 @@
-// Home with one album to carry on with, so the page ends early and the rest waits below it. What the page
+// For scroll-mac.swift. Home with one album to carry on with, so the page ends early and the rest waits below it. What the page
 // itself knows is kept for every picture it draws: where it is, how long it is, and where the next part is.
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const { get, set } = await import("/src/store.ts");
 const now = Math.floor(Date.now() / 1000), album = get().lists.albums.items.find((i) => i.t === "Broken Engines");
 set({ history: ["Gas Food Nothing", "Arcade Closing"].map((t, i) => ({ t, a: album.s, al: album.t, k: album.k, z: "z1", at: now - 600 + i * 200, s: 200 })) });
-[...document.querySelectorAll(".side nav button")].find((b) => b.textContent === "Home").click();
+const nav = (name) => [...document.querySelectorAll(".side nav button")].find((b) => b.textContent === name).click();
+nav(what === "list" ? "Tracks" : "Home");
 document.head.append(Object.assign(document.createElement("style"), { textContent: style }));
 await wait(2000);
+window.queue = () => document.querySelector('.player [aria-label="Queue"], .player [title="Queue"]').click();
+window.afresh = () => {
+  const list = document.querySelector("main .rows"), top = list.scrollTop;
+  list.style.display = "none";
+  void list.offsetHeight;
+  list.style.display = "";
+  list.scrollTop = top;
+};
+if (what === "queue") {
+  nav("Albums");
+  await wait(800);
+  document.querySelector(".tile .go").click();
+  await wait(2500);
+}
+if (what !== "home") return `${what}, ${innerWidth}x${innerHeight}`;
 const el = document.querySelector(".home"), part = document.querySelector(".homemid"), seen = [];
 const look = () => {
   seen.push(`${Math.round(el.scrollTop)}/${el.scrollHeight - el.clientHeight}/${Math.round(part.getBoundingClientRect().top)}`);

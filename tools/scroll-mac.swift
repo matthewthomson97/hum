@@ -1,11 +1,13 @@
 // Scrolls a page of hum on a Mac the way a trackpad does, with its glide at the end, and takes pictures
 // of it meanwhile. WebKit moves a page on its own thread there, which no other system shows.
-//   swift tools/scroll-mac.swift <address> <script to run first> <folder> [<style to try>]
+//   swift tools/scroll-mac.swift <address> <script to run first> <folder> <style to try> <what>
+// What: "home" goes up and down it. "list" stops in many places of Tracks, and takes a picture of each as it
+// is (a) and drawn afresh (b): they should be the same. "queue" films it opening for the first time.
 import AppKit
 import WebKit
 
 let args = CommandLine.arguments
-let out = args[3], style = args.count > 4 ? args[4] : ""
+let out = args[3], style = args[4], what = args[5]
 let app = NSApplication.shared
 app.setActivationPolicy(.regular)
 
@@ -34,9 +36,9 @@ func wheel(_ y: Int32, phase: Int64, glide: Int64) {
     if let n = NSEvent(cgEvent: e) { view.scrollWheel(with: n) }
 }
 /// One push: fingers for a third of a second, then the glide.
-func push(_ way: Int32, _ done: @escaping () -> Void) {
+func push(_ way: Int32, long: Double = 1, _ done: @escaping () -> Void) {
     var steps: [(Int32, Int64, Int64)] = [(0, 1, 0)]
-    for _ in 0..<20 { steps.append((way * 9, 2, 0)) }
+    for _ in 0..<Int(20 * long) { steps.append((way * 9, 2, 0)) }
     steps.append((0, 4, 0))
     steps.append((way * 9, 0, 1))
     var v = 9.0
@@ -63,12 +65,37 @@ func rounds(_ n: Int) {
     }
     push(-1) { push(1) { rounds(n - 1) } }
 }
+func picture(_ name: String, _ done: @escaping () -> Void) {
+    let p = Process()
+    p.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
+    p.arguments = ["-x", "-o", "-t", "jpg", "-l\(window.windowNumber)", "\(out)/\(name).jpg"]
+    p.terminationHandler = { _ in DispatchQueue.main.async { done() } }
+    try? p.run()
+}
+/// With the pointer over the list, as it is for whoever scrolls it.
+func stops(_ n: Int) {
+    if n == 0 { exit(0) }
+    let main = CGDisplayBounds(CGMainDisplayID()), name = String(format: "%02d", n)
+    CGWarpMouseCursorPosition(CGPoint(x: window.frame.minX + 700, y: main.height - window.frame.minY - 420))
+    push(n % 4 == 0 ? 1 : -1, long: 0.4 + Double(n % 3) * 0.7) {
+        picture(name + "a") {
+            view.evaluateJavaScript("window.afresh()") { _, _ in after(0.6) { picture(name + "b") { stops(n - 1) } } }
+        }
+    }
+}
+func queue() {
+    let p = Process(), main = CGDisplayBounds(CGMainDisplayID()), f = window.frame
+    p.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
+    p.arguments = ["-x", "-v", "-V", "6", "-R\(Int(f.minX)),\(Int(main.height - f.maxY)),\(Int(f.width)),\(Int(f.height))", "\(out)/queue.mov"]
+    p.terminationHandler = { _ in exit(0) }
+    try? p.run()
+    for (t, _) in [(2.0, "open"), (3.5, "close"), (4.5, "again")] { after(t) { view.evaluateJavaScript("window.queue()") { _, _ in } } }
+}
 after(9) {
     let first = try! String(contentsOfFile: args[2], encoding: .utf8)
-    view.callAsyncJavaScript(first, arguments: ["style": style], in: nil, in: .page) { r in
+    view.callAsyncJavaScript(first, arguments: ["style": style, "what": what], in: nil, in: .page) { r in
         print("ready:", r)
-        film()
-        rounds(3)
+        if what == "list" { stops(14) } else if what == "queue" { queue() } else { film(); rounds(3) }
     }
 }
 after(80) { print("too slow"); exit(1) }

@@ -67,16 +67,18 @@ jobs:
           try() {
             mkdir -p "pictures/$1"
             echo "== $1"
-            ./scroll http://localhost:1420/ tools/scroll-mac.js "pictures/$1" "$2" || true
+            ./scroll http://localhost:1420/ tools/scroll-mac.js "pictures/$1" "$3" "$2" || true
           }
-          try warm ""
-          try now ""
-          try no-waiting "[data-later] { animation: none !important; } .home { --grown: 1; }"
-          try no-fade ".home { animation: none !important; mask: none !important; }"
-          try neither ".home { animation: none !important; mask: none !important; } [data-later] { animation: none !important; }"
+          try queue queue ""
+          try home home ""
+          try list list ""
+          try list-no-fade list ".rows { animation: none !important; mask: none !important; }"
+          try list-no-hover list ".row, .row * { transition: none !important; }"
       - if: always()
         run: |
-          for f in pictures/{now,no-waiting,no-fade,neither}/*.jpg; do
-            sips -Z 460 -s formatOptions 45 "$f" --out small.jpg > /dev/null
+          for f in pictures/*/*.jpg; do
+            sips -Z 900 -s formatOptions 45 "$f" --out small.jpg > /dev/null
             echo "$(echo "$f" | cut -d/ -f2,3 | tr / _ | sed 's/.jpg//').jpg $(base64 -i small.jpg | tr -d '\n')"
           done
+          ls -la pictures/queue
+          base64 -i pictures/queue/queue.mov | fold -w 60000 | sed 's/^/MOV /'
