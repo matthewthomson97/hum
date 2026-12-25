@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { drawn, isStyle, STYLES, answers } from "./along";
+import { drawn, STYLES, styleOf, answers } from "./along";
 import { fresh, pieces } from "./shape";
 import { near, type Wave } from "./string";
 
@@ -40,6 +40,6 @@ test("the braid has turned all the way round once a jump is over, so it doesn't 
   over.forEach((v, i) => expect(Math.abs(v - rest[i])).toBeLessThan(0.3));
 });
 
-test("a look this hum doesn't know is told apart", () => {
-  expect(isStyle("coil")).toBe(true), expect(isStyle("lasso")).toBe(false);
+test("a look this hum doesn't know is the wave", () => {
+  expect(styleOf("braid")).toBe("braid"), expect(styleOf("coil")).toBe("wave");
 });

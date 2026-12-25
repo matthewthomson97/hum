@@ -6,7 +6,7 @@ import { asleep } from "./awake";
 import { time } from "./logic";
 import { still } from "./motion";
 import { playhead } from "./playhead";
-import { drawn, isStyle, rides, answers, bends, type Style } from "./along";
+import { drawn, rides, answers, styleOf, type Style } from "./along";
 import { fresh, pieces, seedFor, turning, type Shape } from "./shape";
 import { seek, use, useSetting, useStarting } from "./store";
 import { between, near, type Wave } from "./string";
@@ -49,7 +49,7 @@ export function SongString({ tall }: { tall: boolean }) {
   const song = n ? [n.three_line.line1, n.three_line.line2, n.three_line.line3].join("\u0001") : "";
   const room = z?.zone_id ?? "", levels = use((s) => s.waves[s.zone?.outputs[0]?.display_name ?? ""]);
   const loud = loudness(z), lively = z?.state === "playing" || starting;
-  const chosen = useSetting<string>("progress", "wave"), style = isStyle(chosen) ? chosen : "wave", follows = useSetting("pull", true) && answers(style);
+  const style = styleOf(useSetting("progress", "wave")), follows = useSetting("pull", true) && answers(style);
   const box = useRef<HTMLDivElement>(null), svg = useRef<SVGSVGElement>(null), input = useRef<HTMLInputElement>(null);
   const goal = useRef({ len, starting, loud, lively, tall });
   goal.current = { len, starting, loud, lively, tall };
@@ -90,7 +90,7 @@ export function SongString({ tall }: { tall: boolean }) {
           hold(Number(e.currentTarget.value));
           e.currentTarget.setAttribute("aria-valuetext", time(wave.held!));
         }}
-        onPointerMove={(e) => follows && wave.pull(e.nativeEvent.offsetX, bends(style) ? e.nativeEvent.offsetY - e.currentTarget.clientHeight / 2 : 100)} onPointerLeave={() => wave.pull()}
+        onPointerMove={(e) => follows && wave.pull(e.nativeEvent.offsetX, style === "wave" ? e.nativeEvent.offsetY - e.currentTarget.clientHeight / 2 : 100)} onPointerLeave={() => wave.pull()}
         onPointerUp={done} onKeyUp={done} onBlur={done} />
     </div>
   );

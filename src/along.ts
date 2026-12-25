@@ -1,8 +1,8 @@
 // The other looks of the line that shows how far a song is. Each draws a piece of it as one path, so
 // that while a song just plays only the piece around the dot is drawn again, as with the wave.
-import { between, height, line, shake, type Wave } from "./string";
+import { between, height, line, type Wave } from "./string";
 
-export type Style = "wave" | "plain" | "bars" | "beads" | "braid" | "coil";
+export type Style = "wave" | "plain" | "bars" | "beads" | "braid";
 /** From one place to another, around `mid`. `done` is for what has played. */
 type Draw = (w: Wave, from: number, to: number, mid: number, done: boolean) => string;
 
@@ -12,10 +12,10 @@ function each(step: number, from: number, to: number, put: (x: number, i: number
   for (let i = Math.ceil((from - step / 2) / step); (i + 0.5) * step < to; i++) d += put((i + 0.5) * step, i);
   return d;
 }
-function curve(from: number, to: number, step: number, y: (x: number) => number, x2: (x: number) => number = (x) => x) {
+function curve(from: number, to: number, step: number, y: (x: number) => number) {
   let d = "";
-  for (let x = from; x < to; x += step) d += `${d ? "L" : "M"}${x2(x).toFixed(1)} ${y(x).toFixed(2)}`;
-  return `${d}${d ? "L" : "M"}${x2(to).toFixed(2)} ${y(to).toFixed(2)}`;
+  for (let x = from; x < to; x += step) d += `${d ? "L" : "M"}${x.toFixed(1)} ${y(x).toFixed(2)}`;
+  return `${d}${d ? "L" : "M"}${to.toFixed(2)} ${y(to).toFixed(2)}`;
 }
 const ends = (w: Wave, x: number) => between(0, 1, Math.min(x, w.width - x) / 110);
 const played = (w: Wave, x: number, far = 130) => between(0, 1, (w.at - x) / far);
@@ -49,18 +49,12 @@ const DRAWS: Record<Style, Draw> = {
   }),
   braid: (w, from, to, mid) => [0, 1, 2].map((k) => curve(from, to, 3, (x) =>
     mid + ends(w, x) * (1.5 + w.high * 0.75) * (0.35 + 0.65 * played(w, x)) * (1 + 0.55 * answer(w, x)) * Math.sin(x * 0.045 - twist(w, x) + (k * 2 * Math.PI) / 3))).join(""),
-  coil: (w, from, to, mid) => {
-    // A loop every 24 pixels, that flattens out to a line ahead of the dot.
-    const round = (x: number) => (x / 24) * 2 * Math.PI, size = (x: number) => ends(w, x) * (0.12 + 0.88 * played(w, x, 90)) * (2 + w.high * 0.62);
-    return curve(from, to, 1.5, (x) => mid + shake(w, x) - size(x) * Math.cos(round(x)), (x) => x + size(x) * 0.95 * Math.sin(round(x)));
-  },
 };
-export const STYLES: [Style, string][] = [["wave", "Wave"], ["plain", "Plain"], ["bars", "Bars"], ["beads", "Beads"], ["braid", "Braid"], ["coil", "Coil"]];
-export const isStyle = (v: string): v is Style => v in DRAWS;
+export const STYLES: [Style, string][] = [["wave", "Wave"], ["plain", "Plain"], ["bars", "Bars"], ["beads", "Beads"], ["braid", "Braid"]];
 export const drawn = (style: Style, ...of: Parameters<Draw>) => DRAWS[style](...of);
 /** Whether it answers to a room waking up, a jump in the song and the mouse, each look in its own way. */
 export const answers = (style: Style) => style !== "plain";
-/** Whether the mouse pulls it up or down. The others only answer to where along it the mouse is. */
-export const bends = (style: Style) => style === "wave" || style === "coil";
+/** The look that was picked, or the wave for one this hum doesn't know. */
+export const styleOf = (v: string): Style => (v in DRAWS ? (v as Style) : "wave");
 /** Where the dot rides. */
 export const rides = (style: Style, w: Wave) => (style === "wave" ? height(w, w.at) : 0);
