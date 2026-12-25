@@ -237,6 +237,18 @@ struct Stars {
     art: HashMap<String, Art>,
 }
 
+/// A playlist of TIDAL's own that Roon only gives the name of. Without an id, TIDAL has none by that name.
+#[derive(Clone, Default, Serialize, Deserialize)]
+struct Offer {
+    id: String,
+    #[serde(default)]
+    art: Option<Art>,
+    at: u64,
+}
+/// By their name.
+type Offers = HashMap<String, Offer>;
+const OFFERS: usize = 600;
+
 #[derive(Default)]
 struct Mixes {
     all: Option<(Instant, Vec<Mix>)>,
@@ -318,6 +330,8 @@ pub struct Tidal {
     kept: Mutex<Kept>,
     mixes: Mutex<Mixes>,
     stars: Mutex<Stars>,
+    offers: Mutex<Offers>,
+    offers_file: PathBuf,
     /// The songs of albums that were opened, by album.
     songs: Mutex<HashMap<String, Vec<One>>>,
     /// The playlists that can be added to, and when they were read.
@@ -369,6 +383,8 @@ impl Tidal {
             kept: Mutex::new(store::read(&file)),
             mixes: Mutex::default(),
             stars: Mutex::default(),
+            offers: Mutex::new(store::read(&dir.join("tidal-offers.json"))),
+            offers_file: dir.join("tidal-offers.json"),
             songs: Mutex::default(),
             own: Mutex::default(),
             token_file,
@@ -408,6 +424,8 @@ impl Tidal {
         *self.stars.lock().unwrap() = Stars::default();
         *self.own.lock().unwrap() = None;
         self.songs.lock().unwrap().clear();
+        self.offers.lock().unwrap().clear();
+        let _ = std::fs::remove_file(&self.offers_file);
         let _ = std::fs::remove_file(&self.token_file);
         let _ = std::fs::remove_file(&self.file);
         let _ = std::fs::remove_dir_all(&self.covers);
@@ -418,6 +436,8 @@ impl Tidal {
         let mut k = self.kept.lock().unwrap();
         if k.checked > 0 && now > k.checked + WEEK {
             *k = Kept { scope: std::mem::take(&mut k.scope), ..Kept::default() };
+            self.offers.lock().unwrap().clear();
+            let _ = std::fs::remove_file(&self.offers_file);
             let _ = std::fs::remove_file(&self.file);
             let _ = std::fs::remove_dir_all(&self.covers);
         }
@@ -428,7 +448,7 @@ impl Tidal {
     pub fn summary(&self) -> Value {
         let k = self.kept.lock().unwrap();
         let said = |x: Option<bool>| k.tracks.iter().filter(|o| o.on == x).count();
-        json!({ "streams": { "yes": said(Some(true)), "no": said(Some(false)), "unsaid": said(None) }, "albums": k.all_albums().len(), "saved": k.albums.len(), "tracks": k.tracks.len(), "playlists": k.playlists.len(), "at": k.checked, "hold": *self.hold.borrow(), "recommends": allows(&k.scope, MIXES), "adds": allows(&k.scope, ADDS) })
+        json!({ "streams": { "yes": said(Some(true)), "no": said(Some(false)), "unsaid": said(None) }, "albums": k.all_albums().len(), "saved": k.albums.len(), "tracks": k.tracks.len(), "playlists": k.playlists.len(), "at": k.checked, "hold": *self.hold.borrow(), "recommends": allows(&k.scope, MIXES), "adds": allows(&k.scope, ADDS), "finds": allows(&k.scope, "search.read") })
     }
 
     /// The saved songs TIDAL says can't be streamed, with their artists.
@@ -821,7 +841,7 @@ impl Tidal {
 
     /// The songs of one of those mixes, in TIDAL's order.
     pub async fn mix(&self, id: &str, mix: &str) -> Result<Vec<Song>, String> {
-        let known = self.mixes.lock().unwrap().all.as_ref().is_some_and(|(_, l)| l.iter().any(|m| m.id == mix));
+        let known = self.offers.lock().unwrap().values().any(|o| o.id == mix) || self.mixes.lock().unwrap().all.as_ref().is_some_and(|(_, l)| l.iter().any(|m| m.id == mix));
         if !known && !self.mixes(id).await?.iter().any(|m| m.id == mix) {
             return Err("TIDAL has made new mixes since. Open the list again.".into());
         }
@@ -840,6 +860,39 @@ impl Tidal {
             self.mixes.lock().unwrap().songs.insert(mix.into(), (Instant::now(), out.clone()));
         }
         Ok(out)
+    }
+
+    /// The id and cover of the playlist of TIDAL's own that Roon calls this, with about `n` songs in it.
+    pub async fn offer(&self, id: &str, t: &str, n: u64, now: u64) -> Result<Option<(String, Option<String>)>, String> {
+        if !self.on() || !allows(&self.kept.lock().unwrap().scope, "search.read") {
+            return Ok(None);
+        }
+        let told = |o: &Offer| (!o.id.is_empty()).then(|| (o.id.clone(), o.art.as_ref().map(|a| format!("tidal_offer_{}", a.0))));
+        // What wasn't there may be soon; a cover stays the same for longer.
+        if let Some(o) = self.offers.lock().unwrap().get(t).filter(|o| now < o.at + if o.id.is_empty() { DAY.as_secs() } else { WEEK }) {
+            return Ok(told(o));
+        }
+        let _wants = self.wants();
+        let mut page = self.get(id, "/searchResults", &[("filter[query]", t), ("include", "playlists.coverArt")]).await;
+        if page.as_ref().is_err_and(|e| e == REFUSED) {
+            page = self.get(id, "/searchResults", &[("filter[query]", t), ("include", "playlists")]).await;
+        }
+        let page = page?;
+        // Found ones have no date, which `lists` wants.
+        let hits: Vec<Value> = page["data"][0]["relationships"]["playlists"]["data"].as_array().into_iter().flatten().map(|d| json!({ "id": d["id"], "meta": { "addedAt": "2000-01-01T00:00:00Z" } })).collect();
+        let hits = lists(&json!({ "data": hits, "included": page["included"] }), false);
+        let o = named(&hits, t, n).map_or_else(Offer::default, |l| Offer { id: l.id.clone(), art: l.art.clone(), at: 0 });
+        let o = Offer { at: now, ..o };
+        if !self.on() {
+            return Ok(None);
+        }
+        let mut all = self.offers.lock().unwrap();
+        if all.len() >= OFFERS {
+            all.retain(|_, o| now < o.at + DAY.as_secs());
+        }
+        all.insert(t.into(), o.clone());
+        store::write(&self.offers_file, &*all);
+        Ok(told(&o))
     }
 
     // ---- An artist's page ----
@@ -1181,7 +1234,7 @@ impl Tidal {
             let k = self.kept.lock().unwrap();
             let id = key.rsplit_once('_')?.1;
             let s = self.stars.lock().unwrap();
-            let (_, sizes) = k.pictures().find(|a| a.0 == id).or_else(|| s.art.get(id))?;
+            let (_, sizes) = k.pictures().find(|a| a.0 == id).or_else(|| s.art.get(id)).cloned().or_else(|| self.offers.lock().unwrap().values().filter_map(|o| o.art.as_ref()).find(|a| a.0 == id).cloned())?;
             sizes.iter().filter(|s| s.0 >= size).min_by_key(|s| s.0).or(sizes.iter().max_by_key(|s| s.0))?.clone()
         };
         // Only the id, which is known by now: the rest of the key is anyone's.
@@ -1213,7 +1266,8 @@ impl Tidal {
     /// Drops pictures nothing has any more.
     fn sweep(&self, k: &Kept) {
         let s = self.stars.lock().unwrap();
-        let now: HashSet<&str> = k.pictures().chain(s.art.values()).map(|a| a.0.as_str()).collect();
+        let o = self.offers.lock().unwrap();
+        let now: HashSet<&str> = k.pictures().chain(s.art.values()).chain(o.values().filter_map(|o| o.art.as_ref())).map(|a| a.0.as_str()).collect();
         for f in std::fs::read_dir(&self.covers).into_iter().flatten().flatten() {
             if !f.file_name().to_string_lossy().rsplit_once('_').is_some_and(|(key, _)| now.contains(key)) {
                 let _ = std::fs::remove_file(f.path());
@@ -1283,6 +1337,14 @@ impl Tidal {
         read.values().for_each(|l| fill(l, false));
         out
     }
+}
+
+/// The one of these playlists that's called `t`: with as many songs, or else the only one that isn't a listener's.
+fn named<'a>(l: &'a [Playlist], t: &str, n: u64) -> Option<&'a Playlist> {
+    let same: Vec<&Playlist> = l.iter().filter(|l| plain(&l.t) == plain(t)).collect();
+    let fits = same.iter().find(|l| l.n == n && !l.mine).or_else(|| same.iter().find(|l| l.n == n));
+    let mut theirs = same.iter().filter(|l| !l.mine);
+    fits.or_else(|| theirs.next().filter(|_| theirs.next().is_none())).copied()
 }
 
 /// Whether a sign-in for `scope` covers all of `wanted`.
@@ -1819,6 +1881,15 @@ mod tests {
         let got = tidal.inside("Long", None, &items).unwrap();
         assert_eq!((got.dates, got.about, got.far.whole), (vec![None, Some(95), None], vec![Some(10), Some(90), None], false));
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn the_playlist_roon_means() {
+        let list = |id: &str, t: &str, n: u64, mine: bool| Playlist { id: id.into(), t: t.into(), n, at: 1, changed: String::new(), art: None, mine };
+        let l = [list("a", "Paper Lanterns", 30, true), list("b", "Paper Lanterns", 31, false), list("c", "Paper Lantern", 30, false)];
+        let id = |n| named(&l, "Paper Lanterns", n).map(|l| l.id.as_str());
+        assert_eq!((id(30), id(31), id(99)), (Some("a"), Some("b"), Some("b")));
+        assert!(named(&l, "Sun Songs", 30).is_none());
     }
 
     #[test]

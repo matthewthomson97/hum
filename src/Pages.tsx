@@ -26,9 +26,11 @@ import { openAlbum, useFull } from "./record";
 import { albumBy, AlbumArtists, Append, Best, KeepPlaying, openItem, performing, playable, playFromHere, playOn, playSong, Row, songMenu, SongTile, Tile, toArtists, under, whoOf } from "./things";
 import { usePicks } from "./select";
 import type { Far, Found, Item, Page as PageT, Ref, Route } from "./types";
+import { TidalList } from "./FromTidal";
 import { Offered } from "./Service";
+import { offered } from "./services";
 import { Popular, useTop } from "./Popular";
-import { serviceOf } from "./offer";
+import { isTidal, serviceOf } from "./offer";
 import { once } from "./versions";
 import { Grid, Strip } from "./ways";
 import { PC } from "./platform";
@@ -36,6 +38,8 @@ import { useVisit } from "./visit";
 
 const none: Item[] = [];
 
+/** How long to wait before Roon is asked again for songs it said there are. */
+const ASKS = [1500, 3000, 6000, 12000];
 export function Page({ route }: { route: Extract<Route, { at: "page" }> }) {
   const albums = use((s) => s.lists.albums?.items) ?? none;
   const several = useMemo(() => severalOf(route.ref, albums), [route.ref, albums]);
@@ -66,6 +70,20 @@ export function Page({ route }: { route: Extract<Route, { at: "page" }> }) {
     setBy(s);
     if (isList && (s === "added") !== (kept === "added")) save(`sort.in.${route.title}`, s === "added" ? s : null);
   };
+  // Roon can say how many songs there are and give none, which can come right a moment later.
+  const lacks = page?.missing ?? 0, [asks, setAsks] = useState(0), [theirList, setTheirList] = useState<string>();
+  useEffect(() => {
+    if (!lacks || !connected || asks >= ASKS.length) return;
+    const t = setTimeout(() => (setAsks(asks + 1), load()), ASKS[asks]);
+    return () => clearTimeout(t);
+  }, [lacks, connected, asks]);
+  const lookThere = lacks > 0 && asks > 0 && isTidal(route.ref.path[0]?.t ?? "");
+  useEffect(() => {
+    if (!lookThere) return;
+    let stop = false;
+    void offered({ i: 0, h: "list", t: page?.title || route.title, s: `${lacks} Tracks` }).then((o) => !stop && setTheirList(o?.id));
+    return () => void (stop = true);
+  }, [lookThere]);
   // Shows what it had, and reads it again: playlists change.
   useEffect(() => void (connected && load()), [connected, several, names]);
 
@@ -124,7 +142,7 @@ export function Page({ route }: { route: Extract<Route, { at: "page" }> }) {
   const header = (acts: ReactNode, facts?: ReactNode) => (
     <>
       <div className="hero">
-        {(image || songs) && <Cover k={image} size={220} />}
+        {(songs || (image && (!service || sub || page?.image))) && <Cover k={image} size={220} />}
         <div>
           <h1 title={title}>{title}</h1>
           {sub && (at.h === "albums" || numbered ? <AlbumArtists className="big" line={sub} album={title} most={30} /> : <p>{theirs ? told(theirs, every?.get(theirs.i)?.songs.length) : (counted ?? sub)}</p>)}
@@ -141,7 +159,7 @@ export function Page({ route }: { route: Extract<Route, { at: "page" }> }) {
   const headed = (facts?: ReactNode) => (
     <>
       {header(<>
-          {(everything || songs) && (
+          {(everything || songs) && !lacks && (
             <p className="acts">
               <button className="btn main" disabled={own && (!mine.length || wait)} title={wait ? "Waiting for the dates from TIDAL" : undefined} onClick={() => start("now")}><Icon name="play" size={18} />{own && songs ? "Play in this order" : "Play"}</button>
               <button className="btn" onClick={() => start("shuffle")}>Shuffle</button>
@@ -179,7 +197,10 @@ export function Page({ route }: { route: Extract<Route, { at: "page" }> }) {
   if (album) return <AlbumPage key={id} id={id} page={page} full={full} header={headed} best={best} self={self} />;
   if (few) return <FewAlbums key={JSON.stringify(route.ref)} id={JSON.stringify(route.ref)} a={theirs} l={here} all={!own} of={theirAlbums} top={headed()} />;
   const head = headed();
-  const empty = error ? (
+  if (lacks && theirList) return <div className="rows discover theirlist">{header(null)}<TidalList id={theirList} title={title} n={lacks} /></div>;
+  const empty = lacks && !error ? (
+    <div className="empty"><p>{asks < ASKS.length ? `Roon says there ${lacks === 1 ? "is a song" : `are ${lacks.toLocaleString()} songs`} in here, but hasn’t given ${lacks === 1 ? "it" : "them"} yet. Asking again…` : `Roon says there ${lacks === 1 ? "is a song" : `are ${lacks.toLocaleString()} songs`} in here, but doesn’t give ${lacks === 1 ? "it" : "any of them"}.`}</p>{asks >= ASKS.length && <button className="btn" onClick={() => (setAsks(0), load())}>Try again</button>}</div>
+  ) : error ? (
     <div className="empty"><p>{error}</p><button className="btn" onClick={load}>Try again</button></div>
   ) : (
     <div className="empty"><p>{!page ? "Opening…" : q ? "Nothing matches." : "There's nothing in here."}</p></div>

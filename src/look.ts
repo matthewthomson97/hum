@@ -3,7 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { art, inApp } from "./api";
 import type { Backdrop } from "./logic";
 import { mac } from "./platform";
-import { COARSE, COVER, washed, type Grid } from "./wash";
+import { COARSE, COVER, REACH, washed, type Grid } from "./wash";
 import type { Ask } from "./wash.worker";
 
 export const win = () => import("@tauri-apps/api/window").then((m) => m.getCurrentWindow());
@@ -33,19 +33,36 @@ function ask<T>(what: Omit<Ask, "id">) {
   });
 }
 /** Has it painted, once for each cover and window size: then it only lies there. */
-export const paint = (grid: Grid, w: number, h: number) => ask<ImageBitmap>({ grid, w, h, scale: devicePixelRatio });
+export const paint = (grid: Grid, w: number, h: number) => ask<ImageBitmap>({ grid, w, h, scale: devicePixelRatio, reach });
+/** How far the fine pattern has to go here. */
+export const reach = mac ? REACH.turned : REACH.asGiven;
 /** The fine pattern by itself. */
 export const pattern = () => ask<Float32Array>({});
 
 /** Tells how many dots the screen has for an element, now and when that changes. One more or less, and
- *  the fine pattern would smear. */
+ *  the fine pattern would smear. On a Mac only the size in pixels is told of, and that stays the same
+ *  when the window goes to a screen with bigger or smaller dots, so that's watched for as well. */
 export function eachDot(el: Element, tell: (w: number, h: number) => void) {
   const o = new ResizeObserver(([e]) => {
     const d = e.devicePixelContentBoxSize?.[0];
     tell(d?.inlineSize ?? Math.round(e.contentRect.width * devicePixelRatio), d?.blockSize ?? Math.round(e.contentRect.height * devicePixelRatio));
   });
-  try { o.observe(el, { box: "device-pixel-content-box" }); } catch { o.observe(el); }
-  return () => o.disconnect();
+  const watch = () => {
+    o.disconnect();
+    try { o.observe(el, { box: "device-pixel-content-box" }); } catch { o.observe(el); }
+  };
+  let screen: MediaQueryList | undefined;
+  const moved = () => {
+    screen?.removeEventListener("change", moved);
+    screen = matchMedia(`(resolution: ${devicePixelRatio}dppx)`);
+    screen.addEventListener("change", moved);
+    watch();
+  };
+  moved();
+  // The page isn't always told at once, or at all: the window itself knows.
+  let gone = false, off: (() => void) | undefined, later = 0;
+  if (mac && inApp) win().then((w) => w.onScaleChanged(() => (clearTimeout(later), (later = window.setTimeout(moved, 300))))).then((f) => (gone ? f() : (off = f)), () => {});
+  return () => ((gone = true), clearTimeout(later), off?.(), screen?.removeEventListener("change", moved), o.disconnect());
 }
 
 /** A cover as 12 by 12 pixels, to tell its colours by. */
