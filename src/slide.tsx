@@ -4,6 +4,7 @@
 import { Component, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import { EASE, still } from "./motion";
+import { mac } from "./platform";
 
 const TIME = { duration: 340, easing: EASE };
 
@@ -43,10 +44,21 @@ function places(main: Element) {
 }
 const panels = (app: Element) => [...app.querySelectorAll<HTMLElement>(":scope > .leaving > *")];
 
-let running: Animation[] = [], undo: (() => void)[] = [], timer = 0;
+let running: Animation[] = [], undo: (() => void)[] = [], timer = 0, first = 0;
 const move = (el: Element, frames: Keyframe[], time: KeyframeAnimationOptions = TIME) => void running.push(el.animate(frames, { ...time, composite: "add" }));
 const fade = (el: Element) => void running.push(el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 240, delay: 90, easing: "ease-out", fill: "backwards" }));
+/** The new layout can take a while to draw, the first time above all. A Mac counts that as part of the
+ *  way, and what should fade would be gone at once. So everything waits at its start until it's drawn. */
+function start(go: () => void) {
+  if (!mac) return go();
+  running.forEach((a) => a.pause());
+  const off = () => (cancelAnimationFrame(first), clearTimeout(timer), running.forEach((a) => a.play()), go());
+  first = requestAnimationFrame(() => (first = requestAnimationFrame(off)));
+  // Nothing is drawn while nobody can see it.
+  timer = window.setTimeout(off, 500);
+}
 function settle() {
+  cancelAnimationFrame(first);
   clearTimeout(timer);
   running.forEach((a) => a.cancel());
   undo.forEach((f) => f());
@@ -150,7 +162,7 @@ export class Sliding extends Component<{ k: string; /** The library or the full 
       }
       sliding = true;
       if (by > 1) open(main, by);
-      timer = window.setTimeout(() => (settle(), sizes.forEach((f) => f())), TIME.duration + 60);
+      start(() => (timer = window.setTimeout(() => (settle(), sizes.forEach((f) => f())), TIME.duration + 60)));
     });
   }
   render(): ReactNode {
