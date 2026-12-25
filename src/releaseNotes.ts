@@ -28,8 +28,27 @@ export const RELEASES: Written<Text>[] = [
   {
     version: "0.11",
     date: "Dec 2026",
-    headline: "Sync between more than two computers",
+    headline: "More release dates, listening time in minutes, and sync for more than two computers",
     groups: [
+      {
+        title: "Looks and movement",
+        gist: "Small things that move more smoothly",
+        notes: [
+          "The queue reaches further down, and fades out before the progress bar",
+          "Selecting the last song in the queue no longer hides it under the buttons",
+          "The small ring at the top, beside Rating albums or Making a playlist, turns smoothly",
+        ],
+      },
+      {
+        title: "Release dates",
+        gist: "Fewer songs without one",
+        notes: ["Many songs under \"Release date not known\" get their date: from their album in your library, or by asking TIDAL about them again. That happens by itself in the background, some time after hum opens"],
+      },
+      {
+        title: "Stats",
+        gist: "Your listening time in minutes too",
+        notes: ["Stats says how many minutes you listened, with the hours beside it. So do the pages behind an artist, an album or a song, and the look back on your week, month or year"],
+      },
       {
         title: "Sync",
         gist: "More than two computers, and PCs without a Mac",
@@ -37,11 +56,6 @@ export const RELEASES: Written<Text>[] = [
           "Settings, Sync can keep more than two computers alike. Add another there with a code, and it syncs with all of them. The ones you've already paired stay paired",
           "Two PCs can be paired too, without a Mac. One of them then has to let the other in, so Windows' firewall may ask you about hum. It never does for a PC and a Mac",
         ],
-      },
-      {
-        title: "Looks and movement",
-        gist: "Small things that move more smoothly",
-        notes: ["The small ring at the top, beside Rating albums or Making a playlist, turns smoothly"],
       },
     ],
   },
