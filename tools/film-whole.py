@@ -24,7 +24,7 @@ while len(b := p.stdout.read(w * h * 3)) == w * h * 3:
     n += 1
 print(name, w, h, n, "pictures")
 print("\n".join(said))
-for n, f in kept[-0:]:
+for n, f in kept:
     i = Image.fromarray(f)
     i.thumbnail((480, 480))
     o = io.BytesIO()

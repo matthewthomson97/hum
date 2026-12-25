@@ -106,9 +106,20 @@ export function roundButtons(full: boolean, there: (yes: boolean) => void) {
 /** Fills the screen for a while, for Drift and the cover. A Mac would slide the window over to a desktop
  *  of its own for that, which takes about a second. So there it covers this one, menu bar and all. */
 export async function fillScreen(on: boolean) {
-  if (!mac) return (await win()).setFullscreen(on);
-  await invoke("cover_screen", { on });
-  filled = on;
+  if (!mac && !(on ? await grows() : filled)) return (await win()).setFullscreen(on);
+  const did = await invoke<boolean>("cover_screen", { on, ahead: false });
+  filled = on && did;
+  if (on && !did) await (await win()).setFullscreen(on);
+}
+/** On Windows a maximised window covers the taskbar in one step (see win.rs). The page is drawn as large
+ *  as the screen before that, so nothing in it moves or comes late. */
+async function grows() {
+  const was = innerHeight;
+  if (!(await invoke<boolean>("cover_screen", { on: true, ahead: true }).catch(() => false))) return false;
+  const frame = () => new Promise((r) => (requestAnimationFrame(r), setTimeout(r, 100)));
+  for (const most = performance.now() + 400; innerHeight === was && performance.now() < most; ) await frame();
+  for (let n = 0; n < 4; n++) await frame();
+  return true;
 }
 /** Whether it does, in either way. */
 export const fillsScreen = async () => filled || (await win()).isFullscreen();

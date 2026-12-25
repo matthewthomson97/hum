@@ -1,5 +1,5 @@
 # Films the cover on its way to the whole screen, on GitHub's Windows machine: see film-whole.mjs.
-param([Parameter(Mandatory)][string]$Installer, [Parameter(Mandatory)][string]$Name, [string]$Dist = "")
+param([Parameter(Mandatory)][string]$Installer, [Parameter(Mandatory)][string]$Name)
 $ErrorActionPreference = "Stop"
 New-Item pictures, photos -ItemType Directory -Force | Out-Null
 $p = Start-Process $Installer -ArgumentList "/P", "/UPDATE" -PassThru
@@ -16,7 +16,7 @@ New-Item $policy -Force | Out-Null
 Set-ItemProperty $policy -Name "hum.exe" -Value "--remote-debugging-port=9222"
 $app = Start-Process $exe -PassThru
 try {
-  node tools/film-whole.mjs pictures $Name $Dist
+  node tools/film-whole.mjs pictures $Name
   python tools/film-whole.py "pictures/$Name.mkv" $Name
 } finally {
   Stop-Process $app, $core -Force -ErrorAction SilentlyContinue

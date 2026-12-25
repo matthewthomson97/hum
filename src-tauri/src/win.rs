@@ -1,0 +1,92 @@
+//! Covering the screen from a maximised window, on Windows. Tauri's own full screen takes two steps:
+//! first the window loses its frame and with that shows everything a little up and to the left, and
+//! only then it gets its size. Seen from the page, which lies still, that's a jerk. Here the window
+//! stays maximised and gets as large as the screen in one step, over a page that's that large already.
+
+use std::cell::RefCell;
+
+use tauri::WebviewWindow;
+use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
+use windows::Win32::Graphics::Gdi::{ClientToScreen, GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow};
+use windows::Win32::System::Com::{CLSCTX_ALL, CoCreateInstance};
+use windows::Win32::UI::Shell::{DefSubclassProc, ITaskbarList2, SetWindowSubclass, TaskbarList};
+use windows::Win32::UI::WindowsAndMessaging::{
+    GetClientRect, GetWindowRect, IsIconic, IsZoomed, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOOWNERZORDER, SWP_NOZORDER, SetWindowPos, WM_NCCALCSIZE,
+};
+
+thread_local! {
+    /// Where the window was, while it covers the screen. Only the main thread looks.
+    static WAS: RefCell<Option<RECT>> = const { RefCell::new(None) };
+}
+
+/// While it covers the screen, all of the window is the page. Tauri would keep it off the taskbar.
+unsafe extern "system" fn whole(h: HWND, msg: u32, w: WPARAM, l: LPARAM, _id: usize, _data: usize) -> LRESULT {
+    if msg == WM_NCCALCSIZE && WAS.with(|x| x.borrow().is_some()) && !unsafe { IsIconic(h) }.as_bool() {
+        return LRESULT(0);
+    }
+    unsafe { DefSubclassProc(h, msg, w, l) }
+}
+
+fn screen(h: HWND) -> Option<RECT> {
+    let mut i = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
+    unsafe { GetMonitorInfoW(MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST), &mut i) }.as_bool().then_some(i.rcMonitor)
+}
+/// Has the taskbar stay behind the window, or come back in front.
+fn over_taskbar(h: HWND, on: bool) {
+    let bar: windows::core::Result<ITaskbarList2> = unsafe { CoCreateInstance(&TaskbarList, None, CLSCTX_ALL) };
+    if let Ok(bar) = bar {
+        unsafe {
+            let _ = bar.HrInit();
+            let _ = bar.MarkFullscreenWindow(h, on);
+        }
+    }
+}
+fn place(h: HWND, r: RECT, more: windows::Win32::UI::WindowsAndMessaging::SET_WINDOW_POS_FLAGS) -> bool {
+    unsafe { SetWindowPos(h, None, r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_FRAMECHANGED | more) }.is_ok()
+}
+
+/// Makes the page as large as the screen while the window isn't yet. Says no if the window isn't
+/// maximised, or its corner isn't that of the screen: Tauri's way is for those.
+pub fn ahead(window: &WebviewWindow, h: HWND) -> bool {
+    let Some(s) = screen(h) else { return false };
+    let (mut corner, mut inside) = (POINT::default(), RECT::default());
+    let same = unsafe { IsZoomed(h).as_bool() && ClientToScreen(h, &mut corner).as_bool() && GetClientRect(h, &mut inside).is_ok() } && (corner.x, corner.y) == (s.left, s.top) && inside.right == s.right - s.left;
+    if !same || WAS.with(|x| x.borrow().is_some()) {
+        return false;
+    }
+    let (w, t) = (s.right - s.left, s.bottom - s.top);
+    // Straight at the web view. Told through Tauri, it would keep to that share of the window ever after.
+    let us = h.0 as isize;
+    window
+        .with_webview(move |v| unsafe {
+            let c = v.controller();
+            let mut holds = HWND::default();
+            if c.ParentWindow(&mut holds).is_ok() && holds.0 as isize != us {
+                let _ = SetWindowPos(holds, None, 0, 0, w, t, SWP_NOZORDER | SWP_NOACTIVATE);
+            }
+            let _ = c.SetBounds(RECT { left: 0, top: 0, right: w, bottom: t });
+        })
+        .is_ok()
+}
+
+pub fn cover(h: HWND, on: bool) -> bool {
+    if on {
+        let mut was = RECT::default();
+        let Some(s) = screen(h) else { return false };
+        if unsafe { !IsZoomed(h).as_bool() || GetWindowRect(h, &mut was).is_err() || !SetWindowSubclass(h, Some(whole), 0x68756d, 0).as_bool() } {
+            return false;
+        }
+        WAS.with(|x| *x.borrow_mut() = Some(was));
+        over_taskbar(h, true);
+        if place(h, s, Default::default()) {
+            return true;
+        }
+    }
+    let Some(was) = WAS.with(|x| x.borrow_mut().take()) else { return false };
+    over_taskbar(h, false);
+    // Put another way by hand in the meantime, it's left where it is.
+    if unsafe { IsZoomed(h).as_bool() && !IsIconic(h).as_bool() } {
+        place(h, was, SWP_NOACTIVATE);
+    }
+    !on
+}
