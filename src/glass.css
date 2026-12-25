@@ -921,6 +921,7 @@ div.side > .listed { flex: 0 1 auto; align-self: stretch; min-height: 158px; dis
   .setpage:has(> .part ~ .part) > :not(.part) { grid-column: 1 / -1; }
   .setpage:has(> .part ~ .part) { margin-top: 16px; }
   .setpage > .part { border-top: 1px solid var(--edge); }
+  .setpage > .past { grid-column: 1 / -1; max-width: none; border-top: 0; padding-top: 0; }
   /* The heading, the note and the rest each start at the same height as in the part beside it. */
   .setpage:has(> .folds ~ .folds) > .folds { display: grid; grid-row: span 3; grid-template-rows: subgrid; }
   .setpage:has(> .folds ~ .folds) > .folds > .fold:last-child { grid-row: 3; }
@@ -1234,44 +1235,46 @@ div.side > .listed { flex: 0 1 auto; align-self: stretch; min-height: 158px; dis
 .usage { display: flex; flex-wrap: wrap; gap: 10px 32px; }
 .usage dt { font-size: 13px; color: var(--soft); }
 .usage dd { margin: 0; font-size: 20px; font-weight: 600; font-variant-numeric: tabular-nums; }
-/* The graphs over time. The app's line is solid and the model's dashed; the colours behind them are
-   what hum was doing, and each has a row of its own below. */
-.past { --side: 186px; }
-.past .highest { display: flex; flex-wrap: wrap; gap: 4px 28px; }
-.past .highest b { font-size: 16px; font-variant-numeric: tabular-nums; }
-.graphs { position: relative; display: flex; flex-direction: column; gap: 10px; touch-action: pan-y; }
-.graphs .keys { display: flex; flex-wrap: wrap; gap: 4px 20px; padding-left: var(--side); font-size: 13px; color: var(--soft); }
-.graphs .keys i { display: inline-block; width: 18px; border-top: 2px solid #fff; vertical-align: middle; margin-right: 6px; }
-.graphs .keys .dash { border-top-style: dashed; }
-.graphs .lane { display: grid; grid-template-columns: var(--side) minmax(0, 1fr); align-items: start; }
-.graphs .lane > b { font-size: 13px; padding-right: 10px; }
-.graphs svg { width: 100%; display: block; overflow: visible; }
-.graphs svg rect { opacity: 0.24; }
-.graphs .did { align-items: center; margin-top: -6px; }
-.graphs .did > b { font-weight: 400; display: flex; align-items: center; gap: 8px; }
-.graphs .did svg rect { opacity: 1; }
-.graphs .did b i, .graphs li i { flex: none; width: 10px; height: 10px; border-radius: 3px; }
-.graphs path { fill: none; stroke: #fff; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
-.graphs .model { stroke-dasharray: 5 5; }
-.graphs .edge { stroke-width: 1; opacity: 0.16; }
-.graphs text { fill: var(--soft); font-size: 12px; }
-.graphs circle { fill: #fff; stroke: #15171c; stroke-width: 2; opacity: 0; transition: opacity 0.18s ease-out; }
-.graphs .on { opacity: 1; }
-.graphs circle.on { opacity: 1; }
-.graphs .times { height: 18px; margin-top: -4px; }
-.graphs .times div { position: relative; }
-.graphs .times small { position: absolute; font-size: 12px; white-space: nowrap; }
-.graphs .over { position: absolute; inset: 0 0 0 var(--side); pointer-events: none; }
-.graphs .over > * { opacity: 0; transition: opacity 0.18s ease-out; }
-.graphs .over > .on { opacity: 1; }
-.graphs .over > i { position: absolute; top: 28px; bottom: 0; width: 1px; background: rgba(255, 255, 255, 0.6); }
-.graphs .over > div { position: absolute; z-index: 2; min-width: 190px; padding: 10px 12px; display: grid; gap: 4px; font-size: 13px; }
-.graphs .over span { display: flex; justify-content: space-between; gap: 18px; white-space: nowrap; }
-.graphs .over em { font-style: normal; font-weight: 600; font-variant-numeric: tabular-nums; }
-.graphs .over em small { font-weight: 400; }
-.graphs ul { list-style: none; padding: 0; display: grid; gap: 2px; }
-.graphs li { display: flex; align-items: center; gap: 8px; }
-@media (max-width: 1100px) { .past { --side: 116px; } .graphs .lane > b, .graphs li { font-size: 12px; } }
+/* What hum takes now, in big numbers that choose the graph below them. A bar's colour is what hum was
+   doing, and the list under the graph names it. */
+.takes { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+.takes button { padding: 14px 16px 16px; border-radius: 8px; text-align: left; background: rgba(255, 255, 255, 0.07); transition: background 0.15s, color 0.15s; }
+.takes button:hover { background: rgba(255, 255, 255, 0.13); }
+.takes button.on { background: var(--accent); color: var(--ink); }
+.takes span { display: block; font-size: 15px; }
+.takes b { display: block; margin-top: 4px; font: 700 32px/1.15 var(--display); letter-spacing: -0.02em; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.past > .line { margin-top: 12px; }
+.past h3 { font-size: 19px; }
+.past .reading { min-height: 420px; }
+.past .highest { font-size: 16px; max-width: none; }
+.past .highest b { font-size: 18px; font-variant-numeric: tabular-nums; }
+.graph { display: grid; grid-template-columns: 62px minmax(0, 1fr); touch-action: pan-y; border-radius: 6px; font-size: 14px; }
+.graph small { font-size: 14px; color: var(--soft); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.graph .scale { position: relative; height: 240px; }
+.graph .scale small { position: absolute; right: 12px; line-height: 1; transform: translateY(50%); }
+.graph .plot { position: relative; padding-bottom: 30px; }
+.graph svg { width: 100%; display: block; overflow: visible; }
+.graph path { stroke: #fff; opacity: 0.16; }
+.graph rect { fill: #e4e6ea; transition: opacity 0.18s ease-out; }
+.graph rect.faded { opacity: 0.3; }
+.graph .times { position: absolute; inset: auto 0 0; height: 22px; }
+.graph .times small { position: absolute; top: 0; }
+.graph .solid { position: absolute; z-index: 2; top: 0; padding: 12px 14px; display: grid; gap: 4px; white-space: nowrap; pointer-events: none; opacity: 0; transition: opacity 0.18s ease-out; }
+.graph .solid.on { opacity: 1; }
+.graph .solid b { font: 700 24px/1.2 var(--display); font-variant-numeric: tabular-nums; }
+.graph ul { list-style: none; padding: 0; display: grid; gap: 4px; }
+.graph li { display: flex; align-items: center; gap: 8px; }
+.graph li i, .past .did i { flex: none; display: inline-block; width: 12px; height: 12px; border-radius: 3px; background: #e4e6ea; }
+.past .did { width: 100%; border-collapse: collapse; font-size: 15px; font-variant-numeric: tabular-nums; }
+.past .did th, .past .did td { padding: 9px 16px 9px 0; text-align: left; font-weight: 400; vertical-align: baseline; }
+.past .did thead th { font-size: 14px; color: var(--soft); }
+.past .did tbody tr { border-top: 1px solid var(--edge); }
+.past .did tbody th { font-weight: 600; }
+.past .did tbody i { margin-right: 10px; }
+.past .did :is(th, td):last-child { padding-right: 0; text-align: right; white-space: nowrap; }
+.past .did td:last-child { font-weight: 600; }
+/* Where it's narrow, how long says more than when. */
+@container setbody (max-width: 620px) { .past .did tr > :nth-child(3) { display: none; } }
 .much { white-space: nowrap; font-variant-numeric: tabular-nums; }
 .moodhead { margin-top: 10px; display: flex; flex-direction: column; gap: 12px; }
 .moodhead h2 { font-size: 26px; overflow-wrap: anywhere; }
