@@ -11,13 +11,13 @@ use windows::Win32::Graphics::Gdi::{ClientToScreen, GetMonitorInfoW, MONITOR_DEF
 use windows::Win32::System::Com::{CLSCTX_ALL, CoCreateInstance};
 use windows::Win32::UI::Shell::{DefSubclassProc, ITaskbarList2, SetWindowSubclass, TaskbarList};
 use windows::Win32::UI::WindowsAndMessaging::{
-    GetClientRect, GetWindowRect, IsIconic, IsZoomed, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOSIZE, SWP_NOZORDER, SetWindowPos,
-    WINDOWPOS, WM_NCCALCSIZE, WM_WINDOWPOSCHANGING,
+    GWL_STYLE, GetClientRect, GetWindowLongW, GetWindowRect, IsIconic, IsZoomed, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOSIZE, SWP_NOZORDER, SetWindowLongW, SetWindowPos,
+    WINDOWPOS, WM_NCCALCSIZE, WM_WINDOWPOSCHANGING, WS_OVERLAPPEDWINDOW,
 };
 
 thread_local! {
-    /// Where the window was, while it covers the screen. Only the main thread looks.
-    static WAS: RefCell<Option<RECT>> = const { RefCell::new(None) };
+    /// Where the window was, and its style, while it covers the screen. Only the main thread looks.
+    static WAS: RefCell<Option<(RECT, i32)>> = const { RefCell::new(None) };
 }
 
 /// While it covers the screen, all of the window is the page: Tauri would keep it off the taskbar. And
@@ -85,17 +85,23 @@ pub fn cover(h: HWND, on: bool) -> bool {
     if on {
         let mut was = RECT::default();
         let Some(s) = screen(h) else { return false };
+        let style = unsafe { GetWindowLongW(h, GWL_STYLE) };
         if unsafe { !IsZoomed(h).as_bool() || GetWindowRect(h, &mut was).is_err() || !SetWindowSubclass(h, Some(whole), 0x68756d, 0).as_bool() } {
             return false;
         }
-        WAS.with(|x| *x.borrow_mut() = Some(was));
+        WAS.with(|x| *x.borrow_mut() = Some((was, style)));
         over_taskbar(h, true);
+        // Windows won't let a maximised window with a frame go past where it belongs. This alone doesn't
+        // show yet: it counts from the next step on, which is the one that makes it larger.
+        unsafe { SetWindowLongW(h, GWL_STYLE, style & !(WS_OVERLAPPEDWINDOW.0 as i32)) };
         if place(h, s, Default::default()) {
             return true;
         }
     }
-    let Some(was) = WAS.with(|x| x.borrow_mut().take()) else { return false };
+    let Some((was, style)) = WAS.with(|x| x.borrow_mut().take()) else { return false };
     over_taskbar(h, false);
+    let frame = WS_OVERLAPPEDWINDOW.0 as i32;
+    unsafe { SetWindowLongW(h, GWL_STYLE, (GetWindowLongW(h, GWL_STYLE) & !frame) | (style & frame)) };
     // Put another way by hand in the meantime, it's left where it is.
     if unsafe { IsZoomed(h).as_bool() && !IsIconic(h).as_bool() } {
         place(h, was, SWP_NOACTIVATE);
