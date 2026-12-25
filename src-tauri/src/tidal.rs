@@ -1339,7 +1339,6 @@ impl Tidal {
     }
 }
 
-/// Whether a sign-in for `scope` covers all of `wanted`.
 /// The one of these playlists that's called `t`: with as many songs, or else the only one that isn't a listener's.
 fn named<'a>(l: &'a [Playlist], t: &str, n: u64) -> Option<&'a Playlist> {
     let same: Vec<&Playlist> = l.iter().filter(|l| plain(&l.t) == plain(t)).collect();
@@ -1348,6 +1347,7 @@ fn named<'a>(l: &'a [Playlist], t: &str, n: u64) -> Option<&'a Playlist> {
     fits.or_else(|| theirs.next().filter(|_| theirs.next().is_none())).copied()
 }
 
+/// Whether a sign-in for `scope` covers all of `wanted`.
 fn allows(scope: &str, wanted: &str) -> bool {
     wanted.split(' ').all(|w| scope.split(' ').any(|s| s == w))
 }
