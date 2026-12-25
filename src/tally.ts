@@ -363,6 +363,8 @@ export function waiting(albums: Item[], played: Set<number>, c: Cut | undefined,
   return all && { of: all.length, l: all.filter((a) => !played.has(a.i)) };
 }
 
+/** The same in whole minutes, as a year's round-up has it. */
+export const minutesOf = (s: number) => Math.round(s / 60);
 export function hoursText(s: number) {
   const m = Math.round(s / 60);
   return m < 60 ? `${m} min` : m < 600 ? `${Math.floor(m / 60)} hr ${m % 60} min` : `${Math.round(m / 60).toLocaleString()} hr`;

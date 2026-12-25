@@ -35,6 +35,11 @@ export const RELEASES: Written<Text>[] = [
         gist: "Small things that move more smoothly",
         notes: ["The small ring at the top, beside Rating albums or Making a playlist, turns smoothly"],
       },
+      {
+        title: "Stats",
+        gist: "Your listening time in minutes too",
+        notes: ["Stats says how many minutes you listened, with the hours beside it. So do the pages behind an artist, an album or a song, and the look back on your week, month or year"],
+      },
     ],
   },
   {
