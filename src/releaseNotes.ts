@@ -35,6 +35,7 @@ export const RELEASES: Written<Text>[] = [
         gist: "Small things that move more smoothly",
         notes: [
           "The queue reaches further down, and fades out before the progress bar",
+          "Tracks by Recently played goes the way your history does. Songs with writers or guests in their credits used to count as never played there, and in Most played, Shuffle and Rediscover too",
           "Selecting the last song in the queue no longer hides it under the buttons",
           "The small ring at the top, beside Rating albums or Making a playlist, turns smoothly",
         ],

@@ -8,7 +8,9 @@ import { Icon } from "./Icon";
 import { withComing } from "./coming";
 import { LookButton } from "./LookButton";
 import { settle, still } from "./motion";
-import { ago, filter, heard, heardKey, plain, sort, song, SORTS, type Sort } from "./logic";
+import { heardAlbums } from "./plays";
+import { useHeardSongs } from "./useplays";
+import { ago, filter, plain, sort, song, SORTS, type Heard, type Sort } from "./logic";
 import { get, cached, go, need, open, play, refresh, save, say, shuffle, use, useSetting, useTiles } from "./store";
 import { able } from "./unplayable";
 import { oncePerAlbum } from "./versions";
@@ -49,7 +51,7 @@ export function Library({ kind }: { kind: Kind }) {
   const [inside, setInside] = useState(false);
   useEffect(() => void ((kind === "tracks" || kind === "composers") && need(kind)), [kind]);
 
-  const plays = useMemo(() => (kind === "artists" ? heardBy(history, list?.items ?? []) : heard(history, kind)), [history, kind, kind === "artists" && list]);
+  const songsHeard = useHeardSongs(), plays = useMemo(() => (kind === "artists" ? heardBy(history, list?.items ?? []) : kind === "tracks" ? songsHeard : heardAlbums(history, list?.items ?? [])), [history, kind, list, kind === "tracks" && songsHeard]);
   const shown = useMemo(() => {
     let l = list?.items ?? [];
     if (genre?.keep) l = l.filter((i) => genre.keep!.has(`${i.t}\u0001${i.s ?? ""}`));
@@ -123,7 +125,7 @@ export function Library({ kind }: { kind: Kind }) {
       )}
       {look === "list" ? (
         <Rows key={id} id={id} n={shown.length} {...SONGS} sign={sign} skip={skip} height={() => 56} empty={empty}>
-          {(n) => pick(shown[n].i, <Row item={named(shown[n])} at={at(kind, shown[n])} al={shown[n].on} cover meta={meta(shown[n], kind, by, when, dates, plays)} best={list?.best?.[shown[n].i]} onPlay={onPlay(shown[n])} />)}
+          {(n) => pick(shown[n].i, <Row item={named(shown[n])} at={at(kind, shown[n])} al={shown[n].on} cover meta={meta(shown[n], by, when, dates, plays)} best={list?.best?.[shown[n].i]} onPlay={onPlay(shown[n])} />)}
         </Rows>
       ) : (
         <Rows key={id} id={id} n={shown.length} min={tiles} gap={8} height={(w) => w + 46} skip={skip} empty={empty}>
@@ -135,8 +137,8 @@ export function Library({ kind }: { kind: Kind }) {
 }
 
 /** What a list is sorted by, shown at the end of the row. */
-export function meta(i: Item, kind: Kind, by: Sort, seen: number[] | undefined, dates: number[] | undefined, plays: ReturnType<typeof heard>) {
-  const h = plays.get(heardKey(i, kind));
+export function meta(i: Item, by: Sort, seen: number[] | undefined, dates: number[] | undefined, plays: Heard) {
+  const h = plays.of(i);
   if (by === "most" && h) return `${h.n} play${h.n === 1 ? "" : "s"}`;
   if (by === "last" && h) return ago(h.last);
   if (by === "released" && dates?.[i.i]) return String(Math.floor(dates[i.i] / 10000));

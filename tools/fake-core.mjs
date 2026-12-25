@@ -188,7 +188,9 @@ const actions = (tracks, extra = []) => ({
 // Pictures that are named but can't be had, for every fourth cover: FAKE_BROKEN=1 for an error,
 // FAKE_BROKEN=2 for a fine answer with nothing in it.
 const BROKEN = Number(process.env.FAKE_BROKEN ?? 0);
-const trackItem = (t, n) => ({ title: n ? `${n}. ${t.title}` : t.title, subtitle: `[[1|${t.artist}]]`, image_key: t.key, hint: "action_list", open: () => ({ ...actions([t]), title: t.title }) });
+// Lists name a song's writers and producers too, as Roon's do, and what's playing doesn't: FAKE_CREDITS=1.
+const CREDITS = !!process.env.FAKE_CREDITS, credited = ({ title: t, artist: a }) => (CREDITS && t.length % 3 ? (t.length % 3 === 1 ? `Jo Writer, ${a}, Al Producer` : `${a}, Jo Writer`) : a);
+const trackItem = (t, n) => ({ title: n ? `${n}. ${t.title}` : t.title, subtitle: `[[1|${credited(t)}]]`, image_key: t.key, hint: "action_list", open: () => ({ ...actions([t]), title: t.title }) });
 const albumPage = (a) => ({ title: a.title, subtitle: a.artist, image_key: noArt.has(a) ? null : a.key, items: () => [{ title: "Play Album", hint: "action_list", open: () => actions(a.tracks, ["Shuffle"]) }, ...a.tracks.map((t, i) => trackItem(t, t.n ?? i + 1))] });
 const albumItem = (a, nested) => ({ title: a.title, subtitle: a.artist, image_key: noArt.has(a) ? null : a.key, hint: "list", open: () => (nested ? { title: a.title, items: () => [albumItem(a), ...(a.whole ? [albumItem(a.whole)] : [])] } : albumPage(a)) });
 const artistItem = (name, entry) => {

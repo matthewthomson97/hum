@@ -2,7 +2,7 @@
 // record from before hum was there. Kept apart from the screens so it can be tested.
 import type { Names } from "./artists";
 import { credits, mixed } from "./finding";
-import { plain, song } from "./logic";
+import { plain, song, type Heard } from "./logic";
 import type { Item, Play } from "./types";
 
 /** The first and last month, counted from the year 0. `to` is when it was last current. */
@@ -93,10 +93,9 @@ export function familiar(eras: Era[], history: Play[], known: Names, now: Date):
 
 /** The songs of an older playlist that aren't on the newest ones and weren't played since hum has
  *  been there. Those by artists who are gone from them altogether come first. */
-export function gone(e: Era, eras: Era[], history: Play[], fam: Set<string>, known: Names, now: Date, seed: number): Item[] {
+export function gone(e: Era, eras: Era[], heard: Heard, fam: Set<string>, known: Names, now: Date, seed: number): Item[] {
   const since = new Set(eras.filter((x) => isNow(x, now)).flatMap((x) => x.songs.map(nameOf)));
-  for (const p of history) since.add(nameOf({ t: p.t, s: p.a }));
-  const l = mixed(e.songs.filter((i) => !since.has(nameOf(i))), seed), usual = (i: Item) => credits(i.s ?? "", known).some((c) => fam.has(plain(c)));
+  const l = mixed(e.songs.filter((i) => !since.has(nameOf(i)) && !heard.of(i)), seed), usual = (i: Item) => credits(i.s ?? "", known).some((c) => fam.has(plain(c)));
   return [...l.filter((i) => !usual(i)), ...l.filter(usual)];
 }
 
