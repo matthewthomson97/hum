@@ -13,19 +13,43 @@ export const RELEASES: Release[] = [
   {
     version: "0.9",
     date: "Dec 2026",
-    headline: "hum on the Mac, the cover on the whole screen, and lyrics that glide",
-    notes: [
-      "hum now runs on Macs with Apple's own processors too, with everything it does on Windows",
-      "The PC and the Mac can share your history, stats and settings: Settings, Sync. Pair them once with a short code. After that they keep each other up to date over your home network, directly and encrypted, and a song both of them heard counts once",
-      "More like this has a tab for music that's new to you: albums by artists you don't have, close to what's playing. In your library, the closest artists now come before those that only share a genre",
-      "Click the cover in now playing, or press C, and it fills the whole screen. A click or Esc puts it back",
-      "Scrolling through long lists is smoother: songs and covers that come into view no longer hold up the rest of the window",
-      "The queue opens and closes smoothly, in the library and full screen: covers and songs glide over to make room, where the whole page used to be drawn again at every step. Scrolling up in it to what was played before no longer stutters",
-      "The scroll wheel moves the album shelf along smoothly. It used to jump",
-      "The large names in the scroller at the side of long lists are sharp",
-      "Lyrics glide up to the next line, full screen and in the panel. They used to jump",
-      "Songs without lyrics say so. Some showed \"Roon wouldn't do that (NotFound)\" instead",
-      "Songs in columns: a lit song stays clear of the line between the columns, with even space on both sides",
+    headline: "hum on the Mac, in step with your PC, the cover on the whole screen, and lyrics that glide",
+    groups: [
+      {
+        title: "PC and Mac",
+        gist: "hum on both, with the same history and settings",
+        notes: [
+          "hum now runs on Macs with Apple's own processors too, with everything it does on Windows",
+          "The PC and the Mac can share your history, stats and settings: Settings, Sync. Pair them once with a short code. After that they keep each other up to date over your home network, directly and encrypted, and a song both of them heard counts once",
+        ],
+      },
+      {
+        title: "Music and covers",
+        gist: "More like this with music you don't have, and a cover as large as the screen",
+        notes: [
+          "More like this has a tab for music that's new to you: albums by artists you don't have, close to what's playing. In your library, the closest artists now come before those that only share a genre",
+          "Click the cover in now playing, or press C, and it fills the whole screen. A click or Esc puts it back",
+        ],
+      },
+      {
+        title: "Lyrics",
+        gist: "Lines that glide, and a plain word when there are none",
+        notes: [
+          "Lyrics glide up to the next line, full screen and in the panel. They used to jump",
+          "Songs without lyrics say so. Some showed \"Roon wouldn't do that (NotFound)\" instead",
+        ],
+      },
+      {
+        title: "Smoother all over",
+        gist: "Long lists, the queue and the shelf move without stutters",
+        notes: [
+          "Scrolling through long lists is smoother: songs and covers that come into view no longer hold up the rest of the window",
+          "The queue opens and closes smoothly, in the library and full screen: covers and songs glide over to make room, where the whole page used to be drawn again at every step. Scrolling up in it to what was played before no longer stutters",
+          "The scroll wheel moves the album shelf along smoothly. It used to jump",
+          "The large names in the scroller at the side of long lists are sharp",
+          "Songs in columns: a lit song stays clear of the line between the columns, with even space on both sides",
+        ],
+      },
     ],
   },
   {
