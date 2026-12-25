@@ -921,6 +921,9 @@ div.side > .listed { flex: 0 1 auto; align-self: stretch; min-height: 158px; dis
   .setpage:has(> .part ~ .part) > :not(.part) { grid-column: 1 / -1; }
   .setpage:has(> .part ~ .part) { margin-top: 16px; }
   .setpage > .part { border-top: 1px solid var(--edge); }
+  /* The heading, the note and the rest each start at the same height as in the part beside it. */
+  .setpage:has(> .folds ~ .folds) > .folds { display: grid; grid-row: span 3; grid-template-rows: subgrid; }
+  .setpage:has(> .folds ~ .folds) > .folds > .fold:last-child { grid-row: 3; }
 }
 .part h3 { font-size: 17px; }
 .part h3 + .note { margin-top: -10px; }
@@ -967,6 +970,7 @@ div.side > .listed { flex: 0 1 auto; align-self: stretch; min-height: 158px; dis
 .folds h3 button:hover, button.opens:hover { background: rgba(255, 255, 255, 0.1); }
 /* Room for outlines and shadows, which folding would otherwise cut off. */
 .folds > .fold > div { margin: 0 -4px; padding: 0 4px; }
+.folds .note { padding: 8px 0 6px; }
 .inpart { display: flex; flex-direction: column; gap: 14px; padding: 8px 0 8px; }
 .release { max-width: 780px; padding: 6px 0; }
 .opens { width: 100%; display: flex; align-items: center; gap: 14px; padding: 10px 12px; border-radius: 8px; text-align: left; }
@@ -1419,8 +1423,8 @@ progress::-webkit-progress-value { background: var(--accent); border-radius: 3px
 .calendar span { position: relative; }
 .calendar .on { color: var(--ink); font-weight: 600; }
 .calendar button small { position: absolute; left: 5px; top: 1px; font-size: 11px; }
-.genres { display: flex; flex-direction: column; gap: 12px; container: genres / inline-size; }
-.genres .around { flex: 1; display: flex; align-items: center; gap: 26px; }
+.shares { display: flex; flex-direction: column; gap: 12px; container: shares / inline-size; }
+.shares .around { flex: 1; display: flex; align-items: center; gap: 26px; }
 .genredisc { position: relative; flex: none; width: clamp(170px, 42cqw, 330px); aspect-ratio: 1; }
 .genredisc svg { position: absolute; inset: 0; width: 100%; height: 100%; }
 .genredisc path { stroke: #1d1a19; stroke-width: 1.6; transition: opacity 0.18s ease-out; }
@@ -1435,7 +1439,7 @@ progress::-webkit-progress-value { background: var(--accent); border-radius: 3px
 .legend i, .keys-to i { flex: none; width: 13px; height: 13px; border-radius: 50%; }
 .legend b { flex: 1; min-width: 0; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .legend em { font-style: normal; font-variant-numeric: tabular-nums; }
-@container genres (max-width: 400px) { .genres .around { flex-direction: column; align-items: stretch; } .genredisc { align-self: center; width: min(230px, 80cqw); } }
+@container shares (max-width: 400px) { .shares .around { flex-direction: column; align-items: stretch; } .genredisc { align-self: center; width: min(230px, 80cqw); } }
 .months { flex: 1; min-height: 230px; margin-top: 12px; display: flex; gap: 6px; }
 .months button { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 3px; text-align: center; border-radius: 6px; }
 .months button > span { flex: 1; width: 100%; max-width: 84px; display: flex; flex-direction: column; gap: 2px; border-radius: 5px; overflow: hidden; }

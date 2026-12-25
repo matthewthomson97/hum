@@ -322,6 +322,8 @@ impl Mood {
         let half = std::thread::available_parallelism().map_or(4, |n| n.get().div_ceil(2)).min(12);
         let mut c = Command::new(self.exe());
         c.arg("--model").arg(self.model());
+        #[cfg(target_os = "macos")]
+        crate::mac::MODEL.lock().unwrap().replace(self.model());
         c.args(["--host", "127.0.0.1", "--port", &port.to_string(), "--ctx-size", "8192", "--parallel", "1", "--threads", &half.to_string()]);
         // By itself it keeps every question it has read, in up to 8 GB of memory. None comes back here.
         c.args(["--cache-ram", "0"]);

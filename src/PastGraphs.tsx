@@ -6,7 +6,7 @@ import { asleep } from "./awake";
 import { Segments } from "./bits";
 import { DOING, KINDS } from "./doing";
 import { PC, mac } from "./platform";
-import { above, evened, goingOn, nearest, path, tints, whileDoing, type Look, type Past, type Stretch } from "./past";
+import { above, evened, goingOn, nearest, path, times, tints, whileDoing, type Look, type Past, type Stretch } from "./past";
 
 type Span = "ten" | "hour" | "day";
 const SPANS: [Span, string][] = [["ten", "10 minutes"], ["hour", "Hour"], ["day", "Day"]];
@@ -81,7 +81,7 @@ function Graphs({ past, span }: { past: Past & { at: number }; span: Span }) {
   const behind = useMemo(() => tints(past.did, from, to), [past, from, to]);
   const shown = GRAPHS.filter((g) => looks.some((l) => l[1][g.i] != null || l[1][g.i + 4] != null)), model = looks.some((l) => l[1].slice(4).some((v) => v != null));
   const kinds = KINDS.filter((k) => past.did.some((s) => s.what === k && s.from < to && (s.to ?? to) > from));
-  const marks = [0, 1, 2, 3, 4].slice(w < 380 ? 2 : 0).filter((i) => w >= 380 || i % 2 === 0).map((i) => from + ((to - from) * i) / 4);
+  const marks = w ? [...times(from, to, w), to] : [];
 
   const move = (t: number) => (setAt(t), setSeen(t));
   const point = (e: PointerEvent) => {
@@ -119,7 +119,7 @@ function Graphs({ past, span }: { past: Past & { at: number }; span: Span }) {
           </div>
         );
       })}
-      <div className="lane times"><b /><div>{marks.map((m, i) => <small key={i} style={{ left: x(m), transform: `translateX(${m === from ? 0 : m === to ? -100 : -50}%)` }}>{m === to ? "now" : clock(m)}</small>)}</div></div>
+      <div className="lane times"><b /><div>{marks.map((m, i) => <small key={i} style={{ left: x(m), transform: `translateX(${x(m) < 32 ? 0 : m === to ? -100 : -50}%)` }}>{m === to ? "now" : clock(m)}</small>)}</div></div>
       {kinds.map((k) => (
         <div className="lane did" key={k}>
           <b><i style={{ background: DOING[k].colour }} />{DOING[k].name}</b>

@@ -254,7 +254,7 @@ function GenreCard({ l, told: { tones, lib, called }, cut, more }: { l: Told[]; 
   if (!list.length) return null;
   const pick = (name: string) => more({ by: "kind", name }), show = at ?? list[0].name, covers = coversIn(l, (e) => (show ? e.kinds.includes(show) : e.kinds.some((x) => !(x in tones))));
   return (
-    <section className="card genres">
+    <section className="card shares">
       <header><h2>Genres</h2></header>
       <div className="around">
         <Disc list={list} tones={tones} called={called} covers={covers} at={at} onAt={setAt} onPick={pick} />

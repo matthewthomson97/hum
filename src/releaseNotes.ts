@@ -16,8 +16,9 @@ export const RELEASES: Release[] = [
     headline: "Mood playlists that go to TIDAL",
     notes: [
       "Mood playlists can be saved to TIDAL, as a normal playlist that Roon shows too",
-      "On a Mac, Home no longer flickers while you scroll, and the cover grows to the whole screen from where it is, smoothly, wherever the window stands",
+      "On a Mac, Home no longer flickers while you scroll, the queue opens without empty covers, and the cover grows to the whole screen from where it is, smoothly, wherever the window stands",
       "Covers that were missing after a start come as soon as Roon is connected, instead of a minute later",
+      "Settings side by side line up, and the times below the graphs in Usage are round ones. On a Mac, Usage counts all the memory of the mood playlists' model",
     ],
   },
   {

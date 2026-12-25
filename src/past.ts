@@ -28,6 +28,15 @@ export function tints(did: Stretch[], from: number, to: number): { what: Doing; 
   return out;
 }
 
+/** The round times between two moments for below a graph that's `w` wide, by the clock on the wall: every
+ *  minute, quarter of an hour, three hours or whatever leaves room to read them. None right before the end, where "now" is. */
+export function times(from: number, to: number, w: number, away = -new Date(to * 1000).getTimezoneOffset() * 60) {
+  const apart = 88, most = Math.min(5, w / apart), step = [1, 2, 5, 10, 15, 30, 60, 120, 180, 240, 360, 720, 1440].map((m) => m * 60).find((s) => (to - from) / s <= most) ?? 86400;
+  const l: number[] = [];
+  for (let t = Math.ceil((from + away) / step) * step - away; ((to - t) / (to - from)) * w >= apart * 0.7; t += step) l.push(t);
+  return l;
+}
+
 /** The top of a graph: a round number a little above the most there is. */
 export function above(most: number, least: number) {
   const v = Math.max(most, least), p = 10 ** Math.floor(Math.log10(v));

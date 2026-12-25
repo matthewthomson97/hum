@@ -510,7 +510,13 @@ async fn dates_from_tidal() {
     for k in ["HUM_TIDAL_LOGIN", "HUM_TIDAL_AUTH", "HUM_TIDAL_API"] {
         unsafe { std::env::set_var(k, "http://127.0.0.1:19364") };
     }
-    tokio::time::sleep(Duration::from_millis(800)).await;
+    // A busy machine can take a while to start it.
+    for _ in 0..200 {
+        if tokio::net::TcpStream::connect("127.0.0.1:19364").await.is_ok() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
     let t = hum_lib::tidal::Tidal::new(&dir);
     let w = t.begin("abc123", true, true).await.unwrap();
     let url = w.url.clone();
