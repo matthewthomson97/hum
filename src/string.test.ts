@@ -2,7 +2,7 @@ import { expect, test, vi } from "vitest";
 import { fresh, seedFor, swells, turning } from "./shape";
 import { between, height, line, near, type Wave } from "./string";
 
-const calm: Wave = { width: 1400, at: 700, high: 20, shape: fresh(3), stir: 0, t: 0, ripples: [], pull: { x: 0, y: 0 } };
+const calm: Wave = { width: 1400, at: 700, high: 20, shape: fresh(3), tall: () => 1, stir: 0, t: 0, ripples: [], pull: { x: 0, y: 0 } };
 const places = Array.from({ length: 1401 }, (_, i) => i);
 const tallest = (w: Wave, from: number, to: number) => Math.max(...Array.from({ length: to - from }, (_, i) => Math.abs(height(w, from + i))));
 

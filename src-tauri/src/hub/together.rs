@@ -46,9 +46,9 @@ const GONE_MOST: usize = 1000;
 /// The settings that go along. Whatever belongs to a computer, its screen or its connections isn't
 /// here, and neither is what hum works out by itself.
 fn shared(k: &str) -> bool {
-    const ALL: [&str; 25] = [
+    const ALL: [&str; 26] = [
         "menu.order", "menu.hidden", "genres.own", "genres.by", "genres.how", "artists.said", "notforme", "newmusic", "notdated", "sleeves", "pressings",
-        "records", "rooms.own", "mixes", "aside", "sources", "recent", "look", "glass", "moves", "pull", "tap", "playon", "skip", "page.first",
+        "records", "rooms.own", "mixes", "aside", "sources", "recent", "look", "glass", "moves", "pull", "progress", "tap", "playon", "skip", "page.first",
     ];
     ALL.contains(&k) || ["sort.", "back.", "view."].iter().any(|p| k.starts_with(p))
 }

@@ -506,6 +506,12 @@ button.dup:hover { background: rgba(255, 255, 255, 0.3); }
 .string:hover circle { r: 10px; }
 .string input { position: absolute; left: -8px; top: 16px; width: calc(100% + 16px); height: 60px; margin: 0; opacity: 0; }
 .string.off circle { visibility: hidden; }
+.string[data-style="plain"] path { stroke-width: 4; }
+.string[data-style="bars"] path { stroke-width: 3; stroke-linecap: round; }
+.string[data-style="beads"] path { fill: var(--accent); stroke: none; }
+.string[data-style="beads"] .ahead { fill: rgba(255, 255, 255, 0.42); }
+.string:is([data-style="braid"], [data-style="coil"]) path { stroke-width: 2; }
+.string:is([data-style="braid"], [data-style="coil"]) .ahead { stroke-width: 1.5; }
 [data-keys] .string:has(:focus-visible) circle { stroke: #fff; stroke-width: 3; }
 .nowon { display: flex; align-items: center; gap: 20px; min-width: 0; align-self: center; }
 .player .playingnow { width: var(--thumb); }
@@ -970,6 +976,8 @@ div.side > .listed { flex: 0 1 auto; align-self: stretch; min-height: 158px; dis
 [data-ground="black"] :is(.field, .segments, .nopic, .card, .pictured button:not(.on)) { background: rgba(255, 255, 255, 0.08); }
 [data-ground="black"] .segments.tabs { background: none; }
 .pictured svg { display: block; width: 100%; margin-bottom: 4px; }
+.string.along { position: static; display: block; height: auto; }
+.string.along svg { position: static; height: auto; overflow: hidden; }
 .pictured canvas { display: block; width: 100%; aspect-ratio: 40 / 25; margin-bottom: 6px; border-radius: 5px; box-shadow: 0 0 0 1px var(--edge); }
 .colours { display: grid; gap: 10px; }
 .colours div { display: grid; grid-template-columns: 24px 110px 1fr; align-items: center; gap: 12px; }

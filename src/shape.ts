@@ -65,6 +65,17 @@ export function fresh(seed: number, levels?: number[]): Shape {
   };
 }
 
+/** How tall each of many small pieces is, from 0 to 1: with the swells of the song, and uneven from one to the next. */
+export function pieces(seed: number, levels?: number[]): (at: number, i: number) => number {
+  const next = numbers(seed), uneven = Array.from({ length: 997 }, () => next()), a = next() * ROUND, b = next() * ROUND, real = levels?.some((l) => l > 0) && swells(levels);
+  return (at, i) => {
+    const swell = real ? real(at) : 0.55 + 0.25 * sin(at * 21 + a) + 0.16 * sin(at * 47 + b);
+    // Next to each other they're a little alike, as beats are.
+    const own = 0.5 * uneven[i % 997] + 0.3 * uneven[(i >> 2) % 997] + 0.2 * (i % 4 === 0 ? 1 : 0);
+    return clamp(0, swell * (0.25 + 1.15 * own), 1);
+  };
+}
+
 /** The number for what a room is playing: a new one with each song, kept until the next, also when hum
  *  is closed and opened again. */
 export function seedFor(room: string, song: string): number {

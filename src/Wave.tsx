@@ -6,9 +6,10 @@ import { asleep } from "./awake";
 import { time } from "./logic";
 import { still } from "./motion";
 import { playhead } from "./playhead";
-import { fresh, seedFor, turning, type Shape } from "./shape";
+import { drawn, isStyle, rides, answers, bends, type Style } from "./along";
+import { fresh, pieces, seedFor, turning, type Shape } from "./shape";
 import { seek, use, useSetting, useStarting } from "./store";
-import { between, height, line, near, type Wave } from "./string";
+import { between, near, type Wave } from "./string";
 import type { Zone } from "./types";
 import { usePlayhead } from "./usePlayhead";
 
@@ -48,7 +49,7 @@ export function SongString({ tall }: { tall: boolean }) {
   const song = n ? [n.three_line.line1, n.three_line.line2, n.three_line.line3].join("\u0001") : "";
   const room = z?.zone_id ?? "", levels = use((s) => s.waves[s.zone?.outputs[0]?.display_name ?? ""]);
   const loud = loudness(z), lively = z?.state === "playing" || starting;
-  const follows = useSetting("pull", true);
+  const chosen = useSetting<string>("progress", "wave"), style = isStyle(chosen) ? chosen : "wave", follows = useSetting("pull", true) && answers(style);
   const box = useRef<HTMLDivElement>(null), svg = useRef<SVGSVGElement>(null), input = useRef<HTMLInputElement>(null);
   const goal = useRef({ len, starting, loud, lively, tall });
   goal.current = { len, starting, loud, lively, tall };
@@ -62,7 +63,11 @@ export function SongString({ tall }: { tall: boolean }) {
     return () => (o.disconnect(), wave.stop());
   }, []);
   wave.live = !!n && !len;
-  useLayoutEffect(() => wave.song(`${room} ${song}`, fresh(song ? seedFor(room, song) : 0, levels)), [room, song, levels]);
+  useLayoutEffect(() => {
+    const seed = song ? seedFor(room, song) : 0;
+    wave.song(`${room} ${song}`, fresh(seed, levels), pieces(seed, levels));
+  }, [room, song, levels]);
+  useLayoutEffect(() => wave.look(style), [style]);
   useEffect(() => wave.wake(), [starting, loud, lively, tall, len]);
   useEffect(() => void (starting && wave.ripple()), [starting]);
   usePlayhead((at) => wave.play(at), () => (len ? (wave.width * devicePixelRatio) / len : 0));
@@ -78,14 +83,14 @@ export function SongString({ tall }: { tall: boolean }) {
     hold(null);
   };
   return (
-    <div className={`string ${len ? "" : "off"}`} ref={box}>
+    <div className={`string ${len ? "" : "off"}`} ref={box} data-style={style}>
       <svg ref={svg} aria-hidden="true"><path className="ahead" /><path className="ahead" /><path /><path /><circle r="8" /></svg>
       <input ref={input} type="range" aria-label="Position" min={0} max={len || 1} step="any" defaultValue={0} disabled={!len}
         onInput={(e) => {
           hold(Number(e.currentTarget.value));
           e.currentTarget.setAttribute("aria-valuetext", time(wave.held!));
         }}
-        onPointerMove={(e) => follows && wave.pull(e.nativeEvent.offsetX, e.nativeEvent.offsetY - e.currentTarget.clientHeight / 2)} onPointerLeave={() => wave.pull()}
+        onPointerMove={(e) => follows && wave.pull(e.nativeEvent.offsetX, bends(style) ? e.nativeEvent.offsetY - e.currentTarget.clientHeight / 2 : 100)} onPointerLeave={() => wave.pull()}
         onPointerUp={done} onKeyUp={done} onBlur={done} />
     </div>
   );
@@ -101,6 +106,8 @@ class Moving {
   private t = 0;
   private name = "";
   private shape = fresh(0);
+  private tall = pieces(0);
+  private style: Style = "wave";
   /** The wave it was before, while it turns into this one, and the dot's way from the last song to this one. */
   private was: { shape: Shape; since: number } | null = null;
   private trip: { from: number; since: number } | null = null;
@@ -124,11 +131,19 @@ class Moving {
     this.width = width;
     this.draw();
   }
+  look(style: Style) {
+    this.style = style;
+    // One that keeps still doesn't go on with what the last one was doing.
+    if (!answers(style)) this.pull(), (this.born = []), (this.stir = this.mouse.y = this.mouse.v = 0);
+    this.drawn = "";
+    this.draw();
+  }
   /** How loud the song is may come later than the song: then only the heights change. */
-  song(name: string, shape: Shape) {
+  song(name: string, shape: Shape, tall: Wave["tall"]) {
     // Skipping again before it's done carries on from the wave as it is now.
     const from = this.now();
     this.shape = shape;
+    this.tall = tall;
     const since = performance.now(), calm = still() || asleep() || this.first;
     this.was = calm ? null : { shape: from, since };
     // A dot that's already on its way keeps its pace.
@@ -138,7 +153,7 @@ class Moving {
     this.wake();
   }
   ripple() {
-    if (still()) return;
+    if (still() || !answers(this.style)) return;
     this.born.push(this.t);
     this.wake();
   }
@@ -206,7 +221,7 @@ class Moving {
     this.last = now;
     this.t += by / 1000;
     const to = (v: number, goal: number, ms: number) => (calm || Math.abs(goal - v) < 0.003 ? goal : v + (goal - v) * (1 - Math.exp(-by / ms)));
-    this.stir = to(this.stir, g.starting && !calm ? 1 : 0, g.starting ? 200 : 900);
+    this.stir = to(this.stir, g.starting && !calm && answers(this.style) ? 1 : 0, g.starting ? 200 : 900);
     this.level = to(this.level, g.lively ? 1 : 0, 260);
     this.loud = to(this.loud, g.loud, 160);
     const tall = g.tall ? TALL : 1;
@@ -242,16 +257,16 @@ class Moving {
     // Live radio has no end, so all of it counts as played.
     const at = len ? Math.max(0, Math.min(1, this.at / len)) * width : this.live ? width : 0;
     this.place = at / width;
-    const w: Wave = { width, at, high: this.level * (4 + this.loud * 15) * this.grown, shape: this.now(), stir: this.stir, t: this.t, ripples: this.born.map((b) => this.t - b), pull: this.mouse };
+    const w: Wave = { width, at, high: this.level * (4 + this.loud * 15) * this.grown, shape: this.now(), tall: this.tall, stir: this.stir, t: this.t, ripples: this.born.map((b) => this.t - b), pull: this.mouse };
     const [from, to] = near(at, width), [rest, ahead, done, close, dot] = el.children;
     const is = `${from} ${to} ${width} ${w.high} ${this.mouse.y} ${this.mouse.x}`;
     if (moving || is !== this.drawn) {
-      done.setAttribute("d", from > 0 ? line(w, 0, from, MID) : "");
-      rest.setAttribute("d", to < width ? line(w, to, width, MID) : "");
+      done.setAttribute("d", from > 0 ? drawn(this.style, w, 0, from, MID, true) : "");
+      rest.setAttribute("d", to < width ? drawn(this.style, w, to, width, MID, false) : "");
       this.drawn = moving ? "" : is;
     }
-    close.setAttribute("d", at > from ? line(w, from, at, MID) : "");
-    ahead.setAttribute("d", to > at ? line(w, at, to, MID) : "");
-    dot.setAttribute("transform", `translate(${at.toFixed(2)} ${(MID + height(w, at)).toFixed(2)})`);
+    close.setAttribute("d", at > from ? drawn(this.style, w, from, at, MID, true) : "");
+    ahead.setAttribute("d", to > at ? drawn(this.style, w, at, to, MID, false) : "");
+    dot.setAttribute("transform", `translate(${at.toFixed(2)} ${(MID + rides(this.style, w)).toFixed(2)})`);
   }
 }

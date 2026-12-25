@@ -11,6 +11,8 @@ export type Wave = {
   /** The tallest the played part gets, in pixels either way. */
   high: number;
   shape: Shape;
+  /** How loud it is at a place, from 0 to 1, for the looks made of separate pieces: the number is the piece's. */
+  tall: (at: number, i: number) => number;
   /** How strongly it ripples while a room wakes up, and for how long it has. */
   stir: number;
   t: number;
@@ -27,7 +29,12 @@ const CALM = 0.24;
 export function height(w: Wave, x: number): number {
   // Eased at both ends, as a straight ramp would leave a corner in the line.
   const played = between(CALM, 1, (w.at - x) / 130), ends = between(0, 1, Math.min(x, w.width - x) / 110);
-  let y = w.high * played * ends * w.shape(x / w.width, x);
+  return w.high * played * ends * w.shape(x / w.width, x) + shake(w, x);
+}
+
+/** What moves the line for a moment: a room waking up, a jump in the song, the mouse. */
+export function shake(w: Wave, x: number): number {
+  let y = 0;
   if (w.stir > 0.004 || w.ripples.length) {
     const d = Math.abs(x - w.at), off = 1 - Math.exp(-((d / 34) ** 2));
     y += off * w.stir * 16 * Math.exp(-d / (w.width * 0.2)) * Math.sin(d * 0.055 - w.t * 14);

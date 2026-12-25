@@ -24,6 +24,8 @@ import { GROUNDS, laid } from "./grounds";
 import { backdrop, MEANS, qualityName } from "./logic";
 import { pixels, wash } from "./look";
 import { nothing, type Grid } from "./wash";
+import { drawn, rides, STYLES, answers, type Style } from "./along";
+import { fresh, pieces } from "./shape";
 import { LOOKS, type Look } from "./Now";
 import { ABOUT_QUALITY } from "./Player";
 import { releasesOn, type Release } from "./releaseNotes";
@@ -211,9 +213,19 @@ function Ground({ id }: { id: string }) {
   return <canvas ref={ref} width={40} height={25} aria-hidden="true" />;
 }
 
+/** A progress bar in small, halfway through a song. */
+function Along({ style }: { style: Style }) {
+  const at = 540, w = { width: 1080, at, high: 13, shape: fresh(3), tall: pieces(3), stir: 0, t: 0, ripples: [], pull: { x: 0, y: 0 } };
+  return (
+    <span className="string along" data-style={style} aria-hidden="true">
+      <svg viewBox="460 0 160 64"><path className="ahead" d={drawn(style, w, at, 720, 32, false)} /><path d={drawn(style, w, 360, at, 32, true)} /><circle cx={at} cy={32 + rides(style, w)} r="8" /></svg>
+    </span>
+  );
+}
+
 function LookPage() {
   const look = useSetting<Look>("look", "record"), albums = useSetting("view.albums", "grid"), tiles = useTiles();
-  const records = useSetting("records", "mixed"), glass = useSetting("glass", "cover"), moves = useSetting("moves", true), pull = useSetting("pull", true), raised = useRaised();
+  const records = useSetting("records", "mixed"), glass = useSetting("glass", "cover"), moves = useSetting("moves", true), pull = useSetting("pull", true), raised = useRaised(), progress = useSetting<Style>("progress", "wave");
   return (
     <>
       <Part title="Albums">
@@ -224,6 +236,10 @@ function LookPage() {
         <Pictured label="Now playing" value={look} options={LOOKS} onChange={(v) => save("look", v)} />
         <Line title="Records" note="Coloured, marbled and see-through vinyl in the colours of the cover, always the same for an album. Click the label of a record to pick another"><Segments label="Records" value={records} options={[["mixed", "All kinds"], ["black", "Always black"]]} onChange={(v) => save("records", v)} /></Line>
       </Part>
+      <Part title="Progress bar" note="The line above the controls that shows how far the song is.">
+        <Pictured<Style> label="Progress bar" value={progress} options={STYLES} onChange={(v) => save("progress", v)} picture={(v) => <Along style={v} />} />
+        {answers(progress) && <Toggle on={pull} label="It follows the mouse" note="It moves a little where the mouse rests on it. Clicking and dragging to move through the song work either way" onChange={(v) => save("pull", v)} />}
+      </Part>
       <Part title="Pop-outs" note="Rooms, stream quality, the sleep timer and the lyrics, when you open them from the bar. At the side they take turns with the queue, and on an ultrawide window both fit.">
         <Pictured<Raised> label="Pop-outs" value={raised} options={RAISED} onChange={(v) => save("raised", v)} />
       </Part>
@@ -232,7 +248,6 @@ function LookPage() {
       </Part>
       <Part title="Movement">
         <Toggle on={moves} label="Move smoothly" note={"Pages, covers and buttons ease from one place to the next. Always off when " + (mac ? "Reduce motion is on in the Mac's own settings" : "Windows' animation effects are off")} onChange={(v) => save("moves", v)} />
-        <Toggle on={pull} label="The wave follows the mouse" note="It bends a little where the mouse rests on it. Clicking and dragging to move through the song work either way" onChange={(v) => save("pull", v)} />
       </Part>
       <Resting />
     </>
