@@ -352,12 +352,36 @@ impl Kept {
     }
 }
 
-/// How fast questions may go out: when the last one went, how long to leave after it, and until when
-/// TIDAL wants none at all.
+/// How fast questions may go out: when the last one went, how long to leave after it, until when
+/// TIDAL wants none at all, and when it last said so.
 struct Pace {
     last: Option<Instant>,
     apart: Duration,
     until: Option<Instant>,
+    slowed: Option<Instant>,
+}
+impl Pace {
+    fn next(&self) -> Option<Instant> {
+        self.last.map(|t| t + self.apart).max(self.until)
+    }
+    /// Several can be on their way when TIDAL has had enough. Together they count as one.
+    fn refused(&mut self, sent: Instant, until: Instant) {
+        self.until = self.until.max(Some(until));
+        if self.slowed.is_none_or(|t| sent > t) {
+            self.apart = (self.apart * 2).min(FAR_APART);
+            self.slowed = Some(Instant::now());
+        }
+    }
+    /// Back to the usual speed bit by bit. Says whether TIDAL has nothing against more: an answer to
+    /// what went out before it did doesn't.
+    fn answered(&mut self, sent: Instant, usual: Duration) -> bool {
+        let fine = self.until.is_none_or(|t| sent >= t);
+        if fine {
+            self.apart = self.apart.mul_f32(0.95).max(usual);
+            self.until = None;
+        }
+        fine
+    }
 }
 
 #[derive(Default)]
@@ -380,8 +404,12 @@ pub struct Tidal {
     songs: Mutex<HashMap<String, Vec<One>>>,
     /// The playlists that can be added to, and when they were read.
     own: Mutex<Option<(Instant, Vec<Playlist>)>>,
-    /// Holding it keeps the questions one at a time.
-    pace: tokio::sync::Mutex<Pace>,
+    /// When the next question may go out.
+    pace: Mutex<Pace>,
+    /// Holding it is being the next to ask.
+    first: tokio::sync::Mutex<()>,
+    /// Playlists of TIDAL's own that came along when looking for others.
+    beside: Mutex<Vec<Playlist>>,
     /// Until when TIDAL has asked hum to wait, in seconds since 1970, or 0.
     pub hold: tokio::sync::watch::Sender<u64>,
     /// Held while reading what's saved, so that two readings don't undo each other.
@@ -445,7 +473,9 @@ impl Tidal {
                 .redirect(reqwest::redirect::Policy::none())
                 .build()
                 .unwrap_or_default(),
-            pace: tokio::sync::Mutex::new(Pace { last: None, apart, until: None }),
+            pace: Mutex::new(Pace { last: None, apart, until: None, slowed: None }),
+            first: Default::default(),
+            beside: Mutex::default(),
             hold: tokio::sync::watch::Sender::new(0),
             saved: Default::default(),
             renewing: Default::default(),
@@ -475,6 +505,7 @@ impl Tidal {
         *self.own.lock().unwrap() = None;
         self.songs.lock().unwrap().clear();
         self.offers.lock().unwrap().clear();
+        self.beside.lock().unwrap().clear();
         let _ = std::fs::remove_file(&self.offers_file);
         let _ = std::fs::remove_file(&self.token_file);
         let _ = std::fs::remove_file(&self.file);
@@ -657,6 +688,23 @@ impl Tidal {
         }
     }
 
+    /// Waits in line, for as long as TIDAL wants, and gives the moment to ask.
+    async fn my_turn(&self) -> Instant {
+        let _first = self.first.lock().await;
+        loop {
+            // It can be put off further while waiting.
+            let next = self.pace.lock().unwrap().next();
+            match next.filter(|t| *t > Instant::now()) {
+                Some(t) => tokio::time::sleep_until(t).await,
+                None => {
+                    let now = Instant::now();
+                    self.pace.lock().unwrap().last = Some(now);
+                    return now;
+                }
+            }
+        }
+    }
+
     /// Asks something, or with a `body` changes something, and gives TIDAL's answer once there is one:
     /// being busy or having trouble isn't.
     async fn send(&self, id: &str, url: reqwest::Url, body: Option<&Value>) -> Result<(u16, Value), String> {
@@ -665,34 +713,25 @@ impl Tidal {
         let (mut renewed, mut tries, mut told, mut waited) = (false, 0u32, 0u32, 0u64);
         while tries < 6 && waited < PATIENCE {
             let token = self.access(id).await?;
-            let r = {
-                // Told to wait, everything that has a question waits in line here.
-                let mut pace = self.pace.lock().await;
-                if let Some(t) = pace.last.map(|t| t + pace.apart).max(pace.until) {
-                    tokio::time::sleep_until(t).await;
-                }
-                let ask = match body {
-                    Some(b) => self.http.post(url.clone()).header("Content-Type", "application/vnd.api+json").header("Idempotency-Key", &key).body(b.to_string()),
-                    None => self.http.get(url.clone()),
-                };
-                let r = ask.bearer_auth(&token).header("Accept", "application/vnd.api+json").send().await;
-                pace.last = Some(Instant::now());
-                pace.until = None;
-                let r = r.map_err(|_| "Couldn't reach TIDAL. Check the internet connection.".to_string())?;
-                if r.status().as_u16() == 429 {
-                    let said = r.headers().get("Retry-After").and_then(|v| v.to_str().ok()).and_then(|v| v.parse().ok());
-                    let wait = said.unwrap_or(2u64.pow(told.min(7))).clamp(1, HOLD);
-                    (told, waited) = (told + 1, waited + wait);
-                    pace.apart = (pace.apart * 2).min(FAR_APART);
-                    pace.until = Some(Instant::now() + Duration::from_secs(wait));
-                    self.hold.send_replace(now_secs() + wait);
-                    continue;
-                }
-                // Back to the usual speed bit by bit.
-                pace.apart = pace.apart.mul_f32(0.95).max(self.apart);
-                self.hold.send_if_modified(|h| std::mem::take(h) > 0);
-                r
+            let sent = self.my_turn().await;
+            let ask = match body {
+                Some(b) => self.http.post(url.clone()).header("Content-Type", "application/vnd.api+json").header("Idempotency-Key", &key).body(b.to_string()),
+                None => self.http.get(url.clone()),
             };
+            // The next one may go out while this one is still being answered.
+            let r = ask.bearer_auth(&token).header("Accept", "application/vnd.api+json").send().await;
+            let r = r.map_err(|_| "Couldn't reach TIDAL. Check the internet connection.".to_string())?;
+            if r.status().as_u16() == 429 {
+                let said = r.headers().get("Retry-After").and_then(|v| v.to_str().ok()).and_then(|v| v.parse().ok());
+                let wait = said.unwrap_or(2u64.pow(told.min(7))).clamp(1, HOLD);
+                (told, waited) = (told + 1, waited + wait);
+                self.pace.lock().unwrap().refused(sent, Instant::now() + Duration::from_secs(wait));
+                self.hold.send_replace(now_secs() + wait);
+                continue;
+            }
+            if self.pace.lock().unwrap().answered(sent, self.apart) {
+                self.hold.send_if_modified(|h| std::mem::take(h) > 0);
+            }
             match r.status().as_u16() {
                 401 if !renewed => {
                     renewed = true;
@@ -793,9 +832,8 @@ impl Tidal {
     }
 
     /// Only what was saved since the last look, albums and songs: two questions, mostly. Says whether
-    /// anything changed. Leaves it to `sync` when that's at it, or still has to read everything.
+    /// anything changed. Leaves it to `sync` when that still has to read everything.
     pub async fn glance(&self, id: &str, now: u64) -> Result<bool, String> {
-        let Ok(_one) = self.saved.try_lock() else { return Ok(false) };
         let had = |k: &Kept| [&k.albums, &k.tracks].map(|l| (l.len(), l.iter().map(|o| o.at).max()));
         let was = {
             let k = self.kept.lock().unwrap();
@@ -804,6 +842,8 @@ impl Tidal {
             }
             had(&k)
         };
+        // If `sync` is at it, it may be past the very thing that was just saved. What it finds counts too.
+        let _one = self.saved.lock().await;
         self.read_saved(id, now, false, |_, _| {}).await?;
         Ok(had(&self.kept.lock().unwrap()) != was)
     }
@@ -941,7 +981,8 @@ impl Tidal {
     }
 
     /// The id and cover of the playlist of TIDAL's own that Roon calls this, with about `n` songs in it.
-    pub async fn offer(&self, id: &str, t: &str, n: u64, now: u64) -> Result<Option<(String, Option<String>)>, String> {
+    /// With `known`, only if that takes no asking.
+    pub async fn offer(&self, id: &str, t: &str, n: u64, known: bool, now: u64) -> Result<Option<(String, Option<String>)>, String> {
         if !self.on() || !allows(&self.kept.lock().unwrap().scope, "search.read") {
             return Ok(None);
         }
@@ -949,6 +990,13 @@ impl Tidal {
         // What wasn't there may be soon; a cover stays the same for longer.
         if let Some(o) = self.offers.lock().unwrap().get(t).filter(|o| now < o.at + if o.id.is_empty() { DAY.as_secs() } else { WEEK }) {
             return Ok(told(o));
+        }
+        let near = self.beside.lock().unwrap().iter().find(|l| l.n == n && plain(&l.t) == plain(t)).cloned();
+        if let Some(l) = near {
+            return Ok(told(&self.keep_offer(t, Offer { id: l.id, art: l.art, at: now })));
+        }
+        if known {
+            return Ok(None);
         }
         let _wants = self.wants();
         let mut page = self.get(id, "/searchResults", &[("filter[query]", t), ("include", "playlists.coverArt")]).await;
@@ -960,17 +1008,27 @@ impl Tidal {
         let hits: Vec<Value> = page["data"][0]["relationships"]["playlists"]["data"].as_array().into_iter().flatten().map(|d| json!({ "id": d["id"], "meta": { "addedAt": "2000-01-01T00:00:00Z" } })).collect();
         let hits = lists(&json!({ "data": hits, "included": page["included"] }), false);
         let o = named(&hits, t, n).map_or_else(Offer::default, |l| Offer { id: l.id.clone(), art: l.art.clone(), at: 0 });
-        let o = Offer { at: now, ..o };
         if !self.on() {
             return Ok(None);
         }
+        // Looking for one of a series often brings the others along.
+        {
+            let mut l = self.beside.lock().unwrap();
+            l.extend(hits.into_iter().filter(|l| !l.mine && l.art.is_some()));
+            let over = l.len().saturating_sub(2000);
+            l.drain(..over);
+        }
+        Ok(told(&self.keep_offer(t, Offer { at: now, ..o })))
+    }
+
+    fn keep_offer(&self, t: &str, o: Offer) -> Offer {
         let mut all = self.offers.lock().unwrap();
         if all.len() >= OFFERS {
-            all.retain(|_, o| now < o.at + DAY.as_secs());
+            all.retain(|_, x| o.at < x.at + DAY.as_secs());
         }
         all.insert(t.into(), o.clone());
         store::write(&self.offers_file, &*all);
-        Ok(told(&o))
+        o
     }
 
     // ---- An artist's page ----
@@ -2226,6 +2284,19 @@ mod tests {
         let got = tidal.inside("Long", None, &items).unwrap();
         assert_eq!((got.dates, got.about, got.far.whole), (vec![None, Some(95), None], vec![Some(10), Some(90), None], false));
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn several_refused_at_once_count_as_one() {
+        let (now, usual, s) = (Instant::now(), Duration::from_millis(400), Duration::from_secs(1));
+        let mut p = Pace { last: Some(now), apart: usual, until: None, slowed: None };
+        assert_eq!(p.next(), Some(now + usual));
+        p.refused(now, now + 9 * s);
+        p.refused(now, now + 8 * s);
+        assert_eq!((p.apart, p.next()), (usual * 2, Some(now + 9 * s)));
+        // One that was on its way before that changes nothing.
+        assert!(!p.answered(now, usual) && p.next() == Some(now + 9 * s));
+        assert!(p.answered(now + 9 * s, usual) && p.until.is_none() && p.apart < usual * 2);
     }
 
     #[test]

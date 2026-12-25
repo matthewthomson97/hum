@@ -24,6 +24,8 @@ mod store;
 pub mod tidal;
 mod usage;
 mod vault;
+#[cfg(windows)]
+mod win;
 
 use std::sync::Arc;
 

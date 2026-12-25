@@ -326,10 +326,12 @@ pub fn keep_on(on: bool) {
     crate::mac::keep_on(on);
 }
 
-/// Has a Mac's window cover the screen it's on, with the menu bar and the Dock. The page does that itself on Windows.
+/// Has the window cover the screen it's on, with the taskbar, or the menu bar and the Dock. Says
+/// whether it did: on Windows only a maximised one does it this way. `ahead` only makes the page as
+/// large there, for the window to follow once it's drawn.
 #[allow(unused_variables)]
 #[tauri::command]
-pub fn cover_screen(window: tauri::WebviewWindow, on: bool) -> Result<(), String> {
+pub fn cover_screen(window: tauri::WebviewWindow, on: bool, ahead: bool) -> Result<bool, String> {
     #[cfg(target_os = "macos")]
     {
         window.set_simple_fullscreen(on).map_err(|e| e.to_string())?;
@@ -339,8 +341,15 @@ pub fn cover_screen(window: tauri::WebviewWindow, on: bool) -> Result<(), String
         if !on && !window.is_fullscreen().unwrap_or_default() {
             crate::mac::lights(w, false);
         }
+        Ok(true)
     }
-    Ok(())
+    #[cfg(windows)]
+    {
+        let h = window.hwnd().map_err(|e| e.to_string())?;
+        Ok(if ahead { crate::win::ahead(&window, h) } else { crate::win::cover(h, on) })
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
+    Ok(false)
 }
 
 /// The cover on its way to the whole screen on a Mac, or back: see flight.rs. `to` is "up" (over

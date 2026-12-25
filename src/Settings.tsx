@@ -33,7 +33,7 @@ import type { Kind } from "./types";
 import { useRooms } from "./Speaker";
 import { ask, clearHistory, pick, refresh, save, say, set, use, useSetting, useTiles } from "./store";
 import { checkForUpdates, clearAnswer, installUpdate, useUpdates, type UpdateState } from "./updates";
-import { ALT, CTRL, OTHER, PC, SYSTEM, TRAY, fit, mac } from "./platform";
+import { ALT, CTRL, PC, SYSTEM, TRAY, fit, mac } from "./platform";
 import { visit as thisVisit } from "./visit";
 
 export const visit = (url: string) => (inApp ? openUrl(url).catch((e) => say(String(e), true)) : void window.open(url));
@@ -48,7 +48,7 @@ const TABS: [Tab, string, string][] = [
   ["play", "Playing", "What happens when you press things."],
   ["sound", "Stream quality", "What Roon sends, from the file to the speaker."],
   ["library", "Library", "What hum knows about your music."],
-  ["sync", "Sync", `The same history and settings here and on your ${OTHER}.`],
+  ["sync", "Sync", "The same history and settings on all your computers."],
   ["mood", "Mood playlists", "Playlists from your own library, made for the moment."],
   ["pc", `Sound on this ${PC}`, `Hear Roon through this ${PC}, at full quality.`],
   ["server", "Roon Server", "The server hum talks to."],
@@ -361,7 +361,7 @@ function ThisPc() {
 
 function LibraryPage() {
   const lists = use((s) => s.lists), busy = use((s) => s.indexing), n = use((s) => s.history.length), on = use((s) => s.status.status === "connected");
-  const outside = useSetting("newmusic", true), hidden = useSetting<string[]>("notforme", []), other = use((s) => s.together?.peer);
+  const outside = useSetting("newmusic", true), hidden = useSetting<string[]>("notforme", []), other = use((s) => { const l = s.together?.peers ?? []; return l.length > 1 ? "your other computers" : l[0]?.name; });
   const [sure, setSure] = useState(false);
   const KINDS = ["albums", "artists", "playlists"] as const, reading = KINDS.some((k) => busy[k]);
   const said = KINDS.filter((k) => lists[k]).map((k) => `${lists[k]!.total.toLocaleString()} ${k}`).join(", ");

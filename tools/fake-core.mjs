@@ -188,7 +188,9 @@ const actions = (tracks, extra = []) => ({
 // Pictures that are named but can't be had, for every fourth cover: FAKE_BROKEN=1 for an error,
 // FAKE_BROKEN=2 for a fine answer with nothing in it.
 const BROKEN = Number(process.env.FAKE_BROKEN ?? 0);
-const trackItem = (t, n) => ({ title: n ? `${n}. ${t.title}` : t.title, subtitle: `[[1|${t.artist}]]`, image_key: t.key, hint: "action_list", open: () => ({ ...actions([t]), title: t.title }) });
+// Lists name a song's writers and producers too, as Roon's do, and what's playing doesn't: FAKE_CREDITS=1.
+const CREDITS = !!process.env.FAKE_CREDITS, credited = ({ title: t, artist: a }) => (CREDITS && t.length % 3 ? (t.length % 3 === 1 ? `Jo Writer, ${a}, Al Producer` : `${a}, Jo Writer`) : a);
+const trackItem = (t, n) => ({ title: n ? `${n}. ${t.title}` : t.title, subtitle: `[[1|${credited(t)}]]`, image_key: t.key, hint: "action_list", open: () => ({ ...actions([t]), title: t.title }) });
 const albumPage = (a) => ({ title: a.title, subtitle: a.artist, image_key: noArt.has(a) ? null : a.key, items: () => [{ title: "Play Album", hint: "action_list", open: () => actions(a.tracks, ["Shuffle"]) }, ...a.tracks.map((t, i) => trackItem(t, t.n ?? i + 1))] });
 const albumItem = (a, nested) => ({ title: a.title, subtitle: a.artist, image_key: noArt.has(a) ? null : a.key, hint: "list", open: () => (nested ? { title: a.title, items: () => [albumItem(a), ...(a.whole ? [albumItem(a.whole)] : [])] } : albumPage(a)) });
 const artistItem = (name, entry) => {
@@ -205,7 +207,7 @@ const stationItem = (s) => ({ title: s, subtitle: "Live radio", hint: "action", 
 // What Roon might have under TIDAL. Its real lists aren't documented, so there's one of every kind.
 /** What Roon asks the service for takes a while: FAKE_SLOW=3000. Some come without songs at first, and some always. */
 const SLOW = Number(process.env.FAKE_SLOW ?? 0), asked = new Map();
-const EDITORIAL = ["Paper Lanterns", "Open Door", "Slow Starter", "Desk Lamp", "Rooftops", "Late Shift", "Rainy Tuesday", "Six Strings", "Bright Side"].map((title, i) => ({ title, tracks: albums.slice(i * 11 + 2, i * 11 + 22).map((a) => a.tracks[0]) }));
+const EDITORIAL = ["Paper Lanterns", "Open Door", "Slow Starter", "Desk Lamp", "Rooftops", "Late Shift", "Rainy Tuesday", "Six Strings", "Bright Side", ...Array.from({ length: Number(process.env.FAKE_OFFERS ?? 0) }, (_, i) => `Shelf${i + 1}`)].map((title, i) => ({ title, tracks: albums.slice(i * 11 + 2, i * 11 + 22).map((a) => a.tracks[0]) }));
 const editorial = (p) => ({ title: p.title, subtitle: `${p.tracks.length} Tracks`, hint: "list", slow: true, open: () => {
   asked.set(p.title, (asked.get(p.title) ?? 0) + 1);
   const none = p.title === "Open Door" || (p.title === "Slow Starter" && asked.get(p.title) < 3);
@@ -661,7 +663,9 @@ const server = http.createServer(async (req, res) => {
   const t = tidal(req, new URL(req.url, "http://x"), body);
   if (t) {
     if (process.env.FAKE_LOG) console.log(req.method, req.url, t[0]);
-    return res.writeHead(t[0], { "Content-Type": "application/vnd.api+json", ...t[2] }).end(typeof t[1] === "string" ? t[1] : JSON.stringify(t[1]));
+    // How long TIDAL takes to answer: FAKE_TIDAL_WAIT=700.
+    const give = () => res.writeHead(t[0], { "Content-Type": "application/vnd.api+json", ...t[2] }).end(typeof t[1] === "string" ? t[1] : JSON.stringify(t[1]));
+    return req.url.startsWith("/v2/") ? void setTimeout(give, Number(process.env.FAKE_TIDAL_WAIT ?? 0)) : give();
   }
   const said = databases(new URL(req.url, "http://x"));
   if (said) {

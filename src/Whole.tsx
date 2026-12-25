@@ -207,13 +207,12 @@ export function Whole() {
       if (gone || leaving) return;
       if (goes && !dips) await resize(true);
       if (gone || leaving) return;
-      // The real one takes over once it has the same picture.
-      await within(400, Promise.all([on?.sharp, cover().querySelector("img")?.decode()]));
+      // The real one is drawn under it, and it goes once that's done.
+      await within(400, on?.sharp ?? Promise.resolve());
       if (gone || leaving) return;
       setThere(true);
       page.dataset.whole = "on";
-      await frame();
-      await frame();
+      await ready();
       if (!leaving) (on?.remove(), (on = undefined));
     };
 

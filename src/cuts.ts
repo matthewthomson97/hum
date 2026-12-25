@@ -8,6 +8,7 @@ import { nowEras, readDiary } from "./diary";
 import { isNow } from "./eras";
 import { credits, dealer, mixed, taste, today } from "./finding";
 import { plain, song } from "./logic";
+import { heardSongs } from "./plays";
 import { get } from "./store";
 import { playable, step, under } from "./things";
 import type { Item, Page, Ref } from "./types";
@@ -31,8 +32,9 @@ export const useCuts = () => useSyncExternalStore(listen, () => state);
 async function begin(albums: Item[]) {
   await readDiary();
   const { history, lists } = get(), artists = lists.artists?.items ?? [], people = peopleIn(artists), known = people.names, seed = today() + deal;
-  const now = nowEras().filter((e) => isNow(e, new Date())).map((e) => e.songs), listed = new Set(now.flat().map((x) => `${named(x.t)}\u0001${plain(x.s ?? "")}`));
-  const played = new Set(history.map((p) => `${plain(p.t)}\u0001${plain(p.al)}`)), by = new Map<string, Item[]>();
+  const now = nowEras().filter((e) => isNow(e, new Date())).map((e) => e.songs), listed = now.flat().map((x) => ({ t: x.t, a: x.s ?? "", al: "", k: x.k, z: "", at: 0 }));
+  // On the newest playlists is as good as played.
+  const played = heardSongs([...history, ...listed], { albums, artists }), by = new Map<string, Item[]>();
   // Of two people with one name, the one that's played.
   const on = new Set(history.flatMap((p) => credits(p.a, known).map((c) => people.who(c, p.al)))), mine = (c: string, al: string) => on.has(people.who(c, al)) || !on.has(people.who(c));
   // Whoever is named first is whose album it is.
@@ -47,7 +49,7 @@ async function begin(albums: Item[]) {
       if (get().status.status !== "connected") throw e;
       return [];
     });
-    const l = all.filter((x) => !played.has(`${named(x.item.t)}\u0001${plain(a.t)}`) && !listed.has(`${named(x.item.t)}\u0001${plain(x.item.s ?? a.s ?? "")}`));
+    const l = all.filter((x) => !played.of({ ...x.item, s: x.item.s ?? a.s, k: x.item.k ?? a.k, on: a.t }));
     return mixed(l.map((x, i) => ({ ...x.item, i, x })), seed).map(({ x }) => ({ at: x.at, item: { ...x.item, k: x.item.k ?? a.k, s: x.item.s ?? a.s } }));
   });
 }

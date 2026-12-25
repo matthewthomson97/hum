@@ -1,7 +1,7 @@
 // Long lists of songs in columns. They read like a newspaper: down a column, then on to the next one.
 // Headings say where in the order you are, and nothing under one is higher than the window, so
 // nobody has to scroll all the way down a column and back up for the next.
-import { count, heardKey, inOrder, plain, song, sortable, type Heard, type Sort } from "./logic";
+import { count, inOrder, plain, song, sortable, type Heard, type Sort } from "./logic";
 import type { Item, Kind } from "./types";
 
 /** What a song is filed under. Neighbours with the same `key` go under one heading. Small groups of the
@@ -110,7 +110,7 @@ export function songAt(l: Block[], row: number) {
 
 /** The headings for a list, by what it's sorted by. Without any, its parts are numbered. */
 export function signs(l: Item[], by: Sort, more: { kind: Kind | "songs"; seen?: number[]; released?: number[]; heard?: Heard }): ((i: number) => Sign) | undefined {
-  const h = (i: Item) => more.heard?.get(heardKey(i, more.kind));
+  const h = (i: Item) => more.heard?.of(i);
   if (by === "title") return (i) => letter(song(l[i].t).t);
   if (by === "artist") return (i) => letter(l[i].s ?? "");
   if (by === "added") return (i) => month(more.seen?.[l[i].i], "Date not known");

@@ -2190,7 +2190,7 @@ impl Hub {
             // TIDAL's own mixes, then the names of the songs in one. Each is then found in Roon by "find_song".
             "tidal_mixes" => Ok(json!(self.tidal.mixes(&self.tidal_id()).await?)),
             // A playlist of TIDAL's own, by the name Roon shows it under.
-            "tidal_offer" => Ok(json!(self.tidal.offer(&self.tidal_id(), &arg::<String>(&a, "t")?, arg(&a, "n")?, now()).await?)),
+            "tidal_offer" => Ok(json!(self.tidal.offer(&self.tidal_id(), &arg::<String>(&a, "t")?, arg(&a, "n")?, a["known"] == true, now()).await?)),
             "tidal_mix" => Ok(json!(self.tidal.mix(&self.tidal_id(), &arg::<String>(&a, "id")?).await?)),
             // Whether slow work that nobody waits for should stay off for now: a game is on.
             "held" => Ok(json!(self.held())),
@@ -2451,7 +2451,7 @@ fn asked(cmd: &str, a: &Value) -> Option<String> {
         "set" if a["value"].is_boolean() && !a["key"].as_str()?.starts_with("sort.in.") => format!("set {} {}", word(&a["key"]), a["value"]),
         "refresh" => format!("refresh {}", word(&a["kind"])),
         "look" if a["kind"].is_string() => format!("look for new {}", word(&a["kind"])),
-        "search" | "reconnect" | "lyrics" | "onward_stop" | "stop_job" | "sleep" | "tidal_connect" | "tidal_disconnect" | "tidal_add" | "mood_make" | "clear_history" | "together_show" | "together_type" | "together_stop" | "together_end" => cmd.into(),
+        "search" | "reconnect" | "lyrics" | "onward_stop" | "stop_job" | "sleep" | "tidal_connect" | "tidal_disconnect" | "tidal_add" | "mood_make" | "clear_history" | "together_show" | "together_type" | "together_stop" | "together_end" | "together_remove" => cmd.into(),
         _ => return None,
     })
 }
