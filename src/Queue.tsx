@@ -7,6 +7,7 @@ import { Cover, IconButton, menuAt } from "./bits";
 import { carry, type Spot } from "./carry";
 import { isReading, Past, restOf, Sitting, useReading, type Seat } from "./Earlier";
 import { Icon } from "./Icon";
+import { still } from "./motion";
 import { moveTo } from "./moving";
 import { Lined } from "./Lined";
 import { queueLength, roughly, song, time } from "./logic";
@@ -23,8 +24,8 @@ import type { Play, QueueItem } from "./types";
 const LIST = "queue";
 /** Roon tells of no more than this many, so what's last here needn't be the end. */
 const SHOWN = 500;
-/** How many it opens with. */
-const FIRST = 32;
+/** How many it opens with: what a window this tall can show, and some more. */
+const opening = () => Math.max(32, Math.ceil(innerHeight / 48) + 4);
 const songs = (n: number) => `${n.toLocaleString()} song${n === 1 ? "" : "s"}`;
 
 const NONE = "Nothing's queued. Right-click anything to add it.";
@@ -68,7 +69,7 @@ type Above = { past: Play[]; room: string; seat: RefObject<Seat | null> };
 
 /** Only drawn again for the songs in it: the room says every second how far the song is. */
 export const QueueList = memo(function QueueList({ limit, above }: { limit?: number; above?: Above }) {
-  const q = use((s) => s.line), playing = use((s) => !!s.shown), edit = useSetting("queueedit", false), ref = useRef<HTMLOListElement>(null), [all, setAll] = useState(!above), some = q.slice(0, all ? limit ?? SHOWN : FIRST);
+  const q = use((s) => s.line), playing = use((s) => !!s.shown), edit = useSetting("queueedit", false), ref = useRef<HTMLOListElement>(null), [few] = useState(opening), [all, setAll] = useState(!above), some = q.slice(0, all ? limit ?? SHOWN : few);
   // It opens with what can be seen, and the rest follows once it's in place.
   useEffect(() => {
     if (all) return;
@@ -118,10 +119,11 @@ export const QueueList = memo(function QueueList({ limit, above }: { limit?: num
   // What's playing is the first in the queue.
   return (
     <ol className={`queue ${edit ? "edits" : ""} ${above?.past.length ? "haspast" : ""} ${drag ? "dragging" : ""}`} ref={ref}>
-      <Lined quiet rest={above && restOf} />
+      {/* At the side it fades out towards the wave instead, scrolled or not. */}
+      {!above && <Lined quiet />}
       {above && <Sitting room={above.room} seat={above.seat} />}
       <Gliding k={q.slice(0, limit ?? SHOWN).map((i) => i.queue_item_id).join()} box={() => ref.current} top={above && (() => (isReading() ? undefined : restOf(ref.current!)))} />
-      {above && (all ? above.past : above.past.slice(-FIRST)).map((p) => <Past key={`${p.at}|${p.t}`} p={p} onPlayed={() => above.seat.current?.home()} />)}
+      {above && (all ? above.past : above.past.slice(-few)).map((p) => <Past key={`${p.at}|${p.t}`} p={p} onPlayed={() => above.seat.current?.home()} />)}
       {above && !some.length && <li className="note">{NONE}</li>}
       {some.map((i, n) => (
         <Row key={i.queue_item_id} i={i} edit={edit} className={`${n === 0 && playing ? "playing" : ""} ${drag?.ids.includes(i.queue_item_id) ? "held" : ""} ${drag?.at === n ? "dropabove" : drag?.at === some.length && n === some.length - 1 ? "dropbelow" : ""}`}
@@ -187,11 +189,22 @@ export function Queue() {
   const [last, keep] = useState(n);
   useEffect(() => void (n && keep(n)), [n]);
   useOnRoot("selecting", n > 0);
+  // The bar for what's selected takes room at the bottom, which can be where that song was.
+  const chosen = n === 1 ? ids[0] : undefined;
+  useEffect(() => {
+    if (chosen === undefined) return;
+    const t = setTimeout(() => {
+      const row = document.querySelector(`.queuebox [data-id="${chosen}"]`), box = row?.parentElement;
+      if (box && row.getBoundingClientRect().bottom > box.getBoundingClientRect().bottom - 24) row.scrollIntoView({ block: "nearest", behavior: still() ? "auto" : "smooth" });
+    }, 320);
+    return () => clearTimeout(t);
+  }, [chosen]);
+  const follows = !!on && q.length > 0 && !n, tells = q.length > 0 && !!room && hint && !n;
   return (
-    <aside className="queuebox" aria-label="Queue">
+    <aside className={`queuebox ${follows || tells || n ? "" : "free"}`} aria-label="Queue">
       <Head past={past.length > 0} seat={seat} />
       {q.length || past.length ? <QueueList above={above} /> : <p className="note">{NONE}</p>}
-      {on && q.length > 0 && !n && <p className="note follows" title={`One is added each time a song is over, for as long as hum runs, in its window or ${TRAY}`}><span>{on.left.toLocaleString()} more from {on.from} {on.left === 1 ? "follows" : "follow"} after these</span><button className="btn small" onClick={() => void ask("onward_stop", { zone: room })}>Stop there</button></p>}
+      {follows && <p className="note follows" title={`One is added each time a song is over, for as long as hum runs, in its window or ${TRAY}`}><span>{on.left.toLocaleString()} more from {on.from} {on.left === 1 ? "follows" : "follow"} after these</span><button className="btn small" onClick={() => void ask("onward_stop", { zone: room })}>Stop there</button></p>}
       <div className={`fold selbar ${n ? "open" : ""}`} inert={!n}>
         <div>
           <p>
@@ -203,7 +216,7 @@ export function Queue() {
           </p>
         </div>
       </div>
-      {q.length > 0 && room && hint && !n && (
+      {tells && (
         <p className="note hint">
           {edit ? `Click a song to jump to it, or drag it to another place. ${CTRL}+click selects several. ` : "Click a song to jump to it. hum can also move songs and take them out, once that's switched on. "}
           {!edit && <><button className="link" onClick={() => (showSettings("play"), set({ now: false }), go({ at: "settings" }))}>Open Settings</button>{" "}</>}
