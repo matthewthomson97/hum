@@ -35,6 +35,11 @@ export const RELEASES: Written<Text>[] = [
         gist: "Small things that move more smoothly",
         notes: ["The small ring at the top, beside Rating albums or Making a playlist, turns smoothly"],
       },
+      {
+        title: "Release dates",
+        gist: "Fewer songs without one",
+        notes: ["Many songs under \"Release date not known\" get their date: from their album in your library, or by asking TIDAL about them again. That happens by itself in the background, some time after hum opens"],
+      },
     ],
   },
   {
