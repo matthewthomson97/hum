@@ -33,16 +33,22 @@ unsafe extern "system" fn whole(h: HWND, msg: u32, w: WPARAM, l: LPARAM, _id: us
         }
         return LRESULT(1);
     }
-    if matches!(msg, WM_NCCALCSIZE | WM_WINDOWPOSCHANGING) && covers() && !unsafe { IsIconic(h) }.as_bool() {
-        if msg == WM_WINDOWPOSCHANGING
-            && let Some(s) = screen(h)
-        {
-            // Windows keeps what this points at for as long as the message lasts.
+    if matches!(msg, WM_NCCALCSIZE | WM_WINDOWPOSCHANGING)
+        && covers()
+        && !unsafe { IsIconic(h) }.as_bool()
+        && let Some(s) = screen(h)
+    {
+        // Windows keeps what these point at for as long as the message lasts.
+        if msg == WM_WINDOWPOSCHANGING {
+            // Also when only the frame is to be looked at again: the window can be asked that while it's
+            // still in its old place, and would show the page from there for a moment.
             let to = unsafe { &mut *(l.0 as *mut WINDOWPOS) };
-            if !to.flags.contains(SWP_NOSIZE) {
-                (to.x, to.y, to.cx, to.cy) = (s.left, s.top, s.right - s.left, s.bottom - s.top);
-                to.flags &= !SWP_NOMOVE;
-            }
+            (to.x, to.y, to.cx, to.cy) = (s.left, s.top, s.right - s.left, s.bottom - s.top);
+            to.flags &= !(SWP_NOMOVE | SWP_NOSIZE);
+        } else {
+            // First in both of the shapes this comes in. What sticks out of the screen isn't the page's.
+            let page = unsafe { &mut *(l.0 as *mut RECT) };
+            *page = RECT { left: page.left.max(s.left), top: page.top.max(s.top), right: page.right.min(s.right), bottom: page.bottom.min(s.bottom) };
         }
         return LRESULT(0);
     }
