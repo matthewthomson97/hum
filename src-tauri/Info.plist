@@ -4,6 +4,6 @@
 <dict>
   <!-- macOS shows this when it asks whether hum may find devices on the network. -->
   <key>NSLocalNetworkUsageDescription</key>
-  <string>hum finds your Roon Server on your network, and controls it from there.</string>
+  <string>hum finds your Roon Server on your network, and controls it from there. If you pair it with hum on another computer, it finds that too.</string>
 </dict>
 </plist>

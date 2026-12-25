@@ -18,7 +18,7 @@ import { combine, complete, doubles, fold, holds, judge, nameOf, type Verdicts }
 import { adopt } from "./moods";
 import type { Adding } from "./Adding";
 import type { Roon } from "./offer";
-import type { Act, Far, Item, Kind, List, MoodList, MoodState, Own, Page, Play, QueueItem, Ref, Route, Screen, SignalPath, Start, Status, Tidal, Zone } from "./types";
+import type { Act, Far, Item, Kind, List, MoodList, MoodState, Own, Page, Play, QueueItem, Ref, Route, Screen, SignalPath, Start, Status, Tidal, Together, Zone } from "./types";
 
 export type Popup = "rooms" | "quality" | "sleep" | "sources" | "eras" | "records" | "people" | "category" | "working" | "about" | "adding" | null;
 export type MenuItem = { label: string; /** Said quietly after it. */ more?: string; run: () => void } | null;
@@ -49,6 +49,8 @@ type State = {
   /** The playlist TIDAL is being asked about, and how far that is. */
   reading: { t: string; s?: string | null; far: Far } | null;
   mood: MoodState | null;
+  /** hum on the other computer. */
+  together: Together | null;
   /** What the model is busy with for a mood, or nothing. */
   moodStep: string;
   /** Every playlist made for a mood, and which one is open. */
@@ -95,7 +97,7 @@ type State = {
 
 let state: State = {
   ready: false, status: { status: "searching" }, zones: [], queue: [], quality: { paths: {} }, line: [], back: false, waves: {}, settings: {}, settingsTab: "general", lists: {}, indexing: {}, listError: {},
-  history: [], tidal: null, roon: null, reading: null, mood: null, moodStep: "", moods: [], moodOpen: "", moodReady: "", genresRead: 0, job: null, onward: [], marks: [], mqa: [], sleep: null, toast: null, routes: [{ at: "list", kind: "albums" }], forward: [], starting: null, glow: "#dfe6f2", drift: "", screens: [], now: false, whole: false, queueOpen: false, lyricsOpen: false, popup: null, menu: null,
+  history: [], tidal: null, roon: null, reading: null, mood: null, together: null, moodStep: "", moods: [], moodOpen: "", moodReady: "", genresRead: 0, job: null, onward: [], marks: [], mqa: [], sleep: null, toast: null, routes: [{ at: "list", kind: "albums" }], forward: [], starting: null, glow: "#dfe6f2", drift: "", screens: [], now: false, whole: false, queueOpen: false, lyricsOpen: false, popup: null, menu: null,
 };
 const listeners = new Set<() => void>();
 export const get = () => state;
@@ -616,15 +618,19 @@ export async function start() {
     if (!error) loadList(kind);
   });
   // Another window or the menu by the clock changed a setting. The rest the big one sets itself.
-  on<{ key: string; value: unknown }>("setting", ({ key, value }) => {
-    if (state.settings[key] === value || (!["output", "mood.pause", "queueedit"].includes(key) && !small)) return;
+  on<{ key: string; value: unknown; /** Changed on the other computer. */ from?: string }>("setting", ({ key, value, from }) => {
+    if (state.settings[key] === value || (!from && !["output", "mood.pause", "queueedit"].includes(key) && !small)) return;
     set({ settings: { ...state.settings, [key]: value } });
     if (key === "output") zones(state.zones);
+    if (small) return;
+    if (key === "artists.said") refoldArtists();
+    if (key === "sleeves") dressAgain();
   });
   if (!small) on<State["onward"]>("onward", (onward) => set({ onward }));
   if (!small) on<Tune[]>("unplayable", (marks) => set({ marks }));
   on<State["job"]>("job", (job) => set({ job }));
   on<State["sleep"]>("sleep", (sleep) => set({ sleep }));
+  if (!small) on<Together>("together", (together) => set({ together }));
   if (!small) on<Tidal>("tidal", (tidal) => set({ tidal }));
   if (!small) on<{ done: number; total: number }>("adding", ({ done, total }) => total > 5 && say(done < total ? `Looking up ${done + 1} of ${total} on TIDAL…` : "Adding them on TIDAL…"));
   if (!small) on<State["reading"]>("tidallist", (reading) => set({ reading }));
@@ -645,7 +651,7 @@ export async function start() {
   // Follow the room even if it's the one followed already: another window may have been in charge.
   if (state.zone) call("follow", { zone: state.zone.zone_id }).catch(() => {});
   if (small) return;
-  set({ marks: (await ask<Tune[]>("unplayable")) ?? [], history: (await ask<Play[]>("history")) ?? [], tidal: (await ask<Tidal>("tidal")) ?? null, mood: (await ask<MoodState>("mood_state")) ?? null, moods: adopt((await ask<MoodList[]>("mood_kept")) ?? [], () => crypto.randomUUID()) });
+  set({ marks: (await ask<Tune[]>("unplayable")) ?? [], history: (await ask<Play[]>("history")) ?? [], tidal: (await ask<Tidal>("tidal")) ?? null, mood: (await ask<MoodState>("mood_state")) ?? null, together: (await ask<Together>("together")) ?? null, moods: adopt((await ask<MoodList[]>("mood_kept")) ?? [], () => crypto.randomUUID()) });
   await Promise.all((["albums", "artists", "playlists", "genres", "radio"] as Kind[]).map(loadList));
   set({ ready: true });
 }

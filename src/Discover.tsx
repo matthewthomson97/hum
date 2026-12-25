@@ -15,7 +15,6 @@ import { go, play, save, use, useSetting } from "./store";
 import { AlbumArtists, menuFor, openItem } from "./things";
 import type { Item, Step, Way } from "./types";
 import { AlbumGrid, albumRef, none, radio, useScroll, useSorted } from "./ways";
-import { PC } from "./platform";
 import { useVisit } from "./visit";
 
 /** Where Discover starts, or one of the pages behind it. */
@@ -62,7 +61,7 @@ function usePages(): Record<Way, Tab[]> {
     cuts: [{ name: "", note: "Songs you haven’t played, from the artists you play most", page: <DeepCuts /> }],
     releases: [{ name: "", note: "Out in the last month, from artists you like and others like them", page: <Online><NewReleases /></Online> }],
     artists: [
-      { name: "Picked for you", note: `Artists you don’t have, found because people who play yours also play them. Only artist names are looked up online. What you play stays on this ${PC}.`, page: <Online><NewArtists /></Online> },
+      { name: "Picked for you", note: `Artists you don’t have, found because people who play yours also play them. Only artist names are looked up online, and not when or how often you play them.`, page: <Online><NewArtists /></Online> },
       { name: "Start from an artist", note: "Go outward from one you like, step by step", page: <Online><StartFrom /></Online> },
     ],
   };

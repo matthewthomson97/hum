@@ -559,7 +559,7 @@ impl Hub {
             let l = l.flat_map(|(k, l)| l.items.iter().filter_map(move |i| if *k == "artists" { Some(i.t.as_str()) } else { i.s.as_deref() }));
             l.chain(not.iter().filter_map(|k| k.split('\u{1}').nth(1))).map(plain).collect()
         };
-        let heard: HashSet<String> = self.history.lock().unwrap().iter().map(|p| plain(&p.a)).collect();
+        let heard: HashSet<String> = self.plays(together::HISTORY).iter().map(|p| plain(&p.a)).collect();
         let is_new = |a: &str| !plain(a).is_empty() && !mine.contains(&plain(a)) && !heard.contains(&plain(a));
         let song = |at: &Ref, s: &Item, by: &str, why: &str| {
             let mut r = at.clone();

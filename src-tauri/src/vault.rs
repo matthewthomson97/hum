@@ -69,7 +69,7 @@ mod lock {
     /// By way of its input: every program can read a command line.
     fn keep(k: &[u8]) -> Option<()> {
         let mut c = security().arg("-i").stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().ok()?;
-        let line = format!("add-generic-password -s \"{NAME}\" -a key -D \"key for hum's TIDAL sign-in\" -w {}\n", STANDARD.encode(k));
+        let line = format!("add-generic-password -s \"{NAME}\" -a key -D \"key for what hum keeps secret\" -w {}\n", STANDARD.encode(k));
         let sent = c.stdin.take()?.write_all(line.as_bytes());
         c.wait().ok()?;
         sent.ok()

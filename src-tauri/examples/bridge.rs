@@ -1,5 +1,6 @@
 //! Development only: the app's core without its window, served to a browser.
 //! ws://127.0.0.1:1422 takes {id, cmd, args} and sends {id, ok|err} and {event, data}.
+//! HUM_BRIDGE is another port than 1422, for a second hum beside the first.
 //! http covers come over the same socket as data URLs would be slow, so they get their own port, 1423.
 
 use std::sync::Arc;
@@ -22,7 +23,8 @@ async fn main() {
     }
     tokio::spawn(hub.clone().run());
 
-    let covers = TcpListener::bind("127.0.0.1:1423").await.unwrap();
+    let port: u16 = std::env::var("HUM_BRIDGE").ok().and_then(|p| p.parse().ok()).unwrap_or(1422);
+    let covers = TcpListener::bind(("127.0.0.1", port + 1)).await.unwrap();
     let h = hub.clone();
     tokio::spawn(async move {
         while let Ok((s, _)) = covers.accept().await {
@@ -30,7 +32,7 @@ async fn main() {
         }
     });
 
-    let l = TcpListener::bind("127.0.0.1:1422").await.unwrap();
+    let l = TcpListener::bind(("127.0.0.1", port)).await.unwrap();
     println!("bridge ready");
     while let Ok((s, _)) = l.accept().await {
         let (hub, mut events) = (hub.clone(), tx.subscribe());

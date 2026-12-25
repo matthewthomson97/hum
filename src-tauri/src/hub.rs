@@ -26,6 +26,8 @@ use crate::{lyrics, quality, sood, store};
 
 mod moods;
 mod onward;
+mod together;
+mod twice;
 mod unplayable;
 
 const TRANSPORT: &str = "com.roonlabs.transport:2";
@@ -76,6 +78,10 @@ struct Play {
     /// because another one was put on. Plays from before 0.6 don't have it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     d: Option<u64>,
+    /// How far into the song hum was when it noted this, if that's further than usual: it was
+    /// opened, or went on after a pause, halfway through. See `twice.rs`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    p: Option<u64>,
 }
 
 /// The song a room is on, and how much of it has been heard so far.
@@ -294,6 +300,8 @@ pub struct Hub {
     onward: Mutex<Vec<onward::Onward>>,
     watching: AtomicU64,
     sleeping: AtomicU64,
+    /// hum on the other computer.
+    together: together::Together,
 }
 
 /// Where Roon's own apps connect. The pretend server, on `port`, has it two further on: HUM_FAKE=1.
@@ -398,6 +406,7 @@ impl Hub {
             onward: Mutex::new(Hub::onward_read(&dir)),
             watching: AtomicU64::new(0),
             sleeping: AtomicU64::new(0),
+            together: together::Together::new(&dir),
             dir,
         })
     }
@@ -486,6 +495,7 @@ impl Hub {
             }
         });
         tokio::spawn(self.clone().past_loop());
+        tokio::spawn(self.clone().together_loop());
         self.note(&format!("hum started on {}", std::env::consts::OS));
         let mut fails = 0u32;
         loop {
@@ -748,7 +758,7 @@ impl Hub {
                 }
                 let h = st.hearing.entry(id).or_insert_with(|| {
                     let k = n["image_key"].as_str().map(str::to_string);
-                    let play = Play { t: title, a, al, k, z: z["display_name"].as_str().unwrap_or("").into(), at: now(), s: None, q: None, m: None, d: None };
+                    let play = Play { t: title, a, al, k, z: z["display_name"].as_str().unwrap_or("").into(), at: now(), s: None, q: None, m: None, d: None, p: None };
                     Hearing { song, pos, seen: t, heard: 0.0, logged: None, play, len, from: pos, since: t, told: false }
                 });
                 h.look(pos, t);
@@ -756,7 +766,8 @@ impl Hub {
                     h.told = true;
                     plays.push((unplayable::Tune::new(&h.play.t, &h.play.a), h.since));
                 }
-                if h.logged.is_none() && pos >= (len / 2.0).min(30.0) {
+                let enough = (len / 2.0).min(30.0);
+                if h.logged.is_none() && pos >= enough {
                     let at = now();
                     h.logged = Some(at);
                     let source = z["outputs"].as_array().into_iter().flatten().find_map(|o| {
@@ -765,7 +776,7 @@ impl Hub {
                         Some((format.to_string(), path["mqa"] == true))
                     });
                     let (q, m) = source.unzip();
-                    add.push(Play { q, m, at, s: Some(h.heard.round() as u64), ..h.play.clone() });
+                    add.push(Play { q, m, at, p: (pos > enough + 10.0).then_some(pos as u64), s: Some(h.heard.round() as u64), ..h.play.clone() });
                 }
             }
         }
@@ -778,7 +789,10 @@ impl Hub {
             l.extend(skips);
             let extra = l.len().saturating_sub(SKIPS_MAX);
             l.drain(..extra);
+            self.dropped(together::SKIPS, extra);
             store::write(&self.dir.join("skips.json"), &*l);
+            drop(l);
+            self.noted(together::SKIPS);
         }
         done.retain(|h| h.logged.is_some());
         if add.is_empty() && done.is_empty() {
@@ -794,8 +808,10 @@ impl Hub {
         h.extend(add);
         let extra = h.len().saturating_sub(HISTORY_MAX);
         h.drain(..extra);
+        self.dropped(together::HISTORY, extra);
         store::write(&self.dir.join("history.json"), &*h);
         drop(h);
+        self.noted(together::HISTORY);
         self.tell("history", Value::Null);
     }
 
@@ -890,6 +906,9 @@ impl Hub {
         let before = seen.len();
         for i in items {
             seen.entry(album_key(&i.t, i.s.as_deref())).or_insert(t);
+        }
+        if first {
+            self.first_look(t.max(now()));
         }
         if seen.len() != before {
             store::write(&self.dir.join("seen.json"), &*seen);
@@ -1325,7 +1344,7 @@ impl Hub {
         if let Some(l) = self.index.lock().unwrap().get("albums") {
             out.extend(l.items.iter().filter(|i| i.s.as_deref().is_some_and(|s| credited(s, name))).map(|i| i.t.clone()));
         }
-        out.extend(self.history.lock().unwrap().iter().filter(|p| credited(&p.a, name)).map(|p| p.al.clone()));
+        out.extend(self.plays(together::HISTORY).iter().filter(|p| credited(&p.a, name)).map(|p| p.al.clone()));
         out.into_iter().filter(|t| !t.is_empty()).collect()
     }
 
@@ -1873,8 +1892,11 @@ impl Hub {
             }
             "set" => {
                 let k: String = arg(&a, "key")?;
-                self.saved.lock().unwrap().settings.insert(k.clone(), a["value"].clone());
+                let was = self.saved.lock().unwrap().settings.insert(k.clone(), a["value"].clone());
                 self.save();
+                if was.as_ref() != Some(&a["value"]) {
+                    self.setting_changed(&k);
+                }
                 self.tell("setting", json!({ "key": k, "value": a["value"] }));
                 if k == "host" {
                     self.again.notify_one();
@@ -2109,11 +2131,11 @@ impl Hub {
                 Ok(Value::Null)
             }
             "history" => {
-                let l = self.history.lock().unwrap().clone();
+                let l = self.plays(together::HISTORY).to_vec();
                 Ok(json!(self.covered(l)))
             }
             "skips" => {
-                let l = self.skips.lock().unwrap().clone();
+                let l = self.plays(together::SKIPS).to_vec();
                 Ok(json!(self.covered(l)))
             }
             // The genres of every album, in the order of the album list. `all` has the tiny ones too.
@@ -2149,11 +2171,7 @@ impl Hub {
                 Ok(json!(self.outside.fresh(&mine, now()).await?))
             }
             "clear_history" => {
-                self.history.lock().unwrap().clear();
-                store::write(&self.dir.join("history.json"), &json!([]));
-                self.skips.lock().unwrap().clear();
-                store::write(&self.dir.join("skips.json"), &json!([]));
-                self.tell("history", Value::Null);
+                self.clear_history(now());
                 Ok(Value::Null)
             }
             "sleep" => {
@@ -2185,6 +2203,7 @@ impl Hub {
                 self.past.page(a["what"].as_str(), a["on"] == true);
                 Ok(Value::Null)
             }
+            _ if cmd.starts_with("together") => self.together_call(cmd, &a),
             _ if cmd.starts_with("mood_") => self.mood_call(cmd, &a).await,
             _ => Err(format!("unknown command: {cmd}")),
         }
@@ -2227,7 +2246,7 @@ fn asked(cmd: &str, a: &Value) -> Option<String> {
         "open" => format!("open {} (level {})", word(&a["ref"]["h"]), a["ref"]["path"].as_array().map_or(0, Vec::len)),
         "set" if a["value"].is_boolean() && !a["key"].as_str()?.starts_with("sort.in.") => format!("set {} {}", word(&a["key"]), a["value"]),
         "refresh" => format!("refresh {}", word(&a["kind"])),
-        "search" | "reconnect" | "lyrics" | "onward_stop" | "stop_job" | "sleep" | "tidal_connect" | "tidal_disconnect" | "tidal_add" | "mood_make" => cmd.into(),
+        "search" | "reconnect" | "lyrics" | "onward_stop" | "stop_job" | "sleep" | "tidal_connect" | "tidal_disconnect" | "tidal_add" | "mood_make" | "clear_history" | "together_show" | "together_type" | "together_stop" | "together_end" => cmd.into(),
         _ => return None,
     })
 }

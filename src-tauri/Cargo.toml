@@ -31,6 +31,9 @@ sha2 = "0.11"
 base64 = "0.22"
 unicode-normalization = "0.1"
 zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+snow = "0.9.7"
+spake2 = "0.4"
+getrandom = "0.3"
 
 [features]
 # Lets tools/look-inside.mjs look into the windows on a Mac. Never in what's released.

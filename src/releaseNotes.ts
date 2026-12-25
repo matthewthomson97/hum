@@ -16,6 +16,7 @@ export const RELEASES: Release[] = [
     headline: "hum on the Mac, the cover on the whole screen, and lyrics that glide",
     notes: [
       "hum now runs on Macs with Apple's own processors too, with everything it does on Windows",
+      "The PC and the Mac can share your history, stats and settings: Settings, Sync. Pair them once with a short code. After that they keep each other up to date over your home network, directly and encrypted, and a song both of them heard counts once",
       "More like this has a tab for music that's new to you: albums by artists you don't have, close to what's playing. In your library, the closest artists now come before those that only share a genre",
       "Click the cover in now playing, or press C, and it fills the whole screen. A click or Esc puts it back",
       "Scrolling through long lists is smoother: songs and covers that come into view no longer hold up the rest of the window",

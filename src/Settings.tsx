@@ -18,6 +18,7 @@ import { QualityMark } from "./Mark";
 import { TITLES } from "./Library";
 import { MenuPage } from "./MenuPage";
 import { MoodSettings } from "./Mood";
+import { SyncPage } from "./Sync";
 import { UsagePage } from "./Usage";
 import { GROUNDS, laid } from "./grounds";
 import { backdrop, MEANS, qualityName } from "./logic";
@@ -30,12 +31,12 @@ import type { Kind } from "./types";
 import { useRooms } from "./Speaker";
 import { ask, clearHistory, pick, refresh, save, say, set, use, useSetting, useTiles } from "./store";
 import { checkForUpdates, clearAnswer, installUpdate, useUpdates, type UpdateState } from "./updates";
-import { ALT, CTRL, PC, SYSTEM, TRAY, fit, mac } from "./platform";
+import { ALT, CTRL, OTHER, PC, SYSTEM, TRAY, fit, mac } from "./platform";
 import { visit as thisVisit } from "./visit";
 
 export const visit = (url: string) => (inApp ? openUrl(url).catch((e) => say(String(e), true)) : void window.open(url));
 
-type Tab = "general" | "look" | "menu" | "play" | "sound" | "library" | "mood" | "pc" | "server" | "usage" | "keys" | "notes";
+type Tab = "general" | "look" | "menu" | "play" | "sound" | "library" | "sync" | "mood" | "pc" | "server" | "usage" | "keys" | "notes";
 const TABS: [Tab, string, string][] = [
   ["general", "General", "How hum starts, closes and stays up to date."],
   ["look", "Look", "How hum looks and moves."],
@@ -43,6 +44,7 @@ const TABS: [Tab, string, string][] = [
   ["play", "Playing", "What happens when you press things."],
   ["sound", "Stream quality", "What Roon sends, from the file to the speaker."],
   ["library", "Library", "What hum knows about your music."],
+  ["sync", "Sync", `The same history and settings here and on your ${OTHER}.`],
   ["mood", "Mood playlists", "Playlists from your own library, made for the moment."],
   ["pc", `Sound on this ${PC}`, `Hear Roon through this ${PC}, at full quality.`],
   ["server", "Roon Server", "The server hum talks to."],
@@ -104,7 +106,7 @@ export function Settings() {
   );
 }
 
-const PAGES: Record<Tab, () => ReactNode> = { general: General, look: LookPage, menu: MenuPage, play: Playing, sound: Sound, library: LibraryPage, mood: MoodSettings, pc: ThisPc, server: Server, usage: UsagePage, keys: Keys, notes: Notes };
+const PAGES: Record<Tab, () => ReactNode> = { general: General, look: LookPage, menu: MenuPage, play: Playing, sound: Sound, library: LibraryPage, sync: SyncPage, mood: MoodSettings, pc: ThisPc, server: Server, usage: UsagePage, keys: Keys, notes: Notes };
 
 const NONE: string[] = [];
 function Part({ title, note, children }: { title: string; note?: ReactNode; children?: ReactNode }) {
@@ -340,7 +342,7 @@ function ThisPc() {
 
 function LibraryPage() {
   const lists = use((s) => s.lists), busy = use((s) => s.indexing), n = use((s) => s.history.length), on = use((s) => s.status.status === "connected");
-  const outside = useSetting("newmusic", true), hidden = useSetting<string[]>("notforme", []);
+  const outside = useSetting("newmusic", true), hidden = useSetting<string[]>("notforme", []), other = use((s) => s.together?.peer);
   const [sure, setSure] = useState(false);
   const KINDS = ["albums", "artists", "playlists"] as const, reading = KINDS.some((k) => busy[k]);
   const said = KINDS.filter((k) => lists[k]).map((k) => `${lists[k]!.total.toLocaleString()} ${k}`).join(", ");
@@ -356,8 +358,8 @@ function LibraryPage() {
         <Toggle on={outside} label="Look for artists you don't have" note="Sends the names of some of your artists to MusicBrainz and ListenBrainz, two open music databases. When and how often you play them isn't sent" onChange={(v) => save("newmusic", v)} />
         {hidden.length > 0 && <Line title={`${hidden.length} artist${hidden.length === 1 ? "" : "s"} marked not for me`}><button className="btn" onClick={() => save("notforme", [])}>Suggest them again</button></Line>}
       </Part>
-      <Part title="History" note={`Roon doesn't share what was played before, so hum keeps its own record on this ${PC}. Stats, Discover and sorting by plays use it.`}>
-        <Line title={`${n.toLocaleString()} play${n === 1 ? "" : "s"} remembered`} note={sure ? "This can't be undone." : undefined}>
+      <Part title="History" note={`Roon doesn't share what was played before, so hum keeps its own record on this ${PC}. Stats, Discover and sorting by plays use it.${other ? ` It's the same on ${other}.` : ""}`}>
+        <Line title={`${n.toLocaleString()} play${n === 1 ? "" : "s"} remembered`} note={sure ? (other ? `This clears it on ${other} too, and can't be undone.` : "This can't be undone.") : undefined}>
           {sure ? <><button className="btn" onClick={() => setSure(false)}>Keep it</button><button className="btn main" onClick={() => clearHistory().then(() => setSure(false))}>Clear it</button></> : <button className="btn" disabled={!n} onClick={() => setSure(true)}>Clear history</button>}
         </Line>
       </Part>

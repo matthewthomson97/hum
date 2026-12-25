@@ -5,6 +5,8 @@ export const mac = /Mac OS X/.test(globalThis.navigator?.userAgent ?? "");
 const say = (windows: string, macos: string) => (mac ? macos : windows);
 /** As in "this PC". */
 export const PC = say("PC", "Mac");
+/** What the other computer with hum is, most likely. */
+export const OTHER = say("Mac", "PC");
 export const CTRL = say("Ctrl", "Cmd");
 export const ALT = say("Alt", "Option");
 export const CARD = say("graphics card", "graphics chip");

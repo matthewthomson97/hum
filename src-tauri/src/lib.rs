@@ -12,6 +12,7 @@ mod lyrics;
 mod mac;
 pub mod moo;
 mod mood;
+mod nearby;
 pub mod outside;
 mod past;
 pub mod quality;
