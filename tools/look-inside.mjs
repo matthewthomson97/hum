@@ -128,8 +128,9 @@ if (mac) {
   point(145, 112);
   await check("the round buttons in the place of the name", `!!document.querySelector(".titlebar.near")`, 5);
   await wait(1500);
-  await check("for as long as the pointer is there, with the name gone", `!!document.querySelector(".titlebar.near") && getComputedStyle(document.querySelector(".brand")).opacity === "0"`, 1);
+  await check("for as long as the pointer is there, with the name gone", `!!document.querySelector(".titlebar.near") && getComputedStyle(document.querySelector(".brand")).color.endsWith(", 0)")`, 1);
   await shot("corner");
+  console.log(await js(`JSON.stringify([document.querySelectorAll(".brand").length, document.elementsFromPoint(40, 20).map((e) => e.tagName + "." + e.className), [...document.body.children].map((e) => e.tagName + "." + e.className + "#" + e.id)])`));
   point(600, 400);
   await check("and the name again after that", `!document.querySelector(".titlebar.near")`, 5);
 }

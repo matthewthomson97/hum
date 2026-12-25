@@ -439,7 +439,8 @@ pub async fn by_lights(window: tauri::WebviewWindow) {
             tokio::time::sleep(Duration::from_millis(120)).await;
         }
         if !window.is_fullscreen().unwrap_or_default() {
-            lights(window.app_handle().clone(), false);
+            let w = window.clone();
+            let _ = window.run_on_main_thread(move || drop(w.ns_window().map(|w| crate::mac::lights(w, false))));
         }
     }
 }
