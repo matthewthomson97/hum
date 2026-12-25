@@ -432,6 +432,15 @@ option { background: #272727; color: #fff; }
 @container (max-width: 760px) { .row:has(> .from) .name { flex-basis: 36%; } }
 @container (max-width: 520px) { .row:has(> .from) .name { flex: 1; } .from { display: none; } .from:has(.newto) { display: flex; } }
 .meta { max-width: 34%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* What Roon has yet to pick up from TIDAL, above the list. */
+/* No margin below it: the list has to know how high this is, to end on a whole row. */
+.ontheway { position: relative; padding: 0 12px 26px; }
+.ontheway::after { content: ""; position: absolute; left: 12px; right: 12px; bottom: 13px; height: 1px; background: var(--edge); }
+.ontheway .filed { align-items: baseline; }
+.ontheway .filed small { margin-left: 12px; font: 13px Inter, "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; letter-spacing: 0; }
+.ontheway > .btn { margin: 8px 8px 0; }
+.from > small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ib.looking .icon { animation: spin 1s linear infinite; }
 
 .hero { display: flex; align-items: flex-end; gap: 24px; padding: 24px 20px 20px; }
 .hero > .cover { width: clamp(130px, 17vw, 230px); }

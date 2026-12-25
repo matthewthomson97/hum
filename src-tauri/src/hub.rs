@@ -21,7 +21,7 @@ use crate::mood::{Mood, Stage};
 use crate::past::Past;
 use crate::usage::{self, Meter};
 use crate::outside::Outside;
-use crate::tidal::{Tidal, To, Wish};
+use crate::tidal::{Coming, Tidal, To, Wish};
 use crate::{lyrics, quality, sood, store};
 
 mod moods;
@@ -273,6 +273,11 @@ pub struct Hub {
     /// The sign-in that's waiting for the browser, to call off.
     tidal_wait: Mutex<Option<tokio::task::AbortHandle>>,
     wants_tidal: Notify,
+    /// What's saved on TIDAL and not in Roon yet, by kind: "tracks" and "albums".
+    coming: Mutex<HashMap<&'static str, Vec<Coming>>>,
+    wants_coming: Notify,
+    /// When hum last looked for new music without being asked.
+    looked: AtomicU64,
     mood: Mood,
     moods: Mutex<moods::Moods>,
     wants_mood: Notify,
@@ -392,6 +397,9 @@ impl Hub {
             meter: Meter::new(10),
             past: Past::new(&dir),
             wants_tidal: Notify::new(),
+            coming: Mutex::default(),
+            wants_coming: Notify::new(),
+            looked: AtomicU64::new(0),
             busy: Mutex::default(),
             conn: Mutex::default(),
             again: Notify::new(),
@@ -487,6 +495,7 @@ impl Hub {
         tokio::spawn(self.clone().quality_loop());
         tokio::spawn(self.clone().mood_loop());
         tokio::spawn(self.clone().tidal_loop());
+        tokio::spawn(self.clone().coming_loop());
         let me = self.clone();
         tokio::spawn(async move {
             let mut hold = me.tidal.hold.subscribe();
@@ -894,6 +903,9 @@ impl Hub {
         .await;
         self.busy.lock().unwrap().remove(kind);
         self.tell("library", json!({ "kind": kind, "error": r.as_ref().err() }));
+        if r.is_ok() && matches!(kind, "albums" | "tracks") {
+            self.find_coming();
+        }
         r
     }
 
@@ -1438,6 +1450,126 @@ impl Hub {
                 self.tell("library", json!({ "kind": k, "error": null }));
             }
         }
+        self.find_coming();
+    }
+
+    // ---- From TIDAL to Roon ----
+    // Roon copies what's saved on TIDAL now and then, and nobody but its own app can hurry it. So hum
+    // shows what's on its way, and keeps an eye on how many songs Roon has.
+
+    fn coming_value(&self) -> Value {
+        let c = self.coming.lock().unwrap();
+        let of = |k: &str| c.get(k).cloned().unwrap_or_default();
+        json!({ "tracks": of("tracks"), "albums": of("albums") })
+    }
+
+    /// Compares what TIDAL and Roon have. A list that hasn't been read from Roon has nothing missing.
+    fn find_coming(&self) {
+        let mut new = HashMap::new();
+        if self.tidal.on() {
+            let ix = self.index.lock().unwrap();
+            for kind in ["tracks", "albums"] {
+                let Some(i) = ix.get(kind).filter(|i| i.total > 0) else { continue };
+                let names: Vec<_> = i.items.iter().map(|x| (x.t.as_str(), x.s.as_deref())).collect();
+                new.insert(kind, self.tidal.coming(kind, &names, now()));
+            }
+        }
+        new.retain(|_, l| !l.is_empty());
+        let mut c = self.coming.lock().unwrap();
+        if *c == new {
+            return;
+        }
+        *c = new;
+        drop(c);
+        self.tell("coming", self.coming_value());
+        self.wants_coming.notify_one();
+    }
+
+    /// While something is on its way, asks Roon whether it has more by now: often at first, then less.
+    async fn coming_loop(self: Arc<Self>) {
+        loop {
+            let newest = self.coming.lock().unwrap().values().flatten().map(|c| c.at).max();
+            let Some(at) = newest else {
+                self.wants_coming.notified().await;
+                continue;
+            };
+            let wait = match now().saturating_sub(at) {
+                0..900 => 30,
+                900..7200 => 120,
+                _ => 600,
+            };
+            tokio::select! {
+                _ = tokio::time::sleep(Duration::from_secs(wait)) => {
+                    self.catch_up().await;
+                    // What has waited too long is let go of.
+                    self.find_coming();
+                }
+                _ = self.wants_coming.notified() => {}
+            }
+        }
+    }
+
+    /// Reads the songs and albums again if Roon has another number of them than before. Asking for the
+    /// number is next to nothing; reading thousands isn't.
+    async fn catch_up(&self) {
+        let mut new = false;
+        for kind in ["tracks", "albums"] {
+            let Some(had) = self.index.lock().unwrap().get(kind).map(|i| i.total).filter(|n| *n > 0) else { continue };
+            let (Ok(conn), Ok(at)) = (self.conn(), root(kind)) else { return };
+            let Ok(page) = self.browser.open(&conn, "hum-count", at, (0, 0), |_, _| {}).await else { return };
+            if page.total != had {
+                new |= self.refresh(kind).await.is_ok();
+            }
+        }
+        if new {
+            let _ = self.refresh("artists").await;
+        }
+    }
+
+    /// Asks TIDAL what was saved since, and says whether there's anything: `redate` is for the caller, once
+    /// Roon was asked too. If it takes long it goes on by itself: a sign-in that's being renewed must
+    /// not be broken off, or it's lost.
+    async fn glance(self: &Arc<Self>) -> Result<bool, String> {
+        if !self.tidal.on() || *self.tidal.hold.borrow() > now() {
+            return Ok(false);
+        }
+        let me = self.clone();
+        let mut task = tokio::spawn(async move {
+            let _doing = me.past.during("tidal");
+            me.tidal.glance(&me.tidal_id(), now()).await
+        });
+        if let Ok(r) = tokio::time::timeout(Duration::from_secs(15), &mut task).await {
+            return r.unwrap_or(Ok(false));
+        }
+        let me = self.clone();
+        tokio::spawn(async move {
+            if let Ok(Ok(true)) = task.await {
+                me.redate();
+            }
+        });
+        Ok(false)
+    }
+
+    /// Everything the button above a list does. Says how many are new in it.
+    async fn look(self: &Arc<Self>, kind: &str) -> Result<Value, String> {
+        let keys = || -> HashSet<String> { self.index.lock().unwrap().get(kind).map(|i| i.items.iter().map(|x| album_key(&x.t, x.s.as_deref())).collect()).unwrap_or_default() };
+        let had = keys();
+        let (asked, read) = tokio::join!(self.glance(), self.refresh(kind));
+        read?;
+        match kind {
+            "playlists" => {
+                self.wants_tidal.notify_one();
+                self.collages().await;
+            }
+            // A new song mostly brings an album along, and the other way round.
+            "tracks" | "albums" => self.catch_up().await,
+            _ => {}
+        }
+        if asked == Ok(true) {
+            self.redate();
+        }
+        let new = if had.is_empty() || kind == "playlists" { 0 } else { keys().difference(&had).count() };
+        Ok(json!({ "new": new, "error": asked.err().filter(|e| e != crate::tidal::OFF) }))
     }
 
     /// Looks for new additions when hum opens, every hour, and whenever the library is read again.
@@ -1454,6 +1586,7 @@ impl Hub {
                 }
                 // Disconnecting halfway isn't something going wrong.
                 self.tidal_is(|n| (n.reading, n.error) = (None, r.err().filter(|e| e != crate::tidal::OFF)));
+                self.catch_up().await;
                 self.redate();
                 self.collages().await;
             }
@@ -1977,6 +2110,23 @@ impl Hub {
                 }
                 Ok(Value::Null)
             }
+            "coming" => Ok(self.coming_value()),
+            // Looks for new music on TIDAL and in Roon: for one list when asked to, or by itself when
+            // somebody comes back to hum, which is once a minute at most.
+            "look" => match a["kind"].as_str() {
+                Some(kind) => self.look(kind).await,
+                None => {
+                    if now().saturating_sub(self.looked.load(Ordering::Relaxed)) >= 60 {
+                        self.looked.store(now(), Ordering::Relaxed);
+                        let new = self.glance().await == Ok(true);
+                        self.catch_up().await;
+                        if new {
+                            self.redate();
+                        }
+                    }
+                    Ok(Value::Null)
+                }
+            },
             "tidal" => Ok(self.tidal_value()),
             "tidal_connect" => self.tidal_connect(arg(&a, "id")?, a["mixes"] != false, a["adds"] != false).await,
             "tidal_cancel" => {
@@ -2246,6 +2396,7 @@ fn asked(cmd: &str, a: &Value) -> Option<String> {
         "open" => format!("open {} (level {})", word(&a["ref"]["h"]), a["ref"]["path"].as_array().map_or(0, Vec::len)),
         "set" if a["value"].is_boolean() && !a["key"].as_str()?.starts_with("sort.in.") => format!("set {} {}", word(&a["key"]), a["value"]),
         "refresh" => format!("refresh {}", word(&a["kind"])),
+        "look" if a["kind"].is_string() => format!("look for new {}", word(&a["kind"])),
         "search" | "reconnect" | "lyrics" | "onward_stop" | "stop_job" | "sleep" | "tidal_connect" | "tidal_disconnect" | "tidal_add" | "mood_make" | "clear_history" | "together_show" | "together_type" | "together_stop" | "together_end" => cmd.into(),
         _ => return None,
     })

@@ -61,6 +61,9 @@ const FORM: u32 = 3;
 const REFUSED: &str = "TIDAL said no (400).";
 const GONE: &str = "TIDAL has signed hum out. Connect again in Settings, Library.";
 pub const OFF: &str = "hum isn't connected to TIDAL.";
+/// How long something saved counts as on its way to Roon. What isn't there by then most likely never
+/// comes, or has another name in Roon.
+const ON_ITS_WAY: u64 = 3 * 24 * 60 * 60;
 
 /// A picture on TIDAL: an id that changes with it, and where each size of it is, by width.
 type Art = (String, Vec<(u32, String)>);
@@ -94,6 +97,19 @@ pub struct One {
 fn nought(n: &u32) -> bool {
     *n == 0
 }
+/// Something saved on TIDAL that Roon doesn't list yet.
+#[derive(Clone, Serialize, PartialEq, Debug)]
+pub struct Coming {
+    t: String,
+    s: String,
+    /// The album a song is on.
+    al: Option<String>,
+    /// Its cover, for `cover`.
+    k: Option<String>,
+    best: Option<String>,
+    pub at: u64,
+}
+
 /// An artist of something saved.
 #[derive(Clone, Default, Serialize, Deserialize, PartialEq, Debug)]
 struct Person {
@@ -326,6 +342,8 @@ pub struct Tidal {
     pace: tokio::sync::Mutex<Pace>,
     /// Until when TIDAL has asked hum to wait, in seconds since 1970, or 0.
     pub hold: tokio::sync::watch::Sender<u64>,
+    /// Held while reading what's saved, so that two readings don't undo each other.
+    saved: tokio::sync::Mutex<()>,
     /// Held while asking for a new access token, so two askers don't both use the refresh token.
     renewing: tokio::sync::Mutex<()>,
     /// Held while reading a playlist. `wanted` is how many are being waited for by someone, and
@@ -382,6 +400,7 @@ impl Tidal {
                 .unwrap_or_default(),
             pace: tokio::sync::Mutex::new(Pace { last: None, apart, until: None }),
             hold: tokio::sync::watch::Sender::new(0),
+            saved: Default::default(),
             renewing: Default::default(),
             reading: Default::default(),
             wanted: Default::default(),
@@ -717,15 +736,24 @@ impl Tidal {
         (new, along, r)
     }
 
-    /// Brings the dates up to date. The first time takes minutes for a big library; after that only
-    /// what's new is read, except once a week, to notice what was removed.
-    pub async fn sync(&self, id: &str, now: u64, step: impl Fn(&str, usize)) -> Result<(), String> {
-        self.expire(now);
-        let full = {
-            // What's been read of playlists stays, also when this has to begin again.
+    /// Only what was saved since the last look, albums and songs: two questions, mostly. Says whether
+    /// anything changed. Leaves it to `sync` when that's at it, or still has to read everything.
+    pub async fn glance(&self, id: &str, now: u64) -> Result<bool, String> {
+        let Ok(_one) = self.saved.try_lock() else { return Ok(false) };
+        let had = |k: &Kept| [&k.albums, &k.tracks].map(|l| (l.len(), l.iter().map(|o| o.at).max()));
+        let was = {
             let k = self.kept.lock().unwrap();
-            k.form != FORM || now > k.full + WEEK
+            if k.form != FORM {
+                return Ok(false);
+            }
+            had(&k)
         };
+        self.read_saved(id, now, false, |_, _| {}).await?;
+        Ok(had(&self.kept.lock().unwrap()) != was)
+    }
+
+    /// The saved albums and songs, all of them or what's new. Gives the artists that came along.
+    async fn read_saved(&self, id: &str, now: u64, full: bool, step: impl Fn(&str, usize)) -> Result<HashMap<String, Person>, String> {
         let mut people = HashMap::new();
         for (kind, name) in [("Albums", "albums"), ("Tracks", "songs")] {
             let known = {
@@ -750,6 +778,20 @@ impl Tidal {
             drop(k);
             r?;
         }
+        Ok(people)
+    }
+
+    /// Brings the dates up to date. The first time takes minutes for a big library; after that only
+    /// what's new is read, except once a week, to notice what was removed.
+    pub async fn sync(&self, id: &str, now: u64, step: impl Fn(&str, usize)) -> Result<(), String> {
+        self.expire(now);
+        let _one = self.saved.lock().await;
+        let full = {
+            // What's been read of playlists stays, also when this has to begin again.
+            let k = self.kept.lock().unwrap();
+            k.form != FORM || now > k.full + WEEK
+        };
+        let people = self.read_saved(id, now, full, step).await?;
         let mut playlists: Vec<Playlist> = Vec::new();
         let saved: [(&str, &str); 2] = [("collectionView", "FLAT"), ("include", "items.coverArt")];
         let owned = [("filter[owners.id]", "me"), ("include", "coverArt")];
@@ -959,6 +1001,19 @@ impl Tidal {
             "playlists" => items.iter().map(|(t, s)| find(&k.playlists, t, *s).map(|p| p.at)).collect(),
             _ => vec![None; items.len()],
         }
+    }
+
+    /// What was saved in the last days and isn't among these, all that Roon has: the newest first.
+    pub fn coming(&self, kind: &str, items: &[(&str, Option<&str>)], now: u64) -> Vec<Coming> {
+        let k = self.kept.lock().unwrap();
+        let ones = if kind == "albums" { &k.albums } else { &k.tracks };
+        let art = |o: &One| o.art.as_ref().map(|a| format!("tidal_album_{}", a.0));
+        let show = |o: &One| {
+            let home = o.of.iter().find_map(|id| k.homes.get(id).or_else(|| k.albums.iter().find(|a| a.id == *id)));
+            let best = Some(o.q.join(" ")).filter(|q| !q.is_empty());
+            Coming { t: o.t.clone(), s: o.a.join(", "), al: home.map(|h| h.t.clone()), k: art(o).or_else(|| art(home?)), best, at: o.at }
+        };
+        missing(ones, items, now.saturating_sub(ON_ITS_WAY)).into_iter().map(show).collect()
     }
 
     /// The day each album came out, or the album each saved song is on: of several, the earliest.
@@ -1595,6 +1650,25 @@ fn matched(ones: &[One], items: &[(&str, Option<&str>)]) -> Vec<Option<usize>> {
 fn dates(ones: &[One], items: &[(&str, Option<&str>)]) -> Vec<Option<u64>> {
     matched(ones, items).into_iter().map(|n| n.map(|n| ones[n].at).filter(|d| *d > 0)).collect()
 }
+/// Those saved after `since` that aren't among the items by title and any of their artists. What can't
+/// be streamed isn't waited for.
+fn missing<'a>(ones: &'a [One], items: &[(&str, Option<&str>)], since: u64) -> Vec<&'a One> {
+    let mut new: Vec<&One> = ones.iter().filter(|o| o.at > since && o.on != Some(false)).collect();
+    if new.is_empty() {
+        return new;
+    }
+    let titles: HashSet<String> = new.iter().map(|o| base(&o.t)).collect();
+    let mut there: HashMap<String, HashSet<String>> = HashMap::new();
+    for (t, s) in items {
+        let t = base(t);
+        if titles.contains(&t) {
+            there.entry(t).or_default().extend(names(s.unwrap_or("")));
+        }
+    }
+    new.retain(|o| !there.get(&base(&o.t)).is_some_and(|l| o.a.is_empty() || o.a.iter().any(|a| l.contains(&plain(a)))));
+    new.sort_by_key(|o| std::cmp::Reverse(o.at));
+    new
+}
 /// Roon gives only names, so a song that's also there in a version that plays isn't counted. If it's
 /// a lot of them, something else is the matter.
 fn unplayable(ones: &[One]) -> Vec<(String, String)> {
@@ -1762,6 +1836,16 @@ mod tests {
         };
         // The newest song counts, but not over the day the album itself was saved.
         assert_eq!(dates(&k.all_albums(), &[("Saved", Some("J")), ("Blue", Some("J")), ("Other", Some("J"))]), [Some(5), Some(70), None]);
+    }
+
+    #[test]
+    fn what_roon_doesnt_have_yet() {
+        let off = One { on: Some(false), ..one("Gone", "Ann", 90) };
+        let ones = [one("Old", "Ann", 10), one("Early", "Ann", 60), one("Late (feat. Cy)", "Ann|Cy", 80), one("Here (Remastered)", "Ann|Bo", 70), one("Fuse", "Bo", 75), off];
+        let there = [("Here", Some("Bo, Producer X")), ("Fuse", Some("Somebody Else")), ("Fuse (Live)", Some("Bo"))];
+        let names = |since| missing(&ones, &there, since).into_iter().map(|o| o.t.as_str()).collect::<Vec<_>>();
+        assert_eq!(names(50), ["Late (feat. Cy)", "Fuse", "Early"]);
+        assert!(names(100).is_empty());
     }
 
     #[test]
