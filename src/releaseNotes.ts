@@ -34,7 +34,7 @@ export const RELEASES: Written<Text>[] = [
         title: "Looks and movement",
         gist: "A progress bar to your taste, and small things that move more smoothly",
         notes: [
-          "The progress bar comes in six looks: the wave, a plain bar, bars that show how loud the song is, beads, a braid or a coil. Pick one under Settings, Look",
+          "The progress bar comes in five looks: the wave, a plain bar, bars that show how loud the song is, beads or a braid. Pick one under Settings, Look",
           "The queue reaches further down, and fades out before the progress bar",
           { windows: "The full screen cover no longer flickers as it opens and closes from a maximised window" },
           "Tracks by Recently played goes the way your history does. Songs with writers or guests in their credits used to count as never played there, and in Most played, Shuffle and Rediscover too",
