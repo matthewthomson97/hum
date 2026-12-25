@@ -7,12 +7,12 @@ use std::cell::RefCell;
 
 use tauri::WebviewWindow;
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
-use windows::Win32::Graphics::Gdi::{ClientToScreen, GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow};
+use windows::Win32::Graphics::Gdi::{BLACK_BRUSH, ClientToScreen, FillRect, GetMonitorInfoW, GetStockObject, HBRUSH, HDC, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow};
 use windows::Win32::System::Com::{CLSCTX_ALL, CoCreateInstance};
 use windows::Win32::UI::Shell::{DefSubclassProc, ITaskbarList2, SetWindowSubclass, TaskbarList};
 use windows::Win32::UI::WindowsAndMessaging::{
     GWL_STYLE, GetClientRect, GetWindowLongW, GetWindowRect, IsIconic, IsZoomed, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOSIZE, SWP_NOZORDER, SetWindowLongW, SetWindowPos,
-    WINDOWPOS, WM_NCCALCSIZE, WM_WINDOWPOSCHANGING, WS_OVERLAPPEDWINDOW,
+    WINDOWPOS, WM_ERASEBKGND, WM_NCCALCSIZE, WM_WINDOWPOSCHANGING, WS_OVERLAPPEDWINDOW,
 };
 
 thread_local! {
@@ -23,7 +23,17 @@ thread_local! {
 /// While it covers the screen, all of the window is the page: Tauri would keep it off the taskbar. And
 /// Windows would put a maximised window back in its usual place, so it's told where it goes here.
 unsafe extern "system" fn whole(h: HWND, msg: u32, w: WPARAM, l: LPARAM, _id: usize, _data: usize) -> LRESULT {
-    if matches!(msg, WM_NCCALCSIZE | WM_WINDOWPOSCHANGING) && WAS.with(|x| x.borrow().is_some()) && !unsafe { IsIconic(h) }.as_bool() {
+    let covers = || WAS.with(|x| x.borrow().is_some());
+    // Behind the page it's black then, like the page.
+    if msg == WM_ERASEBKGND && covers() {
+        let mut inside = RECT::default();
+        unsafe {
+            let _ = GetClientRect(h, &mut inside);
+            FillRect(HDC(w.0 as _), &inside, HBRUSH(GetStockObject(BLACK_BRUSH).0));
+        }
+        return LRESULT(1);
+    }
+    if matches!(msg, WM_NCCALCSIZE | WM_WINDOWPOSCHANGING) && covers() && !unsafe { IsIconic(h) }.as_bool() {
         if msg == WM_WINDOWPOSCHANGING
             && let Some(s) = screen(h)
         {
@@ -89,8 +99,9 @@ pub fn cover(h: HWND, on: bool) -> bool {
         if unsafe { !IsZoomed(h).as_bool() || GetWindowRect(h, &mut was).is_err() || !SetWindowSubclass(h, Some(whole), 0x68756d, 0).as_bool() } {
             return false;
         }
-        WAS.with(|x| *x.borrow_mut() = Some((was, style)));
+        // Before anything else: other messages can come in while it asks, and would see half of it done.
         over_taskbar(h, true);
+        WAS.with(|x| *x.borrow_mut() = Some((was, style)));
         // Windows won't let a maximised window with a frame go past where it belongs. This alone doesn't
         // show yet: it counts from the next step on, which is the one that makes it larger.
         unsafe { SetWindowLongW(h, GWL_STYLE, style & !(WS_OVERLAPPEDWINDOW.0 as i32)) };
