@@ -1764,6 +1764,7 @@ dependencies = [
  "tokio-tungstenite",
  "unicode-normalization",
  "uuid",
+ "windows",
  "windows-sys 0.61.2",
  "zip",
 ]

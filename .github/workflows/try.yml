@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
     inputs:
       run:
-        description: The build's run id (the number in its address), "scroll" to see how a page scrolls on a Mac, "cover" to film the cover going to the whole screen there, or "dock" to see whether an icon in the Dock survives an update
+        description: The build's run id (the number in its address), "scroll" to see how a page scrolls on a Mac, "cover" to film the cover going to the whole screen there, "film" to film that on Windows, with a build's run id to film that one as well, or "dock" to see whether an icon in the Dock survives an update
         required: true
 
 permissions:
@@ -14,7 +14,7 @@ permissions:
 
 jobs:
   try:
-    if: ${{ !contains(fromJSON('["scroll", "cover", "dock"]'), inputs.run) }}
+    if: ${{ !contains(fromJSON('["scroll", "cover", "dock"]'), inputs.run) && !startsWith(inputs.run, 'film') }}
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -40,6 +40,45 @@ jobs:
           path: pictures/*
           if-no-files-found: ignore
           retention-days: 7
+
+  # Named like the build's, for its saved work.
+  build:
+    if: startsWith(inputs.run, 'film')
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+      - run: npm ci --ignore-scripts
+      - run: choco install ffmpeg -y --no-progress | Select-Object -Last 3
+      - run: pip install -q numpy pillow
+      - id: which
+        shell: bash
+        env:
+          RUN: ${{ inputs.run }}
+        run: echo "id=${RUN//[^0-9]/}" >> "$GITHUB_OUTPUT"
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - uses: swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          workspaces: src-tauri -> target
+          save-if: false
+      - run: npx tauri build --bundles nsis --config '{"bundle":{"createUpdaterArtifacts":false}}'
+        shell: bash
+      - if: steps.which.outputs.id
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: installer
+          path: out
+          run-id: ${{ steps.which.outputs.id }}
+          github-token: ${{ github.token }}
+      - shell: pwsh
+        run: |
+          Set-DisplayResolution -Width 1920 -Height 1080 -Force
+          $old = Get-ChildItem out/*-setup.exe -ErrorAction SilentlyContinue | Select-Object -First 1
+          if ($old) { ./tools/film-whole.ps1 -Installer $old.FullName -Name before }
+          ./tools/film-whole.ps1 -Installer (Get-ChildItem src-tauri/target/release/bundle/nsis/*-setup.exe | Select-Object -First 1).FullName -Name now
 
   dock:
     if: inputs.run == 'dock'
