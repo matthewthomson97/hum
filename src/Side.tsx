@@ -26,7 +26,7 @@ const NONE: string[] = [], NOTHING: Recent = {};
 const ends = (id: "home" | "discover" | "mood" | "history" | "stats" | "settings", icon: IconName): Entry => ({ id, name: id[0].toUpperCase() + id.slice(1), icon, route: { at: id } });
 /** Everything that can be in the menu now, in your order, and what of it is hidden. */
 export function useMenu() {
-  const mood = useSetting("mood", false), roon = use((s) => s.roon), known = useSetting("services", NO_NAMES);
+  const makes = useSetting("mood", false), lists = use((s) => s.moods.length > 0), mood = makes || lists, roon = use((s) => s.roon), known = useSetting("services", NO_NAMES);
   const yours = useSetting("menu.order", NONE), hidden = useSetting("menu.hidden", NONE);
   return useMemo(() => {
     const own: Entry[] = [

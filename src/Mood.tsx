@@ -7,7 +7,7 @@ import { Wave } from "./Mark";
 import { Icon } from "./Icon";
 import { ago } from "./logic";
 import { Anyway } from "./Working";
-import { keep, known, leftToGame, onMood, previous, refreshed, shown, swapped, who } from "./moods";
+import { changes, keep, known, leftToGame, onMood, previous, refreshed, shown, swapped, who } from "./moods";
 import { ask, get, go, openSettings, play, save, say, set, setting, use, useSetting } from "./store";
 import { Row } from "./things";
 import { usePicks } from "./select";
@@ -36,8 +36,9 @@ let typed = "";
 let turn = 0;
 
 function store(l: MoodList[]) {
+  const was = get().moods;
   set({ moods: l });
-  ask("mood_keep", { lists: l });
+  ask("mood_keep", changes(was, l));
 }
 const put = (l: MoodList) => store(keep(get().moods, l));
 const seconds = () => Math.floor(Date.now() / 1000);
@@ -120,9 +121,11 @@ export function MoodPage() {
   };
   const remove = (l: MoodList) => (store(lists.filter((x) => x.id !== l.id)), show());
 
-  if (!on || !mood) return <div className="empty"><p>Mood playlists are off.</p><button className="btn main" onClick={() => openSettings("mood")}>Open its settings</button></div>;
-  if (mood.stage !== "ready") {
-    const busy = mood.stage !== "missing";
+  // Lists can be here without a model: from the other computer, or from before it was removed.
+  const able = on && mood?.stage === "ready", some = lists.length > 0;
+  if (!mood || (!on && !some)) return <div className="empty"><p>Mood playlists are off.</p><button className="btn main" onClick={() => openSettings("mood")}>Open its settings</button></div>;
+  const busy = mood.stage === "getting" || mood.stage === "checking";
+  if (!able && !some) {
     return (
       <div className="empty coming">
         <p>{busy ? <><b>{coming(mood)}</b>{mood.stage === "getting" && ` ${gb(mood.done)} of ${gb(mood.size)}`}</> : `The model that picks the songs isn't on this ${PC} yet.`}</p>
@@ -149,6 +152,7 @@ export function MoodPage() {
   const top = (
     <div className="mood">
       <h1>Mood<Dot /></h1>
+      {able ? <>
       <form className="moodask" onSubmit={(e) => (e.preventDefault(), make(text))}>
         <Field id="filter" value={text} onChange={type} label="What's the mood?" autoFocus />
         <Segments label="How many songs" value={n} options={LENGTHS.map(([v, t]) => [v, `${t} songs`])} onChange={(v) => !making && (list ? resize(list, Number(v)) : save("mood.n", v))} />
@@ -160,9 +164,16 @@ export function MoodPage() {
       {!making && mood.rated < mood.albums && (
         <div className="acts wrap"><p className="note">{mood.enough ? "You can already make playlists, from the albums rated so far." : "hum is getting to know your albums. You can start in a few minutes."} {ratingText(mood)}.</p><Pause />{mood.paused === "game" && <Anyway />}</div>
       )}
+      </> : (
+        <div className="acts wrap">
+          <p className="note" role="status">{!on ? `Mood playlists are switched off on this ${PC}. These still play, but it can't make new ones.` : busy ? `${coming(mood)}${mood.stage === "getting" ? "." : ""} New ones can be made once the model is here.` : `These play without the model. To make new ones on this ${PC}, get it in Settings.`}</p>
+          <button className="btn" onClick={() => openSettings("mood")}>Open its settings</button>
+          {on && mood.error && <p className="note bad" role="alert">{mood.error}</p>}
+        </div>
+      )}
       {!list && (
         <>
-          <p className="acts wrap">{IDEAS.map((t) => <button key={t} className="btn small" disabled={!!making || !mood.enough} onClick={() => make(t)}>{t}</button>)}</p>
+          {able && <p className="acts wrap">{IDEAS.map((t) => <button key={t} className="btn small" disabled={!!making || !mood.enough} onClick={() => make(t)}>{t}</button>)}</p>}
           {group("Saved", lists.filter((l) => l.saved))}
           {group("Made before", lists.filter((l) => !l.saved))}
         </>
@@ -174,7 +185,7 @@ export function MoodPage() {
           <p className="acts wrap">
             <button className="btn main" onClick={() => play(refs)}><Icon name="play" size={18} />Play</button>
             <button className="btn" onClick={() => play(refs, "queue")}>Add to end of queue</button>
-            <button className="btn" disabled={!!making} title="The same mood, with other songs. These stay one click away" onClick={() => refresh(list)}>Refresh</button>
+            {able && <button className="btn" disabled={!!making || !mood.enough} title="The same mood, with other songs. These stay one click away" onClick={() => refresh(list)}>Refresh</button>}
             {!!list.before?.length && <button className="btn" disabled={!!making} onClick={() => put(previous(list))}>Previous version</button>}
             <button className="btn" aria-pressed={!!list.saved} title={list.saved ? "It stays under Made before for a while" : "Lists that aren't saved go once there are 30 newer ones"} onClick={() => put({ ...list, saved: !list.saved })}>{list.saved ? "Don't save" : "Save"}</button>
             <button className="btn" title="As a playlist in your TIDAL account, which Roon shows too" onClick={() => saveList(songs.flatMap((s) => wishOf(s.ref, s.s, s.al || undefined) ?? []), list.q)}>Save to TIDAL</button>
@@ -219,7 +230,7 @@ export function MoodSettings() {
             {stage === "ready" && (sure ? <><button className="btn" onClick={() => setSure(false)}>Keep it</button><button className="btn main" onClick={() => (setSure(false), ask("mood_remove"))}>Remove it</button></> : <button className="btn" onClick={() => setSure(true)}>Remove</button>)}
           </div>
           {stage === "getting" && <progress aria-label="Download" value={done} max={size} />}
-          {sure && stage === "ready" && <p className="note">{old ? "Frees 6.7 GB" : `Frees ${gb(size)}`}. Saved playlists stay, and so does what hum learned about your albums.</p>}
+          {sure && stage === "ready" && <p className="note">{old ? "Frees 6.7 GB" : `Frees ${gb(size)}`}. Your playlists stay and still play, and so does what hum learned about your albums.</p>}
           {on && stage === "ready" && <Toggle on={games} label="Pause while a game is open" note={`Leaves the ${CARD} to the game until you close it, also for a playlist that's being made. For a film or anything else that fills the screen, until two minutes after`} onChange={(v) => save("mood.games", v)} />}
           {error && <p className="note bad" role="alert">{error} {stage === "ready" && <button className="link" onClick={() => ask("mood_try")}>Try again</button>}</p>}
         </section>

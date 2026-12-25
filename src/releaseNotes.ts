@@ -16,6 +16,7 @@ export const RELEASES: Release[] = [
     headline: "Mood playlists that go to TIDAL",
     notes: [
       "Mood playlists can be saved to TIDAL, as a normal playlist that Roon shows too",
+      "Mood playlists are on both your PC and your Mac once those are paired in Settings, Sync. They play without the model, which is only needed to make new ones",
     ],
   },
   {

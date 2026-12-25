@@ -40,6 +40,12 @@ async fn set(h: &Arc<Hub>, k: &str, v: Value) {
 async fn ask(h: &Arc<Hub>, cmd: &str) -> Value {
     h.call(cmd, json!({})).await.unwrap()
 }
+async fn lists(h: &Arc<Hub>) -> Vec<String> {
+    ask(h, "mood_kept").await.as_array().unwrap().iter().map(|l| format!("{} {}", l["id"].as_str().unwrap(), l["q"].as_str().unwrap())).collect()
+}
+async fn change(h: &Arc<Hub>, put: Value, gone: Value) {
+    h.call("mood_keep", json!({ "put": put, "gone": gone })).await.unwrap();
+}
 async fn setting(h: &Arc<Hub>, k: &str) -> Value {
     ask(h, "state").await["settings"][k].clone()
 }
@@ -166,4 +172,40 @@ async fn a_wrong_code_and_what_stays_after_parting() {
     pair(&pc, &mac).await;
     tokio::time::sleep(Duration::from_millis(500)).await;
     assert_eq!(titles(&ask(&pc, "history").await), ["one", "two", "three"]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn mood_playlists_on_both() {
+    let (p, m) = (dir("pc3"), dir("mac3"));
+    let list = |id: &str, q: &str, at: u64| json!({ "id": id, "q": q, "at": at, "n": 1, "songs": [{ "t": "one", "k": "tidal_x", "ref": { "h": "albums", "path": [] } }, { "t": "two", "k": "c1" }] });
+    // Made before hum kept track of changes, one of them before they had a number.
+    let old = json!([list("a", "rain", 300), { "q": "old", "songs": [] }]);
+    std::fs::write(p.join("moods.json"), old.to_string()).unwrap();
+    std::fs::write(m.join("moods.json"), json!([list("b", "sun", 200)]).to_string()).unwrap();
+    let (pc, mac) = (hum(&p, 19631, false, 19630).await, hum(&m, 19631, true, 19630).await);
+    let number = ask(&pc, "mood_kept").await[1]["id"].as_str().unwrap().to_string();
+    // Deleted before they're a pair: nothing to do with the other one.
+    change(&mac, json!([list("c", "gone", 100)]), json!([])).await;
+    change(&mac, json!([]), json!(["c"])).await;
+    pair(&mac, &pc).await;
+    let all = [String::from("a rain"), "b sun".into(), format!("{number} old")];
+    until!("all of them", lists(&pc).await == all && lists(&mac).await == all);
+    // Covers from TIDAL stay where they are.
+    assert_eq!(ask(&pc, "mood_kept").await[0]["songs"][0]["k"], "tidal_x");
+    let there = ask(&mac, "mood_kept").await[0]["songs"].clone();
+    assert!(there[0]["k"].is_null() && there[0]["t"] == "one" && there[1]["k"] == "c1");
+
+    change(&mac, json!([list("a", "more rain", 300)]), json!(["b"])).await;
+    until!("a change and one deleted", lists(&pc).await == ["a more rain".to_string(), format!("{number} old")]);
+    change(&pc, json!([list("d", "new", 900)]), json!([])).await;
+    until!("a new one first", lists(&mac).await.first().is_some_and(|l| l == "d new"));
+
+    // While they're apart, both go on. What was deleted doesn't come back, and nothing is lost.
+    ask(&pc, "together_end").await;
+    until!("no pair", ask(&mac, "together").await["peer"].is_null());
+    change(&mac, json!([list("e", "alone", 950)]), json!(["d"])).await;
+    change(&pc, json!([list("a", "last word", 300)]), json!([])).await;
+    pair(&pc, &mac).await;
+    let all = ["e alone".to_string(), "a last word".into(), format!("{number} old")];
+    until!("the same again", lists(&pc).await == all && lists(&mac).await == all);
 }

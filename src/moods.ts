@@ -20,6 +20,9 @@ export function keep(l: MoodList[], one: MoodList): MoodList[] {
   return all.filter((x) => x.saved || x.id === one.id || ++recent < RECENT);
 }
 
+/** What's different between two of these, by the same objects: the ones to put in, and those that went. */
+export const changes = (was: MoodList[], now: MoodList[]) => ({ put: now.filter((x) => !was.includes(x)), gone: was.filter((x) => !now.some((y) => y.id === x.id)).map((x) => x.id) });
+
 /** Who's on a song, as hum compares names. Lists from before only know the album's artist. */
 export const who = (s: MoodSong): string[] => {
   const by = s.who ?? [` ${(s.of.split("\u0001")[1] ?? "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim()} `];

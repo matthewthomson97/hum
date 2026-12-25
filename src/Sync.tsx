@@ -28,7 +28,7 @@ function Alone() {
   return (
     <>
       <section className="part">
-        <p>With hum on your {OTHER} too, both can have the same history, stats and settings. They find each other on your home network and talk directly, locked with a key only those two have. Nothing goes over the internet.</p>
+        <p>With hum on your {OTHER} too, both can have the same history, stats, mood playlists and settings. They find each other on your home network and talk directly, locked with a key only those two have. Nothing goes over the internet.</p>
         {error && <p className="note" role="alert"><b>{error}</b></p>}
       </section>
       <section className="part">
@@ -89,8 +89,9 @@ function What() {
       <h3>What goes along</h3>
       <dl className="shares">
         <div><dt>History and stats</dt><dd>What either one heard, in every room. If both were open, a play counts once. Clearing the history clears it on both</dd></div>
+        <div><dt>Mood playlists</dt><dd>All of them, saved or not. They play on both, also where the model isn't installed</dd></div>
         <div><dt>Settings</dt><dd>The left menu, your genre categories, how lists are sorted, the look, records, playlist covers, room names and what happens when you press things. The last change counts, on either. The first time, those of the hum with the longer history do</dd></div>
-        <div><dt>Not these</dt><dd>Window and cover size, where panels open, burn-in protection and Drift, the room in use, connections and sign-ins, and mood playlists. Each computer keeps its own</dd></div>
+        <div><dt>Not these</dt><dd>Window and cover size, where panels open, burn-in protection and Drift, the room in use, connections and sign-ins, and the model for mood playlists. Each computer keeps its own</dd></div>
       </dl>
     </section>
   );

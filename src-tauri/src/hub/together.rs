@@ -31,6 +31,8 @@ const PING: Duration = Duration::from_secs(15);
 const GONE: Duration = Duration::from_secs(45);
 /// Clocks further apart than this get a mention: plays could count twice.
 const CLOCKS: u64 = 25;
+/// Of so many deleted mood playlists it's remembered that they were.
+const GONE_MOST: usize = 1000;
 
 /// The settings that go along. Whatever belongs to a computer, its screen or its connections isn't
 /// here, and neither is what hum works out by itself.
@@ -79,12 +81,15 @@ struct Kept {
     stamps: HashMap<String, u64>,
     /// When hum first looked through the library: albums it found then count as old.
     looked: Option<u64>,
+    /// When each mood playlist was last changed, and when others were deleted, in milliseconds.
+    lists: HashMap<String, u64>,
+    gone: HashMap<String, u64>,
     /// When the two were last in step.
     last: u64,
 }
 impl Default for Kept {
     fn default() -> Kept {
-        Kept { id: uuid::Uuid::new_v4().to_string(), peer: None, first: false, marks: Default::default(), cleared: 0, stamps: HashMap::new(), looked: None, last: 0 }
+        Kept { id: uuid::Uuid::new_v4().to_string(), peer: None, first: false, marks: Default::default(), cleared: 0, stamps: HashMap::new(), looked: None, lists: HashMap::new(), gone: HashMap::new(), last: 0 }
     }
 }
 
@@ -134,7 +139,12 @@ struct Have {
 #[derive(Serialize, Deserialize)]
 #[serde(tag = "is", rename_all = "lowercase")]
 enum Said {
-    Hello { name: String, now: u64, first: bool, plays: u64, have: [Have; 2], cleared: u64, settings: HashMap<String, (u64, Value)>, looked: u64, seen: HashMap<String, u64> },
+    Hello { name: String, now: u64, first: bool, plays: u64, have: [Have; 2], cleared: u64, settings: HashMap<String, (u64, Value)>, looked: u64, seen: HashMap<String, u64>,
+        // From 0.10 on: which mood playlists there are, and which no longer.
+        #[serde(default)] lists: HashMap<String, u64>, #[serde(default)] gone: HashMap<String, u64> },
+    /// A mood playlist, or that one was deleted.
+    List { at: u64, list: Value },
+    Gone { id: String, at: u64 },
     Plays { which: usize, epoch: String, base: u64, start: u64, plays: Vec<Play> },
     /// A piece that came didn't join up with what's there.
     Want { which: usize, have: Have },
@@ -152,6 +162,7 @@ enum Said {
 enum Tell {
     Plays(usize),
     Set(String),
+    List(String),
     Clear(u64),
     Bye,
 }
@@ -230,6 +241,18 @@ fn from_hex(s: &str) -> Option<Key> {
 /// The two sides of a greeting, the same for both.
 fn about(what: &str, caller: &str, called: &str) -> Vec<u8> {
     sha2::Sha256::digest(json!([what, caller, called]).to_string()).to_vec()
+}
+
+/// Takes out the covers that came from TIDAL, wherever they are in a playlist.
+fn without_tidal(v: &mut Value) {
+    match v {
+        Value::Object(o) => {
+            o.retain(|k, v| k != "k" || !v.as_str().is_some_and(|s| s.starts_with("tidal_")));
+            o.values_mut().for_each(without_tidal);
+        }
+        Value::Array(l) => l.iter_mut().for_each(without_tidal),
+        _ => {}
+    }
 }
 
 /// Two values of one setting from before the two knew each other. `a` is the one that counts; from
@@ -329,6 +352,64 @@ impl Hub {
         }
         self.together.save();
         self.together.send(Tell::Set(k.into()));
+    }
+
+    /// The page changed these mood playlists, or deleted them.
+    pub(super) fn lists_changed(&self, ids: &[String]) {
+        let there = self.lists();
+        {
+            let mut k = self.together.kept.lock().unwrap();
+            for id in ids {
+                let at = ms().max(k.lists.remove(id).max(k.gone.remove(id)).unwrap_or(0) + 1);
+                if there.contains_key(id) { &mut k.lists } else { &mut k.gone }.insert(id.clone(), at);
+            }
+            if k.gone.len() > GONE_MOST {
+                let mut l: Vec<u64> = k.gone.values().copied().collect();
+                l.sort_unstable();
+                let from = l[l.len() - GONE_MOST];
+                k.gone.retain(|_, t| *t >= from);
+            }
+        }
+        self.together.save();
+        for id in ids {
+            self.together.send(Tell::List(id.clone()));
+        }
+    }
+    /// One of them, as it goes to the other computer. TIDAL's covers stay here.
+    fn list_for(&self, id: &str) -> Said {
+        let list = self.lists().remove(id);
+        let k = self.together.kept.lock().unwrap();
+        match list {
+            Some(mut list) => {
+                without_tidal(&mut list);
+                Said::List { at: k.lists.get(id).copied().unwrap_or(1), list }
+            }
+            None => Said::Gone { id: id.into(), at: k.gone.get(id).copied().unwrap_or(0) },
+        }
+    }
+    /// Takes one in, or out, if that's newer than what's known here.
+    fn take_list(&self, id: &str, at: u64, list: Option<Value>) -> bool {
+        {
+            let there = self.lists().contains_key(id);
+            let mut k = self.together.kept.lock().unwrap();
+            let known = k.lists.get(id).copied().unwrap_or(there as u64).max(k.gone.get(id).copied().unwrap_or(0));
+            if id.is_empty() || at <= known {
+                return false;
+            }
+            k.lists.remove(id);
+            k.gone.remove(id);
+            if list.is_some() { &mut k.lists } else { &mut k.gone }.insert(id.into(), at);
+        }
+        match list {
+            Some(l) => self.change_lists(vec![l], &[]),
+            None => self.change_lists(vec![], &[id.to_string()]),
+        }
+        true
+    }
+    fn tell_lists(&self) {
+        self.together.save();
+        let kept = self.moods.lock().unwrap().kept.clone();
+        self.tell("moods", json!(kept));
     }
 
     pub(super) fn clear_history(&self, at: u64) {
@@ -776,6 +857,10 @@ impl Hub {
                         let (at, value) = (self.together.kept.lock().unwrap().stamps.get(&key).copied().unwrap_or(0), self.setting(&key));
                         line.say(&Said::Set { key, at, value }).await?;
                     }
+                    Some(Tell::List(id)) => {
+                        let v = self.list_for(&id);
+                        line.say(&v).await?;
+                    }
                     Some(Tell::Clear(at)) => line.say(&Said::Clear { at }).await?,
                     Some(Tell::Bye) => line.say(&Said::Bye).await?,
                     // Unpaired, or there's a newer connection.
@@ -806,9 +891,11 @@ impl Hub {
         let plays = self.history.lock().unwrap().len() as u64;
         let seen = self.seen.lock().unwrap().clone();
         let have = self.together.have();
+        let there = self.lists();
         let k = self.together.kept.lock().unwrap();
         let settings = settings.into_iter().filter(|(n, _)| shared(n)).map(|(n, v)| (k.stamps.get(&n).copied().unwrap_or(0), n, v)).map(|(at, n, v)| (n, (at, v))).collect();
-        Said::Hello { name: nearby::name(), now: now(), first: k.first, plays, have, cleared: k.cleared, settings, looked: looked(k.looked, &seen), seen }
+        Said::Hello { name: nearby::name(), now: now(), first: k.first, plays, have, cleared: k.cleared, settings, looked: looked(k.looked, &seen), seen,
+            lists: there.into_keys().map(|id| (k.lists.get(&id).copied().unwrap_or(1), id)).map(|(at, id)| (id, at)).collect(), gone: k.gone.clone() }
     }
 
     /// The part of a list that somebody lacks: all of it, or what's new since `have` with the last few
@@ -829,7 +916,7 @@ impl Hub {
     /// Takes in what the other one said, and gives what to answer.
     fn heard_from(&self, m: Said) -> Vec<Said> {
         match m {
-            Said::Hello { name, now: theirs, first, plays, have, cleared, settings, looked, seen } => {
+            Said::Hello { name, now: theirs, first, plays, have, cleared, settings, looked, seen, lists, gone } => {
                 self.together.now.lock().unwrap().clocks = theirs.abs_diff(now());
                 if cleared > self.together.kept.lock().unwrap().cleared {
                     self.forget_plays(cleared);
@@ -845,7 +932,31 @@ impl Hub {
                 }
                 self.together.save();
                 self.tell_together();
-                [HISTORY, SKIPS].map(|w| self.piece(w, Some(&have[w]))).into()
+                let went = gone.into_iter().filter(|(id, at)| self.take_list(id, *at, None)).count();
+                if went > 0 {
+                    self.tell_lists();
+                }
+                let mut out: Vec<Said> = [HISTORY, SKIPS].map(|w| self.piece(w, Some(&have[w]))).into();
+                // The playlists it lacks, or has as they were before.
+                let mine = self.lists();
+                let k = self.together.kept.lock().unwrap();
+                let new: Vec<&String> = mine.keys().filter(|id| k.lists.get(*id).copied().unwrap_or(1) > lists.get(*id).copied().unwrap_or(0)).collect();
+                drop(k);
+                out.extend(new.into_iter().map(|id| self.list_for(id)));
+                out
+            }
+            Said::List { at, list } => {
+                let id = list["id"].as_str().unwrap_or("").to_string();
+                if self.take_list(&id, at, Some(list)) {
+                    self.tell_lists();
+                }
+                vec![]
+            }
+            Said::Gone { id, at } => {
+                if self.take_list(&id, at, None) {
+                    self.tell_lists();
+                }
+                vec![]
             }
             Said::Plays { which: which @ 0..=1, epoch, base, start, plays } => {
                 let mut fits = true;
