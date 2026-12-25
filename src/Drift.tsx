@@ -7,7 +7,7 @@ import { Cover, IconButton } from "./bits";
 import { colours } from "./logic";
 import { useGone } from "./awake";
 import { groundOf } from "./grounds";
-import { eachDot, fillScreen, fillsScreen, pattern, pixels } from "./look";
+import { eachDot, fillScreen, fillsScreen, pattern, pixels, reach } from "./look";
 import { night, plainNight, sway, type Night } from "./night";
 import { playhead } from "./playhead";
 import { useGuard } from "./screens";
@@ -160,7 +160,7 @@ export function Drift() {
     let over = false, sizes = () => {};
     const start = () => pattern().then((fine) => {
       if (over) return;
-      const by = plain ? undefined : night(c, fine);
+      const by = plain ? undefined : night(c, fine, reach);
       // The graphics card took it on and let go of it again. What it had can't be painted on in another way.
       if (!by && !plain && c.getContext("webgl2")) return setPlain(true);
       sizes();

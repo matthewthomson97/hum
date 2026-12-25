@@ -484,6 +484,23 @@ async fn dates_from_tidal() {
     let r = hub.call("tidal_add", json!({ "items": [{ "t": "Never Made", "s": "Nobody" }], "to": { "new": "Empty" } })).await.unwrap();
     assert_eq!(r, json!({ "added": 0, "already": 0, "missing": ["Never Made"] }));
     assert!(!hub.call("tidal_lists", json!({})).await.unwrap().as_array().unwrap().iter().any(|l| l["t"] == "Empty"));
+    // One of TIDAL's own that Roon gives no songs of: that's said, and TIDAL has its cover and songs.
+    let at = |t: &str| {
+        let path = ["TIDAL", "What's New", "Playlists", "Recommended", t].map(|t| json!({ "t": t }));
+        json!({ "h": "browse", "path": path })
+    };
+    let page = hub.call("open", json!({ "ref": at("Open Door") })).await.unwrap();
+    assert_eq!((page["missing"].as_u64(), page["items"].as_array().unwrap().len()), (Some(20), 1));
+    // Glances go on from where the last one was, and find the same.
+    for (t, n) in [("Paper Lanterns", 21), ("Rooftops", 21), ("Open Door", 1), ("Paper Lanterns", 21)] {
+        let p = hub.call("peek", json!({ "ref": at(t), "most": 60, "lane": 1 })).await.unwrap();
+        assert_eq!((p["title"].as_str(), p["items"].as_array().unwrap().len(), p["missing"].is_null()), (Some(t), n, n > 1));
+    }
+    let o = hub.call("tidal_offer", json!({ "t": "Open Door", "n": 20 })).await.unwrap();
+    assert!(hub.cover(o[1].as_str().unwrap(), 300).await.is_some(), "{o}");
+    assert_eq!(hub.call("tidal_mix", json!({ "id": o[0] })).await.unwrap().as_array().unwrap().len(), 20);
+    assert!(hub.call("tidal_offer", json!({ "t": "Nothing Like It", "n": 20 })).await.unwrap().is_null());
+
     // To the library, and again: TIDAL turns down the lot when one of them is there already.
     let two = json!([{ "t": albums[5]["t"], "s": albums[5]["s"] }, { "t": albums[6]["t"], "s": albums[6]["s"] }]);
     let r = hub.call("tidal_add", json!({ "items": [two[0]], "albums": true, "to": "library" })).await.unwrap();

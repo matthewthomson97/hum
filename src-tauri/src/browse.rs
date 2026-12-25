@@ -58,6 +58,19 @@ pub struct Page {
     pub image: Option<String>,
     pub total: u64,
     pub items: Vec<Item>,
+    /// How many songs Roon says are in here while it gives none of them, as it does with some of a
+    /// streaming service's playlists.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub missing: Option<u64>,
+}
+
+/// The number in "20 Tracks".
+fn songs_said(s: &str) -> Option<u64> {
+    let (n, what) = s.trim().split_once(' ')?;
+    if !matches!(what.to_lowercase().as_str(), "track" | "tracks") {
+        return None;
+    }
+    n.replace([',', '.'], "").parse().ok()
 }
 
 fn text(v: &Value, k: &str) -> Option<String> {
@@ -185,9 +198,28 @@ impl Session<'_> {
         self.browse(b).await
     }
 
+    /// The same, going back only as far as needed from where this session already is.
+    async fn walk_from(&self, was: &[Step], path: &[Step]) -> Result<(Value, Value), String> {
+        // The last step is always taken again, or a list would never be read anew.
+        let same = was.iter().zip(path).take_while(|(a, b)| a == b).count().min(path.len().saturating_sub(1));
+        let up = was.len() - same;
+        if same == 0 || up == 0 {
+            return Err("Nothing to go on from.".into());
+        }
+        let list = self.browse(json!({ "pop_levels": up })).await?["list"].clone();
+        if list["level"] != json!(same) {
+            return Err("Roon is somewhere else.".into());
+        }
+        self.down(list, &path[same..]).await
+    }
+
     /// Walks to the list a Ref points at. Returns the list, and the item that led into it.
     async fn walk(&self, at: &Ref, path: &[Step]) -> Result<(Value, Value), String> {
-        let mut list = self.root(at.input.as_deref()).await?;
+        let list = self.root(at.input.as_deref()).await?;
+        self.down(list, path).await
+    }
+
+    async fn down(&self, mut list: Value, path: &[Step]) -> Result<(Value, Value), String> {
         let mut from = Value::Null;
         for step in path {
             let total = list["count"].as_u64().unwrap_or(0);
@@ -231,6 +263,8 @@ fn choose(items: &[Value], act: Act) -> Option<&Value> {
 #[derive(Default)]
 pub struct Browser {
     locks: std::sync::Mutex<HashMap<String, Arc<Mutex<()>>>>,
+    /// Where the sessions for a glance are, as those go from one thing to the next beside it.
+    places: std::sync::Mutex<HashMap<String, Ref>>,
 }
 
 impl Browser {
@@ -243,7 +277,17 @@ impl Browser {
     pub async fn open(&self, conn: &Conn, session: &str, mut at: Ref, (from_item, cap): (u64, u64), step: impl Fn(u64, u64)) -> Result<Page, String> {
         let _one = self.lock(session).await;
         let s = Session { conn, key: session, hierarchy: at.h.clone() };
-        let (mut list, mut from) = s.walk(&at, &at.path).await?;
+        let glance = session.starts_with("hum-glance");
+        // Taken out, so that nothing goes on from a place where something went wrong.
+        let was = self.places.lock().unwrap().remove(session).filter(|w| glance && w.h == at.h && w.input == at.input);
+        let near = match &was {
+            Some(w) => s.walk_from(&w.path, &at.path).await.ok(),
+            None => None,
+        };
+        let (mut list, mut from) = match near {
+            Some(l) => l,
+            None => s.walk(&at, &at.path).await?,
+        };
         // Search and artist pages put a page with only the album itself in between.
         for _ in 0..2 {
             if list["count"] != 1 || at.path.is_empty() {
@@ -275,7 +319,13 @@ impl Browser {
             step(base + page.len() as u64, total);
         }
         let image = |v: &Value| v["image_key"].as_str().map(str::to_string);
+        if glance {
+            self.places.lock().unwrap().insert(session.into(), at.clone());
+        }
+        let said = |v: &Value| text(v, "subtitle").and_then(|s| songs_said(&s)).filter(|n| *n > 0);
+        let none = from_item == 0 && items.iter().all(|i| i.h.as_deref() == Some("action_list") && i.t.starts_with("Play "));
         Ok(Page {
+            missing: said(&list).or_else(|| said(&from)).filter(|_| none && total < 2),
             title: text(&list, "title").or_else(|| text(&from, "title")).unwrap_or_default(),
             subtitle: text(&list, "subtitle").or_else(|| text(&from, "subtitle")),
             image: image(&list).or_else(|| image(&from)),

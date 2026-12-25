@@ -31,8 +31,11 @@ export const RELEASES: Written<Text>[] = [
     headline: "Mood playlists that go to TIDAL",
     notes: [
       "Mood playlists can be saved to TIDAL, as a normal playlist that Roon shows too",
+      "TIDAL's own playlists get their covers much sooner: from TIDAL itself if you gave hum search there, and otherwise from the songs inside, three playlists at a time. hum remembers the ones it found inside, and draws one until then",
+      "A TIDAL playlist that Roon shows without its songs is no longer called empty. hum asks again, and otherwise shows its songs from TIDAL",
       "Mood playlists are on both your PC and your Mac once those are paired in Settings, Sync. They play without the model, which is only needed to make new ones",
       "An artist's songs, and the number under their name, now include songs on somebody else's album that TIDAL lists them as an artist of. Before, those could sit behind the button for songs that only credit them. This needs hum to be connected to TIDAL",
+      { mac: "The background and Drift no longer show rings on a separate monitor, and stay sharp when the window goes from one screen to another" },
     ],
   },
   {
