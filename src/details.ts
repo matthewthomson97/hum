@@ -16,7 +16,7 @@ export async function copyDetails() {
       rooms: zones.map((z) => ({ room: z.zone_id.slice(-4), state: z.state, outputs: z.outputs.length })),
       quality: { note: quality.note, paths: Object.values(quality.paths) },
       unplayable: { failed: marks.filter((m) => m.at).length, tidal: marks.filter((m) => !m.at).length },
-      tidal: tidal?.on ? { reading: tidal.reading, error: tidal.error, hold: tidal.hold, tracks: tidal.tracks, streams: tidal.streams } : null,
+      tidal: tidal?.on ? { reading: tidal.reading, error: tidal.error, hold: tidal.hold, tracks: tidal.tracks, streams: tidal.streams, days: tidal.days } : null,
       settings: settled(settings),
     };
     // One line for each, so that it stays short.
