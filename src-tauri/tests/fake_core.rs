@@ -638,7 +638,7 @@ async fn a_playlist_for_a_mood() {
     hub.call("mood_free", json!({})).await.unwrap();
     assert_eq!(hub.call("mood_state", json!({})).await.unwrap()["loaded"], false);
 
-    hub.call("mood_keep", json!({ "lists": [l] })).await.unwrap();
+    hub.call("mood_keep", json!({ "put": [l], "gone": [] })).await.unwrap();
     hub.call("mood_remove", json!({})).await.unwrap();
     assert!(!model.exists());
     assert_eq!(hub.call("mood_kept", json!({})).await.unwrap().as_array().unwrap().len(), 1);

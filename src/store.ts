@@ -630,6 +630,7 @@ export async function start() {
   if (!small) on<Tune[]>("unplayable", (marks) => set({ marks }));
   on<State["job"]>("job", (job) => set({ job }));
   on<State["sleep"]>("sleep", (sleep) => set({ sleep }));
+  if (!small) on<MoodList[]>("moods", (l) => set({ moods: adopt(l, () => crypto.randomUUID()) }));
   if (!small) on<Together>("together", (together) => set({ together }));
   if (!small) on<Tidal>("tidal", (tidal) => set({ tidal }));
   if (!small) on<{ done: number; total: number }>("adding", ({ done, total }) => total > 5 && say(done < total ? `Looking up ${done + 1} of ${total} on TIDAL…` : "Adding them on TIDAL…"));

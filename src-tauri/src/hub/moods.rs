@@ -29,7 +29,7 @@ const ENOUGH: usize = 40;
 pub struct Moods {
     feels: HashMap<String, Feel>,
     /// Playlists that were kept, newest first.
-    kept: Vec<Value>,
+    pub(super) kept: Vec<Value>,
     pub(super) rating: bool,
     error: Option<String>,
     /// The game that's being played, and when anything else last filled the screen.
@@ -42,7 +42,17 @@ pub struct Moods {
 }
 impl Moods {
     pub fn read(dir: &std::path::Path) -> Moods {
-        Moods { feels: store::read(&dir.join("feels.json")), kept: store::read(&dir.join("moods.json")), ..Moods::default() }
+        let mut kept: Vec<Value> = store::read(&dir.join("moods.json"));
+        // Those from before 0.5 have no number yet. It has to stay the same, for the other computer.
+        let mut new = false;
+        for l in kept.iter_mut().filter(|l| l.is_object() && l["id"].as_str().is_none_or(str::is_empty)) {
+            l["id"] = json!(uuid::Uuid::new_v4().to_string());
+            new = true;
+        }
+        if new {
+            store::write(&dir.join("moods.json"), &kept);
+        }
+        Moods { feels: store::read(&dir.join("feels.json")), kept, ..Moods::default() }
     }
 }
 
@@ -610,6 +620,26 @@ impl Hub {
         out
     }
 
+    /// Every playlist that's kept, by its number.
+    pub(super) fn lists(&self) -> HashMap<String, Value> {
+        self.moods.lock().unwrap().kept.iter().filter_map(|l| Some((l["id"].as_str()?.to_string(), l.clone()))).collect()
+    }
+    /// Puts playlists in, each where it was or by its age, and takes others out.
+    pub(super) fn change_lists(&self, put: Vec<Value>, gone: &[String]) {
+        let mut m = self.moods.lock().unwrap();
+        m.kept.retain(|l| !gone.iter().any(|g| l["id"] == g.as_str()));
+        for l in put {
+            let made = |l: &Value| l["at"].as_u64().unwrap_or(0);
+            if let Some(was) = m.kept.iter_mut().find(|x| x["id"] == l["id"]) {
+                *was = l;
+            } else {
+                let n = m.kept.iter().position(|x| made(x) <= made(&l)).unwrap_or(m.kept.len());
+                m.kept.insert(n, l);
+            }
+        }
+        store::write(&self.dir.join("moods.json"), &m.kept);
+    }
+
     pub(super) async fn mood_call(self: &Arc<Self>, cmd: &str, a: &Value) -> Result<Value, String> {
         match cmd {
             "mood_state" => Ok(self.mood_value()),
@@ -673,11 +703,12 @@ impl Hub {
                 r
             }
             "mood_kept" => Ok(json!(self.moods.lock().unwrap().kept)),
-            // The whole list, as the page has it now.
+            // Only what the page changed: the other computer may have changed others meanwhile.
             "mood_keep" => {
-                let mut m = self.moods.lock().unwrap();
-                m.kept = arg(a, "lists")?;
-                store::write(&self.dir.join("moods.json"), &m.kept);
+                let (put, gone): (Vec<Value>, Vec<String>) = (arg(a, "put")?, arg(a, "gone")?);
+                let ids: Vec<String> = put.iter().filter_map(|l| l["id"].as_str()).chain(gone.iter().map(String::as_str)).map(str::to_string).collect();
+                self.change_lists(put, &gone);
+                self.lists_changed(&ids);
                 Ok(Value::Null)
             }
             _ => Err(format!("unknown command: {cmd}")),

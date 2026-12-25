@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { adopt, keep, known, previous, refreshed, shown, signOf, swapped } from "./moods";
+import { adopt, changes, keep, known, previous, refreshed, shown, signOf, swapped } from "./moods";
 import type { MoodList, MoodSong, MoodState } from "./types";
 
 const songs = (...t: string[]) => t.map((x) => ({ t: x, al: "", of: x, ref: { h: "albums", path: [] } }) as MoodSong);
@@ -65,4 +65,9 @@ test("the sign in the title bar", () => {
   expect(says(m({ rated: 20, game: "Tide Runner" }), false)).toBeUndefined();
   expect(says(m({ paused: "you" }), false)).toBeUndefined();
   expect(says(null, true)).toBeUndefined();
+});
+test("only what changed is passed on", () => {
+  const [a, b, c] = [list("a"), list("b"), list("c")], more = { ...b, saved: true };
+  expect(changes([a, b, c], [a, more])).toEqual({ put: [more], gone: ["c"] });
+  expect(changes([a, b], [a, b])).toEqual({ put: [], gone: [] });
 });

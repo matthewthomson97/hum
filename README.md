@@ -16,7 +16,7 @@ It controls a Roon Server on the same network through Roon's extension API.
 - `desktop.rs` has the tray, the mini player and the system's media controls.
 - `mac.rs` is what only macOS can say or do. Windows' side of each is in the file that uses it.
 - `log.rs` notes what somebody did, what Roon was slow with and what went wrong, in `log.txt` in the data folder, for Copy details in Settings. Names in quotes, addresses and keys are taken out before anything is written, so put names in “quotes” in any error text.
-- `nearby.rs` is the line between hum on two computers: it finds the other one, pairs with a short code (SPAKE2) and locks the connection (Noise). `hub/together.rs` keeps history, skips and the settings listed there alike over it, and `hub/twice.rs` counts a play that both noted once. Each writes only its own list of plays and keeps a copy of the other's. Nothing listens or looks around until a code is shown or typed. hum on Windows only ever calls, as listening would bring up the firewall's question, so one of the two has to be a Mac. Nothing from TIDAL goes along. A new setting stays on its computer unless it's added to `shared`.
+- `nearby.rs` is the line between hum on two computers: it finds the other one, pairs with a short code (SPAKE2) and locks the connection (Noise). `hub/together.rs` keeps history, skips, mood playlists and the settings listed there alike over it, and `hub/twice.rs` counts a play that both noted once. Each writes only its own list of plays and keeps a copy of the other's. Nothing listens or looks around until a code is shown or typed. hum on Windows only ever calls, as listening would bring up the firewall's question, so one of the two has to be a Mac. Nothing from TIDAL goes along. A new setting stays on its computer unless it's added to `shared`.
 - `src/` holds the screens. `store.ts` is everything they show; `logic.ts` the sorting and sums.
 
 Sound on the computer itself comes from Roon Bridge, Roon's own program, because the extension API only controls playback.
@@ -29,6 +29,7 @@ Windows and the Mac share all of this code, so a change is made once and reaches
 - For a key with a letter or an arrow, ask `held(e)`, which is Ctrl on Windows and Cmd on a Mac.
 - Rust that needs one system goes behind `#[cfg(windows)]` or `#[cfg(target_os = "macos")]`, with an answer for the other one too.
 - What the Mac's window and app need differently is in `src-tauri/tauri.macos.conf.json`. It replaces the whole list of windows, so a change to the one in `tauri.conf.json` goes in both.
+- What's new (`src/releaseNotes.ts`) shows each system only its own changes. A note is a text for both, or `{ windows: "…" }` or `{ mac: "…" }` for what changed on one.
 - The build tests both with the same checks (`tools/look-inside.mjs`), and only publishes when both pass.
 
 ## Working on it

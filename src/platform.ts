@@ -19,5 +19,6 @@ type Pressed = { ctrlKey: boolean; metaKey: boolean };
 /** The key that goes with letters and arrows. On a Mac, Ctrl with an arrow already belongs to macOS. */
 export const held = (e: Pressed) => (mac ? e.metaKey && !e.ctrlKey : e.ctrlKey);
 
-/** For text that was written for Windows and stays as it was, like the notes of older versions. */
-export const fit = (text: string) => (mac ? text.replace(/\bPC\b/g, PC).replace(/\bCtrl\b/g, CTRL).replace(/\bAlt\b/g, ALT).replace(/graphics card/g, CARD).replace(/by the clock/g, TRAY).replace(/Task Manager/g, MONITOR) : text);
+/** For text that was written for Windows and stays as it was, like the notes of older versions.
+ *  What's about the two together already says which is which. */
+export const fit = (text: string) => (mac && !/\bMac\b/.test(text) ? text.replace(/\bPC\b/g, PC).replace(/\bCtrl\b/g, CTRL).replace(/\bAlt\b/g, ALT).replace(/graphics card/g, CARD).replace(/by the clock/g, TRAY).replace(/Task Manager/g, MONITOR) : text);
