@@ -514,7 +514,9 @@ async fn dates_from_tidal() {
         let p = hub.call("peek", json!({ "ref": at(t), "most": 60, "lane": 1 })).await.unwrap();
         assert_eq!((p["title"].as_str(), p["items"].as_array().unwrap().len(), p["missing"].is_null()), (Some(t), n, n > 1));
     }
+    assert!(hub.call("tidal_offer", json!({ "t": "Open Door", "n": 20, "known": true })).await.unwrap().is_null());
     let o = hub.call("tidal_offer", json!({ "t": "Open Door", "n": 20 })).await.unwrap();
+    assert_eq!(hub.call("tidal_offer", json!({ "t": "Open Door", "n": 20, "known": true })).await.unwrap(), o);
     assert!(hub.cover(o[1].as_str().unwrap(), 300).await.is_some(), "{o}");
     assert_eq!(hub.call("tidal_mix", json!({ "id": o[0] })).await.unwrap().as_array().unwrap().len(), 20);
     assert!(hub.call("tidal_offer", json!({ "t": "Nothing Like It", "n": 20 })).await.unwrap().is_null());

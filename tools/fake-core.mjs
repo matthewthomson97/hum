@@ -207,7 +207,7 @@ const stationItem = (s) => ({ title: s, subtitle: "Live radio", hint: "action", 
 // What Roon might have under TIDAL. Its real lists aren't documented, so there's one of every kind.
 /** What Roon asks the service for takes a while: FAKE_SLOW=3000. Some come without songs at first, and some always. */
 const SLOW = Number(process.env.FAKE_SLOW ?? 0), asked = new Map();
-const EDITORIAL = ["Paper Lanterns", "Open Door", "Slow Starter", "Desk Lamp", "Rooftops", "Late Shift", "Rainy Tuesday", "Six Strings", "Bright Side"].map((title, i) => ({ title, tracks: albums.slice(i * 11 + 2, i * 11 + 22).map((a) => a.tracks[0]) }));
+const EDITORIAL = ["Paper Lanterns", "Open Door", "Slow Starter", "Desk Lamp", "Rooftops", "Late Shift", "Rainy Tuesday", "Six Strings", "Bright Side", ...Array.from({ length: Number(process.env.FAKE_OFFERS ?? 0) }, (_, i) => `Shelf${i + 1}`)].map((title, i) => ({ title, tracks: albums.slice(i * 11 + 2, i * 11 + 22).map((a) => a.tracks[0]) }));
 const editorial = (p) => ({ title: p.title, subtitle: `${p.tracks.length} Tracks`, hint: "list", slow: true, open: () => {
   asked.set(p.title, (asked.get(p.title) ?? 0) + 1);
   const none = p.title === "Open Door" || (p.title === "Slow Starter" && asked.get(p.title) < 3);
@@ -663,7 +663,9 @@ const server = http.createServer(async (req, res) => {
   const t = tidal(req, new URL(req.url, "http://x"), body);
   if (t) {
     if (process.env.FAKE_LOG) console.log(req.method, req.url, t[0]);
-    return res.writeHead(t[0], { "Content-Type": "application/vnd.api+json", ...t[2] }).end(typeof t[1] === "string" ? t[1] : JSON.stringify(t[1]));
+    // How long TIDAL takes to answer: FAKE_TIDAL_WAIT=700.
+    const give = () => res.writeHead(t[0], { "Content-Type": "application/vnd.api+json", ...t[2] }).end(typeof t[1] === "string" ? t[1] : JSON.stringify(t[1]));
+    return req.url.startsWith("/v2/") ? void setTimeout(give, Number(process.env.FAKE_TIDAL_WAIT ?? 0)) : give();
   }
   const said = databases(new URL(req.url, "http://x"));
   if (said) {

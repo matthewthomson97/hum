@@ -41,7 +41,7 @@ import { History, Page, Search } from "./Pages";
 import { Queue } from "./Queue";
 import { Footer, Quality, Rooms, Sleep } from "./Player";
 import { Service } from "./Service";
-import { readRoon } from "./services";
+import { coversAhead, readRoon } from "./services";
 import { Settings } from "./Settings";
 import { NAV, Side } from "./Side";
 import { Sliding } from "./slide";
@@ -69,6 +69,9 @@ export function App() {
   useEffect(() => {
     if (status === "connected") tryAgain(), void readRoon();
   }, [status]);
+  // Connected to TIDAL later on.
+  const finds = use((s) => !!s.tidal?.finds);
+  useEffect(() => void (finds && coversAhead()), [finds]);
   // What the playlists named after a time hold decides what Discover puts forward.
   const dates = use((s) => !!s.tidal?.on), playlists = use((s) => s.lists.playlists), notDated = useNotDated();
   useEffect(() => {

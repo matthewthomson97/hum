@@ -142,7 +142,7 @@ export function Page({ route }: { route: Extract<Route, { at: "page" }> }) {
   const header = (acts: ReactNode, facts?: ReactNode) => (
     <>
       <div className="hero">
-        {(songs || (image && (!service || sub || page?.image))) && <Cover k={image} size={220} />}
+        {(songs || (image && (!service || (sub && sub !== service) || page?.image))) && <Cover k={image} size={220} />}
         <div>
           <h1 title={title}>{title}</h1>
           {sub && (at.h === "albums" || numbered ? <AlbumArtists className="big" line={sub} album={title} most={30} /> : <p>{theirs ? told(theirs, every?.get(theirs.i)?.songs.length) : (counted ?? sub)}</p>)}
