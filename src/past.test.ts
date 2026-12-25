@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { above, evened, goingOn, nearest, path, tints, whileDoing, type Look } from "./past";
+import { above, evened, goingOn, nearest, path, times, tints, whileDoing, type Look } from "./past";
 
 const did = [{ what: "playing", from: 0, to: 100 }, { what: "making", from: 40, to: 60 }, { what: "someday", from: 0, to: null }, { what: "hidden", from: 90, to: null }];
 test("the most telling thing gives the colour", () => {
@@ -19,4 +19,14 @@ test("a line breaks where nothing was measured", () => {
   expect(evened(l, 100)).toEqual([[5, [1.5]], [205, [3.5]]]);
   expect(nearest(l, 7, 20)?.[0]).toBe(5);
   expect(nearest(l, 100, 20)).toBe(null);
+});
+
+test("the times below a graph are round, and lie where they are", () => {
+  const at = (h: number, m: number) => Date.UTC(2026, 11, 25, h, m) / 1000, said = (l: number[]) => l.map((t) => new Date(t * 1000).toISOString().slice(11, 16));
+  expect(said(times(at(10, 53), at(11, 53), 594, 0))).toEqual(["11:00", "11:15", "11:30", "11:45"]);
+  expect(said(times(at(10, 50), at(11, 50), 594, 0))).toEqual(["11:00", "11:15", "11:30"]);
+  expect(said(times(at(10, 53), at(11, 3), 594, 0))).toEqual(["10:54", "10:56", "10:58", "11:00"]);
+  expect(said(times(at(10, 53), at(11, 53), 300, 0))).toEqual(["11:00", "11:30"]);
+  // A day, half an hour off the hour like Adelaide.
+  expect(said(times(at(0, 0) - 86400, at(0, 0), 700, 9.5 * 3600))).toEqual(["02:30", "08:30", "14:30", "20:30"]);
 });

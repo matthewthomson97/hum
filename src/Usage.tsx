@@ -56,7 +56,7 @@ export function UsagePage() {
   return (
     <>
       <section className="part">
-        <div className="line"><span><b>All of hum</b><small>The same memory as {MONITOR} shows for hum, give or take a little</small></span>{total != null && <b className="much">{memory(total)}</b>}</div>
+        <div className="line"><span><b>All of hum</b><small>The same memory as {MONITOR} shows for hum, give or take a little{mac && now?.model?.memory ? ". The model's file counts here too, which it leaves out" : ""}</small></span>{total != null && <b className="much">{memory(total)}</b>}</div>
       </section>
       <PastGraphs />
       <section className="part">

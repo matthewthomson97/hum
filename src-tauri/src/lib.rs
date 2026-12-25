@@ -2,6 +2,8 @@ pub mod art;
 pub mod bio;
 pub mod browse;
 mod desktop;
+#[cfg(target_os = "macos")]
+mod flight;
 pub mod hub;
 pub mod lineup;
 pub mod log;
@@ -67,14 +69,15 @@ pub fn run() {
                 let b = tauri::http::Response::builder().header("Access-Control-Allow-Origin", "*");
                 let r = match got {
                     Some((body, kind)) => b.header("Content-Type", kind).header("Cache-Control", if key.starts_with("tidal_") { "no-store" } else { "max-age=604800" }).body(body),
-                    None => b.status(404).body(vec![]),
+                    // It may be there the next time.
+                    None => b.status(404).header("Cache-Control", "no-store").body(vec![]),
                 };
                 if let Ok(r) = r {
                     respond.respond(r);
                 }
             });
         })
-        .invoke_handler(tauri::generate_handler![call, desktop::mini, desktop::asleep, desktop::popout, desktop::bridge_installed, desktop::idle, desktop::lights, desktop::keep_on, desktop::cover_screen, screens::screens])
+        .invoke_handler(tauri::generate_handler![call, desktop::mini, desktop::asleep, desktop::popout, desktop::bridge_installed, desktop::idle, desktop::lights, desktop::by_lights, desktop::keep_on, desktop::cover_screen, desktop::fly, screens::screens])
         .setup(|app| {
             let dir = app.path().app_local_data_dir()?;
             let h = app.handle().clone();

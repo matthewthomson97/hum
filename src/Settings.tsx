@@ -117,7 +117,9 @@ function Part({ title, note, children }: { title: string; note?: ReactNode; chil
   return (
     <section className={`part folds ${open ? "" : "shut"}`}>
       <h3><button aria-expanded={open} onClick={() => save("folded", open ? [...folded, title] : folded.filter((t) => t !== title))}>{title}<Icon name="collapse" size={14} /></button></h3>
-      <Fold open={open}><div className="inpart">{note && <p className="note">{note}</p>}{children}</div></Fold>
+      {/* By itself, so that beside a part without a note what's under it still starts at the same height. */}
+      {note && <Fold open={open}><p className="note">{note}</p></Fold>}
+      <Fold open={open}><div className="inpart">{children}</div></Fold>
     </section>
   );
 }
@@ -295,9 +297,9 @@ function Sound() {
   const quality = useSetting("quality", false), marked = use((s) => s.mqa.length);
   return (
     <>
-      <section className="part">
+      <Part title="What Roon sends">
         <Toggle on={quality} label="Show what Roon is sending" note={ABOUT_QUALITY} onChange={(v) => save("quality", v)} />
-      </section>
+      </Part>
       <Part title="MQA" note="TIDAL no longer says which songs are MQA, and sends them as ordinary FLAC. Roon notices when one plays, so with the switch above on, hum gives those songs the label MQA from then on, and the rest of their album too until it has played.">
         <Line title="Songs you haven't played yet" note="Make a playlist named MQA in Roon and put the songs in that Roon lists as MQA. hum labels everything in it. Roon's list can be behind, so a song that plays without MQA loses the label">{marked > 0 ? `${marked.toLocaleString()} songs` : null}</Line>
       </Part>

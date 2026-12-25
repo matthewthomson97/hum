@@ -93,10 +93,28 @@ export async function across(change: () => Promise<unknown>) {
   }
 }
 
+/** Gives a copy of part of the page the pictures as they're drawn. A Mac fetches those of a copy anew,
+ *  even from memory, so for a moment its covers would be empty. */
+export function drawn<T extends Element>(copy: T, from: Element): T {
+  if (!mac) return copy;
+  const old = from.querySelectorAll("img");
+  copy.querySelectorAll("img").forEach((img, i) => {
+    const was = old[i], by = Math.min(1, 700 / Math.max(was.naturalWidth, was.naturalHeight, 1));
+    if (!was.complete || !was.naturalWidth) return;
+    const c = document.createElement("canvas");
+    c.width = Math.round(was.naturalWidth * by);
+    c.height = Math.round(was.naturalHeight * by);
+    c.getContext("2d")!.drawImage(was, 0, 0, c.width, c.height);
+    c.style.cssText = `${was.style.cssText}; display: block; width: 100%; height: 100%; object-fit: ${(was.isConnected && getComputedStyle(was).objectFit) || "cover"}; border-radius: inherit`;
+    img.replaceWith(c);
+  });
+  return copy;
+}
+
 /** Pictures of the panels about to go, laid exactly where they were. */
 function keep() {
   return [...document.querySelectorAll<HTMLElement>(".app > main, .app > .side")].map((el) => {
-    const r = el.getBoundingClientRect(), copy = el.cloneNode(true) as HTMLElement;
+    const r = el.getBoundingClientRect(), copy = drawn(el.cloneNode(true) as HTMLElement, el);
     Object.assign(copy.style, { position: "fixed", left: `${r.left}px`, top: `${r.top}px`, width: `${r.width}px`, height: `${r.height}px`, margin: "0", zIndex: "4", pointerEvents: "none" });
     copy.inert = true;
     const scrolled = [...el.querySelectorAll("*")].map((e, i) => [i, e.scrollTop, e.scrollLeft]).filter(([, y, x]) => y || x);

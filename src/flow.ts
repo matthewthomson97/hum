@@ -1,7 +1,7 @@
 // The giant title has a small and a wide layout. This moves its parts from one to the other, so
 // that dragging the window past the point where they swap looks like one movement.
 import { flushSync } from "react-dom";
-import { EASE, still } from "./motion";
+import { drawn, EASE, still } from "./motion";
 
 /** Wide enough for the cover beside the title. It takes a bit more to get in than to stay in, so
  *  a hand resting right on the edge doesn't make it flicker. */
@@ -36,7 +36,7 @@ export class Flow {
     const h1 = box.querySelector("h1"), before = seen(h1), scale = h1 && before ? before.width / h1.offsetWidth : 1;
     const parts = swaps ? PARTS.map((p) => seen(box.querySelector(`.giant > ${p}`))) : [];
     const list = swaps ? box.querySelector<HTMLElement>(".soon, .nextup") : null, listAt = seen(list);
-    const oldList = list?.cloneNode(true) as HTMLElement | undefined, oldTitle = h1?.cloneNode(true) as HTMLElement | undefined;
+    const oldList = list ? drawn(list.cloneNode(true) as HTMLElement, list) : undefined, oldTitle = h1?.cloneNode(true) as HTMLElement | undefined;
     flushSync(apply);
     this.remember();
     const now = this.title, at = seen(box)!;

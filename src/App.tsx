@@ -6,7 +6,7 @@ import { AboutArtist } from "./Artist";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { inApp } from "./api";
-import { Dot, fetchAhead, Leaving, Menu } from "./bits";
+import { Dot, fetchAhead, Leaving, Menu, tryAgain } from "./bits";
 import { closeDrift, Drift, openDrift } from "./Drift";
 import { Dig, Discover } from "./Discover";
 import { GenrePage, Maker, OwnPage } from "./GenrePage";
@@ -27,7 +27,7 @@ import { Home } from "./Home";
 import { Library } from "./Library";
 import { backdrop, PLAIN } from "./logic";
 import { gone } from "./awake";
-import { alone, eachDot, idle, lights, paint, pixels, wash, win } from "./look";
+import { alone, eachDot, idle, paint, pixels, roundButtons, wash, win } from "./look";
 import { groundOf, laid } from "./grounds";
 import { nothing, type Grid } from "./wash";
 import { across } from "./motion";
@@ -67,7 +67,7 @@ export function App() {
   const covers = use((s) => [s.zone?.now_playing?.image_key, ...s.queue.slice(0, 3).map((i) => i.image_key)].join("|"));
   useEffect(() => fetchAhead(covers.split("|")), [covers]);
   useEffect(() => {
-    if (status === "connected") void readRoon();
+    if (status === "connected") tryAgain(), void readRoon();
   }, [status]);
   // What the playlists named after a time hold decides what Discover puts forward.
   const dates = use((s) => !!s.tidal?.on), playlists = use((s) => s.lists.playlists), notDated = useNotDated();
@@ -188,7 +188,7 @@ function Wash({ picture }: { picture: ImageBitmap }) {
 type Win = Awaited<ReturnType<typeof win>>;
 export function TitleBar() {
   const [w, setW] = useState<Win>();
-  const [max, setMax] = useState(false), [full, setFull] = useState(false);
+  const [max, setMax] = useState(false), [full, setFull] = useState(false), [near, setNear] = useState(false);
   const u = useUpdates();
   useEffect(() => {
     if (!inApp) return;
@@ -200,8 +200,9 @@ export function TitleBar() {
     }).catch(() => {});
     return () => off?.();
   }, []);
+  useEffect(() => roundButtons(full, setNear), [full]);
   return (
-    <div className={`titlebar ${mac && !full ? "lights" : ""}`} data-tauri-drag-region>
+    <div className={`titlebar ${near ? "near" : ""}`} data-tauri-drag-region>
       <span className="brand" aria-label="Hum" data-tauri-drag-region>hum<i /></span>
       <span className="grow" data-tauri-drag-region />
       {(u.kind === "ready" || u.kind === "downloading") && <button className="btn small update" onClick={() => u.kind === "ready" && installUpdate(u.update)}>{u.kind === "ready" ? `Update to ${u.update.version}` : `Updating ${u.pct ?? 0}%`}</button>}
@@ -273,7 +274,6 @@ function useAlone() {
     const look = async () => {
       const s = get(), long = guard && s.now && alone() >= 60 && !s.drift && !s.popup && !s.menu;
       root.dataset.alone = long ? "yes" : "";
-      lights(!long);
       // Every 20 seconds, as this looks every 5.
       if (long && !gone() && ++waited % 4 === 0) {
         const [x, y] = place(++steps);

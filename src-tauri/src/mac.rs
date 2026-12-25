@@ -4,12 +4,15 @@
 
 use std::cell::RefCell;
 use std::ffi::{CStr, c_void};
+use std::os::fd::AsRawFd;
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use objc2::MainThreadMarker;
 use objc2::rc::{Retained, autoreleasepool};
 use objc2::runtime::{AnyClass, AnyObject, NSObjectProtocol, ProtocolObject};
-use objc2_app_kit::{NSApplication, NSApplicationPresentationOptions, NSColor, NSScreen, NSWindow, NSWindowButton};
+use objc2_app_kit::{NSAnimatablePropertyContainer, NSApplication, NSApplicationPresentationOptions, NSColor, NSScreen, NSWindow, NSWindowButton};
 use objc2_foundation::{NSActivityOptions, NSArray, NSBundle, NSDictionary, NSNumber, NSProcessInfo, NSString};
 
 #[repr(C)]
@@ -106,14 +109,26 @@ pub fn notch(window: *mut c_void) -> f64 {
 
 // ---- The windows ----
 
-/// Hides or shows the three round buttons, which would stay lit while everything around them fades.
+/// Hides or shows the three round buttons.
 pub fn lights(window: *mut c_void, on: bool) {
     let (Some(_), Some(w)) = (MainThreadMarker::new(), unsafe { window.cast::<NSWindow>().as_ref() }) else { return };
     for b in [NSWindowButton::CloseButton, NSWindowButton::MiniaturizeButton, NSWindowButton::ZoomButton] {
         if let Some(b) = w.standardWindowButton(b) {
+            if on && b.isHidden() {
+                b.setAlphaValue(0.0);
+                b.animator().setAlphaValue(1.0);
+            }
             b.setHidden(!on);
         }
     }
+}
+/// Where the pointer is, if that's in the corner with those buttons (as large as in src/look.ts).
+pub fn by_lights(window: *mut c_void) -> Option<(f64, f64)> {
+    MainThreadMarker::new()?;
+    let w = unsafe { window.cast::<NSWindow>().as_ref() }?;
+    let at = w.mouseLocationOutsideOfEventStream();
+    let down = w.frame().size.height - at.y;
+    (w.isVisible() && !w.isMiniaturized() && (0.0..92.0).contains(&at.x) && (0.0..44.0).contains(&down)).then_some((at.x, at.y))
 }
 
 static COVERS: AtomicBool = AtomicBool::new(false);
@@ -198,15 +213,48 @@ pub fn helpers() -> Vec<u32> {
         .collect()
 }
 
+/// The file of the model that's running.
+pub static MODEL: Mutex<Option<PathBuf>> = Mutex::new(None);
+
+/// How much of a file is in memory, whoever brought it there. Asked at a thousand places in it, since
+/// going through every page of a large one takes a while.
+fn in_memory(file: &Path) -> Option<u64> {
+    let f = std::fs::File::open(file).ok()?;
+    let size = f.metadata().ok()?.len();
+    let page = unsafe { libc::sysconf(libc::_SC_PAGESIZE) } as u64;
+    let pages = size.div_ceil(page);
+    if pages == 0 {
+        return Some(0);
+    }
+    // SAFETY: only asks about the pages, and never reads what's in them.
+    unsafe {
+        let at = libc::mmap(std::ptr::null_mut(), size as usize, libc::PROT_READ, libc::MAP_SHARED, f.as_raw_fd(), 0);
+        if at == libc::MAP_FAILED {
+            return None;
+        }
+        let looks = pages.min(1000);
+        let mut there = 0;
+        for i in 0..looks {
+            let mut is: libc::c_char = 0;
+            if libc::mincore(at.byte_add((i * pages / looks * page) as usize), page as usize, &mut is) == 0 && is & 1 != 0 {
+                there += 1;
+            }
+        }
+        libc::munmap(at, size as usize);
+        Some((size as f64 * there as f64 / looks as f64) as u64)
+    }
+}
+
 /// Memory as Activity Monitor counts it, and processor time in seconds.
 pub fn process(pid: u32) -> Option<(u64, f64)> {
     let mut u: libc::rusage_info_v4 = unsafe { std::mem::zeroed() };
     if unsafe { libc::proc_pid_rusage(pid as i32, libc::RUSAGE_INFO_V4, (&raw mut u).cast()) } != 0 {
         return None;
     }
-    // The model's file is read straight from the disk into memory, which Activity Monitor leaves out.
+    // The model's file is mapped into memory, where the graphics chip reads it. macOS counts that for
+    // no program at all, so what of it is in memory is added here.
     let model = path(pid).is_some_and(|p| p.ends_with("/llama-server"));
-    let memory = if model { u.ri_phys_footprint.max(u.ri_resident_size) } else { u.ri_phys_footprint };
+    let memory = u.ri_phys_footprint + if model { MODEL.lock().unwrap().as_deref().and_then(in_memory).unwrap_or(0) } else { 0 };
     // Counted in the clock's own ticks, which aren't nanoseconds on Apple's processors.
     let (top, bottom) = ticks();
     Some((memory, (u.ri_user_time + u.ri_system_time) as f64 * top as f64 / bottom as f64 / 1e9))
@@ -321,6 +369,12 @@ mod tests {
         let (memory, cpu) = process(std::process::id()).unwrap();
         assert!(memory > 100_000 && cpu > 0.0 && cpu < 3600.0, "{memory} {cpu}");
         assert_eq!(process(u32::MAX >> 1), None);
+        // What was just written is still in memory.
+        let file = std::env::temp_dir().join(format!("hum-{}", uuid::Uuid::new_v4()));
+        std::fs::write(&file, vec![7u8; 40 << 20]).unwrap();
+        let there = in_memory(&file).unwrap();
+        std::fs::remove_file(&file).unwrap();
+        assert!(there > 30 << 20 && there <= 40 << 20, "{there}");
         println!("{} displays, in front: {:?}, helpers {:?}, on {}", displays().len(), front().map(|f| (f.name, f.full)), helpers(), chip());
         assert!(identity(1).is_none_or(|i| i.len() == 36));
         assert!(!says_game("/System/Applications/Calculator.app/Contents/MacOS/Calculator"));
