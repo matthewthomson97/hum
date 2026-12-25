@@ -9,6 +9,7 @@ import { evenly, FOOT, lineup, selbar } from "./lineup";
 import { blocks, rowOf, rowsIn, songAt, type Block, type Sign } from "./groups";
 import { Icon, type IconName } from "./Icon";
 import { EASE, still } from "./motion";
+import { mac } from "./platform";
 import { resizing } from "./slide";
 import { spares } from "./spare";
 import { sinceScroll, span, type Span } from "./span";
@@ -84,9 +85,12 @@ function arrive(img: HTMLImageElement | null) {
   const small = here.get(img.dataset.of!) ?? (box.dataset.melt ? last : undefined);
   if (small) box.style.background = `url("${small}") center / ${getComputedStyle(img).objectFit} no-repeat`;
   img.style.opacity = "0";
+  if (mac) img.style.transition = "none";
   img.onload = () => {
     came(img);
     img.style.opacity = "";
+    // The style sheet's fade, for the mouse, would start too: on a Mac each one is a layer of its own.
+    if (mac) requestAnimationFrame(() => requestAnimationFrame(() => (img.style.transition = "")));
     const clear = () => (box.style.background = "");
     // While it scrolls, covers come in by the dozen, and before they're in sight.
     if (still() || sinceScroll() < 200) return clear();
@@ -333,6 +337,10 @@ export function Columns({ n, min = SONGS.min, sign, children }: { n: number; min
   );
 }
 
+/** Where a row lies. A Mac may give each one that's moved a layer of its own, and rows that came in while
+ *  it scrolled were then drawn as far off as it had scrolled meanwhile. */
+const lies = (x: number, y: number) => (mac ? { left: x, top: y } : { transform: `translate(${x}px, ${y}px)` });
+
 /** Draws only the rows on screen. `min` is the narrowest a column may get; 0 means one column.
  *  `top` scrolls along above the rows. `id` remembers how far down it was. `down` fills one column
  *  after the other, for a short list with an order, and only as many as it's long enough for. */
@@ -398,7 +406,7 @@ export function Rows(p: { id: string; n: number; height: (w: number) => number; 
   const cells: ReactNode[] = [];
   const put = (i: number, c: number, r: number) => {
     const later = CATCHES && lined && r >= lined.rows && r < lined.rows + 2, x = pad + c * step, y = r * rh, high = tiles ? p.height(cw) : rh, k = `${i}|${x}|${y}|${high}|${i === lit}|${later}`;
-    const cell = old?.get(k) ?? <div key={i} className={i === lit ? "cell landed" : "cell"} data-later={later ? "" : undefined} style={{ transform: `translate(${x}px, ${y}px)`, width: cw, height: high }}>{p.children(i, cw)}</div>;
+    const cell = old?.get(k) ?? <div key={i} className={i === lit ? "cell landed" : "cell"} data-later={later ? "" : undefined} style={{ ...lies(x, y), width: cw, height: high }}>{p.children(i, cw)}</div>;
     keep.set(k, cell);
     cells.push(cell);
   };
@@ -406,9 +414,9 @@ export function Rows(p: { id: string; n: number; height: (w: number) => number; 
   for (const b of (w && parts) || []) {
     const top = b.row + (b.title ? 1 : 0);
     if (b.row >= to || top + b.rows <= from) continue;
-    if (b.title) cells.push(<h3 key={`h${b.from}`} className="cell filed" style={{ transform: `translate(${pad}px, ${b.row * rh}px)`, width: inner, height: rh }}>{b.title}</h3>);
+    if (b.title) cells.push(<h3 key={`h${b.from}`} className="cell filed" style={{ ...lies(pad, b.row * rh), width: inner, height: rh }}>{b.title}</h3>);
     for (let c = 0; c * b.rows < b.n; c++) {
-      if (c) cells.push(<i key={`l${b.from}|${c}`} className="cell between" style={{ transform: `translate(${pad + c * step - (LANE + 1) / 2}px, ${top * rh}px)`, height: b.rows * rh }} />);
+      if (c) cells.push(<i key={`l${b.from}|${c}`} className="cell between" style={{ ...lies(pad + c * step - (LANE + 1) / 2, top * rh), height: b.rows * rh }} />);
       for (let r = Math.max(0, from - top); r < Math.min(b.rows, b.n - c * b.rows, to - top); r++) put(b.from + c * b.rows + r, c, top + r);
     }
   }

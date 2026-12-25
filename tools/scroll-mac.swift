@@ -2,7 +2,8 @@
 // of it meanwhile. WebKit moves a page on its own thread there, which no other system shows.
 //   swift tools/scroll-mac.swift <address> <script to run first> <folder> <style to try> <what>
 // What: "home" goes up and down it. "list" stops in many places of Tracks, and takes a picture of each as it
-// is (a) and drawn afresh (b): they should be the same. "queue" films it opening for the first time.
+// is (a) and drawn afresh (b): they should be the same. "queue" films it opening for the
+// first time, and "flings" the list going by.
 import AppKit
 import WebKit
 
@@ -83,19 +84,28 @@ func stops(_ n: Int) {
         }
     }
 }
-func queue() {
+/// The screen where the window is, for so many seconds.
+func record(_ seconds: Int) {
     let p = Process(), main = CGDisplayBounds(CGMainDisplayID()), f = window.frame
     p.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
-    p.arguments = ["-x", "-v", "-V", "6", "-R\(Int(f.minX)),\(Int(main.height - f.maxY)),\(Int(f.width)),\(Int(f.height))", "\(out)/queue.mov"]
+    p.arguments = ["-x", "-v", "-V", "\(seconds)", "-R\(Int(f.minX)),\(Int(main.height - f.maxY)),\(Int(f.width)),\(Int(f.height))", "\(out)/film.mov"]
     p.terminationHandler = { _ in exit(0) }
     try? p.run()
-    for (t, _) in [(2.0, "open"), (3.5, "close"), (4.5, "again")] { after(t) { view.evaluateJavaScript("window.queue()") { _, _ in } } }
+}
+func fling(_ n: Int) {
+    CGWarpMouseCursorPosition(CGPoint(x: window.frame.minX + 700, y: CGDisplayBounds(CGMainDisplayID()).height - window.frame.minY - 420))
+    if n > 0 { push(n % 4 == 0 ? 1 : -1, long: 1.5) { fling(n - 1) } }
+}
+/// Opened, closed and opened again. Recording takes a few seconds to start.
+func queue() {
+    record(14)
+    for t in [7.0, 9.0, 10.5] { after(t) { view.evaluateJavaScript("window.queue()") { _, _ in } } }
 }
 after(9) {
     let first = try! String(contentsOfFile: args[2], encoding: .utf8)
     view.callAsyncJavaScript(first, arguments: ["style": style, "what": what], in: nil, in: .page) { r in
         print("ready:", r)
-        if what == "list" { stops(14) } else if what == "queue" { queue() } else { film(); rounds(3) }
+        if what == "list" { stops(14) } else if what == "queue" { queue() } else if what == "flings" { record(16); after(5) { fling(12) } } else { film(); rounds(3) }
     }
 }
 after(80) { print("too slow"); exit(1) }

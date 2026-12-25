@@ -5,7 +5,7 @@ const { get, set } = await import("/src/store.ts");
 const now = Math.floor(Date.now() / 1000), album = get().lists.albums.items.find((i) => i.t === "Broken Engines");
 set({ history: ["Gas Food Nothing", "Arcade Closing"].map((t, i) => ({ t, a: album.s, al: album.t, k: album.k, z: "z1", at: now - 600 + i * 200, s: 200 })) });
 const nav = (name) => [...document.querySelectorAll(".side nav button")].find((b) => b.textContent === name).click();
-nav(what === "list" ? "Tracks" : "Home");
+nav(what === "list" || what === "flings" ? "Tracks" : "Home");
 document.head.append(Object.assign(document.createElement("style"), { textContent: style }));
 await wait(2000);
 window.queue = () => document.querySelector('.player [aria-label="Queue"], .player [title="Queue"]').click();
