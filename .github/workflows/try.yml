@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
     inputs:
       run:
-        description: The build's run id (the number in its address)
+        description: The build's run id (the number in its address), or "scroll" to see how a page scrolls on a Mac
         required: true
 
 permissions:
@@ -14,6 +14,7 @@ permissions:
 
 jobs:
   try:
+    if: inputs.run != 'scroll'
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -39,3 +40,43 @@ jobs:
           path: pictures/*
           if-no-files-found: ignore
           retention-days: 7
+
+  # Named like the build's, for its saved work.
+  mac:
+    if: inputs.run == 'scroll'
+    runs-on: macos-26-intel
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - uses: swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          workspaces: src-tauri -> target
+          save-if: false
+      - run: npm ci --ignore-scripts
+      - run: cargo build --manifest-path src-tauri/Cargo.toml --example bridge
+      - run: swiftc -O tools/scroll-mac.swift -o scroll
+      - run: |
+          defaults write com.apple.universalaccess reduceMotion -bool false || true
+          node tools/fake-core.mjs & npx vite --port 1420 > /dev/null &
+          HUM_HOST=127.0.0.1:9330 src-tauri/target/debug/examples/bridge data > /dev/null &
+          sleep 8
+          try() {
+            mkdir -p "pictures/$1"
+            echo "== $1"
+            ./scroll http://localhost:1420/ tools/scroll-mac.js "pictures/$1" "$2" || true
+          }
+          try warm ""
+          try now ""
+          try no-waiting "[data-later] { animation: none !important; } .home { --grown: 1; }"
+          try no-fade ".home { animation: none !important; mask: none !important; }"
+          try neither ".home { animation: none !important; mask: none !important; } [data-later] { animation: none !important; }"
+      - if: always()
+        run: |
+          for f in pictures/{now,no-waiting,no-fade,neither}/*.jpg; do
+            sips -Z 460 -s formatOptions 45 "$f" --out small.jpg > /dev/null
+            echo "$(echo "$f" | cut -d/ -f2,3 | tr / _ | sed 's/.jpg//').jpg $(base64 -i small.jpg | tr -d '\n')"
+          done
