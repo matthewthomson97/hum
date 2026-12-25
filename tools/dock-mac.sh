@@ -16,9 +16,11 @@ s.setEventHandler {
   var attr: posix_spawnattr_t?
   posix_spawnattr_init(&attr)
   posix_spawnattr_setflags(&attr, Int16(POSIX_SPAWN_SETPGROUP))
-  let args = ["/bin/sh", "-c", "while kill -0 $0 2>/dev/null; do sleep 0.1; done; exec /usr/bin/open \"$1\"", String(getpid()), Bundle.main.bundlePath].map { strdup($0) } + [nil]
+  let args: [String] = ["/bin/sh", "-c", "while kill -0 $0 2>/dev/null; do sleep 0.1; done; exec /usr/bin/open \"$1\"", String(getpid()), Bundle.main.bundlePath]
+  var list: [UnsafeMutablePointer<CChar>?] = args.map { strdup($0) }
+  list.append(nil)
   var pid: pid_t = 0
-  posix_spawn(&pid, "/bin/sh", nil, &attr, args, environ)
+  posix_spawn(&pid, "/bin/sh", nil, &attr, list, environ)
   a.terminate(nil)
 }
 s.resume()
