@@ -32,6 +32,7 @@ export const RELEASES: Written<Text>[] = [
     notes: [
       "Mood playlists can be saved to TIDAL, as a normal playlist that Roon shows too",
       "Mood playlists are on both your PC and your Mac once those are paired in Settings, Sync. They play without the model, which is only needed to make new ones",
+      "An artist's songs, and the number under their name, now include songs on somebody else's album that TIDAL lists them as an artist of. Before, those could sit behind the button for songs that only credit them. This needs hum to be connected to TIDAL",
     ],
   },
   {

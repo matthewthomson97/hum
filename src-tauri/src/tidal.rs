@@ -271,6 +271,9 @@ struct Kept {
     /// The songs of playlists, by the playlist's id.
     #[serde(default)]
     lists: HashMap<String, Songs>,
+    /// The songs of the saved albums, by the album's id: Roon lists those too, saved by themselves or not.
+    #[serde(default)]
+    inside: HashMap<String, Vec<One>>,
 }
 
 impl Kept {
@@ -1032,6 +1035,46 @@ impl Tidal {
         Ok(())
     }
 
+    /// Reads which songs the saved albums have, each album once, and slowly: nobody waits for it.
+    /// Says whether there was anything to read.
+    pub async fn read_albums(&self, id: &str) -> Result<bool, String> {
+        let todo: Vec<String> = {
+            let mut k = self.kept.lock().unwrap();
+            let saved: HashSet<String> = k.albums.iter().map(|o| o.id.clone()).collect();
+            k.inside.retain(|id, _| saved.contains(id));
+            k.albums.iter().map(|o| o.id.clone()).filter(|id| !k.inside.contains_key(id)).collect()
+        };
+        let mut r = Ok(());
+        for (n, album) in todo.iter().enumerate() {
+            let mut l = Vec::new();
+            r = self
+                .pages_of(id, &format!("/albums/{album}/relationships/items"), &[("include", "items.artists")], true, |p| {
+                    l.extend(ones(p));
+                    true
+                })
+                .await;
+            // One that's gone from TIDAL needn't be asked for every time, nor hold up the others.
+            if r.as_ref().is_err_and(|e| e.starts_with("TIDAL said no (4")) {
+                r = Ok(());
+            }
+            if r.is_err() || !self.on() {
+                break;
+            }
+            {
+                let mut k = self.kept.lock().unwrap();
+                k.inside.insert(album.clone(), l);
+                if n % 25 == 24 {
+                    store::write(&self.file, &*k);
+                }
+            }
+            tokio::time::sleep(self.apart * 2).await;
+        }
+        if !todo.is_empty() && self.on() {
+            store::write(&self.file, &*self.kept.lock().unwrap());
+        }
+        r.map(|_| !todo.is_empty())
+    }
+
     /// Brings the songs of a playlist up to date, newest first, for as long as `go_on` says. Every
     /// page is kept as it comes, so the next reading goes on where this one stopped.
     async fn songs_of(&self, id: &str, list: &str, now: u64, step: impl Fn(Far), go_on: impl Fn() -> bool) -> Result<Far, String> {
@@ -1260,6 +1303,26 @@ impl Tidal {
     pub fn best_of(&self, kind: &str, items: &[(&str, Option<&str>)]) -> Vec<Option<String>> {
         let k = self.kept.lock().unwrap();
         if kind == "albums" { best(&k.all_albums(), items) } else { best(&k.tracks, items) }
+    }
+
+    /// Who's on each of these songs. TIDAL names only the artists, where Roon's line has the writers and
+    /// producers in it too. From what was read already; nothing for a song that isn't in there.
+    pub fn artists_of(&self, items: &[(&str, Option<&str>)]) -> Vec<Vec<String>> {
+        let k = self.kept.lock().unwrap();
+        let mut out = vec![vec![]; items.len()];
+        let mut fill = |ones: &[One]| {
+            let left: Vec<usize> = (0..items.len()).filter(|i| out[*i].is_empty()).collect();
+            let ask: Vec<_> = left.iter().map(|i| items[*i]).collect();
+            for (i, n) in left.into_iter().zip(matched(ones, &ask)) {
+                if let Some(n) = n {
+                    out[i] = ones[n].a.clone();
+                }
+            }
+        };
+        fill(&k.tracks);
+        fill(&k.inside.values().flatten().cloned().collect::<Vec<_>>());
+        fill(&k.lists.values().flat_map(|l| l.known()).cloned().collect::<Vec<_>>());
+        out
     }
 
     /// The same for songs from anywhere, each with its artists and the album it's on, if known: from
@@ -1762,6 +1825,20 @@ mod tests {
         };
         // The newest song counts, but not over the day the album itself was saved.
         assert_eq!(dates(&k.all_albums(), &[("Saved", Some("J")), ("Blue", Some("J")), ("Other", Some("J"))]), [Some(5), Some(70), None]);
+    }
+
+    #[test]
+    fn who_is_on_a_song() {
+        let t = Tidal::new(&std::env::temp_dir().join(format!("hum-artists-{}", std::process::id())));
+        *t.kept.lock().unwrap() = Kept {
+            tracks: vec![one("Duet", "Night Ferry|Ida Lund", 5)],
+            inside: HashMap::from([("x".into(), vec![one("On the Album", "Ida Lund", 0)])]),
+            lists: HashMap::from([("y".into(), Songs { read: 1, all: vec![one("In a List", "Rafe Moss", 1)], ..Songs::default() })]),
+            ..Kept::default()
+        };
+        // Roon's line begins with the producer as often as not.
+        let ask = [("Duet", Some("Rafe Moss, Night Ferry")), ("On the Album", Some("Ida Lund")), ("In a List", Some("Rafe Moss, Ida Lund")), ("Unknown", Some("Ida Lund"))];
+        assert_eq!(t.artists_of(&ask), [vec!["Night Ferry", "Ida Lund"], vec!["Ida Lund"], vec!["Rafe Moss"], vec![]]);
     }
 
     #[test]

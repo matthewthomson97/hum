@@ -153,3 +153,14 @@ test("what's under an artist's name", () => {
   expect(told(artist(0, "A", 1), 1)).toBe("1 album, 1 song");
   expect(told(artist(0, "A", 12))).toBe("12 albums");
 });
+
+test("TIDAL knows who's on a song, where Roon's line has everybody who worked on it", () => {
+  const people = [artist(0, "Night Ferry"), artist(1, "Ida Lund"), artist(2, "Rafe Moss"), artist(3, "Various Artists")], p = peopleIn(people);
+  const l: Item[] = [{ i: 0, t: "Duet", s: "Rafe Moss, Night Ferry, Ida Lund", k: "x" }, { i: 1, t: "On a compilation", s: "Rafe Moss, Ida Lund", k: "y" }, { i: 2, t: "Not on TIDAL", s: "Night Ferry, Ida Lund", k: "x" }, { i: 3, t: "Spelt otherwise", s: "Rafe Moss, Ida Lund", k: "y" }];
+  const got = songsOf(l, p, (i) => (i.k === "x" ? album("Warm", "Night Ferry") : album("Mix", "Various Artists")), [["Night Ferry", "Ida Lund"], ["Ida Lund"], [], ["アイダ"]]);
+  const of = (n: number) => [got.get(n)?.songs.map((x) => x.i) ?? [], got.get(n)?.also.map((x) => x.i) ?? []];
+  expect(of(0)).toEqual([[0, 2], []]);
+  expect(of(1)).toEqual([[0, 1, 3], [2]]);
+  // Whom TIDAL doesn't name has only worked on it. Names it has in another script say nothing.
+  expect(of(2)).toEqual([[3], [0, 1]]);
+});

@@ -1064,6 +1064,9 @@ impl Hub {
             if kind != "playlists" {
                 out["best"] = json!(self.tidal.best_of(kind, &names));
                 out["released"] = json!(self.tidal.released(kind, &names));
+                if kind == "tracks" {
+                    out["by"] = json!(self.tidal.artists_of(&names));
+                }
                 if kind == "albums" {
                     out["length"] = json!(self.tidal.lengths(&names));
                 }
@@ -1461,6 +1464,10 @@ impl Hub {
             let read = async {
                 if self.tidal.on() {
                     let _doing = self.past.during("tidal");
+                    // The albums first: there are fewer of them, and they say who's on the songs.
+                    if self.tidal.read_albums(&self.tidal_id()).await == Ok(true) {
+                        self.redate();
+                    }
                     let _ = self.tidal.read_lists(&self.tidal_id(), now()).await;
                 }
                 tokio::time::sleep(Duration::from_secs(60 * 60)).await;
