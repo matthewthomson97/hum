@@ -118,6 +118,20 @@ await js(`document.querySelector(".wholescreen").click()`);
 await check("and back in its place", `!document.querySelector(".wholescreen") && innerWidth * innerHeight === window.before`);
 // A click right after it is taken for one on the way out.
 await wait(1000);
+// With the real pointer, as the page alone doesn't know about one over the round buttons.
+if (mac) {
+  const point = (x, y) => execFileSync("osascript", ["-l", "JavaScript", "-e", `ObjC.import("CoreGraphics"); for (const d of [0, 1, 2]) { $.CGEventPost(0, $.CGEventCreateMouseEvent(null, 5, { x: ${x} + d, y: ${y} }, 0)); delay(0.05); }`]);
+  point(600, 400);
+  await wait(500);
+  await shot("corner-away");
+  point(145, 112);
+  await check("the round buttons in the place of the name", `!!document.querySelector(".titlebar.near")`, 5);
+  await wait(1500);
+  await check("for as long as the pointer is there", `!!document.querySelector(".titlebar.near")`, 1);
+  await shot("corner");
+  point(600, 400);
+  await check("and the name again after that", `!document.querySelector(".titlebar.near")`, 5);
+}
 await js(`window.before = innerWidth * innerHeight; document.querySelector('.now [aria-label="Drift"]').click()`);
 await check("Drift, over the whole screen", `!!document.querySelector(".drift.lit") && innerWidth === screen.width && innerHeight === screen.height`);
 await check("the system says how long nobody was here", `window.__TAURI_INTERNALS__.invoke("idle").then((n) => Number.isInteger(n) && n < 86400)`);

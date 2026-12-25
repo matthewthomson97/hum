@@ -12,7 +12,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use objc2::MainThreadMarker;
 use objc2::rc::{Retained, autoreleasepool};
 use objc2::runtime::{AnyClass, AnyObject, NSObjectProtocol, ProtocolObject};
-use objc2_app_kit::{NSApplication, NSApplicationPresentationOptions, NSColor, NSScreen, NSWindow, NSWindowButton};
+use objc2_app_kit::{NSAnimatablePropertyContainer, NSApplication, NSApplicationPresentationOptions, NSColor, NSScreen, NSWindow, NSWindowButton};
 use objc2_foundation::{NSActivityOptions, NSArray, NSBundle, NSDictionary, NSNumber, NSProcessInfo, NSString};
 
 #[repr(C)]
@@ -109,14 +109,26 @@ pub fn notch(window: *mut c_void) -> f64 {
 
 // ---- The windows ----
 
-/// Hides or shows the three round buttons, which would stay lit while everything around them fades.
+/// Hides or shows the three round buttons.
 pub fn lights(window: *mut c_void, on: bool) {
     let (Some(_), Some(w)) = (MainThreadMarker::new(), unsafe { window.cast::<NSWindow>().as_ref() }) else { return };
     for b in [NSWindowButton::CloseButton, NSWindowButton::MiniaturizeButton, NSWindowButton::ZoomButton] {
         if let Some(b) = w.standardWindowButton(b) {
+            if on && b.isHidden() {
+                b.setAlphaValue(0.0);
+                b.animator().setAlphaValue(1.0);
+            }
             b.setHidden(!on);
         }
     }
+}
+/// Where the pointer is, if that's in the corner with those buttons (as large as in src/look.ts).
+pub fn by_lights(window: *mut c_void) -> Option<(f64, f64)> {
+    MainThreadMarker::new()?;
+    let w = unsafe { window.cast::<NSWindow>().as_ref() }?;
+    let at = w.mouseLocationOutsideOfEventStream();
+    let down = w.frame().size.height - at.y;
+    (w.isVisible() && !w.isMiniaturized() && (0.0..92.0).contains(&at.x) && (0.0..44.0).contains(&down)).then_some((at.x, at.y))
 }
 
 static COVERS: AtomicBool = AtomicBool::new(false);

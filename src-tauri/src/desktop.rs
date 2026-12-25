@@ -333,7 +333,12 @@ pub fn cover_screen(window: tauri::WebviewWindow, on: bool) -> Result<(), String
     #[cfg(target_os = "macos")]
     {
         window.set_simple_fullscreen(on).map_err(|e| e.to_string())?;
-        crate::mac::above(window.ns_window().map_err(|e| e.to_string())?, on);
+        let w = window.ns_window().map_err(|e| e.to_string())?;
+        crate::mac::above(w, on);
+        // The window gets its frame back, and with that its buttons.
+        if !on && !window.is_fullscreen().unwrap_or_default() {
+            crate::mac::lights(w, false);
+        }
     }
     Ok(())
 }
@@ -406,6 +411,36 @@ pub fn lights(app: AppHandle, on: bool) {
     #[cfg(target_os = "macos")]
     if let Some(Ok(w)) = app.get_webview_window("main").map(|w| w.ns_window()) {
         crate::mac::lights(w, on);
+    }
+}
+
+/// Shows those buttons until the pointer has left their corner, or lay still there for a minute.
+#[allow(unused_variables)]
+#[tauri::command]
+pub async fn by_lights(window: tauri::WebviewWindow) {
+    #[cfg(target_os = "macos")]
+    {
+        let (mut last, mut still) = (None, 0);
+        while still < 500 {
+            let (tell, told) = tokio::sync::oneshot::channel();
+            let (w, first) = (window.clone(), last.is_none());
+            let _ = window.run_on_main_thread(move || {
+                let _ = tell.send(w.ns_window().ok().and_then(|w| {
+                    let at = crate::mac::by_lights(w);
+                    if first && at.is_some() {
+                        crate::mac::lights(w, true);
+                    }
+                    at
+                }));
+            });
+            let Ok(Some(at)) = told.await else { break };
+            still = if last == Some(at) { still + 1 } else { 0 };
+            last = Some(at);
+            tokio::time::sleep(Duration::from_millis(120)).await;
+        }
+        if !window.is_fullscreen().unwrap_or_default() {
+            lights(window.app_handle().clone(), false);
+        }
     }
 }
 

@@ -67,15 +67,25 @@ export function pixels(key: string) {
 
 let touched = performance.now();
 for (const e of ["pointermove", "pointerdown", "keydown", "wheel"]) addEventListener(e, () => (touched = performance.now()), { capture: true, passive: true });
-let lit = true;
-/** The Mac's three round buttons, which the page can't fade itself. */
-export function lights(on: boolean) {
-  if (!mac || !inApp || on === lit) return;
-  lit = on;
-  void invoke("lights", { on });
+let filled = false;
+/** The Mac's three round buttons share their corner with "hum.": they come while the pointer is there.
+ *  `full` is macOS's own full screen, where they come with the menu bar. `there` hears of both. */
+export function roundButtons(full: boolean, there: (yes: boolean) => void) {
+  if (!mac || !inApp) return;
+  void invoke("lights", { on: full });
+  if (full) return;
+  let busy = false;
+  const near = (e: PointerEvent) => {
+    if (busy || filled || e.buttons || e.clientX >= 92 || e.clientY >= 44) return;
+    busy = true;
+    there(true);
+    // The page hears nothing of a pointer over the buttons, so macOS says when it's gone.
+    void invoke("by_lights").catch(() => {}).then(() => (busy = false, there(false)));
+  };
+  addEventListener("pointermove", near, { capture: true, passive: true });
+  return () => removeEventListener("pointermove", near, { capture: true });
 }
 
-let filled = false;
 /** Fills the screen for a while, for Drift and the cover. A Mac would slide the window over to a desktop
  *  of its own for that, which takes about a second. So there it covers this one, menu bar and all. */
 export async function fillScreen(on: boolean) {

@@ -36,6 +36,7 @@ export const RELEASES: Written<Text>[] = [
       { mac: "The cover grows to the whole screen from where it is, smoothly, wherever the window stands" },
       "Covers that were missing after a start come as soon as Roon is connected, instead of a minute later",
       "Sections side by side in Settings line up, and the times below the graphs in Usage are round ones",
+      { mac: "The name in the top left corner lines up with what's below it. The round window buttons take its place while your pointer is there" },
       { mac: "Usage counts all the memory of the model for mood playlists" },
     ],
   },
