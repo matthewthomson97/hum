@@ -111,4 +111,4 @@ jobs:
             echo "$(echo "$f" | cut -d/ -f2,3 | tr / _ | sed 's/\.[a-z]*$//').jpg $(base64 -i small.jpg | tr -d '\n')"
           done
           ls -la pictures/*/*.mov
-          for f in pictures/*/*.mov; do echo "FILM $(echo "$f" | cut -d/ -f2)"; base64 -i "$f" | fold -w 60000 | sed 's/^/MOV /'; echo; done
+          for f in pictures/*/*.mov; do echo "FILM $(echo "$f" | cut -d/ -f2,3 | tr / _ | sed 's/\.[a-z]*$//')"; base64 -i "$f" | fold -w 60000 | sed 's/^/MOV /'; echo; done
