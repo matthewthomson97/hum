@@ -11,6 +11,8 @@ import { keep, known, leftToGame, onMood, previous, refreshed, shown, swapped, w
 import { ask, get, go, openSettings, play, save, say, set, setting, use, useSetting } from "./store";
 import { Row } from "./things";
 import { usePicks } from "./select";
+import { saveList } from "./Adding";
+import { wishOf } from "./wishes";
 import { CARD, PC, mac } from "./platform";
 import type { MoodList, MoodSong, MoodState } from "./types";
 
@@ -175,6 +177,7 @@ export function MoodPage() {
             <button className="btn" disabled={!!making} title="The same mood, with other songs. These stay one click away" onClick={() => refresh(list)}>Refresh</button>
             {!!list.before?.length && <button className="btn" disabled={!!making} onClick={() => put(previous(list))}>Previous version</button>}
             <button className="btn" aria-pressed={!!list.saved} title={list.saved ? "It stays under Made before for a while" : "Lists that aren't saved go once there are 30 newer ones"} onClick={() => put({ ...list, saved: !list.saved })}>{list.saved ? "Don't save" : "Save"}</button>
+            <button className="btn" title="As a playlist in your TIDAL account, which Roon shows too" onClick={() => saveList(songs.flatMap((s) => wishOf(s.ref, s.s, s.al || undefined) ?? []), list.q)}>Save to TIDAL</button>
             <button className="btn" disabled={!!making} onClick={() => remove(list)}>Delete</button>
             <button className="btn" onClick={() => show()}>All moods</button>
           </p>

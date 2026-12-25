@@ -39,11 +39,10 @@ function chosen() {
   const { l = [], whole } = lists.get(now.list) ?? {}, { refs, hidden } = inOrder(now, l);
   return { refs: whole && refs.length === l.length && !hidden ? [whole] : refs, hidden };
 }
-/** The same for adding them to the library or a playlist, with every song by name. Not what the model
- *  picked for a mood: TIDAL wants its service kept apart from that. */
+/** The same for adding them to the library or a playlist, with every song by name. */
 function wishes() {
   const { l = [], one } = lists.get(now.list) ?? {}, { refs } = inOrder(now, l), album = one === "album", was = now;
-  if ((one !== "song" && !album) || now.list.startsWith("mood|")) return { l: [], one: "song" as const, mine: true, done: undefined };
+  if (one !== "song" && !album) return { l: [], one: "song" as const, mine: true, done: undefined };
   const w = refs.slice(0, MOST).flatMap((r) => wishOf(r) ?? []).map((x) => (album ? { t: x.t, s: x.s } : x));
   return { l: w, one: album ? ("album" as const) : ("song" as const), mine: refs.every(isMine), done: () => now === was && clearPicked() };
 }

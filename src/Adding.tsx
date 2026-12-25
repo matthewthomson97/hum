@@ -9,7 +9,7 @@ import { plain } from "./logic";
 import { showSettings, visit } from "./Settings";
 import { ask, get, go, say, set, setting, use, type MenuItem } from "./store";
 
-export type Adding = { l: Wish[]; one: "song" | "album"; /** They were meant for the library, and not for a playlist. */ library?: boolean; /** Hears that something went in. */ done?: () => void };
+export type Adding = { l: Wish[]; one: "song" | "album"; /** They were meant for the library, and not for a playlist. */ library?: boolean; /** What a new playlist for them would be called. */ name?: string; /** Hears that something went in. */ done?: () => void };
 type Choice = { id: string; t: string; n: number };
 type To = "library" | { list: string } | { new: string };
 
@@ -27,6 +27,8 @@ async function add(a: Adding, to: To, where?: string) {
     say(String(e), true);
   }
 }
+/** Puts a whole list of songs on a playlist: a new one by this name, or one that's there. */
+export const saveList = (l: Wish[], name: string) => open({ l, one: "song", name });
 const toLibrary = (a: Adding) => (may() ? void add(a, "library") : open({ ...a, library: true }));
 
 /** For a menu. `mine` leaves out the library, for what's in it. */
@@ -76,7 +78,7 @@ export function AddPanel() {
 }
 
 function Lists({ a, close }: { a: Adding; close: () => void }) {
-  const [l, setL] = useState<Choice[]>(), [error, setError] = useState(""), [q, setQ] = useState(""), [turn, again] = useState(0), roon = use((s) => s.lists.playlists?.items);
+  const [l, setL] = useState<Choice[]>(), [error, setError] = useState(""), [q, setQ] = useState(a.name ?? ""), [turn, again] = useState(0), roon = use((s) => s.lists.playlists?.items);
   useEffect(() => {
     let stop = false;
     setError("");
