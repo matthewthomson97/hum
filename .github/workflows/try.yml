@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
     inputs:
       run:
-        description: The build's run id (the number in its address), "scroll" to see how a page scrolls on a Mac, or "cover" to film the cover going to the whole screen there
+        description: The build's run id (the number in its address), "scroll" to see how a page scrolls on a Mac, "cover" to film the cover going to the whole screen there, or "dock" to see whether an icon in the Dock survives an update
         required: true
 
 permissions:
@@ -14,7 +14,7 @@ permissions:
 
 jobs:
   try:
-    if: inputs.run != 'scroll' && inputs.run != 'cover'
+    if: !contains(fromJSON('["scroll", "cover", "dock"]'), inputs.run)
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -41,6 +41,19 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
+  dock:
+    if: inputs.run == 'dock'
+    runs-on: macos-26-intel
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - run: tools/dock-mac.sh pictures
+      - if: always()
+        run: |
+          for f in pictures/*.png; do
+            sips -Z 1200 -s format jpeg -s formatOptions 50 "$f" --out small.jpg > /dev/null
+            echo "$(basename "$f" .png).jpg $(base64 -i small.jpg | tr -d '\n')"
+          done
   # Named like the build's, for its saved work.
   mac:
     if: inputs.run == 'scroll' || inputs.run == 'cover'
