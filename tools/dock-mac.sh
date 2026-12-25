@@ -16,9 +16,11 @@ s.setEventHandler {
   var attr: posix_spawnattr_t?
   posix_spawnattr_init(&attr)
   posix_spawnattr_setflags(&attr, Int16(POSIX_SPAWN_SETPGROUP))
-  let args = ["/bin/sh", "-c", "while kill -0 $0 2>/dev/null; do sleep 0.1; done; exec /usr/bin/open \"$1\"", String(getpid()), Bundle.main.bundlePath].map { strdup($0) } + [nil]
+  let args: [String] = ["/bin/sh", "-c", "while kill -0 $0 2>/dev/null; do sleep 0.1; done; exec /usr/bin/open \"$1\"", String(getpid()), Bundle.main.bundlePath]
+  var list: [UnsafeMutablePointer<CChar>?] = args.map { strdup($0) }
+  list.append(nil)
   var pid: pid_t = 0
-  posix_spawn(&pid, "/bin/sh", nil, &attr, args, environ)
+  posix_spawn(&pid, "/bin/sh", nil, &attr, list, environ)
   a.terminate(nil)
 }
 s.resume()
@@ -77,6 +79,7 @@ if [ "${2:-}" = beside ]; then
   beside 1.21; look "updated, with the new one opened beside the old one"
   update 1.22; look "updated from inside the app after that"
 fi
+[ "${2:-}" = beside ] && exit
 quit; make 1.3 "$app"; open "$app"; look "replaced by hand while closed, and opened"
 make 1.4 "$app"; pkill -x hum; sleep 3; open "$app"; look "replaced by hand while open"
 quit; rm -rf ~/.Trash/Hum.app; mv "$app" ~/.Trash/Hum.app; make 1.5 "$app"; open "$app"; look "the old one put in the Bin first, as the Finder does"
