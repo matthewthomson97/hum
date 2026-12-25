@@ -155,8 +155,9 @@ button, .btn, select, .field, .row, .tile, .navb, .lately li, .quick, .ib, .link
 .tb > svg:not(.icon) { fill: none; stroke: currentColor; }
 .update { margin-right: 8px; }
 .working { display: inline-flex; align-items: center; gap: 7px; margin-right: 8px; animation: arrive 0.3s; }
-/* In steps: a smooth one would keep the graphics card drawing for as long as the model works. */
-.working .turning { width: 12px; height: 12px; border: 2px solid rgba(255, 255, 255, 0.3); border-top-color: currentColor; border-radius: 50%; animation: spin 1s steps(8) infinite; }
+/* About 60 steps a second, which look smooth: without them a fast screen would have it drawn up to
+   240 times a second, for as long as the model works. */
+.working .turning { width: 12px; height: 12px; border: 2px solid rgba(255, 255, 255, 0.3); border-top-color: currentColor; border-radius: 50%; animation: spin 1s steps(60) infinite; }
 [data-still="yes"] .working .turning { animation: none; }
 @media (prefers-reduced-motion: reduce) { .working .turning { animation: none; } }
 .popup.atwork { width: min(480px, calc(100vw - 48px)); }
