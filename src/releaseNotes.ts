@@ -28,21 +28,52 @@ export const RELEASES: Written<Text>[] = [
   {
     version: "0.10",
     date: "Dec 2026",
-    headline: "Mood playlists that go to TIDAL",
-    notes: [
-      "Mood playlists can be saved to TIDAL, as a normal playlist that Roon shows too",
-      "TIDAL's own playlists get their covers much sooner: from TIDAL itself if you gave hum search there, and otherwise from the songs inside, three playlists at a time. hum remembers the ones it found inside, and draws one until then",
-      "A TIDAL playlist that Roon shows without its songs is no longer called empty. hum asks again, and otherwise shows its songs from TIDAL",
-      "Mood playlists are on both your PC and your Mac once those are paired in Settings, Sync. They play without the model, which is only needed to make new ones",
-      "The record and album pages look harder for the whole album when you only added some of its songs. If Roon still doesn't give the rest, the record says so, and you can have it look again",
-      "An artist's songs, and the number under their name, now include songs on somebody else's album that TIDAL lists them as an artist of. Before, those could sit behind the button for songs that only credit them. This needs hum to be connected to TIDAL",
-      { mac: "Home no longer flickers while you scroll, and the queue opens without empty covers" },
-      { mac: "The cover grows to the whole screen from where it is, smoothly, wherever the window stands" },
-      "Covers that were missing after a start come as soon as Roon is connected, instead of a minute later",
-      "Sections side by side in Settings line up, and the times below the graphs in Usage are round ones",
-      { mac: "The name in the top left corner lines up with what's below it. The round window buttons take its place while your pointer is there" },
-      { mac: "Usage counts all the memory of the model for mood playlists" },
-      { mac: "The background and Drift no longer show rings on a separate monitor, and stay sharp when the window goes from one screen to another" },
+    headline: "An easier Usage page, whole albums on the record, and mood playlists on both computers",
+    groups: [
+      {
+        title: "Albums, songs and artists",
+        gist: "More of the album on the record, and more of an artist's songs",
+        notes: [
+          "The record and album pages look harder for the whole album when you only added some of its songs. If Roon still doesn't give the rest, the record says so, and you can have it look again",
+          "An artist's songs, and the number under their name, now include songs on somebody else's album that TIDAL lists them as an artist of. Before, those could sit behind the button for songs that only credit them. This needs hum to be connected to TIDAL",
+        ],
+      },
+      {
+        title: "Mood playlists",
+        gist: "On both computers, and on TIDAL",
+        notes: [
+          "Mood playlists are on both your PC and your Mac once those are paired in Settings, Sync. They play without the model, which is only needed to make new ones",
+          "Mood playlists can be saved to TIDAL, as a normal playlist that Roon shows too",
+        ],
+      },
+      {
+        title: "TIDAL",
+        gist: "Covers for its playlists, and their songs",
+        notes: [
+          "TIDAL's own playlists get their covers much sooner: from TIDAL itself if you gave hum search there, and otherwise from the songs inside, three playlists at a time. hum remembers the ones it found inside, and draws one until then",
+          "A TIDAL playlist that Roon shows without its songs is no longer called empty. hum asks again, and otherwise shows its songs from TIDAL",
+        ],
+      },
+      {
+        title: "Usage and settings",
+        gist: "What hum takes from your PC, at a glance",
+        notes: [
+          "Settings, Usage is easier to read: big numbers for right now, one large graph at a time, and a list in words of what hum was doing, for how long and what it took",
+          "Sections side by side in Settings line up",
+          { mac: "Usage counts all the memory of the model for mood playlists" },
+        ],
+      },
+      {
+        title: "Looks and movement",
+        gist: "Covers that are there when you are",
+        notes: [
+          "Covers that were missing after a start come as soon as Roon is connected, instead of a minute later",
+          { mac: "Home no longer flickers while you scroll, and the queue opens without empty covers" },
+          { mac: "The cover grows to the whole screen from where it is, smoothly, wherever the window stands" },
+          { mac: "The name in the top left corner lines up with what's below it. The round window buttons take its place while your pointer is there" },
+          { mac: "The background and Drift no longer show rings on a separate monitor, and stay sharp when the window goes from one screen to another" },
+        ],
+      },
     ],
   },
   {
