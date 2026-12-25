@@ -123,11 +123,12 @@ if (mac) {
   const point = (x, y) => execFileSync("osascript", ["-l", "JavaScript", "-e", `ObjC.import("CoreGraphics"); for (const d of [0, 1, 2]) { $.CGEventPost(0, $.CGEventCreateMouseEvent(null, 5, { x: ${x} + d, y: ${y} }, 0)); delay(0.05); }`]);
   point(600, 400);
   await wait(500);
-  await shot("corner-away");
+  spawn("screencapture", ["-x", "-v", "-V", "9", `${out}/corner.mov`], { stdio: "ignore" });
+  await wait(2500);
   point(145, 112);
   await check("the round buttons in the place of the name", `!!document.querySelector(".titlebar.near")`, 5);
   await wait(1500);
-  await check("for as long as the pointer is there", `!!document.querySelector(".titlebar.near")`, 1);
+  await check("for as long as the pointer is there, with the name gone", `!!document.querySelector(".titlebar.near") && getComputedStyle(document.querySelector(".brand")).opacity === "0"`, 1);
   await shot("corner");
   point(600, 400);
   await check("and the name again after that", `!document.querySelector(".titlebar.near")`, 5);
