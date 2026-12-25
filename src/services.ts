@@ -1,7 +1,9 @@
 // Reads what there is in Roon's Browse, and gives the first few of any list in it.
 import { useEffect, useState } from "react";
 import { call } from "./api";
-import { folder, NO_NAMES, serviceRef, sorted } from "./offer";
+import { four } from "./logic";
+import { folder, inside, into, isTidal, NO_NAMES, serviceRef, songsIn, sorted } from "./offer";
+import { sleeveKey } from "./sleeve";
 import { get, save, set, setting, use } from "./store";
 import type { Item, Page, Ref } from "./types";
 
@@ -26,8 +28,31 @@ export async function readRoon() {
 const FEW = 60, FRESH = 15 * 60 * 1000;
 const seen = new Map<string, { page: Page; at: number }>();
 const keyOf = (r: Ref) => r.path.map((s) => `${s.i ?? ""} ${s.t}`).join("\u0001");
-async function glance(ref: Ref, most = FEW): Promise<Page> {
-  const page = await call<Page>("peek", { ref, most });
+/** Roon asks the service for each list it opens, which can take seconds: several at once, in the
+ *  order they came up, and not for what's gone from the screen by the time it's their turn. */
+const LANES = [0, 1, 2];
+let free = [...LANES], line: { ask: (lane: number) => Promise<void>; still: () => boolean; drop: () => void }[] = [];
+function move() {
+  while (free.length && line.length) {
+    const next = line.shift()!;
+    if (!next.still()) {
+      next.drop();
+      continue;
+    }
+    const lane = free.shift()!;
+    void next.ask(lane).finally(() => (free.push(lane), move()));
+  }
+}
+const GONE = "Not wanted any more.";
+const peek = (ref: Ref, most: number, still = () => true) =>
+  new Promise<Page>((ok, no) => {
+    line.push({ ask: (lane) => call<Page>("peek", { ref, most, lane }).then(ok, no), still, drop: () => no(GONE) });
+    move();
+  });
+async function glance(ref: Ref, most = FEW, still?: () => boolean): Promise<Page> {
+  const page = await peek(ref, most, still);
+  // Roon may have the songs in a moment.
+  if (page.missing) return page;
   if (seen.size > 400) seen.clear();
   seen.set(keyOf(ref), { page, at: Date.now() });
   return page;
@@ -39,8 +64,94 @@ export function useGlance(ref: Ref | undefined, turn = 0): { page?: Page; error?
     const had = seen.get(key);
     if (!ref || !on || (had && !turn && Date.now() - had.at < FRESH)) return;
     let stop = false;
-    glance(ref).then((page) => !stop && setGot({ key, page }), (e) => !stop && setGot({ key, page: had?.page, error: String(e) }));
+    glance(ref, FEW, () => !stop).then((page) => !stop && setGot({ key, page }), (e) => !stop && setGot({ key, page: had?.page, error: String(e) }));
     return () => void (stop = true);
   }, [key, on, turn]);
   return got?.key === key ? got : { page: ref && seen.get(key)?.page };
+}
+
+// ---- Covers for what has none ----
+//
+// Roon gives no pictures for the playlists of a service, nor for the lists they're in. TIDAL has one
+// for each of its own, if hum may search there; otherwise four covers from inside do.
+
+const KEPT = "insides", MOST = 600, DAY = 24 * 3600e3;
+/** The covers found inside, for the next time hum opens. TIDAL's own pictures aren't in it: those are
+ *  kept on the other side for as long as TIDAL allows. */
+let known: Record<string, { k: string; at: number }> | undefined;
+function covers() {
+  if (!known) {
+    try { known = JSON.parse(localStorage.getItem(KEPT) ?? "{}"); } catch { /* found again */ }
+    known ??= {};
+  }
+  return known;
+}
+function keep(key: string, k: string) {
+  const all = covers();
+  all[key] = { k, at: Date.now() };
+  const l = Object.entries(all);
+  if (l.length > MOST) known = Object.fromEntries(l.sort((a, b) => b[1].at - a[1].at).slice(0, MOST / 2));
+  if (!k.includes("tidal_")) localStorage.setItem(KEPT, JSON.stringify(Object.fromEntries(Object.entries(known!).filter((x) => !x[1].k.includes("tidal_")))));
+}
+/** By name alone: where it is in the list changes from day to day. */
+const nameOf = (r: Ref) => r.path.map((s) => s.t).join("\u0001");
+
+/** The playlist of TIDAL's own that Roon calls this. */
+export async function offered(i: Item): Promise<{ id: string; k?: string } | undefined> {
+  const n = songsIn(i), t = get().tidal;
+  if (!n || !t?.on || !t.finds) return;
+  const o = await call<[string, string | null] | null>("tidal_offer", { t: i.t, n }).catch(() => null);
+  return o ? { id: o[0], k: o[1] ?? undefined } : undefined;
+}
+
+/** The same for a cover, one after the other. When TIDAL is busy, Roon does. */
+let turn: Promise<unknown> = Promise.resolve();
+function fromTidal(i: Item, still: () => boolean): ReturnType<typeof offered> {
+  const ask = () => (!still() || (get().tidal?.hold ?? 0) * 1000 > Date.now() ? undefined : Promise.race([offered(i), new Promise<undefined>((r) => setTimeout(r, 6000))]));
+  const mine = turn.then(ask);
+  turn = mine.catch(() => {});
+  return mine;
+}
+
+/** How many lists down it looks, and how many of each: the first may be empty. */
+const DEEP = 3, WIDE = 3;
+async function coverOf(i: Item, at: Ref, still: () => boolean, deep = 0): Promise<string | undefined> {
+  const tidal = isTidal(at.path[0]?.t ?? "") ? await fromTidal(i, still) : undefined;
+  if (tidal?.k || !still()) return tidal?.k;
+  const had = seen.get(keyOf(at)), l = inside(had && Date.now() - had.at < FRESH ? had.page : await peek(at, 24, still)), k = four(l);
+  if (k) return k;
+  const lists = l.filter((x) => x.h === "list");
+  if (isTidal(at.path[0]?.t ?? "") && lists.some(songsIn)) {
+    const some = new Set((await Promise.all(lists.slice(0, 5).map((x) => fromTidal(x, still)))).flatMap((o) => o?.k ?? []));
+    if (some.size) return some.size < 4 ? [...some][0] : [...some].slice(0, 4).join("+");
+  }
+  if (deep >= DEEP) return;
+  for (const x of lists.slice(0, WIDE)) {
+    if (!still()) return;
+    const k = await coverOf(x, into(at, x), still, deep + 1).catch(() => undefined);
+    if (k) return k;
+  }
+}
+
+/** When to look again for one that had nothing. */
+const AGAIN = [5000, 15000, 45000];
+/** The cover to show for something a service has. Until one is found it's a drawn one. */
+export function useCoverOf(item: Item, at: Ref): string | undefined {
+  const bare = !item.k && item.h === "list", key = bare ? nameOf(at) : "", on = use((s) => s.status.status === "connected"), finds = use((s) => !!s.tidal?.finds);
+  const [, found] = useState(0), had = bare ? covers()[key] : undefined;
+  useEffect(() => {
+    const had = covers()[key];
+    if (!bare || !on || (had && Date.now() - had.at < DAY)) return;
+    let stop = false, timer: ReturnType<typeof setTimeout> | undefined;
+    const look = async (turn: number) => {
+      const k = await coverOf(item, at, () => !stop).catch(() => undefined);
+      if (k) keep(key, k);
+      if (stop) return;
+      if (k) found((n) => n + 1);
+      else if (turn < AGAIN.length) timer = setTimeout(() => void look(turn + 1), AGAIN[turn]);
+    };
+    void look(0);
+    return () => ((stop = true), clearTimeout(timer));
+  }, [key, bare, on, finds]);
+  return item.k ?? had?.k ?? (bare ? sleeveKey(item.t, []) : undefined);
 }

@@ -7,13 +7,14 @@ import { hurry, insist, slowly, useHurry } from "./background";
 import { Cover } from "./bits";
 import { Icon } from "./Icon";
 import { four, plain, song } from "./logic";
+import { sleeveKey } from "./sleeve";
 import { showSettings, visit } from "./Settings";
 import { get, go, play, putOn, use, useTiles } from "./store";
 import { Append } from "./things";
 import type { Item, Ref } from "./types";
 import { SongGrid, Strip } from "./ways";
 
-type Mix = { id: string; title: string; sub?: string; kind: "mix" | "discovery" | "new"; songs?: number };
+type Mix = { id: string; title: string; sub?: string; kind: "mix" | "discovery" | "new" | "list"; songs?: number };
 type Song = { t: string; s?: string };
 type Found = { item: Item; at: Ref };
 
@@ -24,8 +25,10 @@ type Kept = {
   /** What Roon has each song as, or null when it doesn't have it. */
   found: Map<string, Found | null>;
   id?: string; error: string;
+  /** Playlists of TIDAL's own that were opened because Roon gives none of their songs, the last one first. */
+  lists: Mix[]; /** The one that's open now. */ open?: string;
 };
-const blank = (): Kept => ({ at: 0, songs: new Map(), stale: new Set(), found: new Map(), error: "" });
+const blank = (): Kept => ({ at: 0, songs: new Map(), stale: new Set(), found: new Map(), error: "", lists: [] });
 let kept = blank(), going = false, version = 0;
 const heard = new Set<() => void>(), listen = (f: () => void) => (heard.add(f), () => void heard.delete(f));
 const tell = () => (version++, heard.forEach((f) => f()));
@@ -54,12 +57,13 @@ const HOUR = 3600e3;
 /** The next thing to find out: the mixes, the songs of one, or one song in Roon. The mix that's
  *  open or being played comes first. */
 async function next(k: Kept): Promise<boolean> {
-  if (!k.mixes || Date.now() - k.at > HOUR) {
+  const picks = !!get().tidal?.recommends;
+  if (picks && !k.lists.some((m) => m.id === k.open) && (!k.mixes || Date.now() - k.at > HOUR)) {
     const l = await call<Mix[]>("tidal_mixes");
     [k.mixes, k.at, k.stale] = [l, Date.now(), new Set(l.map((m) => m.id))];
     return true;
   }
-  const first = [adding[0]?.id, k.id], order = [...k.mixes].sort((a, b) => +first.includes(b.id) - +first.includes(a.id));
+  const first = [adding[0]?.id, k.open, k.id], all = [...k.lists, ...(k.mixes ?? [])], order = [...all].sort((a, b) => +first.includes(b.id) - +first.includes(a.id));
   // Then enough of each for the picture on its tile, and only then all the rest.
   for (const [m, whole] of [...order.map((m) => [m, first.includes(m.id)] as const), ...order.map((m) => [m, true] as const)]) {
     const songs = k.songs.get(m.id);
@@ -72,8 +76,8 @@ async function next(k: Kept): Promise<boolean> {
     if (s) return k.found.set(nameOf(s), await call<Found | null>("find_song", { t: s.t, s: s.s ?? "" })), true;
   }
   // What's in none of them any more goes.
-  const all = new Set([...k.mixes.flatMap((m) => k.songs.get(m.id) ?? []), ...adding.flatMap((a) => a.songs)].map(nameOf)), still = new Set(k.mixes.map((m) => m.id));
-  for (const x of k.found.keys()) if (!all.has(x)) k.found.delete(x);
+  const names = new Set([...all.flatMap((m) => k.songs.get(m.id) ?? []), ...adding.flatMap((a) => a.songs)].map(nameOf)), still = new Set(all.map((m) => m.id));
+  for (const x of k.found.keys()) if (!names.has(x)) k.found.delete(x);
   for (const x of k.songs.keys()) if (!still.has(x)) k.songs.delete(x);
   return false;
 }
@@ -81,7 +85,7 @@ async function next(k: Kept): Promise<boolean> {
 export async function readMixes() {
   const t = get().tidal;
   if (t && !t.on && kept.at) forget();
-  if (going || !t?.on || !t.recommends) return;
+  if (going || !t?.on || (!t.recommends && !kept.lists.length)) return;
   going = true;
   const k = kept;
   k.error = "";
@@ -161,7 +165,7 @@ export function MixTiles({ open }: { open: () => void }) {
           return (
             <div className="tile">
               <button className="open" aria-label={m.title} title={m.sub} onClick={() => ((kept.id = m.id), open())}>
-                <Cover k={four(some)} size={w - 20} />
+                <Cover k={four(some) ?? sleeveKey(m.title, [])} size={w - 20} />
                 <b>{m.title}</b>
                 <small>{m.sub}</small>
               </button>
@@ -175,6 +179,28 @@ export function MixTiles({ open }: { open: () => void }) {
   );
 }
 const credit = <p className="note">Picked for you by <button className="link" onClick={() => visit("https://tidal.com")}>TIDAL</button>, and played through Roon.</p>;
+
+/** The songs of a playlist of TIDAL's own, for one that Roon shows without them. */
+export function TidalList({ id, title, n }: { id: string; title: string; n: number }) {
+  const { lists, error } = useKept(), list = lists.find((m) => m.id === id);
+  useHurry("tidal");
+  useEffect(() => {
+    const k = kept, playing = new Set(adding.map((a) => a.id));
+    k.open = id;
+    // The last few stay, and those still being added to the queue.
+    k.lists = [{ id, title, kind: "list" as const, songs: n }, ...k.lists.filter((m) => m.id !== id)].filter((m, i) => i < 5 || playing.has(m.id));
+    tell();
+    void readMixes();
+    return () => void (k.open === id && (k.open = undefined));
+  }, [id]);
+  return (
+    <>
+      <p className="note">Roon isn’t giving the songs of this playlist, so they come from <button className="link" onClick={() => visit("https://tidal.com")}>TIDAL</button> and play through Roon.</p>
+      {list && <Songs key={id} mix={list} />}
+      {error && <p className="acts wrap offline"><span>{error}</span><button className="btn" onClick={() => void readMixes()}>Try again</button></p>}
+    </>
+  );
+}
 
 export function FromTidal() {
   const t = use((s) => s.tidal), ready = !!t?.on && t.recommends;

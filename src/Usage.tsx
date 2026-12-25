@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { call } from "./api";
 import { asleep } from "./awake";
 import { gb, Pause, ratingText } from "./Mood";
-import { PastGraphs } from "./PastGraphs";
+import { memory, PastGraphs, share } from "./PastGraphs";
 import { ask, openSettings, use, useSetting } from "./store";
 import { MONITOR, mac } from "./platform";
 import type { Usage } from "./types";
@@ -14,10 +14,6 @@ const EVERY = 2000;
 const DISK = 15;
 
 const size = (n: number) => (n >= 1e9 ? gb(n) : n >= 1e6 ? `${Math.round(n / 1e6).toLocaleString()} MB` : n ? "Under 1 MB" : "Nothing");
-/** In steps of 1024, like Task Manager. */
-const memory = (n: number) => (n >= 2 ** 30 ? `${(n / 2 ** 30).toFixed(1)} GB` : `${Math.round(n / 2 ** 20).toLocaleString()} MB`);
-const share = (n: number) => (n < 1 ? "Under 1%" : `${Math.round(n)}%`);
-
 function Numbers({ of }: { of?: Usage["app"] | null }) {
   const l: [string, string][] = [];
   if (of?.memory != null) l.push(["Memory", memory(of.memory)]);
@@ -52,16 +48,12 @@ export function UsagePage() {
   const jobs = Object.entries(indexing).flatMap(([k, p]) => p ? [`Reading ${READS[k] ?? k} from Roon${p.total ? `, ${p.done.toLocaleString()} of ${p.total.toLocaleString()}` : ""}`] : []);
   if (tidal?.reading) jobs.push(`Reading dates from TIDAL, ${tidal.reading.done.toLocaleString()} so far`);
   if (quality) jobs.push("Listening for the stream quality");
-  const total = now?.app.memory != null ? now.app.memory + (now.model?.memory ?? 0) : null;
   return (
     <>
-      <section className="part">
-        <div className="line"><span><b>All of hum</b><small>The same memory as {MONITOR} shows for hum, give or take a little</small></span>{total != null && <b className="much">{memory(total)}</b>}</div>
-      </section>
-      <PastGraphs />
+      <PastGraphs now={now} note={`The memory is the same as ${MONITOR} shows for hum, give or take a little${mac && now?.model?.memory ? ". The model's file counts here too, which it leaves out" : ""}.`} />
       <section className="part">
         <h3>The app itself</h3>
-        <div className="line"><span><b>Showing your music and controlling Roon</b><small>Its windows, the covers on screen and your library's list. The sound goes from Roon to the speakers, not through hum</small>{jobs.map((j) => <small key={j}>{j}</small>)}</span></div>
+        <div className="line"><span><b>Showing your music and controlling Roon</b>{jobs.map((j) => <small key={j}>{j}</small>)}</span></div>
         <Numbers of={now?.app} />
       </section>
       {mood && (

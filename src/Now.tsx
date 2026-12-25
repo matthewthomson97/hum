@@ -1,6 +1,6 @@
 // Now playing, full screen: as a record, as a giant title that fills up, simply the cover, or with its lyrics.
 import { useColumns } from "./Backing";
-import { useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Cover, IconButton, menuAt, Segments } from "./bits";
 import { Disc } from "./Disc";
 import { openDrift } from "./Drift";
@@ -10,7 +10,7 @@ import { Lyrics } from "./Lyrics";
 import { giant, song, time, untilNext } from "./logic";
 import { QueueList } from "./Queue";
 import { usePlayhead } from "./usePlayhead";
-import { placeOf, playKeeping, useNext, useRecord, type Rec } from "./record";
+import { lookAgain, placeOf, playKeeping, useNext, useRecord, type Rec } from "./record";
 import { Gliding, Melting } from "./melt";
 import { still } from "./motion";
 import { idOf, settled, useShown } from "./scene";
@@ -181,6 +181,17 @@ function useSpinning() {
   if (state !== "loading") last.current = state === "playing";
   return last.current;
 }
+/** Says that the record isn't the whole album, so that it doesn't look like a short one. */
+function Rest({ line, n }: { line: ReturnType<typeof lineOf>; n: number }) {
+  const [busy, setBusy] = useState(false), here = useRef(true);
+  useEffect(() => ((here.current = true), () => void (here.current = false)), []);
+  return (
+    <p className="rest">
+      <span>{busy ? "Looking for the rest of this album…" : `Only ${n === 1 ? "this song" : `${n} songs`} of the album could be found in Roon.`}</span>
+      {!busy && <button className="link" onClick={() => (setBusy(true), void lookAgain(line).finally(() => here.current && setBusy(false)))}>Look again</button>}
+    </p>
+  );
+}
 function Record() {
   const box = useRef<HTMLDivElement>(null), n = useShown()!, next = useNext(), line = lineOf(n);
   const rec = useRecord(line, next && lineOf(next)), [cut, setCut] = useState<Rec>(), few = !!rec && cut === rec;
@@ -206,6 +217,7 @@ function Record() {
             {rec?.less && <button className="btn small" title={few ? `All of ${rec.title} on the record` : rec.less.of === "mine" ? "Only the songs in your library on the record" : "Only the single on the record"} onClick={() => setCut(few ? undefined : rec)}><span>{few ? "Full album" : rec.less.of === "mine" ? "Only my songs" : "Only the single"}</span></button>}
           </>}
         </p>
+        {rec?.short && <Rest key={rec.title} line={line} n={rec.tracks.length} />}
         {!!rec?.more?.length && <><h3 data-melt={`by ${rec.artist}`}>More by {rec.artist || line.a}</h3><div className="moreby" data-melt={`more ${rec.title}`}>{rec.more.map((i) => <Row key={i.i} item={i} at={i.at!} cover />)}</div></>}
         {!queue ? <div className="listed" key="queue"><h3>In the queue</h3><QueueList limit={60} /></div>
           : shown && shown.tracks.length > 1 && <div className="listed" key="songs"><h3>On this record</h3><Songs rec={shown} t={line.t} /></div>}

@@ -1,32 +1,47 @@
-// Settings, Usage: what hum took over time, with what it was doing behind the lines and below them.
+// Settings, Usage: what hum takes now, as big numbers, and one graph of the chosen one over time. Each
+// bar has the colour of what hum was doing, and the list below says which is which, in words.
 // The numbers are gathered in `past.rs` whether or not this is open; drawing only happens here.
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import { call } from "./api";
 import { asleep } from "./awake";
 import { Segments } from "./bits";
-import { DOING, KINDS } from "./doing";
+import { DOING, type Doing } from "./doing";
 import { PC, mac } from "./platform";
-import { above, evened, goingOn, nearest, path, tints, whileDoing, type Look, type Past, type Stretch } from "./past";
+import { above, bars, done, goingOn, lasting, times, topped, whileDoing, type Bar, type Done, type Look, type Past } from "./past";
+import type { Usage } from "./types";
 
 type Span = "ten" | "hour" | "day";
 const SPANS: [Span, string][] = [["ten", "10 minutes"], ["hour", "Hour"], ["day", "Day"]];
-const LONG: Record<Span, number> = { ten: 600, hour: 3600, day: 86400 };
-let last: Span = "hour";
+/** How long a bar is, in seconds, how many there are, and both in words. */
+const BARS: Record<Span, { every: number; n: number; each: string; all: string }> = {
+  ten: { every: 30, n: 20, each: "half a minute", all: "the last 10 minutes" },
+  hour: { every: 60, n: 60, each: "a minute", all: "the last hour" },
+  day: { every: 1800, n: 48, each: "half an hour, by the minute", all: "the last day" },
+};
 
-const TALL = 84;
-const GRAPHS = [
-  { name: "Processor", i: 0, least: 2, text: (n: number) => (n < 1 ? `${n.toFixed(1)}%` : `${Math.round(n)}%`) },
-  { name: "Memory", i: 1, least: 0.5, text: (n: number) => (n < 1 ? `${Math.round(n * 1024)} MB` : `${n.toFixed(1)} GB`) },
-  { name: `Graphics ${mac ? "chip" : "card"}`, i: 2, least: 2, text: (n: number) => (n < 1 ? `${n.toFixed(1)}%` : `${Math.round(n)}%`) },
-  { name: "Graphics memory", i: 3, least: 0.5, text: (n: number) => (n < 1 ? `${Math.round(n * 1024)} MB` : `${n.toFixed(1)} GB`) },
-];
+/** In steps of 1024, like Task Manager. */
+export const memory = (n: number) => (n >= 2 ** 30 ? `${(n / 2 ** 30).toFixed(1)} GB` : `${Math.round(n / 2 ** 20).toLocaleString()} MB`);
+export const share = (n: number) => (n < 1 ? "Under 1%" : `${Math.round(n)}%`);
+const inGb = (n: number) => memory(n * 2 ** 30);
+/** `i` is its place in a look, `least` the lowest top the graph has, so that next to nothing looks like it. */
+const KINDS = [
+  { id: "memory", name: "Memory", i: 1, least: 1, text: inGb },
+  { id: "cpu", name: "Processor", i: 0, least: 10, text: share },
+  { id: "load", name: `Graphics ${mac ? "chip" : "card"}`, i: 2, least: 10, text: share },
+  { id: "card", name: "Graphics memory", i: 3, least: 1, text: inGb },
+] as const;
+type Kind = (typeof KINDS)[number];
+let last: { span: Span; kind: Kind["id"] } = { span: "hour", kind: "memory" };
+
+const TALL = 240, TOP = 10;
 const clock = (t: number, s = false) => new Date(t * 1000).toLocaleTimeString([], { hour: "numeric", minute: "2-digit", ...(s ? { second: "2-digit" } : {}) });
 const seconds = () => Date.now() / 1000;
 /** In GB, the way the graph has it. */
 const scaled = ([t, v]: Look): Look => [t, v.map((n, i) => (n != null && i % 2 ? n / 1024 : n))];
 
-function usePast(span: Span) {
-  const [past, setPast] = useState<(Past & { day: boolean; at: number }) | null>(null);
+type Read = Past & { span: Span; at: number };
+function usePast(span: Span): Read | null {
+  const [past, setPast] = useState<(Past & { day: boolean; at: number }) | null>(null), shown = useRef<Read | null>(null);
   const day = span === "day";
   useEffect(() => {
     let looks: Look[] = [], timer = 0, gone = false;
@@ -36,7 +51,7 @@ function usePast(span: Span) {
         const p = await call<Past>("usage_past", { after: looks[looks.length - 1]?.[0] ?? 0, day, midnight }).catch(() => null);
         if (gone) return;
         if (p) {
-          const at = seconds(), from = at - (day ? LONG.day : LONG.hour) - 60;
+          const at = seconds(), from = at - BARS[day ? "day" : "hour"].every * BARS[day ? "day" : "hour"].n - 60;
           looks = [...looks.filter((l) => l[0] > from), ...p.looks.map(scaled)];
           setPast({ ...p, looks, day, at });
         }
@@ -46,48 +61,72 @@ function usePast(span: Span) {
     look();
     return () => ((gone = true), clearTimeout(timer));
   }, [day]);
-  return past?.day === day ? past : null;
+  // Until the other one has been read, the one before stays.
+  return useMemo(() => (past?.day === day ? (shown.current = { ...past, span }) : shown.current), [past, day, span]);
 }
 
-export function PastGraphs() {
-  const [span, setSpan] = useState<Span>(last), past = usePast(span);
+export function PastGraphs({ now, note }: { now: Usage | null; note: string }) {
+  const [span, setSpan] = useState<Span>(last.span), [id, setId] = useState<Kind["id"]>(last.kind), past = usePast(span);
+  const total = (k: Kind) => (now?.app[k.id] == null && now?.model?.[k.id] == null ? null : (now.app[k.id] ?? 0) + (now.model?.[k.id] ?? 0));
+  // The processor's share needs two looks, so its tile is there before its number is.
+  const there = KINDS.filter((k) => k.i < 2 || total(k) != null || past?.looks.some((l) => l[1][k.i] != null || l[1][k.i + 4] != null));
+  const kind = there.find((k) => k.id === id) ?? there[0];
+  const pick = (k: Kind["id"]) => setId((last.kind = k));
+  const arrows = (e: KeyboardEvent<HTMLDivElement>) => {
+    const by = { ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1 }[e.key];
+    if (!by) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const n = (there.indexOf(kind) + by + there.length) % there.length;
+    pick(there[n].id);
+    (e.currentTarget.children[n] as HTMLElement).focus();
+  };
   return (
     <section className="part past">
-      <div className="line"><h3>Over time</h3><span className="grow" /><Segments label="How far back" value={span} options={SPANS} onChange={(v) => setSpan((last = v))} /></div>
-      {past ? <><Highest past={past} /><Graphs past={past} span={span} /><p className="note">hum looks every 5 seconds, or every 30 while it's out of sight, and keeps one day, on this {PC} only. Each look takes {costText(past.cost)}.</p></> : <p className="note">Reading…</p>}
+      <h3>Right now</h3>
+      <div className="takes" role="radiogroup" aria-label="What the graph shows" onKeyDown={arrows}>
+        {there.map((k) => {
+          const n = total(k);
+          return <button key={k.id} type="button" role="radio" aria-checked={k === kind} tabIndex={k === kind ? 0 : -1} className={k === kind ? "on" : ""} onClick={() => pick(k.id)}><span>{k.name}</span><b>{n == null ? "…" : k.i % 2 ? memory(n) : share(n)}</b></button>;
+        })}
+      </div>
+      <div className="line"><h3>{kind.name} over time</h3><span className="grow" /><Segments label="How far back" value={span} options={SPANS} onChange={(v) => setSpan((last.span = v))} /></div>
+      {past ? <Graph past={past} kind={kind} /> : <p className="note reading">Reading…</p>}
+      <p className="note">{past && `Each bar is the most in ${BARS[past.span].each}. `}{note} hum keeps one day of this, on this {PC} only.</p>
     </section>
   );
 }
 
-function Highest({ past: { top: [cpu, memory], did } }: { past: Past }) {
-  if (!cpu) return <p className="note">hum has only just started measuring. Give it a few seconds.</p>;
-  return (
-    <p className="highest">
-      <span><small>Highest today</small> <b>{GRAPHS[0].text(cpu[1])}</b> of the processor{whileDoing(goingOn(did, cpu[0] - 5, cpu[0]))}, at {clock(cpu[0])}</span>
-      {memory && <span><small>Most memory</small> <b>{GRAPHS[1].text(memory[1] / 1024)}</b>{whileDoing(goingOn(did, memory[0] - 5, memory[0]))}, at {clock(memory[0])}</span>}
-    </p>
-  );
+/** "Highest today: 9.4 GB, at 11:31 am while rating albums". For the graphics only what the graph shows is known. */
+function Highest({ past, kind, l, today }: { past: Read; kind: Kind; l: Bar[]; today: [number, number] | null }) {
+  const most = l.reduce<Bar | null>((a, b) => (b.all != null && b.all > (a?.all ?? -1) ? b : a), null);
+  if (!today && !most) return <p className="highest">hum has only just started measuring. Give it a few seconds.</p>;
+  return today
+    ? <p className="highest">Highest today: <b>{kind.text(today[1])}</b>, at {clock(today[0])}{whileDoing(goingOn(past.did, today[0] - 5, today[0]))}</p>
+    : <p className="highest">Highest in {BARS[past.span].all}: <b>{kind.text(most!.all!)}</b>, at {clock(most!.from)}{most!.what && whileDoing([most!.what])}</p>;
 }
 
-function Graphs({ past, span }: { past: Past & { at: number }; span: Span }) {
-  const box = useRef<HTMLDivElement>(null), [w, setW] = useState(0), [at, setAt] = useState<number | null>(null), [seen, setSeen] = useState(0), [low, setLow] = useState(0);
+function Graph({ past, kind }: { past: Read; kind: Kind }) {
+  const box = useRef<HTMLDivElement>(null), [w, setW] = useState(0), [at, setAt] = useState<number | null>(null), [seen, setSeen] = useState(0), [lit, setLit] = useState<Doing | null>(null);
   useEffect(() => {
     const o = new ResizeObserver(([e]) => setW(e.contentRect.width));
     o.observe(box.current!);
     return () => o.disconnect();
   }, []);
-  const to = past.at, from = to - LONG[span], gap = span === "day" ? 150 : 75, x = (t: number) => ((t - from) / (to - from)) * w;
-  const looks = useMemo(() => past.looks.filter((l) => l[0] >= from), [past, from]), line = useMemo(() => (span === "day" ? evened(looks, 180) : looks), [looks, span]), broken = span === "day" ? 400 : gap;
-  const behind = useMemo(() => tints(past.did, from, to), [past, from, to]);
-  const shown = GRAPHS.filter((g) => looks.some((l) => l[1][g.i] != null || l[1][g.i + 4] != null)), model = looks.some((l) => l[1].slice(4).some((v) => v != null));
-  const kinds = KINDS.filter((k) => past.did.some((s) => s.what === k && s.from < to && (s.to ?? to) > from));
-  const marks = [0, 1, 2, 3, 4].slice(w < 380 ? 2 : 0).filter((i) => w >= 380 || i % 2 === 0).map((i) => from + ((to - from) * i) / 4);
+  const { every, n } = BARS[past.span];
+  // Bars start on the minute or half hour by the clock on the wall, so they stand still while time goes on.
+  const away = -new Date(past.at * 1000).getTimezoneOffset() * 60, to = Math.ceil((past.at + away) / every) * every - away, from = to - every * n;
+  const most = useMemo<[number, number] | null>(() => { const t = kind.i < 2 ? past.top[kind.i] : null; return t && [t[0], kind.i % 2 ? t[1] / 1024 : t[1]]; }, [past, kind]);
+  const l = useMemo(() => topped(bars(past.looks, past.did, kind.i, from, every, n), past.did, most), [past, kind, from, every, n, most]);
+  const list = useMemo(() => done(past.did, past.looks, kind.i, l, from, past.at), [past, kind, l, from]);
+  const top = above(Math.max(0, ...l.map((b) => b.all ?? 0)), kind.least), x = (t: number) => ((t - from) / (to - from)) * w, tall = (v: number) => (v / top) * (TALL - TOP);
+  const wide = w / n, space = Math.min(4, wide * 0.25), marks = w ? times(from, to, w) : [];
+  const idle = l.flatMap((b) => (b.all != null && !b.what ? [b.all] : []));
 
-  const move = (t: number) => (setAt(t), setSeen(t));
+  const move = (i: number) => (setAt(i), setSeen(i));
   const point = (e: PointerEvent) => {
-    const r = box.current!.getBoundingClientRect(), t = from + ((e.clientX - r.left) / r.width) * (to - from);
-    // Beside the pointer, so it's in view wherever the page is scrolled to.
-    if (t >= from && t <= to) move(t), setLow(Math.max(0, Math.min(e.clientY - r.top - 70, r.height - 190)));
+    const r = box.current!.getBoundingClientRect(), i = Math.floor(((e.clientX - r.left) / r.width) * n);
+    if (i >= 0 && i < n) move(i);
     else setAt(null);
   };
   const key = (e: KeyboardEvent) => {
@@ -95,49 +134,51 @@ function Graphs({ past, span }: { past: Past & { at: number }; span: Span }) {
     if (!by) return;
     e.preventDefault();
     e.stopPropagation();
-    const near = at == null ? to : at;
-    move(Math.min(to, Math.max(from, near + (by * (to - from)) / 60)));
+    move(Math.min(n - 1, Math.max(0, (at ?? n) + by)));
   };
   // What was last pointed at stays in the box while it fades away.
-  const t = at ?? seen, look = nearest(looks, t, gap), when = look?.[0] ?? t, on = at != null;
+  const on = at != null, i = Math.min(at ?? seen, n - 1), bar = l[i], mid = (i + 0.5) * wide, during = goingOn(past.did, bar.from, Math.min(bar.to, past.at) - 1);
+  const faded = (b: Bar, k: number) => (lit ? !goingOn(past.did, b.from, b.to - 1).includes(lit) : on && k !== i);
   return (
-    <div className="graphs" tabIndex={0} role="group" aria-label="What hum took over time. The arrow keys move through it" onPointerMove={point} onPointerLeave={() => setAt(null)} onKeyDown={key} onBlur={() => setAt(null)}>
-      <div className="keys"><span><i /> The app</span>{model && <span><i className="dash" /> The model for mood playlists</span>}</div>
-      {shown.map((g) => {
-        const most = Math.max(0, ...looks.flatMap((l) => [l[1][g.i] ?? 0, l[1][g.i + 4] ?? 0])), top = above(most, g.least), y = (v: number) => TALL - 2 - (Math.min(v, top) / top) * (TALL - 6);
-        return (
-          <div className="lane" key={g.name}>
-            <b>{g.name}</b>
-            <svg height={TALL} aria-hidden="true">
-              {behind.map((s) => <rect key={`${s.what}${s.from}`} x={x(s.from)} width={Math.max(1, x(s.to) - x(s.from))} height={TALL} style={{ fill: DOING[s.what].colour }} />)}
-              <path className="edge" d={`M0 ${y(top)}H${w}M0 ${y(top / 2)}H${w}M0 ${y(0)}H${w}`} />
-              <path className="model" d={path(line, g.i + 4, x, y, broken)} />
-              <path className="app" d={path(line, g.i, x, y, broken)} />
-              {look && [g.i, g.i + 4].map((i) => look[1][i] != null && <circle key={i} className={on ? "on" : ""} cx={x(when)} cy={y(look[1][i]!)} r="4" />)}
-              <text x="4" y={y(top) + 13}>{g.text(top).replace(".0", "")}</text>
-            </svg>
+    <>
+      <Highest past={past} kind={kind} l={l} today={most} />
+      <div className="graph" tabIndex={0} role="group" aria-label={`${kind.name} over time. The arrow keys move through it`} onKeyDown={key} onBlur={() => setAt(null)}>
+        <div className="scale" aria-hidden="true">{[top, top / 2, 0].map((v) => <small key={v} style={{ bottom: tall(v) }}>{v ? kind.text(v).replace(".0 ", " ") : "0"}</small>)}</div>
+        <div className="plot" ref={box} onPointerMove={point} onPointerLeave={() => setAt(null)}>
+          <svg height={TALL} aria-hidden="true">
+            <path d={[top, top / 2, 0].map((v) => `M0 ${TALL - tall(v) - 0.5}H${w}`).join("")} />
+            {l.map((b, k) => {
+              if (b.all == null) return null;
+              const h = Math.max(4, tall(b.all));
+              return <rect key={b.from} className={faded(b, k) ? "faded" : ""} x={k * wide + space / 2} y={TALL - h} width={Math.max(1, wide - space)} height={h} rx={Math.min(3, wide / 4)} style={{ fill: b.what ? DOING[b.what].colour : undefined }} />;
+            })}
+          </svg>
+          <div className={`solid ${on ? "on" : ""}`} aria-live="polite" style={mid > w / 2 ? { right: w - mid + wide / 2 + 10 } : { left: mid + wide / 2 + 10 }}>
+            <small>{clock(bar.from, past.span === "ten")} to {i === n - 1 ? "now" : clock(bar.to, past.span === "ten")}</small>
+            {bar.all == null ? <span>hum wasn't measuring</span> : <b>{kind.text(bar.all)}</b>}
+            {bar.app != null && bar.model != null && <span>{kind.text(bar.app)} the app, {kind.text(bar.model)} the model</span>}
+            <ul>{during.map((k) => <li key={k}><i style={{ background: DOING[k].colour }} />{DOING[k].name}</li>)}</ul>
           </div>
-        );
-      })}
-      <div className="lane times"><b /><div>{marks.map((m, i) => <small key={i} style={{ left: x(m), transform: `translateX(${m === from ? 0 : m === to ? -100 : -50}%)` }}>{m === to ? "now" : clock(m)}</small>)}</div></div>
-      {kinds.map((k) => (
-        <div className="lane did" key={k}>
-          <b><i style={{ background: DOING[k].colour }} />{DOING[k].name}</b>
-          <svg height="16" aria-hidden="true">{past.did.filter((s: Stretch) => s.what === k && s.from < to && (s.to ?? to) > from).map((s) => {
-            const a = Math.max(0, x(s.from)), b = Math.min(w, x(s.to ?? to));
-            return <rect key={s.from} x={a} y="3" width={Math.max(3, b - a)} height="10" rx="3" style={{ fill: DOING[k].colour }} />;
-          })}</svg>
-        </div>
-      ))}
-      <div className="over" ref={box}>
-        <i className={on ? "on" : ""} style={{ left: x(when) }} />
-        <div className={`solid ${on ? "on" : ""}`} aria-live="polite" style={{ top: low, ...(x(when) > w / 2 ? { right: w - x(when) + 12 } : { left: x(when) + 12 }) }}>
-          <b>{clock(when, span === "ten")}</b>
-          {look ? shown.map((g) => { const a = look[1][g.i], m = look[1][g.i + 4]; return (a != null || m != null) && <span key={g.name}>{g.name}<em>{a == null ? "" : g.text(a)}{m != null && <small>{a != null && " + "}{g.text(m)} model</small>}</em></span>; }) : <span>hum wasn't measuring</span>}
-          <ul>{goingOn(past.did, when - (span === "day" ? 60 : 5), when).map((k) => <li key={k}><i style={{ background: DOING[k].colour }} />{DOING[k].name}</li>)}</ul>
+          <div className="times" aria-hidden="true">{marks.map((m) => <small key={m} style={{ left: x(m), transform: `translateX(${x(m) < 32 ? 0 : -50}%)` }}>{clock(m)}</small>)}<small style={{ right: 0 }}>now</small></div>
         </div>
       </div>
-    </div>
+      <table className="did">
+        <thead><tr><th>What hum was doing</th><th>How long</th><th>When</th><th>Highest</th></tr></thead>
+        <tbody>
+          {list.map((d) => (
+            <tr key={d.what} onPointerEnter={() => setLit(d.what)} onPointerLeave={() => setLit(null)}>
+              <th scope="row"><i style={{ background: DOING[d.what].colour }} />{DOING[d.what].name}</th><td>{lasting(d.long)}</td><td>{when(d, from)}</td><td>{d.most == null ? "" : kind.text(d.most)}</td>
+            </tr>
+          ))}
+          {idle.length > 0 && <tr><th scope="row"><i />{"Nothing in the background"}</th><td /><td /><td>{kind.text(Math.max(...idle))}</td></tr>}
+        </tbody>
+      </table>
+    </>
   );
 }
-export const costText = (ms: number) => (ms < 1 ? "less than a millisecond" : `about ${Math.round(ms)} millisecond${Math.round(ms) === 1 ? "" : "s"}`);
+function when({ times, from, to }: Done, start: number) {
+  if (times > 1) return `${times} times, ${to == null ? "and now" : `last at ${clock(from)}`}`;
+  if (to == null) return `Since ${clock(from)}`;
+  if (from < start) return `Until ${clock(to)}`;
+  return clock(from) === clock(to) ? `At ${clock(from)}` : `${clock(from)} to ${clock(to)}`;
+}

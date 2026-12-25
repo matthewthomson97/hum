@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 use tauri::{AppHandle, Manager};
 use tokio_tungstenite::tungstenite::Message;
 
-/// Each message is `{ id, window, js }`, and the answer `{ id, value }`: what the script came to, as JSON.
+/// `{ id, place: [x, y, w, h] }` puts the main window there. Any other message is `{ id, window, js }`, and the answer `{ id, value }`: what the script came to, as JSON.
 pub fn open(app: &AppHandle) {
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
@@ -22,6 +22,11 @@ async fn hear(app: AppHandle, s: tokio::net::TcpStream) {
     let (mut out, mut questions) = ws.split();
     while let Some(Ok(Message::Text(m))) = questions.next().await {
         let q: Value = serde_json::from_str(&m).unwrap_or_default();
+        if let (Ok([x, y, w, h]), Some(main)) = (serde_json::from_value::<[f64; 4]>(q["place"].clone()), app.get_webview_window("main")) {
+            let ok = main.set_size(tauri::LogicalSize::new(w, h)).and_then(|_| main.set_position(tauri::LogicalPosition::new(x, y))).is_ok();
+            let _ = out.send(Message::text(json!({ "id": q["id"], "value": ok }).to_string())).await;
+            continue;
+        }
         let (tx, rx) = tokio::sync::oneshot::channel();
         let tx = std::sync::Mutex::new(Some(tx));
         let asked = app.get_webview_window(q["window"].as_str().unwrap_or("main")).map(|w| {

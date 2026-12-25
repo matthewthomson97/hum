@@ -4,6 +4,7 @@ import { createPortal } from "react-dom";
 import { Icon } from "./Icon";
 import { FOOT, lastWhole, selbar } from "./lineup";
 import { still } from "./motion";
+import { mac } from "./platform";
 import { resizing } from "./slide";
 
 /** What's shown whole or not at all, on pages that have a bit of everything. */
@@ -11,6 +12,10 @@ const PARTS = ".cell, .strip > div, .row, .disc-row > header, .picks > article, 
 
 /** Titles that say nothing without what's under them. */
 const HEADS = ".group > h3, .disc-row > header, .log > header, .home section > header";
+
+/** A Mac scrolls a page before the page hears of it. What's moved along with that is late there: it flickers,
+ *  and the page's length changes under the fingers. So there it's only covered up until it's scrolled in. */
+export const CATCHES = !mac;
 
 /** What comes after `end`, as few elements as possible. Nothing when a panel goes on past it, as that can't come apart. */
 function after(el: Element, end: number, far: number): HTMLElement[] | null {
@@ -57,9 +62,9 @@ export function Lined({ at, marked, quiet, rest }: { at?: number; /** What comes
         const from = Math.max(0, ...[...el.querySelectorAll(":scope > .hero, :scope > .hero ~ .tools")].map((x) => spot(x)[1]));
         if (end > h * 0.66 && end > from + 24) {
           const hold = Math.max(0, h - end), catching = Math.min(hold * 1.5, el.scrollHeight - h - base());
-          later = (at === undefined && after(el, top + end, top + h + catching)) || [];
+          later = (at === undefined && CATCHES && after(el, top + end, top + h + catching)) || [];
           later.forEach((x) => (x.dataset.later = ""));
-          el.style.setProperty("--hold", `${later.length || marked ? 0 : hold}px`);
+          el.style.setProperty("--hold", `${later.length || (marked && CATCHES) ? 0 : hold}px`);
           el.style.setProperty("--wait", `${hold}px`);
           el.style.setProperty("--catch", `${catching}px`);
           el.dataset.lined = "";

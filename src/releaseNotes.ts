@@ -28,10 +28,55 @@ export const RELEASES: Written<Text>[] = [
   {
     version: "0.10",
     date: "Dec 2026",
-    headline: "Mood playlists that go to TIDAL",
-    notes: [
-      "Mood playlists can be saved to TIDAL, as a normal playlist that Roon shows too",
-      "Mood playlists are on both your PC and your Mac once those are paired in Settings, Sync. They play without the model, which is only needed to make new ones",
+    headline: "An easier Usage page, whole albums on the record, and mood playlists on both computers",
+    groups: [
+      {
+        title: "Albums, songs and artists",
+        gist: "More of the album on the record, and more of an artist's songs",
+        notes: [
+          "The record and album pages look harder for the whole album when you only added some of its songs. If Roon still doesn't give the rest, the record says so, and you can have it look again",
+          "An artist's songs, and the number under their name, now include songs on somebody else's album that TIDAL lists them as an artist of. Before, those could sit behind the button for songs that only credit them. This needs hum to be connected to TIDAL",
+        ],
+      },
+      {
+        title: "Mood playlists",
+        gist: "On both computers, and on TIDAL",
+        notes: [
+          "Mood playlists are on both your PC and your Mac once those are paired in Settings, Sync. They play without the model, which is only needed to make new ones",
+          "Mood playlists can be saved to TIDAL, as a normal playlist that Roon shows too",
+        ],
+      },
+      {
+        title: "TIDAL",
+        gist: "New songs right away, and covers for its playlists",
+        notes: [
+          "Songs and albums you save on TIDAL are in Tracks and Albums right away, before Roon has them. They fade in and out while they're on their way, and you can play them already. hum looks when you come back to it, so there's nothing to press",
+          "A button above each list looks for new music on TIDAL and in Roon at once. It replaces Look for changes in Roon in the menu there",
+          "TIDAL's own playlists get their covers much sooner: from TIDAL itself if you gave hum search there, and otherwise from the songs inside, three playlists at a time. hum remembers the ones it found inside, and draws one until then",
+          "A TIDAL playlist that Roon shows without its songs is no longer called empty. hum asks again, and otherwise shows its songs from TIDAL",
+        ],
+      },
+      {
+        title: "Usage and settings",
+        gist: "What hum takes from your PC, at a glance",
+        notes: [
+          "Settings, Usage is easier to read: big numbers for right now, one large graph at a time, and a list in words of what hum was doing, for how long and what it took",
+          "Sections side by side in Settings line up",
+          { mac: "Usage counts all the memory of the model for mood playlists" },
+        ],
+      },
+      {
+        title: "Looks and movement",
+        gist: "Covers that are there when you are",
+        notes: [
+          "Covers that were missing after a start come as soon as Roon is connected, instead of a minute later",
+          { mac: "Home no longer flickers while you scroll, and the queue opens without empty covers" },
+          { mac: "The cover grows to the whole screen from where it is, smoothly, wherever the window stands" },
+          { mac: "The name in the top left corner lines up with what's below it. The round window buttons take its place while your pointer is there" },
+          { mac: "An icon of hum that you keep in the Dock stays the only one after an update" },
+          { mac: "The background and Drift no longer show rings on a separate monitor, and stay sharp when the window goes from one screen to another" },
+        ],
+      },
     ],
   },
   {

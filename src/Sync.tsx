@@ -87,7 +87,7 @@ function What() {
   return (
     <section className="part">
       <h3>What goes along</h3>
-      <dl className="shares">
+      <dl className="along">
         <div><dt>History and stats</dt><dd>What either one heard, in every room. If both were open, a play counts once. Clearing the history clears it on both</dd></div>
         <div><dt>Mood playlists</dt><dd>All of them, saved or not. They play on both, also where the model isn't installed</dd></div>
         <div><dt>Settings</dt><dd>The left menu, your genre categories, how lists are sorted, the look, records, playlist covers, room names and what happens when you press things. The last change counts, on either. The first time, those of the hum with the longer history do</dd></div>

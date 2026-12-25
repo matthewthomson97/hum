@@ -5,7 +5,8 @@ import { Cover, Dot, Field, IconButton, Leaving, Rows, Segments, SONGS, menuAt, 
 import { heardBy, told } from "./artists";
 import { signs, skips } from "./groups";
 import { Icon } from "./Icon";
-import { LookButton, OnTheWay } from "./OnTheWay";
+import { withComing } from "./coming";
+import { LookButton } from "./LookButton";
 import { settle, still } from "./motion";
 import { ago, filter, heard, heardKey, plain, sort, song, SORTS, type Sort } from "./logic";
 import { get, cached, go, need, open, play, refresh, save, say, shuffle, use, useSetting, useTiles } from "./store";
@@ -21,7 +22,7 @@ import { useVisit } from "./visit";
 export const TITLES: Record<Kind, string> = { albums: "Albums", artists: "Artists", playlists: "Playlists", tracks: "Tracks", genres: "Genres", composers: "Composers", radio: "Live radio" };
 export const rootOf = (kind: Kind): Ref =>
   kind === "tracks" ? { h: "browse", path: [{ t: "Library" }, { t: "Tracks" }] } : { h: kind === "radio" ? "internet_radio" : kind, path: [] };
-const at = (kind: Kind, i: Item): Ref => ({ ...rootOf(kind), path: [...rootOf(kind).path, step(i)] });
+const at = (kind: Kind, i: Item): Ref => i.at ?? ({ ...rootOf(kind), path: [...rootOf(kind).path, step(i)] });
 
 let seed = Math.floor(Math.random() * 1e9);
 
@@ -29,7 +30,9 @@ const none: Item[] = [];
 export function Library({ kind }: { kind: Kind }) {
   const all = use((s) => s.lists[kind]), albums = use((s) => s.lists.albums?.items) ?? none;
   // With an album there twice, its songs are too.
-  const list = useMemo(() => (all && kind === "tracks" ? { ...all, items: oncePerAlbum(all.items, albums) } : all), [all, kind === "tracks" && albums]);
+  const mine = useMemo(() => (all && kind === "tracks" ? { ...all, items: oncePerAlbum(all.items, albums) } : all), [all, kind === "tracks" && albums]);
+  // And what Roon has yet to pick up from TIDAL.
+  const coming = use((s) => (kind === "tracks" || kind === "albums" ? s.coming[kind] : undefined)), list = useMemo(() => (mine && coming ? withComing(mine, coming) : mine), [mine, coming]);
   const busy = use((s) => s.indexing[kind]);
   const error = use((s) => s.listError[kind]);
   const history = use((s) => s.history), composers = use((s) => !!s.roon?.composers);
@@ -103,8 +106,6 @@ export function Library({ kind }: { kind: Kind }) {
     </header>
   );
 
-  // While something is looked for, only what it finds.
-  const way = (kind === "tracks" || kind === "albums") && !q && !genre ? <OnTheWay kind={kind} /> : undefined;
   const empty = found.length ? null : <Empty kind={kind} busy={!!busy || (!all && !error)} error={error} filtered={total > 0} clear={() => (setQ(""), setGenre(undefined))} />;
   if (look === "shelf" && shown.length)
     return <>{tools}<Shelf key={id} items={shown} kind={kind} /></>;
@@ -121,11 +122,11 @@ export function Library({ kind }: { kind: Kind }) {
         </div>
       )}
       {look === "list" ? (
-        <Rows key={id} id={id} n={shown.length} {...SONGS} top={way} sign={sign} skip={skip} height={() => 56} empty={empty}>
-          {(n) => pick(shown[n].i, <Row item={named(shown[n])} at={at(kind, shown[n])} cover meta={meta(shown[n], kind, by, when, dates, plays)} best={list?.best?.[shown[n].i]} onPlay={onPlay(shown[n])} />)}
+        <Rows key={id} id={id} n={shown.length} {...SONGS} sign={sign} skip={skip} height={() => 56} empty={empty}>
+          {(n) => pick(shown[n].i, <Row item={named(shown[n])} at={at(kind, shown[n])} al={shown[n].on} cover meta={meta(shown[n], kind, by, when, dates, plays)} best={list?.best?.[shown[n].i]} onPlay={onPlay(shown[n])} />)}
         </Rows>
       ) : (
-        <Rows key={id} id={id} n={shown.length} min={tiles} gap={8} top={way} height={(w) => w + 46} skip={skip} empty={empty}>
+        <Rows key={id} id={id} n={shown.length} min={tiles} gap={8} height={(w) => w + 46} skip={skip} empty={empty}>
           {(n, w) => pick(shown[n].i, <Tile item={named(shown[n])} at={at(kind, shown[n])} w={w} round={kind === "artists" || kind === "composers"} onPlay={onPlay(shown[n])} />)}
         </Rows>
       )}

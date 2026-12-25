@@ -9,15 +9,15 @@ import type { Item } from "./types";
 import { oncePerAlbum } from "./versions";
 
 const none: Item[] = [];
-let last: { of: Item[][]; map: Map<number, Theirs> } | undefined;
+let last: { of: unknown[]; map: Map<number, Theirs> } | undefined;
 /** By the artist's number in the list, or nothing until the songs have been read. `on` is for a
  *  page that only sometimes needs it. */
 export function useTheirs(on = true): Map<number, Theirs> | undefined {
-  const tracks = use((s) => s.lists.tracks?.items) ?? none, albums = use((s) => s.lists.albums?.items) ?? none, artists = use((s) => s.lists.artists?.items) ?? none;
+  const list = use((s) => s.lists.tracks), tracks = list?.items ?? none, albums = use((s) => s.lists.albums?.items) ?? none, artists = use((s) => s.lists.artists?.items) ?? none;
   const connected = use((s) => s.status.status === "connected");
   useEffect(() => void (on && connected && need("tracks")), [on, connected]);
   if (!on || !tracks.length) return;
-  const of = [tracks, albums, artists];
-  if (!last || of.some((l, n) => l !== last!.of[n])) last = { of, map: songsOf(oncePerAlbum(tracks, albums), peopleIn(artists), (i) => albumOf({ t: song(i.t).t, a: i.s ?? "", k: i.k })) };
+  const of = [list, albums, artists];
+  if (!last || of.some((l, n) => l !== last!.of[n])) last = { of, map: songsOf(oncePerAlbum(tracks, albums), peopleIn(artists), (i) => albumOf({ t: song(i.t).t, a: i.s ?? "", k: i.k }), list?.by) };
   return last.map;
 }

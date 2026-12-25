@@ -3,7 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { art, inApp } from "./api";
 import type { Backdrop } from "./logic";
 import { mac } from "./platform";
-import { COARSE, COVER, washed, type Grid } from "./wash";
+import { COARSE, COVER, REACH, washed, type Grid } from "./wash";
 import type { Ask } from "./wash.worker";
 
 export const win = () => import("@tauri-apps/api/window").then((m) => m.getCurrentWindow());
@@ -33,19 +33,36 @@ function ask<T>(what: Omit<Ask, "id">) {
   });
 }
 /** Has it painted, once for each cover and window size: then it only lies there. */
-export const paint = (grid: Grid, w: number, h: number) => ask<ImageBitmap>({ grid, w, h, scale: devicePixelRatio });
+export const paint = (grid: Grid, w: number, h: number) => ask<ImageBitmap>({ grid, w, h, scale: devicePixelRatio, reach });
+/** How far the fine pattern has to go here. */
+export const reach = mac ? REACH.turned : REACH.asGiven;
 /** The fine pattern by itself. */
 export const pattern = () => ask<Float32Array>({});
 
 /** Tells how many dots the screen has for an element, now and when that changes. One more or less, and
- *  the fine pattern would smear. */
+ *  the fine pattern would smear. On a Mac only the size in pixels is told of, and that stays the same
+ *  when the window goes to a screen with bigger or smaller dots, so that's watched for as well. */
 export function eachDot(el: Element, tell: (w: number, h: number) => void) {
   const o = new ResizeObserver(([e]) => {
     const d = e.devicePixelContentBoxSize?.[0];
     tell(d?.inlineSize ?? Math.round(e.contentRect.width * devicePixelRatio), d?.blockSize ?? Math.round(e.contentRect.height * devicePixelRatio));
   });
-  try { o.observe(el, { box: "device-pixel-content-box" }); } catch { o.observe(el); }
-  return () => o.disconnect();
+  const watch = () => {
+    o.disconnect();
+    try { o.observe(el, { box: "device-pixel-content-box" }); } catch { o.observe(el); }
+  };
+  let screen: MediaQueryList | undefined;
+  const moved = () => {
+    screen?.removeEventListener("change", moved);
+    screen = matchMedia(`(resolution: ${devicePixelRatio}dppx)`);
+    screen.addEventListener("change", moved);
+    watch();
+  };
+  moved();
+  // The page isn't always told at once, or at all: the window itself knows.
+  let gone = false, off: (() => void) | undefined, later = 0;
+  if (mac && inApp) win().then((w) => w.onScaleChanged(() => (clearTimeout(later), (later = window.setTimeout(moved, 300))))).then((f) => (gone ? f() : (off = f)), () => {});
+  return () => ((gone = true), clearTimeout(later), off?.(), screen?.removeEventListener("change", moved), o.disconnect());
 }
 
 /** A cover as 12 by 12 pixels, to tell its colours by. */
@@ -67,15 +84,25 @@ export function pixels(key: string) {
 
 let touched = performance.now();
 for (const e of ["pointermove", "pointerdown", "keydown", "wheel"]) addEventListener(e, () => (touched = performance.now()), { capture: true, passive: true });
-let lit = true;
-/** The Mac's three round buttons, which the page can't fade itself. */
-export function lights(on: boolean) {
-  if (!mac || !inApp || on === lit) return;
-  lit = on;
-  void invoke("lights", { on });
+let filled = false;
+/** The Mac's three round buttons share their corner with "hum.": they come while the pointer is there.
+ *  `full` is macOS's own full screen, where they come with the menu bar. `there` hears of both. */
+export function roundButtons(full: boolean, there: (yes: boolean) => void) {
+  if (!mac || !inApp) return;
+  void invoke("lights", { on: full });
+  if (full) return;
+  let busy = false;
+  const near = (e: PointerEvent) => {
+    if (busy || filled || e.buttons || e.clientX >= 92 || e.clientY >= 44) return;
+    busy = true;
+    there(true);
+    // The page hears nothing of a pointer over the buttons, so macOS says when it's gone.
+    void invoke("by_lights").catch(() => {}).then(() => (busy = false, there(false)));
+  };
+  addEventListener("pointermove", near, { capture: true, passive: true });
+  return () => removeEventListener("pointermove", near, { capture: true });
 }
 
-let filled = false;
 /** Fills the screen for a while, for Drift and the cover. A Mac would slide the window over to a desktop
  *  of its own for that, which takes about a second. So there it covers this one, menu bar and all. */
 export async function fillScreen(on: boolean) {

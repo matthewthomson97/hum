@@ -1,7 +1,8 @@
 // The cover of what's playing on the whole screen, black beside it. It grows out of its place in now
 // playing and goes back there. All that moves is moved by the graphics card, so nothing hum does
-// meanwhile makes it stutter.
+// meanwhile makes it stutter. On a Mac it flies over the window rather than in it: see flight.rs.
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { invoke } from "@tauri-apps/api/core";
 import { currentMonitor } from "@tauri-apps/api/window";
 import { inApp } from "./api";
 import { covered } from "./awake";
@@ -10,6 +11,7 @@ import { justLeft } from "./Drift";
 import { fillScreen, fillsScreen, win } from "./look";
 import { Melting } from "./melt";
 import { still } from "./motion";
+import { mac } from "./platform";
 import { idOf, useShown } from "./scene";
 import { get, set, use } from "./store";
 
@@ -75,6 +77,13 @@ function home() {
   const { borderRadius, boxShadow } = getComputedStyle(el);
   return { r: boxOf(el), src: img.currentSrc || img.src, round: borderRadius.includes("%") ? borderRadius : `${((parseFloat(borderRadius) || 0) / el.offsetWidth) * 100}%`, shadow: boxShadow };
 }
+/** Over the whole screen on a Mac: on top of the one in the page, off from there, there at once, back, or away. */
+function fly(to: "up" | "large" | "there" | "home" | "gone", h?: Home, ms = 0) {
+  const k = get().shown?.image_key ?? "", small = Number(h?.src.split("/").pop()) || 600;
+  const place = h && { ...h.r, round: h.round === "50%" ? h.r.w / 2 : (parseFloat(h.round) / 100) * h.r.w };
+  return invoke<boolean>("fly", { to, place, key: k, sizes: [dots(), small], ms }).catch(() => false);
+}
+const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
 type Home = NonNullable<ReturnType<typeof home>>;
 
 /** A cover on its way. It's as large as the screen from the start and only drawn smaller, so it lands
@@ -121,7 +130,7 @@ export function Whole() {
   useLayoutEffect(() => {
     const page = document.documentElement, box = root.current!, dark = veil.current!, before = document.activeElement as HTMLElement | null, ms = (n: number) => (still() ? 0 : n);
     const cover = () => frameOf.current!.querySelector(".cover")!, src = () => largest(get().shown?.image_key ?? "");
-    let on: ReturnType<typeof traveller> | undefined, mine = false, dips = false, off = { x: 0, y: 0 }, leaving = false, gone = false, changing: Promise<unknown> = Promise.resolve();
+    let on: ReturnType<typeof traveller> | undefined, mine = false, dips = false, flew = false, off = { x: 0, y: 0 }, leaving = false, gone = false, changing: Promise<unknown> = Promise.resolve();
     const resize = (to: boolean) => ((mine = to), (changing = fill(to).catch(() => {})));
     const fade = (to: number, time: number, how = "ease-in-out") => {
       const from = getComputedStyle(dark).opacity;
@@ -136,8 +145,43 @@ export function Whole() {
     };
     box.focus({ preventScroll: true });
 
+    /** The cover is drawn, and no longer fading in. */
+    const ready = async () => {
+      const most = performance.now() + 2500, img = () => cover().querySelector("img");
+      while (!gone && performance.now() < most && img() && !img()!.naturalWidth) await frame();
+      await within(400, img()?.decode() ?? Promise.resolve());
+      await frame();
+      if (!gone) for (const a of frameOf.current!.getAnimations({ subtree: true })) a.finish();
+      for (let n = 0; n < 3; n++) await frame();
+    };
     const open = async () => {
-      const h = home(), a = await within(250, around());
+      const h = home(), flies = mac && inApp && !still() && h;
+      if (flies) {
+        const up = fly("up", h);
+        changing = up;
+        if (await up) {
+          flew = true;
+          if (gone || leaving) return;
+          page.dataset.whole = "over";
+          await frame();
+          await frame();
+          if (gone || leaving) return;
+          void fly("large", undefined, IN);
+          await pause(IN + 40);
+          if (gone || leaving) return;
+          // Unseen under it, the page gets as large as the screen and shows the same.
+          void fade(1, 0);
+          if (!(await within(250, fillsScreen()))) await resize(true);
+          if (gone || leaving) return;
+          setThere(true);
+          page.dataset.whole = "on";
+          await ready();
+          if (!leaving) void fly("gone");
+          return;
+        }
+        if (gone || leaving) return;
+      }
+      const a = await within(250, around());
       if (gone || leaving) return;
       const goes = !!a && !a.full;
       // Filling the screen but for the taskbar, only that has to make way at the end. From anywhere
@@ -180,6 +224,27 @@ export function Whole() {
       await changing;
       if (gone) return;
       setTouched(false);
+      if (flew) {
+        const up = page.dataset.whole === "on";
+        // Another one may be playing by now.
+        const over = !up || (await fly("there"));
+        if (up && over) for (let n = 0; n < 2; n++) await frame();
+        setThere(false);
+        page.dataset.whole = "over";
+        void fade(0, 0);
+        if (mine) await resize(false);
+        if (gone) return;
+        if (over) {
+          await frame();
+          const ok = await fly("home", home(), OUT);
+          if (ok) await pause(OUT + 30);
+          delete page.dataset.whole;
+          await frame();
+          await frame();
+          void fly("gone");
+        }
+        return end();
+      }
       if (!on && !page.dataset.whole) return void (mine && (await resize(false)), await fade(0, ms(DIP)), end());
       page.dataset.whole = "in";
       if (dips) {
@@ -215,6 +280,7 @@ export function Whole() {
     return () => {
       gone = true;
       leave = null;
+      if (flew) void fly("gone");
       delete page.dataset.whole;
       on?.remove();
       if (mine) void changing.then(() => fill(false)).catch(() => {});

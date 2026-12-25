@@ -484,6 +484,8 @@ async fn dates_from_tidal() {
     assert_eq!(r, json!({ "new": 0, "error": null }));
     let way = ours(&hub.call("coming", json!({})).await.unwrap());
     assert!(way.len() == 1 && way[0]["al"] == "Newer" && way[0]["s"] == "Night Ferry" && way[0]["k"].is_string(), "{way:?}");
+    let find = hub.call("find_album", json!({ "t": "Newer", "s": "Night Ferry" })).await.unwrap();
+    assert_eq!((&find["item"]["t"], &find["at"]["h"]), (&json!("Newer"), &json!("search")));
     tokio::time::sleep(Duration::from_millis(2500)).await;
     // As when somebody comes back to hum.
     hub.call("look", json!({})).await.unwrap();
@@ -500,6 +502,23 @@ async fn dates_from_tidal() {
     let r = hub.call("tidal_add", json!({ "items": [{ "t": "Never Made", "s": "Nobody" }], "to": { "new": "Empty" } })).await.unwrap();
     assert_eq!(r, json!({ "added": 0, "already": 0, "missing": ["Never Made"] }));
     assert!(!hub.call("tidal_lists", json!({})).await.unwrap().as_array().unwrap().iter().any(|l| l["t"] == "Empty"));
+    // One of TIDAL's own that Roon gives no songs of: that's said, and TIDAL has its cover and songs.
+    let at = |t: &str| {
+        let path = ["TIDAL", "What's New", "Playlists", "Recommended", t].map(|t| json!({ "t": t }));
+        json!({ "h": "browse", "path": path })
+    };
+    let page = hub.call("open", json!({ "ref": at("Open Door") })).await.unwrap();
+    assert_eq!((page["missing"].as_u64(), page["items"].as_array().unwrap().len()), (Some(20), 1));
+    // Glances go on from where the last one was, and find the same.
+    for (t, n) in [("Paper Lanterns", 21), ("Rooftops", 21), ("Open Door", 1), ("Paper Lanterns", 21)] {
+        let p = hub.call("peek", json!({ "ref": at(t), "most": 60, "lane": 1 })).await.unwrap();
+        assert_eq!((p["title"].as_str(), p["items"].as_array().unwrap().len(), p["missing"].is_null()), (Some(t), n, n > 1));
+    }
+    let o = hub.call("tidal_offer", json!({ "t": "Open Door", "n": 20 })).await.unwrap();
+    assert!(hub.cover(o[1].as_str().unwrap(), 300).await.is_some(), "{o}");
+    assert_eq!(hub.call("tidal_mix", json!({ "id": o[0] })).await.unwrap().as_array().unwrap().len(), 20);
+    assert!(hub.call("tidal_offer", json!({ "t": "Nothing Like It", "n": 20 })).await.unwrap().is_null());
+
     // To the library, and again: TIDAL turns down the lot when one of them is there already.
     let two = json!([{ "t": albums[5]["t"], "s": albums[5]["s"] }, { "t": albums[6]["t"], "s": albums[6]["s"] }]);
     let r = hub.call("tidal_add", json!({ "items": [two[0]], "albums": true, "to": "library" })).await.unwrap();
@@ -526,7 +545,13 @@ async fn dates_from_tidal() {
     for k in ["HUM_TIDAL_LOGIN", "HUM_TIDAL_AUTH", "HUM_TIDAL_API"] {
         unsafe { std::env::set_var(k, "http://127.0.0.1:19364") };
     }
-    tokio::time::sleep(Duration::from_millis(800)).await;
+    // A busy machine can take a while to start it.
+    for _ in 0..200 {
+        if tokio::net::TcpStream::connect("127.0.0.1:19364").await.is_ok() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
     let t = hum_lib::tidal::Tidal::new(&dir);
     let w = t.begin("abc123", true, true).await.unwrap();
     let url = w.url.clone();

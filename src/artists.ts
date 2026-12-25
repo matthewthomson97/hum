@@ -247,8 +247,9 @@ const guests = (title: string) => /(?:[([]with|[([\s](?:feat|ft|featuring))\b\.?
 
 export type Theirs = { songs: Item[]; /** Where Roon only names them among the credits: they can be a writer or producer, and it doesn't say. */ also: Item[] };
 /** The songs everybody in the library is on, by the artist's number in the list. All at once, so that
- *  counting them for the whole list takes no longer than for one. */
-export function songsOf(tracks: Item[], p: People, albumOf: (i: Item) => Item | undefined): Map<number, Theirs> {
+ *  counting them for the whole list takes no longer than for one. `by` has who TIDAL says is on each,
+ *  by the song's number: that settles it. For the rest there's only Roon's line to go by. */
+export function songsOf(tracks: Item[], p: People, albumOf: (i: Item) => Item | undefined, by: string[][] = []): Map<number, Theirs> {
   const out = new Map<number, Theirs>();
   const put = (a: Item, i: Item, to: keyof Theirs) => {
     let o = out.get(a.i);
@@ -257,9 +258,11 @@ export function songsOf(tracks: Item[], p: People, albumOf: (i: Item) => Item | 
   };
   for (const i of tracks) {
     const t = song(i.t).t, album = albumOf(i), lead = album?.s ?? "", who = (l: string[]) => new Set(l.flatMap((n) => p.who(n, album?.t) ?? []));
-    const guest = who(named(guests(t), p.names)), owns = who(named(lead, p.names)), line = named(i.s ?? "", p.names);
-    // Whose album it is says who's playing. Without that, or on a compilation, the line has to do.
-    const open = !lead || various(lead) || line.length === 1, remix = (plain(t).match(/[([][^)\]]*[)\]]/g) ?? []).join();
+    const line = named(i.s ?? "", p.names), stars = by[i.i] ?? [];
+    const guest = who([...stars, ...named(guests(t), p.names)]), owns = who(named(lead, p.names));
+    // Whose album it is says who's playing. Without that, or on a compilation, the line has to do,
+    // unless it's known who of them is on it.
+    const sure = stars.some((n) => line.some((x) => plain(x) === plain(n))), open = line.length === 1 || (!sure && (!lead || various(lead))), remix = (plain(t).match(/[([][^)\]]*[)\]]/g) ?? []).join();
     for (const a of guest) put(a, i, "songs");
     for (const a of i.s ? who(line) : owns)
       if (!guest.has(a)) put(a, i, !i.s || open || owns.has(a) || (remix && entries(a).some((x) => remix.includes(plain(x.t)))) ? "songs" : "also");

@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
     inputs:
       run:
-        description: The build's run id (the number in its address)
+        description: The build's run id (the number in its address), "scroll" to see how a page scrolls on a Mac, "cover" to film the cover going to the whole screen there, or "dock" to see whether an icon in the Dock survives an update
         required: true
 
 permissions:
@@ -14,6 +14,7 @@ permissions:
 
 jobs:
   try:
+    if: ${{ !contains(fromJSON('["scroll", "cover", "dock"]'), inputs.run) }}
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -39,3 +40,75 @@ jobs:
           path: pictures/*
           if-no-files-found: ignore
           retention-days: 7
+
+  dock:
+    if: inputs.run == 'dock'
+    runs-on: macos-26-intel
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - run: tools/dock-mac.sh pictures beside
+      - if: always()
+        run: |
+          for f in pictures/*.png; do
+            sips -Z 1200 -s format jpeg -s formatOptions 50 "$f" --out small.jpg > /dev/null
+            echo "$(basename "$f" .png).jpg $(base64 -i small.jpg | tr -d '\n')"
+          done
+  # Named like the build's, for its saved work.
+  mac:
+    if: inputs.run == 'scroll' || inputs.run == 'cover'
+    runs-on: macos-26-intel
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - uses: swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          workspaces: src-tauri -> target
+          save-if: false
+      - run: npm ci --ignore-scripts
+      - if: inputs.run == 'cover'
+        run: |
+          npx tauri build --debug --bundles app --features look --config '{"bundle":{"createUpdaterArtifacts":false}}'
+          app=src-tauri/target/debug/bundle/macos/Hum.app
+          # Roon's covers are pictures, not drawings.
+          mkdir photos; n=0
+          find "/System/Library/Desktop Pictures" -name "*.heic" -size +200k | head -6 | while read -r f; do
+            sips -s format jpeg -Z 1600 "$f" --out big.jpg > /dev/null && sips -c 900 900 big.jpg --out "photos/$n.jpg" > /dev/null && n=$((n + 1))
+          done
+          ls photos
+          FAKE_COVERS=$PWD/photos tools/test-app.sh $app $app pictures/cover
+      - if: inputs.run == 'scroll'
+        run: cargo build --manifest-path src-tauri/Cargo.toml --example bridge
+      - if: inputs.run == 'scroll'
+        run: swiftc -O tools/scroll-mac.swift -o scroll
+      - if: inputs.run == 'scroll'
+        run: |
+          defaults write com.apple.universalaccess reduceMotion -bool false || true
+          mkdir photos; n=0
+          find "/System/Library/Desktop Pictures" -name "*.heic" -size +200k | head -12 | while read -r f; do
+            sips -s format jpeg -Z 700 "$f" --out big.jpg > /dev/null && sips -c 390 390 big.jpg --out "photos/$n.jpg" > /dev/null && n=$((n + 1))
+          done
+          FAKE_COVERS=$PWD/photos node tools/fake-core.mjs & npx vite --port 1420 > /dev/null &
+          HUM_HOST=127.0.0.1:9330 src-tauri/target/debug/examples/bridge data > /dev/null &
+          sleep 8
+          try() {
+            mkdir -p "pictures/$1"
+            echo "== $1"
+            ./scroll http://localhost:1420/ tools/scroll-mac.js "pictures/$1" "$3" "$2" || true
+          }
+          try queue queue ""
+          try home home ""
+          try list flings ""
+      - if: always()
+        run: |
+          for f in pictures/*/*.jpg pictures/*/*.png; do
+            [ -f "$f" ] || continue
+            sips -Z 900 -s format jpeg -s formatOptions 45 "$f" --out small.jpg > /dev/null
+            echo "$(echo "$f" | cut -d/ -f2,3 | tr / _ | sed 's/\.[a-z]*$//').jpg $(base64 -i small.jpg | tr -d '\n')"
+          done
+          ls -la pictures/*/*.mov
+          for f in pictures/*/*.mov; do echo "FILM $(echo "$f" | cut -d/ -f2,3 | tr / _ | sed 's/\.[a-z]*$//')"; base64 -i "$f" | fold -w 60000 | sed 's/^/MOV /'; echo; done

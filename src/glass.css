@@ -142,11 +142,13 @@ button, .btn, select, .field, .row, .tile, .navb, .lately li, .quick, .ib, .link
 
 /* ---- The window ---- */
 .titlebar { height: 44px; flex: none; display: flex; align-items: center; }
-/* Room for the three round buttons of a Mac. */
-.titlebar.lights { padding-left: 74px; }
-.brand { font: 800 30px/1 var(--display); letter-spacing: -0.05em; padding: 0 14px 5px 18px; }
+.brand { font: 800 30px/1 var(--display); letter-spacing: -0.05em; padding: 0 14px 5px 18px; transition: color 0.2s ease; }
+/* A Mac's three round buttons take its place while the pointer is there. By its colour, as WebKit
+   goes on showing it there with the opacity at none. */
+.near .brand { color: transparent; }
 /* The full stop takes its colour from the cover that's playing. */
 .brand i { display: inline-block; width: 0.19em; height: 0.19em; margin-left: 0.06em; border-radius: 50%; background: var(--glow); pointer-events: none; }
+.near .brand i { background: none; transition-duration: 0.2s; }
 .tb { width: 44px; height: 44px; display: grid; place-items: center; }
 .tb:hover:not(:disabled) { background: rgba(255, 255, 255, 0.14); }
 .tb.close:hover { background: #c42b1c; }
@@ -432,14 +434,11 @@ option { background: #272727; color: #fff; }
 @container (max-width: 760px) { .row:has(> .from) .name { flex-basis: 36%; } }
 @container (max-width: 520px) { .row:has(> .from) .name { flex: 1; } .from { display: none; } .from:has(.newto) { display: flex; } }
 .meta { max-width: 34%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-/* What Roon has yet to pick up from TIDAL, above the list. */
-/* No margin below it: the list has to know how high this is, to end on a whole row. */
-.ontheway { position: relative; padding: 0 12px 26px; }
-.ontheway::after { content: ""; position: absolute; left: 12px; right: 12px; bottom: 13px; height: 1px; background: var(--edge); }
-.ontheway .filed { align-items: baseline; }
-.ontheway .filed small { margin-left: 12px; font: 13px Inter, "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; letter-spacing: 0; }
-.ontheway > .btn { margin: 8px 8px 0; }
-.from > small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* What Roon has yet to pick up from TIDAL. In steps, small enough not to be seen, as each one is a
+   picture of the window to draw. */
+.onway { animation: onway 3.2s infinite; }
+.onway:is(:hover, :focus-within) { animation: none; }
+@keyframes onway { 0%, 100% { opacity: 1; animation-timing-function: steps(20); } 50% { opacity: 0.4; animation-timing-function: steps(20); } }
 .ib.looking .icon { animation: spin 1s linear infinite; }
 
 .hero { display: flex; align-items: flex-end; gap: 24px; padding: 24px 20px 20px; }
@@ -450,6 +449,7 @@ option { background: #272727; color: #fff; }
 .link.big { font-size: 18px; }
 .acts { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .hero .acts { margin-top: 10px; }
+.theirlist .hero { padding: 0; }
 .tag { display: inline-flex; align-items: center; gap: 6px; flex: none; padding: 2px 7px; border-radius: 6px; background: rgba(255, 255, 255, 0.12); color: var(--soft); font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .dup { padding: 3px 9px; background: var(--chosen); color: #fff; font-size: 12.5px; }
 button.dup { margin-top: 10px; }
@@ -874,6 +874,8 @@ button.dup:hover { background: rgba(255, 255, 255, 0.3); }
 .acts.whole.seen { opacity: 1; }
 .whole .btn { max-width: 100%; }
 .whole .btn span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rest { display: flex; flex-wrap: wrap; gap: 2px 10px; flex: none; margin: 10px 0 0; font-size: 13px; color: var(--soft); }
+.rest .link { text-decoration: underline; }
 .moreby { flex: none; align-self: stretch; margin: 0 0 0 -8px; }
 .moreby .row { height: 52px; }
 /* A paper label, pressed in around the hole, under the same still light. */
@@ -930,6 +932,10 @@ div.side > .listed { flex: 0 1 auto; align-self: stretch; min-height: 158px; dis
   .setpage:has(> .part ~ .part) > :not(.part) { grid-column: 1 / -1; }
   .setpage:has(> .part ~ .part) { margin-top: 16px; }
   .setpage > .part { border-top: 1px solid var(--edge); }
+  .setpage > .past { grid-column: 1 / -1; max-width: none; border-top: 0; padding-top: 0; }
+  /* The heading, the note and the rest each start at the same height as in the part beside it. */
+  .setpage:has(> .folds ~ .folds) > .folds { display: grid; grid-row: span 3; grid-template-rows: subgrid; }
+  .setpage:has(> .folds ~ .folds) > .folds > .fold:last-child { grid-row: 3; }
 }
 .part h3 { font-size: 17px; }
 .part h3 + .note { margin-top: -10px; }
@@ -976,6 +982,7 @@ div.side > .listed { flex: 0 1 auto; align-self: stretch; min-height: 158px; dis
 .folds h3 button:hover, button.opens:hover { background: rgba(255, 255, 255, 0.1); }
 /* Room for outlines and shadows, which folding would otherwise cut off. */
 .folds > .fold > div { margin: 0 -4px; padding: 0 4px; }
+.folds .note { padding: 8px 0 6px; }
 .inpart { display: flex; flex-direction: column; gap: 14px; padding: 8px 0 8px; }
 .release { max-width: 780px; padding: 6px 0; }
 .opens { width: 100%; display: flex; align-items: center; gap: 14px; padding: 10px 12px; border-radius: 8px; text-align: left; }
@@ -1000,9 +1007,9 @@ div.side > .listed { flex: 0 1 auto; align-self: stretch; min-height: 158px; dis
 .settings .pin { width: 132px; }
 .pin input { font-variant-numeric: tabular-nums; letter-spacing: 0.06em; }
 .settings .code { font: 700 56px / 1.1 var(--display); letter-spacing: 0.02em; font-variant-numeric: tabular-nums; user-select: text; }
-.shares { display: grid; gap: 12px; max-width: 660px; }
-.shares dt { font-weight: 600; }
-.shares dd { color: var(--soft); }
+.along { display: grid; gap: 12px; max-width: 660px; }
+.along dt { font-weight: 600; }
+.along dd { color: var(--soft); }
 .keys { display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 8px 24px; }
 .keys div { display: flex; gap: 12px; }
 .keys dt { width: 96px; flex: none; font-weight: 600; }
@@ -1022,11 +1029,14 @@ div.side > .listed { flex: 0 1 auto; align-self: stretch; min-height: 158px; dis
 
 @media (prefers-reduced-motion: reduce) {
   *, *::after { transition-duration: 0.01s !important; animation-duration: 0.01s !important; }
-  .spin { animation: none; }
+  .spin, .looking .icon { animation: none !important; }
+  .onway { animation: none; }
+  .onway:not(:hover, :focus-within) { opacity: 0.6; }
 }
 /* The same, from Movement in Settings. */
 [data-still="yes"] *, [data-still="yes"] *::after { transition-duration: 0.01s !important; animation-duration: 0.01s !important; }
-[data-still="yes"] .spin { animation: none; }
+[data-still="yes"] :is(.spin, .looking .icon, .onway) { animation: none; }
+[data-still="yes"] .onway:not(:hover, :focus-within) { opacity: 0.6; }
 
 /* ---- The song that's playing, in a list ---- */
 .named { display: flex; align-items: center; min-width: 0; max-width: 100%; }
@@ -1085,7 +1095,10 @@ div.side > .listed { flex: 0 1 auto; align-self: stretch; min-height: 158px; dis
 .traveller img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .traveller > :last-child { opacity: 0; background: #000; }
 .traveller > :last-child img { object-fit: contain; }
-:root[data-whole] .now [data-melt^="cover "] { visibility: hidden; }
+:root[data-whole]:not([data-whole="over"]) .now [data-melt^="cover "] { visibility: hidden; }
+/* Its shadow stays while it flies over the window. */
+:root[data-whole="over"] .now [data-melt^="cover "] { background: none !important; }
+:root[data-whole="over"] .now [data-melt^="cover "]::after, :root[data-whole="over"] .now [data-melt^="cover "] > * { visibility: hidden; }
 :root[data-whole="on"] #root > :is(.app, .titlebar, .glass, .notices) { visibility: hidden; }
 
 /* ---- Nobody there ---- */
@@ -1236,44 +1249,46 @@ div.side > .listed { flex: 0 1 auto; align-self: stretch; min-height: 158px; dis
 .usage { display: flex; flex-wrap: wrap; gap: 10px 32px; }
 .usage dt { font-size: 13px; color: var(--soft); }
 .usage dd { margin: 0; font-size: 20px; font-weight: 600; font-variant-numeric: tabular-nums; }
-/* The graphs over time. The app's line is solid and the model's dashed; the colours behind them are
-   what hum was doing, and each has a row of its own below. */
-.past { --side: 186px; }
-.past .highest { display: flex; flex-wrap: wrap; gap: 4px 28px; }
-.past .highest b { font-size: 16px; font-variant-numeric: tabular-nums; }
-.graphs { position: relative; display: flex; flex-direction: column; gap: 10px; touch-action: pan-y; }
-.graphs .keys { display: flex; flex-wrap: wrap; gap: 4px 20px; padding-left: var(--side); font-size: 13px; color: var(--soft); }
-.graphs .keys i { display: inline-block; width: 18px; border-top: 2px solid #fff; vertical-align: middle; margin-right: 6px; }
-.graphs .keys .dash { border-top-style: dashed; }
-.graphs .lane { display: grid; grid-template-columns: var(--side) minmax(0, 1fr); align-items: start; }
-.graphs .lane > b { font-size: 13px; padding-right: 10px; }
-.graphs svg { width: 100%; display: block; overflow: visible; }
-.graphs svg rect { opacity: 0.24; }
-.graphs .did { align-items: center; margin-top: -6px; }
-.graphs .did > b { font-weight: 400; display: flex; align-items: center; gap: 8px; }
-.graphs .did svg rect { opacity: 1; }
-.graphs .did b i, .graphs li i { flex: none; width: 10px; height: 10px; border-radius: 3px; }
-.graphs path { fill: none; stroke: #fff; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
-.graphs .model { stroke-dasharray: 5 5; }
-.graphs .edge { stroke-width: 1; opacity: 0.16; }
-.graphs text { fill: var(--soft); font-size: 12px; }
-.graphs circle { fill: #fff; stroke: #15171c; stroke-width: 2; opacity: 0; transition: opacity 0.18s ease-out; }
-.graphs .on { opacity: 1; }
-.graphs circle.on { opacity: 1; }
-.graphs .times { height: 18px; margin-top: -4px; }
-.graphs .times div { position: relative; }
-.graphs .times small { position: absolute; font-size: 12px; white-space: nowrap; }
-.graphs .over { position: absolute; inset: 0 0 0 var(--side); pointer-events: none; }
-.graphs .over > * { opacity: 0; transition: opacity 0.18s ease-out; }
-.graphs .over > .on { opacity: 1; }
-.graphs .over > i { position: absolute; top: 28px; bottom: 0; width: 1px; background: rgba(255, 255, 255, 0.6); }
-.graphs .over > div { position: absolute; z-index: 2; min-width: 190px; padding: 10px 12px; display: grid; gap: 4px; font-size: 13px; }
-.graphs .over span { display: flex; justify-content: space-between; gap: 18px; white-space: nowrap; }
-.graphs .over em { font-style: normal; font-weight: 600; font-variant-numeric: tabular-nums; }
-.graphs .over em small { font-weight: 400; }
-.graphs ul { list-style: none; padding: 0; display: grid; gap: 2px; }
-.graphs li { display: flex; align-items: center; gap: 8px; }
-@media (max-width: 1100px) { .past { --side: 116px; } .graphs .lane > b, .graphs li { font-size: 12px; } }
+/* What hum takes now, in big numbers that choose the graph below them. A bar's colour is what hum was
+   doing, and the list under the graph names it. */
+.takes { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+.takes button { padding: 14px 16px 16px; border-radius: 8px; text-align: left; background: rgba(255, 255, 255, 0.07); transition: background 0.15s, color 0.15s; }
+.takes button:hover { background: rgba(255, 255, 255, 0.13); }
+.takes button.on { background: var(--accent); color: var(--ink); }
+.takes span { display: block; font-size: 15px; }
+.takes b { display: block; margin-top: 4px; font: 700 32px/1.15 var(--display); letter-spacing: -0.02em; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.past > .line { margin-top: 12px; }
+.past h3 { font-size: 19px; }
+.past .reading { min-height: 420px; }
+.past .highest { font-size: 16px; max-width: none; }
+.past .highest b { font-size: 18px; font-variant-numeric: tabular-nums; }
+.graph { display: grid; grid-template-columns: 62px minmax(0, 1fr); touch-action: pan-y; border-radius: 6px; font-size: 14px; }
+.graph small { font-size: 14px; color: var(--soft); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.graph .scale { position: relative; height: 240px; }
+.graph .scale small { position: absolute; right: 12px; line-height: 1; transform: translateY(50%); }
+.graph .plot { position: relative; padding-bottom: 30px; }
+.graph svg { width: 100%; display: block; overflow: visible; }
+.graph path { stroke: #fff; opacity: 0.16; }
+.graph rect { fill: #e4e6ea; transition: opacity 0.18s ease-out; }
+.graph rect.faded { opacity: 0.3; }
+.graph .times { position: absolute; inset: auto 0 0; height: 22px; }
+.graph .times small { position: absolute; top: 0; }
+.graph .solid { position: absolute; z-index: 2; top: 0; padding: 12px 14px; display: grid; gap: 4px; white-space: nowrap; pointer-events: none; opacity: 0; transition: opacity 0.18s ease-out; }
+.graph .solid.on { opacity: 1; }
+.graph .solid b { font: 700 24px/1.2 var(--display); font-variant-numeric: tabular-nums; }
+.graph ul { list-style: none; padding: 0; display: grid; gap: 4px; }
+.graph li { display: flex; align-items: center; gap: 8px; }
+.graph li i, .past .did i { flex: none; display: inline-block; width: 12px; height: 12px; border-radius: 3px; background: #e4e6ea; }
+.past .did { width: 100%; border-collapse: collapse; font-size: 15px; font-variant-numeric: tabular-nums; }
+.past .did th, .past .did td { padding: 9px 16px 9px 0; text-align: left; font-weight: 400; vertical-align: baseline; }
+.past .did thead th { font-size: 14px; color: var(--soft); }
+.past .did tbody tr { border-top: 1px solid var(--edge); }
+.past .did tbody th { font-weight: 600; }
+.past .did tbody i { margin-right: 10px; }
+.past .did :is(th, td):last-child { padding-right: 0; text-align: right; white-space: nowrap; }
+.past .did td:last-child { font-weight: 600; }
+/* Where it's narrow, how long says more than when. */
+@container setbody (max-width: 620px) { .past .did tr > :nth-child(3) { display: none; } }
 .much { white-space: nowrap; font-variant-numeric: tabular-nums; }
 .moodhead { margin-top: 10px; display: flex; flex-direction: column; gap: 12px; }
 .moodhead h2 { font-size: 26px; overflow-wrap: anywhere; }
@@ -1425,8 +1440,8 @@ progress::-webkit-progress-value { background: var(--accent); border-radius: 3px
 .calendar span { position: relative; }
 .calendar .on { color: var(--ink); font-weight: 600; }
 .calendar button small { position: absolute; left: 5px; top: 1px; font-size: 11px; }
-.genres { display: flex; flex-direction: column; gap: 12px; container: genres / inline-size; }
-.genres .around { flex: 1; display: flex; align-items: center; gap: 26px; }
+.shares { display: flex; flex-direction: column; gap: 12px; container: shares / inline-size; }
+.shares .around { flex: 1; display: flex; align-items: center; gap: 26px; }
 .genredisc { position: relative; flex: none; width: clamp(170px, 42cqw, 330px); aspect-ratio: 1; }
 .genredisc svg { position: absolute; inset: 0; width: 100%; height: 100%; }
 .genredisc path { stroke: #1d1a19; stroke-width: 1.6; transition: opacity 0.18s ease-out; }
@@ -1441,7 +1456,7 @@ progress::-webkit-progress-value { background: var(--accent); border-radius: 3px
 .legend i, .keys-to i { flex: none; width: 13px; height: 13px; border-radius: 50%; }
 .legend b { flex: 1; min-width: 0; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .legend em { font-style: normal; font-variant-numeric: tabular-nums; }
-@container genres (max-width: 400px) { .genres .around { flex-direction: column; align-items: stretch; } .genredisc { align-self: center; width: min(230px, 80cqw); } }
+@container shares (max-width: 400px) { .shares .around { flex-direction: column; align-items: stretch; } .genredisc { align-self: center; width: min(230px, 80cqw); } }
 .months { flex: 1; min-height: 230px; margin-top: 12px; display: flex; gap: 6px; }
 .months button { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 3px; text-align: center; border-radius: 6px; }
 .months button > span { flex: 1; width: 100%; max-width: 84px; display: flex; flex-direction: column; gap: 2px; border-radius: 5px; overflow: hidden; }

@@ -1,7 +1,7 @@
 // The next song coming on: what's new fades in over what was there, and what stays glides to its new
 // place. Both are told by what the page looked like right before React changes it.
 import { Component, type ReactNode } from "react";
-import { EASE, still } from "./motion";
+import { drawn, EASE, still } from "./motion";
 import { sleeve, record } from "./sleeves";
 
 const TIME = { duration: 460, easing: EASE };
@@ -24,6 +24,8 @@ function picture(el: HTMLElement) {
     b.removeAttribute("data-melt");
     if (a instanceof HTMLCanvasElement && a.width) (b as HTMLCanvasElement).getContext("2d")!.drawImage(a, 0, 0);
   });
+  // A cover by itself is taken apart by what moves it, and is large already.
+  if (!el.matches(".cover, .vinyl")) drawn(copy, el);
   const rolled = from.flatMap((a, i) => (a.scrollTop ? [[i, a.scrollTop] as const] : []));
   // The colours of its own cover, not the next one's.
   copy.style.setProperty("--glow", getComputedStyle(el).getPropertyValue("--glow"));

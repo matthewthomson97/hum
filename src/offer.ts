@@ -45,5 +45,11 @@ export function inService(r: Route, of: Route): boolean {
   return of.ref.path.length > 1 && of.ref.path.every((s, n) => s.t === r.ref.path[n]?.t);
 }
 
+/** How many songs a playlist says it has: it's a list with "20 Tracks" under it. */
+export function songsIn(i: Item): number {
+  const n = i.h === "list" ? /^([\d.,]+) tracks?$/i.exec(i.s ?? "")?.[1] : undefined;
+  return n ? Number(n.replace(/[.,]/g, "")) : 0;
+}
+
 /** What there is to show of a list. */
 export const inside = (p: Page): Item[] => p.items.filter((i) => i.h && i.h !== "header" && !i.prompt && !isPlayAll(i));

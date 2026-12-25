@@ -4,7 +4,7 @@
 // has the same in `past.rs`. A new kind only needs a line here.
 import { call } from "./api";
 
-/** The one that says most about what hum takes comes first: its colour is behind the lines. */
+/** The one that says most about what hum takes comes first: its colour is on the bars. */
 export const DOING = {
   making: { name: "Making a mood playlist", as: "making a mood playlist", colour: "var(--c2)" },
   rating: { name: "Rating albums", as: "rating albums", colour: "var(--c4)" },
