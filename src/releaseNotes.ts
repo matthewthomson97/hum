@@ -34,6 +34,7 @@ export const RELEASES: Written<Text>[] = [
       "TIDAL's own playlists get their covers much sooner: from TIDAL itself if you gave hum search there, and otherwise from the songs inside, three playlists at a time. hum remembers the ones it found inside, and draws one until then",
       "A TIDAL playlist that Roon shows without its songs is no longer called empty. hum asks again, and otherwise shows its songs from TIDAL",
       "Mood playlists are on both your PC and your Mac once those are paired in Settings, Sync. They play without the model, which is only needed to make new ones",
+      { mac: "The background and Drift no longer show rings on a separate monitor, and stay sharp when the window goes from one screen to another" },
     ],
   },
   {

@@ -84,11 +84,17 @@ function curve(dots: number, from: number, by: number, n: number) {
   return { at, part };
 }
 
+/** How many shades the fine pattern goes over. One is enough where the screen shows a shade as it's given.
+ *  A Mac first turns every shade into the monitor's own colours, rounded off again. There two shades can
+ *  become one, and a pattern between those two is gone: that's a line around the picture. Over three
+ *  shades it always lives on. Near black it goes over fewer, so that black stays black. */
+export const REACH = { asGiven: 1, turned: 3 };
+
 /** The picture itself, a dot for each of the screen's, or some of its rows. `scale` is how many dots go in a pixel. */
-export function painted({ n, v }: Grid, w: number, h: number, scale: number, fine: Float32Array, first = 0, rows = h): Uint8ClampedArray<ArrayBuffer> {
+export function painted({ n, v }: Grid, w: number, h: number, scale: number, fine: Float32Array, first = 0, rows = h, reach = REACH.asGiven): Uint8ClampedArray<ArrayBuffer> {
   const out = new Uint8ClampedArray(w * rows * 4), side = Math.max(w, h) + 2 * PAST * scale, by = COVER / side, edge = (n - COVER) / 2 - 0.5;
   const across = curve(w, edge + ((side - w) / 2 + 0.5) * by, by, n), down = curve(h, edge + ((side - h) / 2 + 0.5) * by, by, n);
-  const row = new Float32Array(n * 3), { at, part } = across;
+  const row = new Float32Array(n * 3), { at, part } = across, shade = (v: number, u: number) => Math.floor(v + 0.5 + (u - 0.5) * Math.min(reach, 1 + 2 * v));
   for (let y = first, o = 0; y < first + rows; y++) {
     row.fill(0);
     for (let k = 0; k < 4; k++) {
@@ -99,9 +105,9 @@ export function painted({ n, v }: Grid, w: number, h: number, scale: number, fin
     const l0 = (y % TILE) * TILE, l1 = ((y + 47) % TILE) * TILE, l2 = ((y + 89) % TILE) * TILE;
     for (let x = 0; x < w; x++, o += 4) {
       const i = x * 4, a = at[i] * 3, b = at[i + 1] * 3, c = at[i + 2] * 3, d = at[i + 3] * 3, p = part[i], q = part[i + 1], r = part[i + 2], s = part[i + 3];
-      out[o] = Math.floor(row[a] * p + row[b] * q + row[c] * r + row[d] * s + fine[l0 + (x % TILE)]);
-      out[o + 1] = Math.floor(row[a + 1] * p + row[b + 1] * q + row[c + 1] * r + row[d + 1] * s + fine[l1 + ((x + 71) % TILE)]);
-      out[o + 2] = Math.floor(row[a + 2] * p + row[b + 2] * q + row[c + 2] * r + row[d + 2] * s + fine[l2 + ((x + 29) % TILE)]);
+      out[o] = shade(row[a] * p + row[b] * q + row[c] * r + row[d] * s, fine[l0 + (x % TILE)]);
+      out[o + 1] = shade(row[a + 1] * p + row[b + 1] * q + row[c + 1] * r + row[d + 1] * s, fine[l1 + ((x + 71) % TILE)]);
+      out[o + 2] = shade(row[a + 2] * p + row[b + 2] * q + row[c + 2] * r + row[d + 2] * s, fine[l2 + ((x + 29) % TILE)]);
       out[o + 3] = 255;
     }
   }
