@@ -28,7 +28,7 @@ export const RELEASES: Written<Text>[] = [
   {
     version: "0.12",
     date: "Dec 2026",
-    headline: "Recently played, day by day",
+    headline: "A matching marker for each progress bar, and Recently played day by day",
     groups: [
       {
         title: "Looks",
