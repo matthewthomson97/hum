@@ -73,6 +73,7 @@ test("only a short piece is drawn again as the dot moves", () => {
   for (let at = 0; at <= 1400; at += 7) {
     const [from, to] = near(at, 1400);
     expect(from).toBeLessThanOrEqual(Math.max(0, at - 130)), expect(to).toBeGreaterThanOrEqual(at), expect(to - from).toBeLessThanOrEqual(380);
+    expect(near(at, 1400, 44)[1]).toBeGreaterThanOrEqual(Math.min(1400, at + 44));
   }
 });
 

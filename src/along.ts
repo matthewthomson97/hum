@@ -35,26 +35,54 @@ function twist(w: Wave, x: number) {
   return w.stir * 1.1 * Math.sin(w.t * 5 - d * 0.004) + w.ripples.reduce((sum, age) => sum + 2 * Math.PI * between(0, 1, (age * w.width * 0.42 - d) / (w.width * 0.3)), 0);
 }
 
+const apart = (w: Wave, x: number) => Math.abs(x - w.at);
+/** Half of how tall a bar is. */
+const bar = (w: Wave, x: number, i: number) => 0.5 + w.high * 1.45 * w.tall(x / w.width, i) * (0.62 + 0.38 * played(w, x, 60)) + answer(w, x) * (5 + w.high * 0.35);
+
 const DRAWS: Record<Style, Draw> = {
   wave: line,
   plain: (_, from, to, mid) => `M${from.toFixed(2)} ${mid}H${to.toFixed(2)}`,
   bars: (w, from, to, mid) => each(6, from, to, (x, i) => {
-    const high = 0.5 + w.high * 1.45 * w.tall(x / w.width, i) * (0.62 + 0.38 * played(w, x, 60)) + answer(w, x) * (5 + w.high * 0.35);
+    // They duck as the marker comes by, and under it there's none.
+    if (apart(w, x) < 4.5) return "";
+    const high = bar(w, x, i) * between(0.2, 1, (apart(w, x) - 4) / 12);
     return `M${x} ${(mid - high).toFixed(1)}V${(mid + high).toFixed(1)}`;
   }),
   beads: (w, from, to, mid, done) => each(12, from, to, (x, i) => {
-    const gone = w.at - x, pop = done ? 2.6 * Math.exp(-(((gone - 14) / 26) ** 2)) : 0;
-    const r = Math.min(5.6, (done ? 2 + w.high * 0.17 * w.tall(x / w.width, i) : 1.6) + pop + answer(w, x) * 3.4);
+    // Each slips through the ring: small at its edge, and largest in the middle of it.
+    const d = apart(w, x), own = Math.min(5.4, (done ? 2 + w.high * 0.17 * w.tall(x / w.width, i) : 1.6) + answer(w, x) * 3.4);
+    const r = own + (1 - own) * Math.exp(-(((d - RING) / 4) ** 2)) + (4 - own) * Math.exp(-((d / 4) ** 2));
     return `M${(x - r).toFixed(2)} ${mid}a${r.toFixed(2)} ${r.toFixed(2)} 0 1 0 ${(2 * r).toFixed(2)} 0a${r.toFixed(2)} ${r.toFixed(2)} 0 1 0 ${(-2 * r).toFixed(2)} 0`;
   }),
   braid: (w, from, to, mid) => [0, 1, 2].map((k) => curve(from, to, 3, (x) =>
-    mid + ends(w, x) * (1.5 + w.high * 0.75) * (0.35 + 0.65 * played(w, x)) * (1 + 0.55 * answer(w, x)) * Math.sin(x * 0.045 - twist(w, x) + (k * 2 * Math.PI) / 3))).join(""),
+    mid + ends(w, x) * (1.5 + w.high * 0.75) * (0.35 + 0.65 * played(w, x)) * (1 + 0.55 * answer(w, x)) * (1 - 0.9 * Math.exp(-((apart(w, x) / 20) ** 2))) * Math.sin(x * 0.045 - twist(w, x) + (k * 2 * Math.PI) / 3))).join(""),
 };
+const RING = 8.5;
+const round = (r: number) => `M${-r} 0a${r} ${r} 0 1 0 ${2 * r} 0a${r} ${r} 0 1 0 ${-2 * r} 0`;
+/** With round ends, `x` and `y` from its middle to its sides. */
+const pill = (x: number, y: number) => {
+  const r = Math.min(x, y), a = `a${r} ${r} 0 0 1`;
+  return `M${(r - x).toFixed(2)} ${(-y).toFixed(2)}H${(x - r).toFixed(2)}${a} ${r} ${r}V${(y - r).toFixed(2)}${a} ${-r} ${r}H${(r - x).toFixed(2)}${a} ${-r} ${-r}V${(r - y).toFixed(2)}${a} ${r} ${-r}`;
+};
+const MARKS: Record<Style, (w: Wave) => string> = {
+  wave: () => round(8),
+  plain: () => pill(12, 5),
+  // A bar of its own, taller than those around it: it rises and falls with them as it goes by.
+  bars: (w) => {
+    const at = w.at / 6 - 0.5, i = Math.max(0, Math.floor(at)), on = (n: number) => bar(w, (n + 0.5) * 6, n);
+    return pill(2.5, Math.max(9, 5 + w.high * 0.35 + between(on(i), on(i + 1), at - i)));
+  },
+  beads: () => round(RING),
+  // What holds the strands together.
+  braid: (w) => pill(3.5, 8 + w.high * 0.15),
+};
+/** What shows the place in the song, around 0. */
+export const mark = (style: Style, w: Wave) => MARKS[style](w);
 export const STYLES: [Style, string][] = [["wave", "Wave"], ["plain", "Plain"], ["bars", "Bars"], ["beads", "Beads"], ["braid", "Braid"]];
 export const drawn = (style: Style, ...of: Parameters<Draw>) => DRAWS[style](...of);
 /** Whether it answers to a room waking up, a jump in the song and the mouse, each look in its own way. */
 export const answers = (style: Style) => style !== "plain";
 /** The look that was picked, or the wave for one this hum doesn't know. */
 export const styleOf = (v: string): Style => (v in DRAWS ? (v as Style) : "wave");
-/** Where the dot rides. */
+/** Where the marker rides. */
 export const rides = (style: Style, w: Wave) => (style === "wave" ? height(w, w.at) : 0);

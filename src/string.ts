@@ -55,8 +55,8 @@ export function line(w: Wave, from: number, to: number, mid: number): string {
 }
 
 const PART = 120;
-/** The short piece around the dot, which is all that changes while a song just plays. */
-export const near = (at: number, width: number): [number, number] => [Math.max(0, Math.floor((at - 136) / PART) * PART), Math.min(width, (Math.floor(at / PART) + 1) * PART)];
+/** The short piece around the dot, which is all that changes while a song just plays. At least `ahead` pixels past it. */
+export const near = (at: number, width: number, ahead = 0): [number, number] => [Math.max(0, Math.floor((at - 136) / PART) * PART), Math.min(width, (Math.floor((at + ahead) / PART) + 1) * PART)];
 
 /** From one height to another, slow at both ends. */
 export const between = (from: number, to: number, part: number) => {

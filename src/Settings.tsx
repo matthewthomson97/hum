@@ -24,7 +24,7 @@ import { GROUNDS, laid } from "./grounds";
 import { backdrop, MEANS, qualityName } from "./logic";
 import { pixels, wash } from "./look";
 import { nothing, type Grid } from "./wash";
-import { drawn, rides, STYLES, answers, styleOf, type Style } from "./along";
+import { drawn, mark, rides, STYLES, answers, styleOf, type Style } from "./along";
 import { fresh, pieces } from "./shape";
 import { LOOKS, type Look } from "./Now";
 import { ABOUT_QUALITY } from "./Player";
@@ -218,7 +218,7 @@ function Along({ style }: { style: Style }) {
   const at = 540, w = { width: 1080, at, high: style === "wave" ? 24 : 13, shape: fresh(3), tall: pieces(3), stir: 0, t: 0, ripples: [], pull: { x: 0, y: 0 } };
   return (
     <span className="string along" data-style={style} aria-hidden="true">
-      <svg viewBox="460 0 160 64"><path className="ahead" d={drawn(style, w, at, 720, 32, false)} /><path d={drawn(style, w, 360, at, 32, true)} /><circle cx={at} cy={32 + rides(style, w)} r="8" /></svg>
+      <svg viewBox="460 0 160 64"><path className="ahead" d={drawn(style, w, at, 720, 32, false)} /><path d={drawn(style, w, 360, at, 32, true)} /><g transform={`translate(${at} ${32 + rides(style, w)})`}><path className="mark" d={mark(style, w)} /></g></svg>
     </span>
   );
 }

@@ -6,7 +6,7 @@ import { asleep } from "./awake";
 import { time } from "./logic";
 import { still } from "./motion";
 import { playhead } from "./playhead";
-import { drawn, rides, answers, styleOf, type Style } from "./along";
+import { drawn, mark, rides, answers, styleOf, type Style } from "./along";
 import { fresh, pieces, seedFor, turning, type Shape } from "./shape";
 import { seek, use, useSetting, useStarting } from "./store";
 import { between, near, type Wave } from "./string";
@@ -84,7 +84,7 @@ export function SongString({ tall }: { tall: boolean }) {
   };
   return (
     <div className={`string ${len ? "" : "off"}`} ref={box} data-style={style}>
-      <svg ref={svg} aria-hidden="true"><path className="ahead" /><path className="ahead" /><path /><path /><circle r="8" /></svg>
+      <svg ref={svg} aria-hidden="true"><path className="ahead" /><path className="ahead" /><path /><path /><g><path className="mark" /></g></svg>
       <input ref={input} type="range" aria-label="Position" min={0} max={len || 1} step="any" defaultValue={0} disabled={!len}
         onInput={(e) => {
           hold(Number(e.currentTarget.value));
@@ -258,7 +258,7 @@ class Moving {
     const at = len ? Math.max(0, Math.min(1, this.at / len)) * width : this.live ? width : 0;
     this.place = at / width;
     const w: Wave = { width, at, high: this.level * (4 + this.loud * 15) * this.grown, shape: this.now(), tall: this.tall, stir: this.stir, t: this.t, ripples: this.born.map((b) => this.t - b), pull: this.mouse };
-    const [from, to] = near(at, width), [rest, ahead, done, close, dot] = el.children;
+    const [from, to] = near(at, width, this.style === "wave" ? 0 : 44), [rest, ahead, done, close, dot] = el.children;
     const is = `${from} ${to} ${width} ${w.high} ${this.mouse.y} ${this.mouse.x}`;
     if (moving || is !== this.drawn) {
       done.setAttribute("d", from > 0 ? drawn(this.style, w, 0, from, MID, true) : "");
@@ -267,6 +267,8 @@ class Moving {
     }
     close.setAttribute("d", at > from ? drawn(this.style, w, from, at, MID, true) : "");
     ahead.setAttribute("d", to > at ? drawn(this.style, w, at, to, MID, false) : "");
+    const d = mark(this.style, w), shown = dot.firstElementChild!;
+    if (shown.getAttribute("d") !== d) shown.setAttribute("d", d);
     dot.setAttribute("transform", `translate(${at.toFixed(2)} ${(MID + rides(this.style, w)).toFixed(2)})`);
   }
 }

@@ -31,6 +31,11 @@ export const RELEASES: Written<Text>[] = [
     headline: "Recently played, day by day",
     groups: [
       {
+        title: "Looks",
+        gist: "A marker to go with each progress bar",
+        notes: ["Each look of the progress bar has a marker of its own in place of the same dot: a taller bar for Bars, a ring for Beads, a clasp for Braid and a rounded handle for Plain. The wave keeps its dot"],
+      },
+      {
         title: "Lists",
         gist: "Clearer days in Recently played",
         notes: ["Sorted by Recently played, a list has a heading for each day of the last week, such as Today, Yesterday or Thursday, and so does the scroller at the side. What you haven't played in hum yet comes last and says so, where the scroller used to say No date", "A song counts as played once you've heard 30 seconds of it, or half of a shorter one. Jumping ahead in a song, or opening hum while one was already halfway, used to count right away"],
