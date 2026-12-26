@@ -130,9 +130,9 @@ impl Hearing {
         self
     }
     /// Passed over for another before it counted as played. Clicking on quickly through a few songs
-    /// says nothing about those in between.
+    /// says nothing about those in between, and one that ran to its end after a jump wasn't passed over.
     fn skipped(&self) -> bool {
-        self.logged.is_none() && self.play.d.is_some() && self.heard >= 2.0
+        self.logged.is_none() && self.play.d.is_some() && self.heard >= 2.0 && self.pos < self.len - 5.0
     }
 }
 
@@ -2604,6 +2604,7 @@ mod tests {
         // Another song in its place is a skip, silence isn't, and neither is one that counted.
         assert!(h.over(true).skipped());
         assert!(!hearing().over(true).skipped());
+        assert!(!Hearing { heard: 20.0, pos: 199.0, ..hearing() }.over(true).skipped());
         assert!(!Hearing { heard: 12.0, from: 100.0, ..hearing() }.over(true).skipped());
         assert!(!Hearing { heard: 12.0, ..hearing() }.over(false).skipped());
         assert!(!Hearing { heard: 40.0, logged: Some(1), ..hearing() }.over(true).skipped());
