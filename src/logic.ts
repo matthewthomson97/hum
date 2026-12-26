@@ -17,7 +17,8 @@ export function ago(at: number, now = Date.now() / 1000) {
   if (s < 90) return "just now";
   if (s < 3600) return `${Math.round(s / 60)} min ago`;
   if (s < 86400) return `${Math.round(s / 3600)} hr ago`;
-  const d = Math.round(s / 86400);
+  // By the calendar, as people count them.
+  const midnight = (t: number) => new Date(t * 1000).setHours(0, 0, 0, 0), d = Math.round((midnight(now) - midnight(at)) / 864e5);
   return d === 1 ? "yesterday" : d < 14 ? `${d} days ago` : new Date(at * 1000).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
 }
 

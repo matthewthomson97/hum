@@ -111,6 +111,15 @@ impl Hearing {
         }
         (self.pos, self.seen) = (pos, now);
     }
+    /// How much has to be heard before it counts as played.
+    fn enough(&self) -> f64 {
+        (self.len / 2.0).min(30.0)
+    }
+    /// Whether it counts by now. Where the song is doesn't matter: a jump ahead, or a room that was
+    /// already halfway when hum first saw it, isn't listening.
+    fn counts(&self) -> bool {
+        self.heard >= self.enough()
+    }
     /// Another song came on, or nothing did. Halfway through and then silence can be anything, so
     /// that isn't held against the song.
     fn over(mut self, next: bool) -> Self {
@@ -775,8 +784,8 @@ impl Hub {
                     h.told = true;
                     plays.push((unplayable::Tune::new(&h.play.t, &h.play.a), h.since));
                 }
-                let enough = (len / 2.0).min(30.0);
-                if h.logged.is_none() && pos >= enough {
+                if h.logged.is_none() && h.counts() {
+                    let enough = h.enough();
                     let at = now();
                     h.logged = Some(at);
                     let source = z["outputs"].as_array().into_iter().flatten().find_map(|o| {
@@ -2582,6 +2591,16 @@ mod tests {
         h.look(150.0, after(12));
         h.look(160.0, after(22));
         assert_eq!(h.heard, 22.0);
+        assert!(!h.counts());
+        h.look(168.0, after(30));
+        assert!(h.counts());
+        // Thirty seconds, but half of a short one.
+        assert!(Hearing { heard: 12.0, len: 20.0, ..hearing() }.counts());
+        let mut h = hearing();
+        h.look(10.0, after(10));
+        h.look(200.0, after(11));
+        h.look(150.0, after(12));
+        h.look(160.0, after(22));
         // Another song in its place is a skip, silence isn't, and neither is one that counted.
         assert!(h.over(true).skipped());
         assert!(!hearing().over(true).skipped());

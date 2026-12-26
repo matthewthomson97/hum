@@ -13,19 +13,31 @@ const midnight = (at: number) => new Date(at * 1000).setHours(0, 0, 0, 0) / 1000
 const say = (at: number, how: Intl.DateTimeFormatOptions) => new Date(at * 1000).toLocaleDateString(undefined, how);
 const year = (at: number) => new Date(at * 1000).getFullYear();
 
-/** When something was added or last played. `none` is for what has no date. */
+/** When something was added. `none` is for what has no date. */
 export function month(at: number | undefined, none: string, now = Date.now() / 1000): Sign {
   if (!at) return { key: "none", kind: "alone", text: none };
   if (now - at < 7 * DAY) return { key: "week", kind: "alone", text: "Last 7 days" };
+  return earlier(at, now);
+}
+function earlier(at: number, now: number): Sign {
   const d = new Date(at * 1000), t = new Date(now * 1000), key = `${d.getFullYear()}-${d.getMonth()}`, from = `the ${ordinal(d.getDate())}`;
   if (key === `${t.getFullYear()}-${t.getMonth()}`) return { key, kind: "alone", text: "Earlier this month", from };
   return { key, kind: "month", n: at, from };
 }
 const ordinal = (n: number) => `${n}${(n % 100 > 10 && n % 100 < 14 ? "" : ["", "st", "nd", "rd"][n % 10]) || "th"}`;
 
+const daysBack = (at: number, now: number) => Math.round((midnight(now) - midnight(at)) / DAY);
+/** When something was last played: the days of the last week one by one, as most of it was then. */
+export function played(at: number | undefined, now = Date.now() / 1000): Sign {
+  if (!at) return plays(0);
+  const back = daysBack(at, now);
+  if (back >= 7) return earlier(at, now);
+  return back < 2 ? day(at, now) : { key: `back${back}`, kind: "alone", text: say(at, { weekday: "long" }) };
+}
+
 /** The day something was played. */
 export function day(at: number, now = Date.now() / 1000): Sign {
-  const on = midnight(at), back = Math.round((midnight(now) - on) / DAY);
+  const on = midnight(at), back = daysBack(at, now);
   return back <= 0 ? { key: "today", kind: "alone", text: "Today" } : back === 1 ? { key: "yesterday", kind: "alone", text: "Yesterday" } : { key: String(on), kind: "day", n: at };
 }
 
@@ -116,7 +128,7 @@ export function signs(l: Item[], by: Sort, more: { kind: Kind | "songs"; seen?: 
   if (by === "added") return (i) => month(more.seen?.[l[i].i], "Date not known");
   if (by === "released") return (i) => came(more.released?.[l[i].i]);
   if (by === "count") return (i) => counted(count(l[i]), more.kind === "playlists" ? "track" : "album");
-  if (by === "last") return (i) => month(h(l[i])?.last, "Not played in hum yet");
+  if (by === "last") return (i) => played(h(l[i])?.last);
   if (by === "most") return (i) => plays(h(l[i])?.n ?? 0);
 }
 

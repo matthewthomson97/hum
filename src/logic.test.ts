@@ -53,6 +53,9 @@ test("small ones", () => {
   expect(time(undefined)).toBe("");
   expect(count({ s: "1,204 Tracks" })).toBe(1204);
   expect(ago(1000, 1000 + 7200)).toBe("2 hr ago");
+  const on = (s: string) => new Date(s).getTime() / 1000;
+  expect(ago(on("2026-12-24T09:00"), on("2026-12-25T21:00"))).toBe("yesterday");
+  expect(ago(on("2026-12-24T23:00"), on("2026-12-26T01:00"))).toBe("2 days ago");
   expect(isPlayAll({ i: 0, t: "Play Album", h: "action_list" })).toBe(true);
   expect(isPlayAll({ i: 0, t: "Play Album", h: "list" })).toBe(false);
   expect(isPlayAll({ i: 0, t: "Play Dead", h: "action_list" })).toBe(false);

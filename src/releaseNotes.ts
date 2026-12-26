@@ -26,6 +26,18 @@ export function releasesOn(on: "windows" | "mac", all: Written<Text>[] = RELEASE
 
 export const RELEASES: Written<Text>[] = [
   {
+    version: "0.12",
+    date: "Dec 2026",
+    headline: "Recently played, day by day",
+    groups: [
+      {
+        title: "Lists",
+        gist: "Clearer days in Recently played",
+        notes: ["Sorted by Recently played, a list has a heading for each day of the last week, such as Today, Yesterday or Thursday, and so does the scroller at the side. What you haven't played in hum yet comes last and says so, where the scroller used to say No date", "A song counts as played once you've heard 30 seconds of it, or half of a shorter one. Jumping ahead in a song, or opening hum while one was already halfway, used to count right away"],
+      },
+    ],
+  },
+  {
     version: "0.11",
     date: "Dec 2026",
     headline: "Five looks for the progress bar, sync for more than two computers, and more release dates",

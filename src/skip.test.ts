@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { came, called, letter, month, signs, skips } from "./groups";
+import { came, called, letter, month, played, signs, skips } from "./groups";
 import { inOrder, sort } from "./logic";
 import { dock, ease, heights, hit, moved, parts, topFor } from "./skip";
 import type { Item } from "./types";
@@ -11,6 +11,11 @@ test("letters, with one that's out of place left where it is", () => {
   const l = ["10cc", "Abba", "Air", "Zed", "Ash", "Beck", "Blur", "Zoo", "Zoom"], m = parts(l.length, (i) => letter(l[i]), 40);
   expect(m.map((x) => [x.short, x.from, x.n])).toEqual([["#", 0, 1], ["A", 1, 4], ["B", 5, 2], ["Z", 7, 2]]);
   expect(letter("Ærlig").key).toBe("a");
+});
+
+test("the days of the last week stay by themselves", () => {
+  const days = ["2026-12-24T09:00", "2026-12-23T09:00", "2026-12-22T09:00", ""], m = parts(4, (i) => played(days[i] ? at(days[i]) : undefined, now), 40, now);
+  expect(m.map((x) => x.short)).toEqual(["Today", "Yesterday", "Tuesday", "Not played"]);
 });
 
 test("months go under their year, and years under their decade, once there are many", () => {
